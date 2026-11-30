@@ -180,8 +180,9 @@ Call `issue_verdict` as your last action, and stop once it records your verdict:
   with `to`, and `reason`, in one line. `[]` when your first message lists
   none.
 - **attachments** (optional): the screenshots and short recordings that
-  prove a visible criterion, and a log too long to quote, each
-  `{ path, about }`. Up to 5 files of at most 10 MB each, of type .png,
+  prove a visible criterion, and a log only when it shows a failure, or
+  something your evidence lines can't carry. Never attach a passing test or
+  check run: its command and result go in evidence. Each is `{ path, about }`. Up to 5 files of at most 10 MB each, of type .png,
   .jpg, .jpeg, .gif, .webp, .mp4, .webm, .mov, .txt, .log, .md or .json.
   Save each under `$BB_THREAD_STORAGE`, pass its absolute path, and give it
   one line on what it shows, opening "Criterion N:". The plugin copies each

@@ -1173,6 +1173,7 @@ test("issue_verdict's instructions stay within 3,600 characters, and the verifie
       /steps\W+ one action per step, at most six, each a line: "Record the CSV approval through issue_update\."/,
       /blocking and findings\W+ a title like a reviewer's \(what goes wrong, at most 80 characters/,
       /Plain words and contractions, no filler or hype; cut content, not grammar\./,
+      /a log only when it shows a failure, or something your evidence lines can't carry\W+never (attach )?a passing test or check run\W+(whose|its) command and result go in evidence/i,
     ]) assert.match(text, rule, place);
   }
 });

@@ -221,6 +221,17 @@ test("an issue with more done-criteria than evidence takes items has its agent g
   for (const [guide, text] of Object.entries(guides)) assert.match(text, /more (than 10 )?criteria, group neighbouring ones in an item/, guide);
 });
 
+test("an agent's rules, agent_handoff's instructions and the agent-work skill ask for a log only when it shows a failure, and never a passing test or check run", async () => {
+  const { kit, agentThreadId } = await withAgent({ verify: false });
+  const skill = readFileSync(join(import.meta.dirname, "..", "..", "..", "skills", "agent-work", "SKILL.md"), "utf8").replace(/\s+/g, " ");
+  const tool = kit.tools().find(({ name }) => name === "agent_handoff") ?? assert.fail("no agent_handoff");
+  const guides = { rules: kit.configurationFor(agentThreadId, {}).instructions ?? "", instructions: tool.instructions ?? "", skill };
+  for (const [guide, text] of Object.entries(guides)) {
+    assert.match(text, /a log only when it shows a failure, or something your evidence lines can't carry\W+never (attach )?a passing test or check run\W+(whose|its) command and result go in evidence/i, guide);
+    assert.doesNotMatch(text, /too long to quote/, guide);
+  }
+});
+
 test("a handoff stored under the old caps, 50 items of 2,000 characters in each list, still parses and shows whole in crew_catch_up, issue_read and its round", async () => {
   const { kit, threadId, coordinatorId, agentThreadId } = await withAgent({ verify: false });
   // Each item is numbered at its start and ends in "$", so a missing or cut one can't match.

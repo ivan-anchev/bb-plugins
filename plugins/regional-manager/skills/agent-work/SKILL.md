@@ -150,7 +150,9 @@ then stop:
   `headSha` or `prUrl` you pass is dropped.
 - **attachments** (any handoff, optional): files a person should see beside
   your claim, each `{ path, about }`: a screenshot or short recording of a
-  visible change, or a log too long to quote. Up to 5 files of at most 10 MB
+  visible change, and a log only when it shows a failure, or something your
+  evidence lines can't carry. Never attach a passing test or check run: its
+  command and result go in evidence. Up to 5 files of at most 10 MB
   each, of type .png, .jpg, .jpeg, .gif, .webp, .mp4, .webm, .mov, .txt,
   .log, .md or .json. Save each under `$BB_THREAD_STORAGE`, never in your
   worktree (an untracked file there fails the clean-tree check), pass its
