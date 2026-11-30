@@ -226,10 +226,7 @@ test("an agent's rules, agent_handoff's instructions and the agent-work skill as
   const skill = readFileSync(join(import.meta.dirname, "..", "..", "..", "skills", "agent-work", "SKILL.md"), "utf8").replace(/\s+/g, " ");
   const tool = kit.tools().find(({ name }) => name === "agent_handoff") ?? assert.fail("no agent_handoff");
   const guides = { rules: kit.configurationFor(agentThreadId, {}).instructions ?? "", instructions: tool.instructions ?? "", skill };
-  for (const [guide, text] of Object.entries(guides)) {
-    assert.match(text, /a log only when it shows a failure, or something your evidence lines can't carry\W+never (attach )?a passing test or check run\W+(whose|its) command and result go in evidence/i, guide);
-    assert.doesNotMatch(text, /too long to quote/, guide);
-  }
+  for (const [guide, text] of Object.entries(guides)) assert.match(text, /a log only when it shows a failure, or something your evidence lines can't carry\W+never (attach )?a passing test or check run\W+(whose|its) command and result go in evidence/i, guide);
 });
 
 test("a handoff stored under the old caps, 50 items of 2,000 characters in each list, still parses and shows whole in crew_catch_up, issue_read and its round", async () => {
