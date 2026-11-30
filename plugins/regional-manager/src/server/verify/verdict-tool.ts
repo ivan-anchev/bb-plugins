@@ -238,4 +238,4 @@ const VERDICT_INSTRUCTIONS = `Call issue_verdict once, last. A refusal saves not
 - earlierDefects: an answer per earlier blocking defect, by number. ${RECHECK_RULE} One not fixed fails it.
 - findings: up to 20 other problems no criterion covers: severity, title, detail; never failing it.
 - triage: one per reviewer's finding, by number, with its reason. ${TRIAGE_RULE} ${ANCHOR_RULE}
-- attachments: screenshots or recordings proving a visible criterion, saved in $BB_THREAD_STORAGE; each about opens "Criterion N:".`;
+- attachments: screenshots, recordings or logs, as your rules say, saved in $BB_THREAD_STORAGE; each about opens "Criterion N:".`;
