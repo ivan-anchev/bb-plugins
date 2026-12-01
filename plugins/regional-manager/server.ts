@@ -7,6 +7,7 @@ import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
 import { defaultBranchReader, placementFactsReader } from "./src/server/agents/environments.ts";
 import { forwardThreadEvents } from "./src/server/agents/events/thread-events.ts";
+import { watchTurnEnds } from "./src/server/agents/events/turn-end.ts";
 import { boardHandlers, openIssuesHandler } from "./src/server/board/board-rpc.ts";
 import { createBoard } from "./src/server/board/board.ts";
 import { createFeedReader } from "./src/server/feed/feed-reader.ts";
@@ -106,10 +107,12 @@ export default function plugin(host: BbPluginApi): void {
   registerVerdictTool(bb, { store, verify, copyIn: attachmentCopier(bb) });
   const threadEvents = forwardThreadEvents(bb, { store, agents, verify, onChange, refreshBoard, refreshIssue: (id, issueId) => bb.rpc.experimental_invalidate([issueTag(id, issueId)]) });
   watchAgentThreads({ bb, store, inbox });
+  const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
   watchOwnTree({ bb, store, inbox });
   bb.background.schedule("watch", "* * * * *", async () => {
     // why each caught: a pass that can't read bb or GitHub must not keep the next from running, nor the doorbells from ringing.
     // why the agents first: they remove a regional manager bb deleted before any later pass could ring it.
+    // why the turns' ends next, before the verifiers: a check a turn's end drops is never started first, and one an unjudged turn holds starts once it is judged.
     // why the PR reads before the verifiers: a verdict waiting for CI settles on this tick's read.
     // why the final checks between them: a merge read this tick makes its parent's check this tick, and a check the verifiers' pass then finds busy is the final checks' turn's to start.
     // why nothing waits for the issues' turns the agents' and the verifiers' passes start: a call bb
@@ -118,6 +121,7 @@ export default function plugin(host: BbPluginApi): void {
     void upgrade030();
     void keyIssues();
     await agents.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the agents; the next tick tries again: ${messageOf(error)}`));
+    await turnEnds.reconcile().catch((error: unknown) => bb.log.warn(`Could not judge the agents' turns; the next tick tries again: ${messageOf(error)}`));
     await prWatch.tick(Date.now()).catch((error: unknown) => bb.log.warn(`Could not read the issues' pull requests; the next tick tries again: ${messageOf(error)}`));
     await finalChecks.tick().catch((error: unknown) => bb.log.warn(`Could not read which final checks are due; the next tick tries again: ${messageOf(error)}`));
     await verify.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the verifiers; the next tick tries again: ${messageOf(error)}`));

@@ -27,13 +27,15 @@ export const entrySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("comment"), comment: commentSchema }),
   /** The issue's pull request changed: what changed, and the pull request as the read that saw the change found it. */
   z.object({ kind: z.literal("pr"), at, pr: prBadgeSchema, changes: z.array(prChangeSchema) }),
-  /** The agent's thread said something the plugin told its manager of: it ended a turn with no handoff, failed, or waits on a person. */
+  /** The agent's thread said something the plugin told its manager of: it ended a turn with no handoff, answered the manager's message, failed, or waits on a person. */
   z.object({
     kind: z.literal("thread"),
     at,
     agentId: agentIdSchema,
     event: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("reported-back"), lastAnswer: z.string().nullable() }),
+      /** It answered its regional manager's message with its done handoff still standing (inbox-event.ts answered). */
+      z.object({ kind: z.literal("answered"), lastAnswer: z.string().nullable() }),
       z.object({ kind: z.literal("failed"), error: z.string().nullable() }),
       z.object({ kind: z.literal("needs-input"), question: z.string() }),
     ]),

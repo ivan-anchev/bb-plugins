@@ -7,11 +7,12 @@ import { z } from "zod";
 import { agentIdSchema, type AgentId } from "../../../model/agent/agent.ts";
 import { executionSchema } from "../../../model/agent/execution.ts";
 import type { Copied } from "../../../model/attachment.ts";
-import { handoffIdSchema, handoffReportSchema, type HandoffId, type Handoff } from "../../../model/agent/handoff.ts";
+import { handoffIdSchema, handoffReportSchema, type HandoffId, type Handoff, type NewHandoff } from "../../../model/agent/handoff.ts";
 import { doneCriteriaSchema, issueIdSchema, type Issue, type IssueId } from "../../../model/issue/issue.ts";
 import { isVerified, kindSchema } from "../../../model/issue/kind.ts";
 import type { Closure, Handed } from "../../../model/issue/status.ts";
 import type { DecisionId } from "../../../model/decision.ts";
+import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { checkIdSchema, checkSubjectSchema, type Check, type CheckId, type FinalCheck, type StoredCheck } from "../../../model/verdict/check.ts";
 import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
@@ -147,6 +148,12 @@ export function checksStore(db: Db) {
     if (current === null || !isAt(current, from)) return false;
     writeVerdict(db, checkId, next);
     return true;
+  }
+
+  /** Whose handoff it is. why throw: callers hold a handoff id the store gave them. */
+  function ownerOfHandoff(handoffId: HandoffId): { coordinatorId: CoordinatorId; issueId: IssueId } {
+    const row = db().prepare("SELECT coordinator_id AS coordinatorId, issue_id AS issueId FROM handoffs WHERE id = ?").get(handoffId);
+    return z.object({ coordinatorId: coordinatorIdSchema, issueId: issueIdSchema }).parse(row);
   }
 
   /** Whose check it is. why throw: callers hold a check id the store gave them. */
@@ -319,23 +326,31 @@ export function checksStore(db: Db) {
      * An agent's handoff and, when it is done on an issue of a verified kind, its check, together.
      * The check copies its issue's criteria, verifier and reviewer as they are now, and starts with the verdict
      * firstVerdict gives it on `checkout`, the agent's environment as read as it handed off: queued
-     * for a verifier and announced with its verdict later, or else announced at once. A done handoff
+     * for a verifier and announced with its verdict later, or else announced at once. Any handoff
      * supersedes every earlier check of its issue still waiting. A blocked or gave-up one, and a done
      * one nothing verifies, is announced at once. The check keeps `branch`, the one its work was on
      * as it was handed off (check.ts). Its attachments' bytes are stored with it (insertAttachments),
      * so a handoff never names a file that isn't stored, and no file is stored for a handoff that isn't.
-     * Returns its check (null: not done).
+     * It stands through its own turn, and its agent's earlier handoffs no longer stand (handoff.ts
+     * standsThrough). Returns its check (null: not done).
      */
-    insertHandoff(handoff: Copied<Handoff>, checkout: CheckoutRead, branch: string | null): Check | null {
+    insertHandoff(handoff: Copied<NewHandoff>, checkout: CheckoutRead, branch: string | null): Check | null {
       const { id, coordinatorId, issueId, agentId, at, turnSeq, attachments: copied, ...report } = handoff;
       return db().transaction(() => {
         const stored = handoffReportSchema.parse({ ...report, attachments: insertAttachments(db, coordinatorId, copied) });
-        db().prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, at) VALUES (?, ?, ?, ?, ?, ?, ?)").run(id, coordinatorId, issueId, agentId, JSON.stringify(stored), turnSeq, at);
+        // why the agent's earlier handoffs no longer stand, and every check of the issue still waiting
+        // is superseded with them, whatever this one's status: this one is its latest word, only its
+        // latest is judged (turn-end.ts), and a handoff that ended never starts or resumes a check.
+        db().prepare("UPDATE handoffs SET stands_through = NULL WHERE coordinator_id = ? AND agent_id = ? AND stands_through IS NOT NULL").run(coordinatorId, agentId);
+        supersedeChecks(db, coordinatorId, issueId);
+        // why standing through its own turn: nothing after it has been judged yet (handoff.ts standsThrough).
+        db()
+          .prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, stands_through, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, coordinatorId, issueId, agentId, JSON.stringify(stored), turnSeq, turnSeq, at);
         if (stored.status !== "done") {
           insertEvent(db, coordinatorId, { kind: "handoff", issueId, agentId, handoffId: id, status: stored.status }, at);
           return null;
         }
-        supersedeChecks(db, coordinatorId, issueId);
         const { kind, criteria, verifier, reviewer } = z
           .object({ kind: kindSchema, criteria: json(doneCriteriaSchema), verifier: nullableJson(executionSchema), reviewer: nullableJson(executionSchema) })
           .parse(db().prepare("SELECT kind, done_criteria AS criteria, verifier, reviewer FROM issues WHERE coordinator_id = ? AND id = ?").get(coordinatorId, issueId));
@@ -431,11 +446,38 @@ export function checksStore(db: Db) {
     },
 
     /**
-     * Drops the issue's check still waiting for its verifier to start or to return, as superseded:
-     * its agent was asked for more work, so the handoff it judges is no longer the agent's last
-     * word. A returned verdict is kept as it is. Says whether there was one.
+     * The handoff stands through its agent's turn `turnSeq`, whose end left its code unchanged
+     * (turn-end.ts), and `told`, the agent's answer to its regional manager's errand (null: none
+     * asked), is recorded with the move. One compare-and-set: it never moves a voided handoff, nor one
+     * already judged through that turn or a later one, so the answer is told once. Says whether it moved.
      */
-    supersedeOpenChecks: (coordinatorId: CoordinatorId, issueId: IssueId): boolean => supersedeOpen(db, coordinatorId, issueId),
+    standThrough(handoffId: HandoffId, turnSeq: number, told: Extract<InboxEvent, { kind: "answered" }> | null, at: number): boolean {
+      return db().transaction(() => {
+        const moved = db().prepare("UPDATE handoffs SET stands_through = ? WHERE id = ? AND stands_through IS NOT NULL AND stands_through < ?").run(turnSeq, handoffId, turnSeq).changes > 0;
+        if (moved && told !== null) insertEvent(db, ownerOfHandoff(handoffId).coordinatorId, told, at);
+        return moved;
+      })();
+    },
+
+    /**
+     * The handoff no longer stands: a later turn of its agent changed its code (turn-end.ts). With
+     * it, its issue's check still waiting for its reviewer or verifier to start or to return is
+     * dropped as superseded, as it would judge a tree that is gone, and `told`, the manager's update
+     * of the turn that voided it (null: nobody is told, as when a stop announces the end itself), is
+     * recorded. A returned verdict is kept, and settles to the manager with no fix round (verify.ts
+     * stepOf). why one transaction: a voided handoff whose check still ran would put a verdict on
+     * code nobody handed off, and a void nobody is told of leaves the manager waiting on it. Says
+     * whether it voided it.
+     */
+    voidHandoff(handoffId: HandoffId, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null, at: number): boolean {
+      return db().transaction(() => {
+        if (db().prepare("UPDATE handoffs SET stands_through = NULL WHERE id = ? AND stands_through IS NOT NULL").run(handoffId).changes === 0) return false;
+        const { coordinatorId, issueId } = ownerOfHandoff(handoffId);
+        supersedeOpen(db, coordinatorId, issueId);
+        if (told !== null) insertEvent(db, coordinatorId, told, at);
+        return true;
+      })();
+    },
 
     /**
      * Marks a running check's verifier as nudged (`nudged` true), once; or as not, as when its
@@ -651,7 +693,7 @@ function toOpenCheck(check: Check | null): OpenCheck {
   return { ...check, verdict };
 }
 
-const HANDOFF_COLUMNS = "h.id, h.coordinator_id AS coordinatorId, h.issue_id AS issueId, h.agent_id AS agentId, h.report, h.turn_seq AS turnSeq, h.at";
+const HANDOFF_COLUMNS = "h.id, h.coordinator_id AS coordinatorId, h.issue_id AS issueId, h.agent_id AS agentId, h.report, h.turn_seq AS turnSeq, h.stands_through AS standsThrough, h.at";
 const handoffRowSchema = z.object({
   id: handoffIdSchema,
   coordinatorId: coordinatorIdSchema,
@@ -659,6 +701,7 @@ const handoffRowSchema = z.object({
   agentId: agentIdSchema,
   report: json(handoffReportSchema),
   turnSeq: z.number().int(),
+  standsThrough: z.number().int().nullable(),
   at: z.number(),
 });
 

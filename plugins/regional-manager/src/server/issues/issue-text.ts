@@ -285,7 +285,7 @@ export function issueText(
 }
 
 const IN_FLIGHT =
-  "A check on its record is in flight: its verdict is still to come or to settle, or it waits for CI (see Its record). Message its agent only once it has settled: a message drops it or cuts across it.";
+  "A check on its record is in flight: its verdict is still to come or to settle, or it waits for CI (see Its record). Message its agent only once it has settled: a message cuts across it.";
 
 /** The criteria under their heading: a verified kind's are done-criteria, any other's the questions its report answers. */
 function criteriaText({ kind, doneCriteria }: Issue): string {

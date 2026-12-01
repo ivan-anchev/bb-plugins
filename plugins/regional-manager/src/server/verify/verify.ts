@@ -10,18 +10,18 @@
 // one twice.
 //
 // An agent and its own verifier share an environment, and never run at the same time: a verifier
-// starts, or is reminded, only while bb reports its agent's thread idle, and findings go back only
-// once bb reports the verifier's no longer running. Each time the environment changes hands, as a
-// verifier starts, as one is reminded and as findings go back, the issue's other threads are
-// quieted first (see quietIssue): what the plugin queued for them taken back, each stopped whatever
-// bb reports, as a thread bb reports idle can still hold a background command whose finish wakes
-// it, and each confirmed stopped. bb saying a thread went idle is only the trigger to look again
+// starts, or is reminded, only while bb reports its agent's thread idle and the end of its latest
+// turn has been judged (turn-end.ts), and findings go back only once bb reports the verifier's no
+// longer running. Each time the environment changes hands, as a verifier starts, as one is reminded
+// and as findings go back, the issue's other threads are quieted first (see quietIssue): what the
+// plugin queued for them taken back, each stopped whatever bb reports, as a thread bb reports idle
+// can still hold a background command whose finish wakes it, and each confirmed stopped. bb saying a thread went idle is only the trigger to look again
 // (lookAgain), and the tick looks again for anything missed. A final check's verifier has a worktree of its own and
 // checks no agent's handoff, so nothing waits for it.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
 import { branchOf, type Agent, type AgentCheckout, type EndedHow } from "../../model/agent/agent.ts";
 import { sameModel, type Execution } from "../../model/agent/execution.ts";
-import { handoffIsCurrent, type GivenHandoff, type Handoff } from "../../model/agent/handoff.ts";
+import { currencyOf, type Currency, type GivenHandoff, type Handoff } from "../../model/agent/handoff.ts";
 import type { Coordinator } from "../../contract.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
@@ -130,8 +130,11 @@ type Handing = { handoff: GivenHandoff; checkout: CheckoutRead; seen: AgentCheck
 type Returned = Extract<Verdict, { state: "returned" }>;
 type Running = Extract<Verdict, { state: "running" }>;
 
-/** What settling a returned verdict does next: send its findings to the agent, wait for CI, or settle it as it is. */
-type Step = { kind: "send"; ci: CiVerdict } | Exclude<Settlement, { kind: "sent-back" }>;
+/**
+ * What settling a returned verdict does next: send its findings to the agent, wait for CI, wait for
+ * the end of its agent's latest turn to be judged (`waits`, settling nothing), or settle it as it is.
+ */
+type Step = { kind: "send"; ci: CiVerdict } | { kind: "waits" } | Exclude<Settlement, { kind: "sent-back" }>;
 
 /**
  * Who settles a returned verdict: its verifier, from inside issue_verdict, whose turn runs until the
@@ -248,7 +251,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    */
   async function startInTurn(check: Check): Promise<void> {
     const { id } = check;
-    if (await agentRuns(check)) return;
+    if (await agentHolds(check)) return;
     if (!(await quietFor(check, { kind: "thread", threadId: null }, "no verifier starts there yet"))) return;
     try {
       const request = await requestFor(id);
@@ -281,7 +284,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     if (destroyed) return void giveUp("its environment was removed (a sandbox removed or reaped) before its verifier returned a verdict");
     if (verdict.nudged) return void giveUp("its verifier stopped without a verdict twice, the second time after a reminder");
     const check = checkOf(checkId);
-    if (await agentRuns(check)) return;
+    if (await agentHolds(check)) return;
     if (!(await quietFor(check, { kind: "thread", threadId: verifierThreadId }, "its verifier isn't reminded yet"))) return;
     // why from the regional manager's thread: quieting takes back what the plugin queued by its
     // sender, and a reminder bb queued behind a turn would otherwise wake its verifier later.
@@ -323,45 +326,54 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     return quieted.kind === "quiet";
   }
 
-  /** Whether bb reports running the thread of the agent whose handoff the check judges; never for a final check, which judges none. */
-  async function agentRuns(check: Check): Promise<boolean> {
-    const [threadId] = agentThreadOf(check);
-    if (threadId === undefined) return false;
-    const thread = (await listedThreads(bb, [threadId])).get(threadId);
-    return thread !== undefined && isRunning(thread);
-  }
-
-  /** The thread of the agent whose handoff the check judges; none for a final check, which judges none. */
-  function agentThreadOf(check: Check): string[] {
+  /**
+   * Whether the agent whose handoff the check judges holds the environment: bb reports its thread
+   * running, or a turn of it ended that nobody has judged yet (handoff.ts currencyOf "unjudged"),
+   * which may have changed the tree the check would judge; its judgment looks again
+   * (turn-end.ts). Never for a final check, which judges no handoff, nor once bb no longer lists the
+   * agent's thread: starting a checker then gives the check up.
+   */
+  async function agentHolds(check: Check): Promise<boolean> {
     const { subject } = check;
     switch (subject.kind) {
-      case "handoff":
-        return [agentOf({ ...check, subject }).threadId];
+      case "handoff": {
+        const handing = { ...check, subject };
+        const { threadId } = agentOf(handing);
+        const thread = (await listedThreads(bb, [threadId])).get(threadId);
+        if (thread === undefined) return false;
+        return isRunning(thread) || currencyOf(handoffOf(handing), await latestTurnSeq(bb, threadId)) === "unjudged";
+      }
       case "final":
-        return [];
+        return false;
       default:
         return subject satisfies never;
     }
+  }
+
+  /** The handoff the check judges. why throw: a check is inserted with its handoff, in one transaction. */
+  function handoffOf({ id, subject }: HandoffCheck): Handoff {
+    const handed = store.handoff(subject.handoffId);
+    if (handed === null) throw new Error(`The handoff of check ${id} is missing.`);
+    return handed.handoff;
   }
 
   /** A handoff's check, the handoff it judges, its agent and its returned verdict, while that verdict is not settled; else null. */
   function unsettledOf(check: HandoffCheck): { check: HandoffCheck; handoff: Handoff; agent: Agent & { threadId: string }; verdict: Returned } | null {
     const now = store.check(check.id);
     if (now?.verdict.state !== "returned" || isSettled(now.verdict)) return null;
-    const handed = store.handoff(check.subject.handoffId);
-    // why throw: a check is inserted with its handoff, in one transaction.
-    if (handed === null) throw new Error(`The handoff of check ${check.id} is missing.`);
-    return { check, handoff: handed.handoff, agent: agentOf(check), verdict: now.verdict };
+    return { check, handoff: handoffOf(check), agent: agentOf(check), verdict: now.verdict };
   }
 
   /**
    * The next step for an unsettled verdict, with `merged`, its pull request's number when it had merged as
    * it was judged, which closes the issue as a pass settles (checks-store.ts settleReturned).
-   * (`current`: its handoff is still current in its agent's
-   * thread, which bb still has; `thread`: that thread, as bb lists it), judged with CI on its commit
+   * (`currency`: where its handoff stands against its agent's
+   * latest turn, "ended" when bb no longer has the thread; `thread`: that thread, as bb lists it), judged with CI on its commit
    * as the PR status of the agent's branch says, the branch the PR watch reads. One that passed all
-   * but CI waits while CI is still to come. A failed one is sent back when its handoff is current,
-   * the agent still holds its issue with a round left, its pull request hasn't merged (a merge
+   * but CI waits while CI is still to come. A failed one waits, settling nothing, while its agent's
+   * latest turn isn't judged: whether it goes back or to the manager hangs on what that turn did to
+   * the code. It is sent back while its handoff hasn't ended, so a turn that left its code
+   * unchanged keeps the fix round, the agent still holds its issue with a round left, its pull request hasn't merged (a merge
    * made the issue Done) and the issue's cap allows it (capAllowsSending); else it is checked, and
    * at the cap its settling asks the user (checks-store.ts settleReturned). One whose round is claimed was being sent when the
    * plugin stopped, as settle owns a claim until it settles it. Its findings may or may not have
@@ -369,7 +381,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    * a turn in the agent's thread may be anyone's. So it goes to the regional manager, with the round
    * kept, and is never sent again.
    */
-  function stepOf({ check, agent, verdict }: NonNullable<ReturnType<typeof unsettledOf>>, current: boolean, thread: ListedThread | null): { step: Step; merged: number | null } {
+  function stepOf({ check, agent, verdict }: NonNullable<ReturnType<typeof unsettledOf>>, currency: Currency, thread: ListedThread | null): { step: Step; merged: number | null } {
     const { subject } = check;
     const branch = branchOf(agent, thread);
     const status = branch === null ? null : store.prOfBranch(check.coordinatorId, branch);
@@ -378,8 +390,9 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     const ci = ciOf({ id: subject.handoffId, headSha: subject.headSha, prUrl: subject.prUrl }, status);
     const judged = judge(verdict, ci);
     if (judged === "waiting-for-ci") return { step: { kind: "waiting-for-ci" }, merged };
+    if (judged === "fail" && currency === "unjudged") return { step: { kind: "waits" }, merged };
     const settledCi = ci.kind === "waiting" ? CI_UNFINISHED : ci;
-    const send = judged === "fail" && merged === null && current && agent.ended === null && agent.fixRounds < MAX_AUTO_FIX_ROUNDS && capAllowsSending(check);
+    const send = judged === "fail" && merged === null && currency !== "ended" && agent.ended === null && agent.fixRounds < MAX_AUTO_FIX_ROUNDS && capAllowsSending(check);
     return { step: send ? { kind: "send", ci: settledCi } : { kind: "checked", refused: null, ci: settledCi }, merged };
   }
 
@@ -427,13 +440,14 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    */
   async function settleHandoffInTurn(check: HandoffCheck, by: Settler): Promise<void> {
     const first = await stepNow(check);
-    if (first === null) return;
+    // why nothing on waits: the agent's turn's judgment looks again (turn-end.ts), and the tick does too.
+    if (first === null || first.step.kind === "waits") return;
     if (first.step.kind !== "send") return inbox.settleCheck(check.id, first.step, first.merged);
     if (by === "verdict-tool") return;
     if (!(await quietFor(check, { kind: "thread", threadId: first.unsettled.agent.threadId }, "its findings wait"))) return;
     // why decide again: bb was asked meanwhile, and the agent may have moved on.
     const now = await stepNow(check);
-    if (now === null) return;
+    if (now === null || now.step.kind === "waits") return;
     if (now.step.kind !== "send") return inbox.settleCheck(check.id, now.step, now.merged);
     store.claimFixRound(check.id, now.step.ci);
     // why settle whatever happened meanwhile: the claim, not the verdict's old state, says the findings are owed.
@@ -452,7 +466,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     const latest = sendable ? await latestTurnSeq(bb, agent.threadId) : null;
     const unsettled = unsettledOf(check);
     if (unsettled === null) return null;
-    return { unsettled, ...stepOf(unsettled, sendable && handoffIsCurrent(unsettled.handoff, latest), thread) };
+    return { unsettled, ...stepOf(unsettled, sendable ? currencyOf(unsettled.handoff, latest) : "ended", thread) };
   }
 
   /**
@@ -504,7 +518,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    */
   async function reviewInTurn(check: HandoffCheck): Promise<void> {
     if (check.review.state === "running") await review.follow(check);
-    else if (!(await agentRuns(check)) && (await quietFor(check, { kind: "thread", threadId: null }, "no reviewer starts there yet"))) await review.start(check);
+    else if (!(await agentHolds(check)) && (await quietFor(check, { kind: "thread", threadId: null }, "no reviewer starts there yet"))) await review.start(check);
     const now = checkOf(check.id);
     if (now.verdict.state === "queued" && !isReviewing(now.review)) await startInTurn(now);
   }

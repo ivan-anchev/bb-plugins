@@ -90,10 +90,10 @@ async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
   return { kit, threadId, coordinatorId, agentThreadId, row, check, review, reviewer, verifier, handOff, reported, returned, catchUp, opened };
 }
 
-test("with verification on, a done handoff is Reviewing once its agent is idle, Verifying once its reviewer reports, then its verdict places it; with it off, neither stage runs", async () => {
+test("with verification on, a done handoff is Reviewing once it is made, its reviewer starting once its agent is idle, Verifying once its reviewer reports, then its verdict places it; with it off, neither stage runs", async () => {
   const { kit, agentThreadId, row, check, review, verifier, reported, returned } = await withAgent();
   await kit.call("agent_handoff", DONE, agentThreadId);
-  assert.deepEqual(await row(), ["in-progress", "Working"], "the turn that handed off still runs");
+  assert.deepEqual(await row(), ["reviewing", "Reviewing: Retries land with backoff"], "its done handoff stands while the turn that handed off still runs");
   assert.deepEqual([review(), check().verdict.state], [{ state: "queued" }, "queued"], "no reviewer runs beside its agent");
   await kit.idle(agentThreadId, "Handed off.");
 
@@ -419,7 +419,7 @@ test("a verdict that passes every criterion but anchors a must-fix finding fails
 
   const stored = check().verdict;
   assert.deepEqual(stored.state === "returned" && [stored.criteria.map(({ result }) => result), stored.settlement], [["pass", "pass"], { kind: "sent-back", round: 1, ci: { kind: "none" } }], "every criterion passed, and it went back as fix round 1");
-  assert.deepEqual(await row(), ["in-progress", "Working"], "its agent works on its fix round");
+  assert.deepEqual(await row(), ["in-progress", "Fixing its verifier's findings: Retries land with backoff"], "its agent works on its fix round");
 
   const sent = kit.delivered(agentThreadId).at(-1) ?? assert.fail("nothing reached the agent");
   assert.match(sent, /^## Verifier findings: a must-fix review finding upheld, though every done-criterion passed\n/);
@@ -626,7 +626,7 @@ function rollbackableStorage() {
   return { db, storage, migrated };
 }
 
-test("issues stored before reviews, in every status, load with the same status, their checks with no review stage, and a check left queued gets its verifier, never a reviewer", async () => {
+test("issues stored before reviews, in every status, load with the same status, their checks with no review stage, and a check left queued is Verifying and gets its verifier, never a reviewer", async () => {
   const { db, storage, migrated } = rollbackableStorage();
   const { kit, threadId, coordinatorId } = await coordinating({ storage });
   const call = async (tool: string, input: object) => textOf(await kit.call(tool, input, threadId));
@@ -653,7 +653,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   await kit.call("agent_handoff", { status: "done", summary: "Vault picked", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], report: "# Vault\n\nPick A." }, researcher);
   await kit.idle(researcher, "Reported.");
   await call("issue_update", { id: await filed({}), status: "canceled" }); // WEB-7
-  const queued = await started(await filed({})); // WEB-8, In progress: its check queued while its agent's turn still runs
+  const queued = await started(await filed({})); // WEB-8, Reviewing: its check queued while its agent's turn still runs
   await kit.call("agent_handoff", { ...DONE, summary: "Done" }, queued);
 
   const statuses = async () => (await kit.rpc.board({ coordinatorId })).issues.map(({ id, status }) => [id, status]);
@@ -666,7 +666,7 @@ test("issues stored before reviews, in every status, load with the same status, 
     ["WEB-5", "in-review"],
     ["WEB-6", "done"],
     ["WEB-7", "canceled"],
-    ["WEB-8", "in-progress"],
+    ["WEB-8", "reviewing"],
   ]);
 
   // As the release before reviews left it: no review column, no triage or time on a verdict, none of the
@@ -683,13 +683,15 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
+  db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
   migrated.applied = MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
   kit.reload();
 
-  assert.deepEqual(await statuses(), before);
+  // why WEB-8 alone moves: its check, queued while its agent's turn ran, loads with no review stage, so it is Verifying.
+  assert.deepEqual(await statuses(), before.map(([id, status]) => [id, id === "WEB-8" ? "verifying" : status]));
   assert.deepEqual(
     kit.store.record(coordinatorId, issueIdSchema.parse("WEB-4")).map(({ check }) => check?.review),
     [{ state: "none" }],
@@ -727,6 +729,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
+  db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
@@ -833,6 +836,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   before.db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE issues DROP COLUMN reviewer");
+  before.db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   before.migrated.applied = BEFORE_MUST_FIX;
   agent.kit.reload();
   return agent;

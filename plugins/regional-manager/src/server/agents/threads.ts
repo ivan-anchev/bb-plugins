@@ -1,7 +1,6 @@
 // How the plugin reads its threads from bb: by id, in pages, and a thread's latest turn. The board,
-// the agents, the verify step and the PR watch all read through here, so "listed" and "current"
+// the agents, the verify step and the PR watch all read through here, so "listed" and "running"
 // have one meaning.
-import { handoffIsCurrent, type Handoff } from "../../model/agent/handoff.ts";
 
 type ListArgs = { threadIds: string[]; includeHidden: true; limit: number };
 
@@ -45,12 +44,6 @@ export async function threadsById<Thread extends { id: string }>(bb: ListBb<Thre
 export async function latestTurnSeq(bb: TurnsBb, threadId: string): Promise<number | null> {
   const [latest] = await bb.sdk.threads.events.list({ threadId, types: ["turn/started"], order: "desc", limit: "1" });
   return latest?.seq ?? null;
-}
-
-/** The handoff if its thread has started no turn since, else null. Reads bb only when there is a handoff to judge. */
-export async function ifCurrent<Handed extends { handoff: Pick<Handoff, "turnSeq"> }>(bb: TurnsBb, threadId: string, handed: Handed | null): Promise<Handed | null> {
-  if (handed === null) return null;
-  return handoffIsCurrent(handed.handoff, await latestTurnSeq(bb, threadId)) ? handed : null;
 }
 
 /** The part of bb stopping a turn uses: the threads' statuses, and the stop. */

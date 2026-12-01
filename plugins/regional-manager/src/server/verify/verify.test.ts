@@ -18,6 +18,8 @@ import { takeUnread } from "../store/test-store.ts";
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");
 const CRITERIA = ["npm test passes", "npm run lint prints no errors"];
+/** A commit after the handed-off one, as a later turn makes it. */
+const NEXT_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const DONE = {
   status: "done",
   summary: "Retries land with backoff",
@@ -144,7 +146,7 @@ test("a first failed verdict goes back to the agent as its verifier's message, w
   assert.match(findings, /### 1\. npm test passes\n\n\*\*Failed\.\*\* What the run showed, then the verifier's evidence:\n\n```\nRan it\.\n\n\$ npm test\nnot ok 13 - backoff caps at 6000\n  expected: 6000\n  actual: 5000\n# fail 1\n```/);
   assert.doesNotMatch(findings, /npm run lint/, "a passed criterion is not sent back");
   assert.equal(kit.thread(agentThreadId).status, "active", "the agent works again");
-  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Working"]);
+  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Fixing its verifier's findings: Retries land with backoff"]);
 
   await handOff();
   assert.deepEqual([(await row()).lane, (await row()).headline], ["verifying", "Verifying: Retries land with backoff"]);
@@ -204,6 +206,8 @@ test("a verdict on a superseded or stale handoff, or of a stopped agent, sends n
   await stale.handOff();
   await stale.kit.startTurn(stale.agentThreadId); // the user types to the agent before its verdict
   await stale.kit.call("issue_verdict", FAILS, stale.verifier());
+  stale.kit.commit(stale.agentThreadId, NEXT_SHA); // and that turn changes the code
+  await stale.kit.idle(stale.agentThreadId, "Did what the user asked.");
 
   const closed = await withAgent();
   await closed.handOff();
@@ -216,7 +220,8 @@ test("a verdict on a superseded or stale handoff, or of a stopped agent, sends n
     assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 0);
   }
   for (const { kit, coordinatorId, check } of [stale, closed]) {
-    assert.deepEqual(takeUnread(kit.store, coordinatorId, Date.now()).map(({ event }) => event), [{ kind: "checked", issueId: i1, checkId: check().id, asked: null }], "the regional manager decides");
+    const checked = takeUnread(kit.store, coordinatorId, Date.now()).flatMap(({ event }) => (event.kind === "checked" ? [event] : []));
+    assert.deepEqual(checked, [{ kind: "checked", issueId: i1, checkId: check().id, asked: null }], "the regional manager decides");
   }
 });
 
@@ -409,7 +414,7 @@ test("a failed verdict returned after its agent's thread was deleted, before the
   assert.deepEqual(kit.warnings(), []);
 });
 
-test("an agent turn that starts after the verifier's model is looked up, before the decision, keeps the findings from going back", async () => {
+test("an agent turn that starts after the verifier's model is looked up, before the decision, holds the findings until it ends; one that changed the code sends them to the manager", async () => {
   const { kit, coordinatorId, agentThreadId, check, verifier, handOff } = await withAgent();
   await handOff();
   let answers = 0;
@@ -419,11 +424,114 @@ test("an agent turn that starts after the verifier's model is looked up, before 
   };
   await kit.call("issue_verdict", FAILS, verifier());
   await settled();
-
   assert.equal(answers, 1);
+  assert.deepEqual([kit.sent().filter((args) => args.threadId === agentThreadId), takeUnread(kit.store, coordinatorId, Date.now())], [[], []], "nothing goes anywhere while the turn runs");
+
+  kit.commit(agentThreadId, NEXT_SHA);
+  await kit.idle(agentThreadId, "Did something else.");
+  await settled();
   assert.deepEqual(kit.sent().filter((args) => args.threadId === agentThreadId), []);
   assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 0);
-  assert.deepEqual(takeUnread(kit.store, coordinatorId, Date.now()).map(({ event }) => event), [{ kind: "checked", issueId: i1, checkId: check().id, asked: null }]);
+  assert.deepEqual(
+    takeUnread(kit.store, coordinatorId, Date.now()).flatMap(({ event }) => (event.kind === "checked" ? [event] : [])),
+    [{ kind: "checked", issueId: i1, checkId: check().id, asked: null }],
+  );
+});
+
+test("a failed verdict returned while the agent's later turn runs settles nothing; once that turn ends with its code unchanged, its findings go back as the fix round", async () => {
+  const { kit, coordinatorId, agentThreadId, row, settlement, verifier, handOff } = await withAgent();
+  await handOff();
+  const verifierThreadId = verifier();
+  await kit.startTurn(agentThreadId); // the user asks the agent something while its verifier works
+  await kit.call("issue_verdict", FAILS, verifierThreadId);
+  await kit.idle(verifierThreadId, "Verdict returned.");
+  await kit.tick();
+  await settled();
+
+  assert.equal(settlement().kind, "pending", "it waits for the agent's turn to be judged");
+  assert.deepEqual(kit.sent().filter((args) => args.threadId === agentThreadId), [], "nothing sent to the agent yet");
+  assert.deepEqual(kit.store.unannounced(coordinatorId), [], "nothing settled to the manager");
+  assert.equal((await row()).lane, "verifying");
+
+  await kit.idle(agentThreadId, "Answered the user.");
+  await settled();
+  assert.equal(settlement().kind, "sent-back");
+  assert.match(kit.delivered(agentThreadId).at(-1) ?? "", /^## Verifier findings: 1 of 2 done-criteria not met/);
+  assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 1);
+});
+
+test("after its findings went back, a turn that ends with no new handoff ends the done handoff and tells the manager, whatever its code", async () => {
+  const { kit, threadId, coordinatorId, agentThreadId, row, settlement, handOff, verdictReturned } = await withAgent();
+  await handOff();
+  await verdictReturned(FAILS);
+  assert.equal(settlement().kind, "sent-back");
+
+  await kit.idle(agentThreadId, "I read the findings and changed nothing.");
+  await settled();
+  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Its turn ended without a handoff"]);
+  assert.deepEqual(
+    kit.store.unread(coordinatorId).filter(({ event }) => event.kind === "idle-without-handoff").map(({ event }) => event.kind === "idle-without-handoff" && event.voided),
+    ["its verifier's findings went back to it, and it ended a turn without handing off again"],
+  );
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Its done handoff no longer stands: its verifier's findings went back to it, and it ended a turn without handing off again\./);
+});
+
+test("a failed verdict with no fix round left waits for the agent's unjudged turn before it reaches the manager, then settles checked", async () => {
+  const { kit, coordinatorId, agentThreadId, settlement, verifier, handOff, verdictReturned } = await withAgent();
+  await handOff();
+  await verdictReturned(FAILS);
+  assert.equal(settlement().kind, "sent-back", "its one fix round");
+  kit.commit(agentThreadId, NEXT_SHA);
+  await kit.call("agent_handoff", { ...DONE, headSha: NEXT_SHA }, agentThreadId);
+  await kit.idle(agentThreadId, "Fixed.");
+  await settled();
+  const second = verifier();
+
+  await kit.startTurn(agentThreadId); // the user asks a1 a read-only question
+  await kit.call("issue_verdict", FAILS, second);
+  await kit.idle(second, "Verdict returned.");
+  await kit.tick();
+  await settled();
+  const checked = () => kit.store.unread(coordinatorId).filter(({ event }) => event.kind === "checked");
+  assert.deepEqual([settlement().kind, checked()], ["pending", []], "nothing settles while a1's turn is unjudged");
+
+  await kit.idle(agentThreadId, "Answered.");
+  await settled();
+  assert.deepEqual([settlement().kind, checked().length, kit.store.agent(coordinatorId, a1)?.fixRounds], ["checked", 1, 1]);
+});
+
+test("while the end of the agent's later turn is being judged, no reviewer or verifier starts and no reminder is sent; once judged unchanged they go on", async () => {
+  const { kit, agentThreadId, check, verifier, handOff } = await withAgent({ turnWaitMs: 60_000 });
+  await kit.call("agent_handoff", DONE, agentThreadId);
+  await kit.startTurn(agentThreadId); // a message reaches the agent before its turn's end was heard
+  kit.git.holding = true;
+  const judged = kit.idle(agentThreadId, "Answered.");
+  await settled();
+  await kit.tick();
+  assert.deepEqual([check().review.state, check().verdict.state], ["queued", "queued"], "no reviewer while the judgment is open");
+
+  kit.git.holding = false;
+  for (const release of kit.git.held.splice(0)) release();
+  await judged;
+  await settled();
+  await kit.tick();
+  assert.equal(check().verdict.state, "running", "its review, then its verifier, once judged");
+
+  const verifierThreadId = verifier();
+  const reminders = () => kit.delivered(verifierThreadId).filter((text) => text.startsWith("Your turn ended and no verdict was recorded")).length;
+  await kit.startTurn(agentThreadId); // someone wakes the agent while its verifier works
+  await kit.idle(verifierThreadId, "Still thinking."); // the verifier stops without a verdict
+  kit.git.holding = true;
+  const judgedAgain = kit.idle(agentThreadId, "Answered again.");
+  await settled();
+  await kit.tick();
+  assert.equal(reminders(), 0, "no reminder while the judgment is open");
+
+  kit.git.holding = false;
+  for (const release of kit.git.held.splice(0)) release();
+  await judgedAgain;
+  await settled();
+  assert.equal(reminders(), 1, "reminded once judged");
 });
 
 test("a verdict that passes every criterion is In review with ✓ and the models bb ran the verifier on", async () => {
@@ -538,7 +646,7 @@ test("a tree bb reads with changes fails the verdict with bb's evidence, whateve
   const findings = kit.delivered(agentThreadId).at(-1) ?? assert.fail("nothing reached the agent");
   assert.match(findings, /^## Verifier findings: not the claimed commit on a clean tree, though every done-criterion passed\n/);
   assert.match(findings, /### The commit and the tree\n\nbb's git plugin read the agent's environment as it handed off: the working tree had 2 changed files: \?\? scratch-1\.txt, \?\? scratch-2\.txt\. Commit what belongs/);
-  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Working"], "the agent works again, on its one fix round");
+  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Fixing its verifier's findings: Retries land with backoff"], "the agent works again, on its one fix round");
   assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 1);
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Failed verification: not the claimed commit on a clean tree\. 2 of 2 criteria passed[^\n]*bb's git plugin read the agent's environment as it handed off: the working tree had 2 changed files/);
 

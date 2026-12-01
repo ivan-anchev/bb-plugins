@@ -48,8 +48,17 @@ export const inboxEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("checked"), issueId: issueIdSchema, checkId: checkIdSchema, asked: decisionIdSchema.nullable().default(null) }),
   /** A check failed, and the plugin sent its findings back to the agent as its fix round `round`. */
   z.object({ kind: z.literal("sent-back"), ...onAgent, checkId: checkIdSchema, round: z.number().int().min(1) }),
-  /** An agent's turn ended with no current handoff; `lastAnswer` is its last answer, whole (null: none). */
-  z.object({ kind: z.literal("idle-without-handoff"), ...onAgent, lastAnswer: z.string().nullable() }),
+  /**
+   * An agent's turn ended with no handoff standing; `lastAnswer` is its last answer, whole (null:
+   * none). `voided`: why that turn's end ended its done handoff of a commit (turn-end.ts), null when
+   * none stood. why a default: an event recorded before it voided none.
+   */
+  z.object({ kind: z.literal("idle-without-handoff"), ...onAgent, lastAnswer: z.string().nullable(), voided: z.string().nullable().default(null) }),
+  /**
+   * An agent whose done handoff stands ended a turn its regional manager's message asked for, its
+   * code unchanged (turn-end.ts): its handoff still stands, and `lastAnswer` is its answer, whole (null: none).
+   */
+  z.object({ kind: z.literal("answered"), ...onAgent, lastAnswer: z.string().nullable() }),
   /** An agent's thread failed; `error` is bb's message for it (null: none). */
   z.object({ kind: z.literal("failed"), ...onAgent, error: z.string().nullable() }),
   /** An agent waits on the user's answer or approval in its thread; `question` says what it asks. */
@@ -84,6 +93,8 @@ const WAKES: Record<InboxEvent["kind"], boolean> = {
   checked: true,
   "sent-back": false,
   "idle-without-handoff": true,
+  // why: the manager sent the errand, and only the agent's answer says how it went, as a rerun refused for permissions.
+  answered: true,
   failed: true,
   "needs-input": true,
   pr: true,

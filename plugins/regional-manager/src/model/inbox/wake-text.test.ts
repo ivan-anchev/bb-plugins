@@ -66,7 +66,7 @@ test("a doorbell names how many updates there are, then one line of plugin facts
   const text = doorbellText(
     stored([
       { kind: "handoff", issueId: i1, agentId: a1, handoffId: handoffIdSchema.parse("0b0e8f3e-8b2a-4c5f-9d0e-2f6a1c3b4d5e"), status: "blocked" },
-      { kind: "idle-without-handoff", issueId: i2, agentId: a2, lastAnswer: "Anything" },
+      { kind: "idle-without-handoff", issueId: i2, agentId: a2, lastAnswer: "Anything", voided: null },
       { kind: "failed", issueId: i1, agentId: a1, error: "Anything" },
       { kind: "needs-input", issueId: i2, agentId: a2, question: "Anything" },
       { kind: "returned-to-todo", issueId: i2, agentId: a2, how: "archived" },
@@ -102,7 +102,7 @@ test("one update reads in the singular, and an issue with no known title is name
 test("no agent-written text reaches the doorbell: not an answer, an error or a question", () => {
   const text = doorbellText(
     stored([
-      { kind: "idle-without-handoff", issueId: i1, agentId: a1, lastAnswer: WRITTEN },
+      { kind: "idle-without-handoff", issueId: i1, agentId: a1, lastAnswer: WRITTEN, voided: null },
       { kind: "failed", issueId: i1, agentId: a1, error: WRITTEN },
       { kind: "needs-input", issueId: i1, agentId: a1, question: WRITTEN },
     ]),

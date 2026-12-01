@@ -142,6 +142,8 @@ function threadWords({ agentId, event }: Extract<Entry, { kind: "thread" }>, age
   switch (event.kind) {
     case "reported-back":
       return { head: <>{agent} ended its turn with no handoff{event.lastAnswer !== null && ":"}</>, text: event.lastAnswer };
+    case "answered":
+      return { head: <>{agent} answered its regional manager, its done handoff standing{event.lastAnswer !== null && ":"}</>, text: event.lastAnswer };
     case "failed":
       return { head: <>{agent} failed{event.error !== null && ":"}</>, text: event.error };
     case "needs-input":

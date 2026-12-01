@@ -484,27 +484,25 @@ for (const [how, stop, why] of [
 }
 
 test("an accept whose read is answered just after a handover gives WEB-1 to a2 is judged on WEB-1 as a2 holds it: refused, and a2 works on", async () => {
-  const { kit, threadId, agentThreadId, row, agent, handOff } = await handedTo({ verify: false });
+  const { kit, threadId, coordinatorId, agentThreadId, row, agent, handOff } = await handedTo({ verify: false });
   await handOff(agentThreadId);
   assert.deepEqual(await row(), ["in-review", "Unverified: Retries land with backoff"]);
 
-  kit.turnEvents.holding = true;
+  // why bb's thread lists: the views read WEB-1 from them, and from a1's done handoff as stored, with no turn read (issue-facts.ts standingOf).
+  kit.threadLists.holding = true;
   const handingOver = kit.call("agent_start", { issue: "WEB-1" }, threadId);
-  for (const read of ["the decision's first read of WEB-1", "its read again once it knows where a2 runs", "a1's latest turn"]) {
-    await settled();
-    assert.equal(kit.turnEvents.held.length, 1, read);
-    kit.turnEvents.held.shift()?.();
-  }
   await settled();
   const accepting = kit.call("issue_update", { id: "WEB-1", status: "done" }, threadId);
   await settled();
-  const [handover, accept] = kit.turnEvents.held.splice(0);
-  assert.ok(handover !== undefined && accept !== undefined, "the handover's last read of WEB-1 and the accept's read are both held");
-  kit.turnEvents.holding = false;
-  handover();
-  // why one microtask: the handover writes a2 in, then awaits before it goes on; the accept's read is answered in that gap.
-  await Promise.resolve();
-  accept();
+  const acceptRead = kit.threadLists.held.pop() ?? assert.fail("the accept's read of WEB-1 isn't held");
+  // The handover's reads are answered until it has given WEB-1 to a2; the accept's, begun before, only then.
+  while (kit.store.agents(coordinatorId).length < 2) {
+    (kit.threadLists.held.shift() ?? assert.fail("the handover waits on nothing held, and a2 isn't written"))();
+    await settled();
+  }
+  acceptRead();
+  kit.threadLists.holding = false;
+  for (const release of kit.threadLists.held.splice(0)) release();
 
   assert.match(textOf(await handingOver), /^Stopped a1 and started a2 on WEB-1 /);
   const accepted = await accepting;

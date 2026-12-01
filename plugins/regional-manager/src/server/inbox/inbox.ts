@@ -6,7 +6,7 @@ import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
 import type { Agent, AgentId, EndedHow } from "../../model/agent/agent.ts";
 import type { DecisionId } from "../../model/decision.ts";
 import type { CommentId } from "../../model/feed/comment.ts";
-import type { GivenHandoff, Handoff, HandoffId } from "../../model/agent/handoff.ts";
+import type { GivenHandoff, Handoff, HandoffId, NewHandoff } from "../../model/agent/handoff.ts";
 import type { Copied } from "../../model/attachment.ts";
 import { wakes, type InboxEvent, type StoredEvent } from "../../model/inbox/inbox-event.ts";
 import { doorbellText } from "../../model/inbox/wake-text.ts";
@@ -60,6 +60,8 @@ type InboxStore = Pick<
   | "giveUpCheck"
   | "settleReturned"
   | "endAgent"
+  | "standThrough"
+  | "voidHandoff"
   | "setVerify"
   | "insertEvent"
   | "unannounced"
@@ -218,7 +220,7 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
   }
 
   /** Stores the handoff with `insert`, with the file its report is saved to when it delivers one. */
-  function stored<T>(given: GivenHandoff, insert: (handoff: Copied<Handoff>) => T): T {
+  function stored<T>(given: GivenHandoff, insert: (handoff: Copied<NewHandoff>) => T): T {
     if (given.status !== "done") return insert(given);
     const { delivery } = given;
     if (delivery.kind === "commit") return insert({ ...given, delivery });
@@ -261,6 +263,22 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
     settleCheck(checkId: CheckId, as: Settlement, merged: number | null): void {
       const id = store.settleReturned(checkId, as, Date.now(), merged);
       if (id !== null) recorded(id);
+    },
+
+    /**
+     * The handoff stands through the turn `turnSeq`, whose end left its code unchanged, telling the
+     * regional manager the agent's answer when it asked for that turn (`answered`, null: it didn't;
+     * see the store's standThrough). Says whether it moved.
+     */
+    standThrough(handoff: Pick<Handoff, "id" | "coordinatorId">, turnSeq: number, answered: Extract<InboxEvent, { kind: "answered" }> | null): boolean {
+      const moved = store.standThrough(handoff.id, turnSeq, answered, Date.now());
+      if (moved && answered !== null) recorded(handoff.coordinatorId);
+      return moved;
+    },
+
+    /** The handoff no longer stands, its open check dropped, telling the regional manager `told` when given (see the store's voidHandoff). */
+    voidHandoff(handoff: Pick<Handoff, "id" | "coordinatorId">, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null): void {
+      if (store.voidHandoff(handoff.id, told, Date.now())) recorded(handoff.coordinatorId);
     },
 
     /** Ends the agent with what it left, and tells its regional manager when its issue returned to Todo (see endAgent). */

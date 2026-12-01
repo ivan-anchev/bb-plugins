@@ -42,7 +42,12 @@ export type Handed = { handoff: Handoff; check: Check | null };
 /** Everything one issue's view is derived from. Nothing here reads bb or SQLite. */
 export type IssueFacts = {
   issue: Issue;
-  /** The agent holding it now; its thread (null: bb no longer lists it); its current handoff (handoffIsCurrent), null when it has none. */
+  /**
+   * The agent holding it now; its thread (null: bb no longer lists it); and its standing handoff
+   * (issue-facts.ts standingOf): a done handoff of a commit no later turn was judged to change,
+   * whether its thread is idle or at work, or any other while its idle thread started no turn since;
+   * null when none stands.
+   */
   holder: { agent: Agent; thread: HolderThread | null; current: Handed | null } | null;
   /** With no holder: how its latest agent ended, and the handoff it left then (null: none); null when no agent ever started on it. */
   ended: { how: EndedHow; left: Handed | null } | null;
@@ -300,7 +305,7 @@ function finalOf(issue: Issue, pr: PrSnapshot | null): Pick<IssueView, "status" 
 }
 
 /**
- * Whether the issue keeps its place once its agent ends leaving `left` (its current handoff, or
+ * Whether the issue keeps its place once its agent ends leaving `left` (its standing handoff, or
  * null), rather than resting again: it was closed or merged, its failure was accepted (`accepted`,
  * acceptedOf), or what it left places it. Ending an agent asks this to decide whether the manager
  * is told the issue returned to Todo.
@@ -333,7 +338,14 @@ export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fix
   return after.status === "in-progress" ? null : after;
 }
 
-/** An issue an agent holds: its thread's state, else its current handoff, places it. */
+/**
+ * An issue an agent holds. Its thread flags it when it waits on a person or its last turn failed;
+ * else a standing handoff places it, whatever its thread is doing; else its thread's state does.
+ * why a standing handoff before the thread's state: a turn that leaves the code it named unchanged
+ * (an errand, a CI rerun, another thread's message) moves nothing, so the issue keeps Reviewing,
+ * Verifying or In review while it runs, rather than flipping to In progress and back
+ * (turn-end.ts). A turn that changes the code shows once it ends: as its new handoff, or In progress.
+ */
 function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["holder"]>, around: Omit<Around, "fixRounds">): Placing & Pick<IssueView, "placing"> {
   const working = (headline: string) => ({ status: "in-progress", headline, needsYou: null, placing: null }) as const;
   // why it waits on the user: agent_start binds an agent's thread or ends the agent before it answers,
@@ -342,9 +354,11 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   if (agent.threadId === null) return { ...flagged(UNCONFIRMED), placing: null };
   if (thread === null) return working("Its thread is gone");
   if (thread.hasPendingInteraction) return { ...flagged("Waiting for an answer or an approval in its thread"), placing: null };
+  if (thread.status === "error") return { ...flagged("Its last turn failed"), placing: null };
+  if (current !== null) return { ...byHandoff(kind, current, { ...around, fixRounds: agent.fixRounds }), placing: current.check };
   switch (thread.status) {
-    case "error":
-      return { ...flagged("Its last turn failed"), placing: null };
+    case "idle":
+      return working(IDLE);
     case "pending":
       return working("Waiting to start");
     case "starting":
@@ -353,8 +367,6 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
       return working("Working");
     case "stopping":
       return working("Stopping");
-    case "idle":
-      return current === null ? working(IDLE) : { ...byHandoff(kind, current, { ...around, fixRounds: agent.fixRounds }), placing: current.check };
     default:
       // why not throw: bb can send a status newer than this plugin's SDK. A thread in it is not
       // known to be working, so it reads as idle until bb says otherwise.

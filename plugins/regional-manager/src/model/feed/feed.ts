@@ -257,6 +257,8 @@ function eventEntries(at: number, event: InboxEvent): Entry[] {
       return [{ kind: "pr", at, pr: prBadgeSchema.parse(event.pr), changes: event.changes }];
     case "idle-without-handoff":
       return [{ kind: "thread", at, agentId: event.agentId, event: { kind: "reported-back", lastAnswer: event.lastAnswer } }];
+    case "answered":
+      return [{ kind: "thread", at, agentId: event.agentId, event: { kind: "answered", lastAnswer: event.lastAnswer } }];
     case "failed":
       return [{ kind: "thread", at, agentId: event.agentId, event: { kind: "failed", error: event.error } }];
     case "needs-input":

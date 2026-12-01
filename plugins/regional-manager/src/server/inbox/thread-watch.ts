@@ -1,10 +1,8 @@
 // bb's thread events about agents, turned into inbox events. They stand in for the report to the
-// parent that agents spawn without: a turn that ended with no handoff, a failure, a question for
-// the user. Each handler skips threads another plugin made before it touches SQLite.
-import type { PluginLogger } from "@get-bb/plugin-sdk";
+// parent that agents spawn without: a failure, a question for the user. A turn that ended is judged
+// by turn-end.ts. Each handler skips threads another plugin made before it touches SQLite.
 import type { Agent } from "../../model/agent/agent.ts";
 import { questionOf, type InteractionPayload } from "../../model/interaction.ts";
-import { ifCurrent, type TurnsBb } from "../agents/threads.ts";
 import type { Store } from "../store/store.ts";
 import type { Inbox } from "./inbox.ts";
 
@@ -12,17 +10,15 @@ type ThreadRef = { id: string; originPluginId: string | null };
 type Interaction = { payload: InteractionPayload };
 
 /** The parts of bb the watch uses, down to the fields it reads. */
-type WatchBb = TurnsBb & {
+type WatchBb = {
   pluginId: string;
-  log: Pick<PluginLogger, "warn">;
   events: {
-    on(event: "thread.idle", handler: (payload: { thread: ThreadRef; lastAssistantText: string | null }) => void | Promise<void>): void;
     on(event: "thread.failed", handler: (payload: { thread: ThreadRef; error: string | null }) => void): void;
     on(event: "interaction.pending", handler: (payload: { thread: ThreadRef; interaction: Interaction }) => void): void;
   };
 };
 
-type Deps = { bb: WatchBb; store: Pick<Store, "roleOfThread" | "agent" | "latestHandoff">; inbox: Pick<Inbox, "record"> };
+type Deps = { bb: WatchBb; store: Pick<Store, "roleOfThread" | "agent">; inbox: Pick<Inbox, "record"> };
 
 export function watchAgentThreads({ bb, store, inbox }: Deps): void {
   /** The agent whose thread this is while it holds its issue, or null for any other thread. */
@@ -35,19 +31,6 @@ export function watchAgentThreads({ bb, store, inbox }: Deps): void {
   }
 
   const on = (agent: Agent) => ({ issueId: agent.issueId, agentId: agent.id });
-
-  bb.events.on("thread.idle", async ({ thread, lastAssistantText }) => {
-    const agent = holderOf(thread);
-    if (agent === null) return;
-    try {
-      if ((await ifCurrent(bb, agent.threadId, store.latestHandoff(agent.coordinatorId, agent.id))) !== null) return;
-    } catch (error) {
-      // why not record: without the thread's turns the plugin can't tell an ended report from a missing one. The board still shows which.
-      bb.log.warn(`Could not read the turns of ${agent.id} (${thread.id}), so its idle is not reported: ${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
-    inbox.record(agent.coordinatorId, { kind: "idle-without-handoff", ...on(agent), lastAnswer: lastAssistantText });
-  });
 
   bb.events.on("thread.failed", ({ thread, error }) => {
     const agent = holderOf(thread);

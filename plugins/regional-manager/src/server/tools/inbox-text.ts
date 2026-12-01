@@ -110,7 +110,9 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       return `### ${on} handed off: done, ${failedVerification(check)}, findings sent back to it\n\n${when} The plugin sent the verifier's findings to ${event.agentId} as its automatic fix round ${event.round}. Nothing to do yet: it fixes them and hands off again, and a new verifier checks that. If that fails too, it comes to you.${instead} Its report, in its own words:\n\n${handoffText(handedOf(subject.handoffId, lookups), lookups)}`;
     }
     case "idle-without-handoff":
-      return `### ${on} ended its turn without a handoff\n\n${when} ${event.lastAnswer === null ? "It gave no answer." : `Its last answer, in its own words:\n\n${event.lastAnswer.trim()}`}`;
+      return `### ${on} ended its turn without a handoff\n\n${when} ${voidedText(event.voided)}${answerText(event.lastAnswer)}`;
+    case "answered":
+      return `### ${on} answered your message\n\n${when} It ended the turn your message started with the commit of its done handoff checked out on a clean tree, so that handoff still stands: ${event.issueId}'s status and its check are as they were. ${answerText(event.lastAnswer)}`;
     case "failed":
       return `### ${on} failed\n\n${when} ${event.error === null ? "bb gave no error message." : `bb's error:\n\n${event.error.trim()}`} Read the issue with issue_read before deciding what to do.`;
     case "needs-input":
@@ -125,6 +127,16 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       return event satisfies never;
   }
 }
+
+/**
+ * What the turn's end did to a done handoff that stood (`voided`, null: none stood), in sentences
+ * that lead its update: why it no longer stands, and what follows.
+ */
+const voidedText = (voided: string | null): string =>
+  voided === null ? "" : `Its done handoff no longer stands: ${voided}. Its check, if one was still to come, was dropped; it needs a new done handoff, which is checked afresh. `;
+
+/** An agent's last answer, whole, as an update quotes it. */
+const answerText = (lastAnswer: string | null): string => (lastAnswer === null ? "It gave no answer." : `Its last answer, in its own words:\n\n${lastAnswer.trim()}`);
 
 /** The comment an event names. why throw: its event is inserted with it, in one transaction. */
 function commentOf(id: CommentId, { comment }: Lookups): Comment {
@@ -155,16 +167,16 @@ function whose(author: Comment["author"]): string {
 
 /**
  * Whether a check of a handoff on the issue's record is in flight (checkInFlight): its verdict is
- * still to come or to settle, or it waits for CI. A message to the issue's agent drops such a check
- * or cuts across it, so the regional manager relays nothing to it meanwhile.
+ * still to come or to settle, or it waits for CI. A message to the issue's agent cuts across such a
+ * check, so the regional manager relays nothing to it meanwhile.
  */
 export const checkOnRecordInFlight = (record: readonly Handed[]): boolean => record.some(({ check }) => check !== null && checkInFlight(check));
 
 /**
  * What the regional manager does with the user's comment, by where its issue stands now (`view`, as
  * the board in the same catch-up places it; null: bb's thread list couldn't be read) and whether a
- * check on its record is in flight (`inFlight`). why the check, not only the status: a done handoff
- * queues its check while the agent's turn still runs, which the board shows as In progress.
+ * check on its record is in flight (`inFlight`). why the check, not only the status: its record says
+ * what is in flight, whatever the status reads.
  */
 function commentNextStep({ id, issueId }: Comment, view: IssueView | null, inFlight: boolean, lock: CapQuestion | null): string {
   const answer = `Reply on the issue with issue_comment (issue "${issueId}", replyTo "${id}"), record what it decides with issue_update (id "${issueId}", decision)`;
@@ -180,12 +192,12 @@ function commentNextStep({ id, issueId }: Comment, view: IssueView | null, inFli
   if (view.holder === null) return `${answer}, or put it in the brief of the agent you start on it. ${now}, and no agent holds it.`;
   const agent = view.holder.id;
   const relay = `relay it to ${agent} with agent_message, quoting their words and naming ${id}, so it can answer on the issue`;
-  if (inFlight) return `Nothing reaches ${agent} on its own: the user's comments come to you. ${answer}. Don't relay it to ${agent} now: a check of its handoff is in flight, and a message drops it or cuts across it. Only if it concerns ${agent}'s work, ${relay}, once that check has settled. ${RELAY_WAIT} ${now}, while its check is in flight.`;
+  if (inFlight) return `Nothing reaches ${agent} on its own: the user's comments come to you. ${answer}. Don't relay it to ${agent} now: a check of its handoff is in flight, and a message cuts across it. Only if it concerns ${agent}'s work, ${relay}, once that check has settled. ${RELAY_WAIT} ${now}, while its check is in flight.`;
   return `Nothing reaches ${agent} on its own: the user's comments come to you. ${answer}, or, when it concerns ${agent}'s work, ${relay}. ${RELAY_WAIT} ${now}.`;
 }
 
 /** When a relay must wait, the fresh read that tells, and how a relay that waits is kept: this update comes only once. */
-const RELAY_WAIT = `Never relay while a check of its agent's handoff is in flight (Reviewing or Verifying, or a done handoff its agent made while its turn still runs): a message drops that check or cuts across it. Read the agent's issue with issue_read just before you relay: it says when a check is in flight, and gives every comment on it whole, by its id. To relay later, set a reminder with crew_remind naming the issue and the comment's id, and relay once issue_read shows no check in flight.`;
+const RELAY_WAIT = `Never relay while a check of its agent's handoff is in flight (Reviewing or Verifying, or a done handoff its agent made while its turn still runs): a message cuts across that check: its review is missed, or its verifier is stopped until the agent's turn ends. Read the agent's issue with issue_read just before you relay: it says when a check is in flight, and gives every comment on it whole, by its id. To relay later, set a reminder with crew_remind naming the issue and the comment's id, and relay once issue_read shows no check in flight.`;
 
 /** An issue's comments whole, in the order posted, each with its id, whose it is, when, and what it answers; as issue_read gives them. */
 export function commentsText(comments: readonly Comment[]): string {

@@ -49,6 +49,8 @@ function line(event: InboxEvent, lookups: Lookups): string {
       return `${on} handed off: done, ${failedVerification(checkedOf(check(event.checkId)))}, findings sent back to it (fix round ${event.round})`;
     case "idle-without-handoff":
       return `${on} ended its turn without a handoff`;
+    case "answered":
+      return `${on} answered your message`;
     case "failed":
       return `${on} failed`;
     case "needs-input":

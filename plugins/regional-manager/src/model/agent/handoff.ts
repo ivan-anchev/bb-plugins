@@ -1,6 +1,8 @@
-// An agent's handoff: the one structured report it ends its work with, stored whole. It is current
-// until the agent's thread starts another turn; the plugin compares turns, never clock times, because
-// bb threads carry no last-activity time.
+// An agent's handoff: the one structured report it ends its work with, stored whole. A done handoff
+// of a commit stands while its agent's later turns leave that commit checked out on a clean tree, as
+// each turn's end is judged (server/agents/events/turn-end.ts); any other handoff stands until its
+// thread starts another turn. The plugin compares turns, never clock times, because bb threads carry
+// no last-activity time.
 import { z } from "zod";
 import type { AgentId } from "./agent.ts";
 import { attachmentsSchema, givenAttachmentsSchema, storedAttachmentsSchema, type Copied, type Unattached } from "../attachment.ts";
@@ -8,6 +10,8 @@ import type { IssueId } from "../issue/issue.ts";
 import { PIPELINES, type Kind } from "../issue/kind.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import type { CoordinatorId } from "../role.ts";
+import type { Check } from "../verdict/check.ts";
+import { checkoutProblems, type CheckoutRead } from "../verdict/checkout.ts";
 
 export const handoffIdSchema = z.uuid().brand<"handoffId">();
 export type HandoffId = z.infer<typeof handoffIdSchema>;
@@ -71,9 +75,6 @@ export const handoffFieldsSchema = z.object({
   report: reportSchema.optional().describe("done on a research issue only, and required then: your report, in markdown, up to 20,000 characters. It is your result: your regional manager reads it whole."),
   attachments: givenAttachmentsSchema,
 });
-
-/** A handoff is current while its thread has started no later turn. `latestTurnSeq` is null when bb lists no turn. */
-export const handoffIsCurrent = (handoff: Pick<Handoff, "turnSeq">, latestTurnSeq: number | null): boolean => latestTurnSeq === null || latestTurnSeq <= handoff.turnSeq;
 
 /**
  * What an agent's done handoff hands over, by what its issue's kind delivers (kind.ts). why a
@@ -139,8 +140,20 @@ export type GivenReport = Copied<
 /** Who made a handoff, when, and in which turn: `turnSeq` is the sequence of the `turn/started` event of the turn it was made in. */
 type Made = { id: HandoffId; coordinatorId: CoordinatorId; issueId: IssueId; agentId: AgentId; at: number; turnSeq: number };
 
+/**
+ * The latest turn of its thread the handoff stands through: its own turn as stored, a later one
+ * once that turn's end was judged to leave its code unchanged (turn-end.ts), null once a later turn
+ * was judged to change it or a later handoff of its agent replaced it, which it never comes back
+ * from. why on the handoff's row: it is memory of what the plugin saw about this handoff, written
+ * and read with it.
+ */
+type Standing = { standsThrough: number | null };
+
+/** An agent's handoff as made, before the store keeps it standing through its own turn. */
+export type NewHandoff = Made & HandoffReport;
+
 /** An agent's handoff, as stored. */
-export type Handoff = Made & HandoffReport;
+export type Handoff = NewHandoff & Standing;
 
 /** An agent's handoff, as given and not stored yet. */
 export type GivenHandoff = Made & GivenReport;
@@ -163,4 +176,49 @@ export function reportOf({ status, headSha, prUrl, report, ...fields }: Omit<z.i
     default:
       return delivers satisfies never;
   }
+}
+
+/** A done handoff that delivered a commit: the only handoff whose later turns are judged by its code. */
+type JudgedReport = Extract<HandoffReport, { status: "done" }> & { delivery: { kind: "commit"; headSha: string } };
+
+/**
+ * Whether later turns of the handoff are judged by its code: a done handoff that delivered a commit.
+ * why no other: a later turn after a blocked or gave-up one can mean the blocker was answered, and a
+ * research report is read whole, not judged by a tree.
+ */
+export const isJudged = (report: HandoffReport): report is JudgedReport => report.status === "done" && report.delivery.kind === "commit";
+
+/**
+ * Where a handoff stands against its thread's latest turn (`latestTurnSeq`, null when bb lists none):
+ * - current: no turn since the last one it was judged to stand through;
+ * - unjudged: a done handoff of a commit, with a later turn whose end isn't judged yet; it still
+ *   places its issue, as nothing says its code changed, but nothing is decided on it that the code
+ *   could change: no fix round goes back, no reviewer or verifier starts (verify.ts);
+ * - ended: a later turn changed its code, or for any other handoff, its thread started another turn.
+ */
+export type Currency = "current" | "unjudged" | "ended";
+
+export function currencyOf(handoff: Handoff, latestTurnSeq: number | null): Currency {
+  if (handoff.standsThrough === null) return "ended";
+  if (latestTurnSeq === null || latestTurnSeq <= handoff.standsThrough) return "current";
+  return isJudged(handoff) ? "unjudged" : "ended";
+}
+
+/**
+ * What a turn's end left of a done handoff of a commit (`handed`, with its check), from the read of
+ * its agent's environment made once that turn ended: it stands when the read shows the handoff's
+ * commit on a clean tree; else it is voided, with why in words, which the manager's catch-up quotes.
+ * why its check's settlement first: once the verifier's findings went back, the agent owes a new
+ * handoff, so a turn that ends without one never leaves the old one standing, whatever its code
+ * (else the issue would read "Fixing its verifier's findings" with nobody told).
+ * why fail closed on a read that can't tell: a stand nobody proved would show unchecked code as
+ * checked; a void costs one wake of the manager, as any turn without a handoff did before.
+ */
+export function turnEndOf({ handoff, check }: { handoff: Handoff; check: Check | null }, read: CheckoutRead): { stands: true } | { voided: string } {
+  // why throw: currencyOf calls no other handoff unjudged, and only an unjudged one is judged.
+  if (!isJudged(handoff)) throw new Error(`The handoff ${handoff.id} is not a done handoff of a commit, so no turn's end judges it.`);
+  if (check?.verdict.state === "returned" && check.verdict.settlement.kind === "sent-back") return { voided: "its verifier's findings went back to it, and it ended a turn without handing off again" };
+  if (read.kind === "unread") return { voided: `bb's git plugin couldn't read its environment as the turn ended (${read.reason}), so its code isn't known to be unchanged` };
+  const problems = checkoutProblems(handoff.delivery.headSha, read.checkout);
+  return problems.length === 0 ? { stands: true } : { voided: problems.join("; ") };
 }

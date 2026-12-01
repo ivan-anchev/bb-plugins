@@ -301,6 +301,15 @@ export const MIGRATIONS: readonly string[] = [
   // JSON: an execution is read and written whole, as the verifier's is.
   `ALTER TABLE issues ADD COLUMN reviewer TEXT`,
   `ALTER TABLE checks ADD COLUMN reviewer TEXT`,
+
+  // The latest turn of its agent's thread a handoff stands through (handoff.ts standsThrough): its
+  // own turn, a later one once that turn's end left its code unchanged (turn-end.ts); null once a
+  // later turn changed it, or a later handoff of its agent replaced it. why its own turn for each
+  // agent's latest handoff stored before: it stood through exactly that turn under the rule it was
+  // stored under; an earlier one was replaced.
+  `ALTER TABLE handoffs ADD COLUMN stands_through INTEGER`,
+  `UPDATE handoffs SET stands_through = turn_seq
+     WHERE rowid = (SELECT MAX(later.rowid) FROM handoffs later WHERE later.coordinator_id = handoffs.coordinator_id AND later.agent_id = handoffs.agent_id)`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

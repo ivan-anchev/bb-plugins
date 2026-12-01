@@ -348,7 +348,7 @@ test("a check whose agent's idle event was missed, as across a reload, is starte
   assert.deepEqual([check().verdict.state, verifiers().length], ["running", 1]);
 });
 
-test("a1 woken by a person while its check is queued: the verifier waits for that turn too, then checks, and its failed verdict goes to the manager, not back to a1", async () => {
+test("a1 woken by a person while its check is queued: the verifier waits for that turn too, then checks, and as the turn left its code unchanged, its failed verdict goes back to a1", async () => {
   const { kit, coordinatorId, agentThreadId, verifiers, check } = await onI1();
   await kit.startTurn(agentThreadId);
   await kit.call("agent_handoff", DONE, agentThreadId);
@@ -361,9 +361,9 @@ test("a1 woken by a person while its check is queued: the verifier waits for tha
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier.id), ["idle", "active"]);
   await kit.call("issue_verdict", FAILS, verifier.id);
   await kit.idle(verifier.id, "Verdict returned.");
-  assert.deepEqual(kit.sent().filter((args) => args.threadId === agentThreadId), [], "a turn followed the handoff, so its findings are the manager's");
+  assert.match(kit.delivered(agentThreadId).at(-1) ?? "", /^## Verifier findings/, "its done handoff still stands, so its findings are its fix round");
   const { verdict } = check();
-  assert.deepEqual([verdict.state === "returned" && verdict.settlement.kind, kit.store.agent(coordinatorId, a1)?.fixRounds], ["checked", 0]);
+  assert.deepEqual([verdict.state === "returned" && verdict.settlement.kind, kit.store.agent(coordinatorId, a1)?.fixRounds], ["sent-back", 1]);
 });
 
 test("B2: a failed verdict is stored at once, but its findings wait for the verifier's turn to end, then wake a1", async () => {
@@ -420,30 +420,23 @@ test("a verifier still running on the tick after its verdict is stopped first, t
   assert.deepEqual([...statusesOf(kit, agentThreadId, verifier), kit.delivered(agentThreadId).filter((text) => text.startsWith("## Verifier findings")).length], ["active", "idle", 1]);
 });
 
-test("B1: agent_message to a1 while its verifier checks stops the verifier first, drops the check, then sends; the next done handoff is checked afresh", async () => {
+test("B1: agent_message to a1 while its verifier checks stops the verifier first, then sends; a1 committing in that turn drops the check, and the next done handoff is checked afresh", async () => {
   const on = await onI1();
   const { kit, threadId, agentThreadId, verifiers, check } = on;
   const verifier = await handedOff(on);
   const dropped = check().id;
-  const result = textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId));
-  assert.equal(result, "Sent to a1. The check of a1's last done handoff was dropped before its verdict, as you asked for more work: nothing reports on that handoff, and a1's next done handoff is checked afresh.");
-  assert.deepEqual([...statusesOf(kit, agentThreadId, verifier), kit.store.check(dropped)?.verdict.state], ["active", "idle", "superseded"]);
+  assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), "Sent to a1.");
+  assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["active", "idle"]);
   assert.equal(kit.delivered(agentThreadId).at(-1), "Your regional manager's next instruction, on WEB-1:\n\nPlease add jitter.", "marked as the manager's next instruction");
   await kit.tick();
-  assert.deepEqual(kit.delivered(verifier), [], "no reminder to the dropped check's verifier");
+  assert.deepEqual([kit.delivered(verifier), kit.store.check(dropped)?.verdict.state], [[], "running"], "no reminder beside a1's turn, and the check kept");
 
+  kit.commit(agentThreadId, "fedcba9876543210fedcba9876543210fedcba98");
   await kit.idle(agentThreadId, "Added jitter.");
+  assert.equal(kit.store.check(dropped)?.verdict.state, "superseded", "its turn changed the code");
+  assert.deepEqual(kit.delivered(verifier), [], "no reminder to the dropped check's verifier");
   const next = await handedOff(on);
   assert.deepEqual([verifiers().length, check().verdict.state, ...statusesOf(kit, agentThreadId, next)], [2, "running", "idle", "active"]);
-});
-
-test("agent_message to a1 while its done handoff's check is still queued drops the check as it steers a1's turn", async () => {
-  const { kit, threadId, agentThreadId, verifiers, check } = await onI1();
-  await kit.startTurn(agentThreadId);
-  await kit.call("agent_handoff", DONE, agentThreadId);
-  assert.match(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), /^Sent to a1\. The check of a1's last done handoff was dropped/);
-  await kit.idle(agentThreadId, "Added jitter.");
-  assert.deepEqual([check().verdict.state, verifiers().length], ["superseded", 0], "no verifier for the dropped check");
 });
 
 test("agent_message to a1 whose verifier bb doesn't confirm stopped is refused and sends nothing; once it stops, the message goes", async () => {
@@ -460,21 +453,29 @@ test("agent_message to a1 whose verifier bb doesn't confirm stopped is refused a
   assert.deepEqual([kit.sendAttempts().includes(agentThreadId), check().verdict.state, ...statusesOf(kit, agentThreadId, verifier)], [false, "running", "idle", "active"]);
 
   kit.stopRequests.byThread.delete(verifier);
-  assert.match(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), /^Sent to a1\. The check/);
+  assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), "Sent to a1.");
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["active", "idle"]);
 });
 
-test("agent_message while a1's findings are owed stops the verifier and sends; the verdict then goes to the manager, not back to a1", async () => {
+test("agent_message while a1's findings are owed stops the verifier and sends; the findings wait for that turn, and go back to a1 once it ends with its code unchanged", async () => {
   const on = await onI1();
   const { kit, threadId, coordinatorId, agentThreadId, check } = on;
   const verifier = await handedOff(on);
   await kit.call("issue_verdict", FAILS, verifier);
   assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), "Sent to a1.");
   await settled();
-  const { verdict } = check();
-  assert.deepEqual([verdict.state === "returned" && verdict.settlement.kind, kit.store.agent(coordinatorId, a1)?.fixRounds], ["checked", 0]);
-  assert.deepEqual(kit.delivered(agentThreadId), ["Your regional manager's next instruction, on WEB-1:\n\nPlease add jitter."], "no findings sent after the manager's message");
+  const settlement = () => {
+    const { verdict } = check();
+    return verdict.state === "returned" && verdict.settlement.kind;
+  };
+  assert.deepEqual([settlement(), kit.store.agent(coordinatorId, a1)?.fixRounds], ["pending", 0]);
+  assert.deepEqual(kit.delivered(agentThreadId), ["Your regional manager's next instruction, on WEB-1:\n\nPlease add jitter."], "no findings beside the manager's message");
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["active", "idle"]);
+
+  await kit.idle(agentThreadId, "Answered.");
+  await settled();
+  assert.deepEqual([settlement(), kit.store.agent(coordinatorId, a1)?.fixRounds], ["sent-back", 1]);
+  assert.match(kit.delivered(agentThreadId).at(-1) ?? "", /^## Verifier findings/);
 });
 
 test("B7: a quiet verifier isn't reminded while a person has woken a1; the reminder comes once a1 is idle again", async () => {
@@ -624,7 +625,7 @@ const GIVING_PLACES: [string, (on: Awaited<ReturnType<typeof onI1>>, verifier: s
   [
     "the manager's message to a1",
     async ({ kit, threadId, agentThreadId }) => {
-      assert.match(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), /^Sent to a1\. The check/);
+      assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Please add jitter." }, threadId)), "Sent to a1.");
       return agentThreadId;
     },
   ],
@@ -762,8 +763,8 @@ test("R141: the reminder stops a1 idle with a background command first, after a 
   assert.deepEqual([check().verdict.state, kit.thread(agentThreadId).status], ["running", "active"], "bb started a1; the check stays, as nothing says the message landed");
 
   kit.leavesBackground(agentThreadId);
-  await kit.call("agent_handoff", { ...DONE, status: "blocked", summary: "Waiting for an external service" }, agentThreadId);
-  await kit.idle(agentThreadId, "Handed off blocked.");
+  // why its verifier was reminded: the message's quiet cut its turn short, and a1's turn ended with the code unchanged.
+  await kit.idle(agentThreadId, "Added jitter to the notes only.");
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"], "the verifier was reminded");
   await kit.backgroundFinishes(agentThreadId);
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"], "a1's background command ended with the stop before the reminder");

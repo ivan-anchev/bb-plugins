@@ -222,8 +222,16 @@ commit. A new verifier checks it. This happens once: if that check fails too,
 your regional manager decides what happens next.
 
 A turn that ends without a handoff tells your regional manager you stopped
-without reporting, with your last answer attached. If the user types to you
-after you handed off, answer them; if that changes your work, hand off again.
+without reporting, with your last answer attached, unless a done handoff of
+yours on a build issue still stands. That handoff stands until you change its
+code: a later turn that commits nothing and leaves your tree clean (opening or
+updating your pull request, rerunning CI, editing its description, answering a
+message from anyone) needs no handoff and changes nothing on the board, and
+your regional manager hears your answer only when its message asked for that
+turn. A turn that commits, or leaves files uncommitted, ends that handoff:
+your issue goes back In progress, so hand off again once your work is
+committed. If the user types to you after you handed off, answer them; if
+that changes your work, hand off again.
 Once you are stopped, `agent_handoff` is refused: you no longer hold the
 issue. If it is refused because an earlier operation on the issue hasn't
 finished, nothing was saved: call it again in a minute.

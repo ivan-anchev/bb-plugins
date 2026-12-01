@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { coordinatorContract, roundBodyKey } from "../../contract.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
-import { handoffIdSchema, type Handoff } from "../../model/agent/handoff.ts";
+import { handoffIdSchema, type NewHandoff } from "../../model/agent/handoff.ts";
 import { attachmentIdSchema, type Copied, type CopiedAttachment } from "../../model/attachment.ts";
 import { roundKeySchema } from "../../model/feed/round.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
@@ -39,9 +39,9 @@ const verified = (): CopiedAttachment[] => [
 ];
 
 /** A done handoff of the issue's agent, reviewed with one finding, verified as failing with the verifier's `shots` attached, and sent back, as the plugin's own steps store them. */
-function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, ticket: string, shots: CopiedAttachment[]): Copied<Handoff> {
+function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, ticket: string, shots: CopiedAttachment[]): Copied<NewHandoff> {
   const agentId = startAgent(store, issueId, ticket, coordinatorId);
-  const handoff: Copied<Handoff> = {
+  const handoff: Copied<NewHandoff> = {
     id: handoffIdSchema.parse(randomUUID()),
     coordinatorId,
     issueId,
@@ -101,7 +101,7 @@ function seeded() {
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [] };
   store.insertEvent(MANAGER, { kind: "pr", issueId, agentId, pr, changes: ["opened"] }, 3_900);
-  store.insertEvent(MANAGER, { kind: "idle-without-handoff", issueId, agentId, lastAnswer: "Still on it." }, 4_000);
+  store.insertEvent(MANAGER, { kind: "idle-without-handoff", issueId, agentId, lastAnswer: "Still on it.", voided: null }, 4_000);
   store.insertEvent(MANAGER, { kind: "unblocked", issueId, by: dependency, closedAs: "done" }, 4_100);
   store.endAgent({ coordinatorId: MANAGER, id: agentId, issueId }, "stopped", null, false, 4_200);
   store.updateIssue(MANAGER, issueId, { title: "Retries, capped" }, { requireUnheld: false, closes: new Map(), at: 4_300 });

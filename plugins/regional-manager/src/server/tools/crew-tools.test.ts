@@ -218,8 +218,8 @@ async function commentCaughtUp(kit: Awaited<ReturnType<typeof coordinating>>["ki
 }
 
 const RELAY_WAIT =
-  "Never relay while a check of its agent's handoff is in flight (Reviewing or Verifying, or a done handoff its agent made while its turn still runs): a message drops that check or cuts across it. Read the agent's issue with issue_read just before you relay: it says when a check is in flight, and gives every comment on it whole, by its id. To relay later, set a reminder with crew_remind naming the issue and the comment's id, and relay once issue_read shows no check in flight.";
-const IN_FLIGHT = "A check on its record is in flight: its verdict is still to come or to settle, or it waits for CI (see Its record). Message its agent only once it has settled: a message drops it or cuts across it.";
+  "Never relay while a check of its agent's handoff is in flight (Reviewing or Verifying, or a done handoff its agent made while its turn still runs): a message cuts across that check: its review is missed, or its verifier is stopped until the agent's turn ends. Read the agent's issue with issue_read just before you relay: it says when a check is in flight, and gives every comment on it whole, by its id. To relay later, set a reminder with crew_remind naming the issue and the comment's id, and relay once issue_read shows no check in flight.";
+const IN_FLIGHT = "A check on its record is in flight: its verdict is still to come or to settle, or it waits for CI (see Its record). Message its agent only once it has settled: a message cuts across it.";
 const DONE_HANDOFF = { status: "done", summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 
 test("the user's comment on an issue an agent holds offers a relay to that agent, naming the comment, and says to read the issue's check first", async () => {
@@ -232,14 +232,14 @@ test("the user's comment on an issue an agent holds offers a relay to that agent
   assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: `The user asks (${commentId}): "Cap retries at five?"` }, threadId)), "Sent to a1.");
 });
 
-test("the user's comment on an issue whose done handoff's check is queued says not to relay now, though its agent's turn still runs and the board shows it In progress", async () => {
+test("the user's comment on an issue whose done handoff's check is queued says not to relay now, though its agent's turn still runs", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
   await kit.call("agent_handoff", DONE_HANDOFF, agentThreadId);
   const { update } = await commentCaughtUp(kit, threadId, coordinatorId, issue, "Cap retries at five?");
-  assert.ok(update.includes(`Don't relay it to a1 now: a check of its handoff is in flight, and a message drops it or cuts across it. Only if it concerns a1's work, relay it to a1`), update);
+  assert.ok(update.includes(`Don't relay it to a1 now: a check of its handoff is in flight, and a message cuts across it. Only if it concerns a1's work, relay it to a1`), update);
   assert.ok(update.includes(RELAY_WAIT), "a relay after the check, too, waits on a fresh issue_read");
-  assert.ok(update.includes(`${issue} is In progress now, while its check is in flight.`), update);
+  assert.ok(update.includes(`${issue} is Reviewing now, while its check is in flight.`), update);
   assert.ok(textOf(await kit.call("issue_read", { id: issue }, threadId)).includes(IN_FLIGHT), "the read the guidance names shows the check in flight");
 });
 
