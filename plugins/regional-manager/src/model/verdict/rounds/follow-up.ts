@@ -12,7 +12,7 @@ import { clipped } from "../../one-line.ts";
 import type { Check } from "../check.ts";
 import { checkNamesText, prRef, type CiVerdict } from "../pr.ts";
 import { defectText, findingText, severityNow, triageText, type BlockingDefect, type Triaged } from "../review.ts";
-import { ciVerdictOf, heldFindings, verifierFindingText, type Verdict, type VerifierFinding } from "../verdict.ts";
+import { checkedPr, ciFailedAt, ciVerdictOf, heldFindings, verifierFindingText, type PrOfBranch, type Verdict, type VerifierFinding } from "../verdict.ts";
 import { findingKey } from "./delta.ts";
 
 /** A round's leftovers, numbered as the issue's feed numbers its rounds: the review's (leftoversOf) and the verifier's own findings (ownFindingsOf). */
@@ -52,17 +52,32 @@ const ownOnlyNits = (own: readonly VerifierFinding[]): boolean => own.every(({ s
 /** A done-criterion as its verifier judged it. */
 type JudgedCriterion = Extract<Verdict, { state: "returned" }>["criteria"][number];
 
+/** CI's failure on a commit, with each failed check by name. */
+type CiFailure = Extract<CiVerdict, { kind: "fail" }>;
+
 /**
  * What failed the round `round` that the regional manager accepted as it is, besides its review
  * findings, which nothing fixed: the defects its verifier found that block it, its criteria that
- * didn't pass, each with the verifier's reason, and CI's failure on its commit (null: CI didn't fail it).
+ * didn't pass, each with the verifier's reason, and CI's failure on its commit (null: none known).
  */
-type Unmet = { round: number; blocking: readonly BlockingDefect[]; criteria: readonly JudgedCriterion[]; ci: Extract<CiVerdict, { kind: "fail" }> | null };
+type Unmet = { round: number; blocking: readonly BlockingDefect[]; criteria: readonly JudgedCriterion[]; ci: CiFailure | null };
 
-/** What the accepted round `round`'s verdict failed on besides its review findings (Unmet). */
-export function unmetOf(verdict: Extract<Verdict, { state: "returned" }>, round: number): Unmet {
-  const ci = ciVerdictOf(verdict);
-  return { round, blocking: verdict.blocking, criteria: verdict.criteria.filter(({ result }) => result !== "pass"), ci: ci?.kind === "fail" ? ci : null };
+/**
+ * What the accepted round `round`'s check failed on besides its review findings (Unmet). Its CI
+ * failure is the one its verdict settled with, else the one its work's pull request shows on the
+ * checked commit as last read (`prOf`, verdict.ts checkedPr). why both: a verdict that fails on a
+ * criterion settles without waiting for CI, which may fail on that commit before the accept.
+ */
+export function unmetOf({ verdict, subject }: Pick<Check, "subject"> & { verdict: Extract<Verdict, { state: "returned" }> }, round: number, prOf: PrOfBranch): Unmet {
+  return { round, blocking: verdict.blocking, criteria: verdict.criteria.filter(({ result }) => result !== "pass"), ci: ciFailureOf(verdict, subject, prOf) };
+}
+
+/** CI's failure on the checked commit: as the verdict settled with it, else as its pull request was last read; null when neither shows one. */
+function ciFailureOf(verdict: Extract<Verdict, { state: "returned" }>, subject: Check["subject"], prOf: PrOfBranch): CiFailure | null {
+  const settled = ciVerdictOf(verdict);
+  if (settled?.kind === "fail") return settled;
+  const pr = checkedPr(subject, prOf);
+  return pr !== null && ciFailedAt(subject, pr) ? { kind: "fail", forge: pr.forge, number: pr.number, failedChecks: pr.failedChecks } : null;
 }
 
 /** How a follow-up is filed: as its origin passed, or as the manager accepted its failure as it is, leaving what failed that round open (`unmet`). */

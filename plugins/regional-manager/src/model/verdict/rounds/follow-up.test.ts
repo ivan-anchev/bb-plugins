@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { agentIdSchema } from "../../agent/agent.ts";
 import { handoffIdSchema } from "../../agent/handoff.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
+import type { PrSnapshot } from "../pr.ts";
 import type { BlockingDefect, Triaged } from "../review.ts";
 import type { Verdict } from "../verdict.ts";
 import { followUpPlan, leftoversOf, onlyNits, unfiledAtMerge, unmetOf, type Filing } from "./follow-up.ts";
@@ -149,7 +150,7 @@ test("only nits is every leftover a nit as triaged: a should-fix downgraded to a
 const defect: BlockingDefect = { title: "Retries drop the payload", claim: "A retried delivery sends an empty body.", anchor: "bug", steps: ["Send a webhook", "Fail its first delivery"] };
 
 /** The filing of round 3's accept, its verdict `verdict`. */
-const acceptedAs = (verdict: Extract<Verdict, { state: "returned" }>): Filing => ({ when: "accepted", unmet: unmetOf(verdict, 3) });
+const acceptedAs = (verdict: Extract<Verdict, { state: "returned" }>): Filing => ({ when: "accepted", unmet: unmetOf({ subject: HANDOFF, verdict }, 3, () => null) });
 
 /** The follow-up plan of an accept of `verdict`, round 3 holding its triage as leftovers. */
 const acceptPlan = (verdict: Extract<Verdict, { state: "returned" }>) =>
@@ -188,4 +189,15 @@ test("no accepted follow-up claims every criterion passed", () => {
     assert.ok(plan !== null);
     assert.doesNotMatch(`${plan.description}\n${plan.brief}`, /every criterion passing/);
   }
+});
+
+test("an accepted check whose verdict settled before CI lists the CI failure its pull request shows on the checked commit, and not one on another commit", () => {
+  const subject: Check["subject"] = { ...HANDOFF, branch: "bb/thr_1" };
+  const verdict = verdictOf("fail", []);
+  const snapshot: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "open", draft: false, review: "none", ci: "fail", headSha: SHA, failedChecks: ["late-test"] };
+  const planOf = (headSha: string) =>
+    followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [], { when: "accepted", unmet: unmetOf({ subject, verdict }, 3, (branch) => (branch === "bb/thr_1" ? { ...snapshot, headSha } : null)) });
+  assert.match(planOf(SHA)?.brief ?? "", /- CI failed on #41: `late-test`\./);
+  assert.match(planOf(SHA)?.description ?? "", /^A failed criterion and a CI failure left open/);
+  assert.doesNotMatch(planOf("b".repeat(40))?.brief ?? "", /CI failed/, "a failure on a later commit isn't the accepted one's");
 });

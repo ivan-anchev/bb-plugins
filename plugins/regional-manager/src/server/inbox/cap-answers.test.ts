@@ -161,6 +161,24 @@ test("after Accept as is, an accept of a verdict that failed CI puts the issue I
   assert.deepEqual(kit.store.issues(coordinatorId).map(({ id }) => id), ["WEB-1", "WEB-2"], "exactly one follow-up");
 });
 
+test("an accept at the cap of a failure on a criterion lists CI's failure on that commit, read from its pull request after the verdict settled", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const { issue, agentThreadId } = await startedAgent(kit, threadId);
+  const fresh = await toCap(kit, threadId, coordinatorId, issue, agentThreadId);
+  const checked = kit.store.latestHandoff(coordinatorId, a2)?.check?.verdict;
+  assert.equal(checked?.state === "returned" && checked.settlement.kind === "checked" && checked.settlement.ci.kind, "none", "settled before any CI was read");
+  await openPr(kit, fresh, "OPEN", "FAILURE");
+  const { catchUp, accept } = await managed(kit, threadId, coordinatorId);
+  await catchUp();
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: ACCEPT });
+  await settled();
+  const accepted = await accept();
+  assert.ok(!isRefusal(accepted), textOf(accepted));
+  const followUp = kit.store.issue(coordinatorId, issueIdSchema.parse("WEB-2")) ?? assert.fail("no follow-up");
+  assert.match(followUp.description, /^A failed criterion and a CI failure left open when WEB-1 was accepted as it is\./);
+  assert.match(followUp.brief ?? "", /- CI failed on #41: `test`\./);
+});
+
 test("an accept at the cap of a failure on a must-fix and a blocking defect files exactly one follow-up listing each, and the merge makes the issue Done", async () => {
   const defect = { title: "Retries drop the payload", claim: "A retried delivery sends an empty body.", anchor: "bug", steps: ["Send a webhook", "Fail its first delivery"] };
   const { kit, coordinatorId, fresh, catchUp, accept, row } = await capped({ blocking: [defect] });

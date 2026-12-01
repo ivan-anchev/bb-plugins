@@ -18,7 +18,8 @@ import { checkIdSchema, checkSubjectSchema, type Check, type CheckId, type Final
 import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
 import type { CiVerdict } from "../../../model/verdict/pr.ts";
 import { firstReview, reviewSchema, type Review } from "../../../model/verdict/review.ts";
-import { failureReasons, firstVerdict, isSettled, outcome, storedVerdictSchema, type FirstVerdict, type StoredVerdict, type Verdict } from "../../../model/verdict/verdict.ts";
+import { failureReasons, firstVerdict, isSettled, outcome, storedVerdictSchema, type FirstVerdict, type PrOfBranch, type StoredVerdict, type Verdict } from "../../../model/verdict/verdict.ts";
+import { prStore } from "./pr-store.ts";
 import type { ModelRef } from "../../../model/agent/execution.ts";
 import { CAP_OPTIONS } from "../../../model/verdict/rounds/cap-choice.ts";
 import { capAsks, capQuestionsOf, capQuestionText, countedFailures } from "../../../model/verdict/rounds/cap.ts";
@@ -221,7 +222,7 @@ export function checksStore(db: Db) {
       const own = ownFindingsOf(judged);
       return leftovers.length === 0 && own.length === 0 ? [] : [{ round: begun.number, checkId: judged.id, leftovers, own }];
     });
-    const plan = followUpPlan(issueId, firstOriginOf(coordinatorId, issueId), collected, filingOf(when, rounds, checkId));
+    const plan = followUpPlan(issueId, firstOriginOf(coordinatorId, issueId), collected, filingOf(when, rounds, checkId, (branch) => prStore(db).prOfBranch(coordinatorId, branch)?.snapshot ?? null));
     if (plan === null) return null;
     // why the check's own close, never a view's: none is read here, and a pass closes its issue by itself or with a merge it was judged on, so the dependency starts knowing it and no later read announces it as news (issues-store.ts writeDependencies).
     const filed = fileIssue(db, coordinatorId, plan, new Map(close === null ? [] : [[issueId, close]]), at);
@@ -712,15 +713,15 @@ function toHandoff(row: unknown): Handoff {
 
 /**
  * How the check `checkId` files its issue's follow-up, of the issue's numbered `rounds`: as it
- * passed; or as the manager accepted it, with what failed its round besides its findings. why
- * throw: an accept takes only a returned verdict of a done handoff (issues.ts acceptProblem), in
- * the transaction that reads these rounds.
+ * passed; or as the manager accepted it, with what failed its round besides its findings, its
+ * pull request read as the PR watch last saved it (`prOf`). why throw: an accept takes only a
+ * returned verdict of a done handoff (issues.ts acceptProblem), in the transaction that reads these rounds.
  */
-function filingOf(when: FiledWhen, rounds: ReturnType<typeof numberedRounds>, checkId: CheckId): Filing {
+function filingOf(when: FiledWhen, rounds: ReturnType<typeof numberedRounds>, checkId: CheckId, prOf: PrOfBranch): Filing {
   if (when === "passed") return { when };
   for (const begun of rounds) {
     const check = begun.kind === "handoff" ? begun.handed.check : null;
-    if (check?.id === checkId && check.verdict.state === "returned") return { when, unmet: unmetOf(check.verdict, begun.number) };
+    if (check?.id === checkId && check.verdict.state === "returned") return { when, unmet: unmetOf({ subject: check.subject, verdict: check.verdict }, begun.number, prOf) };
   }
   throw new Error(`The accepted check ${checkId} has no returned verdict on its issue's record.`);
 }
