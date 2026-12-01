@@ -444,11 +444,16 @@ const STAGES: Record<Stage, (evidence: Evidence) => Placing | "left"> = {
   },
 };
 
-/** Why a done handoff waits In review, leading its headline: it passed, it was made with verification off, or the manager accepted its failure as it is. */
-function inReviewWords({ verdict, acceptedAt }: Check): string {
+/**
+ * Why a done handoff waits In review, leading its headline: it passed, it was made with verification
+ * off, or the manager accepted its failure as it is, with the follow-up its accept filed, or with
+ * none when it left nothing open to file.
+ */
+function inReviewWords({ verdict, acceptedAt, followUpId }: Check): string {
   const result = outcome(verdict);
   if (result === "pass") return `✓ Verified${passNote(ciOfReturned(verdict))}`;
-  return result === "fail" && acceptedAt !== null ? "Accepted with follow-ups" : "Unverified";
+  if (result !== "fail" || acceptedAt === null) return "Unverified";
+  return followUpId === null ? "Accepted as is" : "Accepted with follow-ups";
 }
 
 /** why throw: issueViews places one view per facts, in order. */

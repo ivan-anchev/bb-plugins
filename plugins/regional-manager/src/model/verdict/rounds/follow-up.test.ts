@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { agentIdSchema } from "../../agent/agent.ts";
 import { handoffIdSchema } from "../../agent/handoff.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
-import type { Triaged } from "../review.ts";
+import type { BlockingDefect, Triaged } from "../review.ts";
 import type { Verdict } from "../verdict.ts";
-import { followUpPlan, leftoversOf, onlyNits, unfiledAtMerge } from "./follow-up.ts";
+import { followUpPlan, leftoversOf, onlyNits, unfiledAtMerge, unmetOf, type Filing } from "./follow-up.ts";
 import type { Check } from "../check.ts";
 
 const ORIGIN = issueIdSchema.parse("WEB-4");
@@ -19,12 +19,12 @@ const downgraded: Triaged = { title: "The backoff never caps", ...PLACE, severit
 const downgradedShouldFix: Triaged = { title: "Split the module", ...PLACE, severity: "should-fix", claim: "Split the module.", result: "downgraded", to: "nit", reason: "Taste." };
 
 test("leftovers that are all nits plan no follow-up, a should-fix downgraded to a nit included", () => {
-  assert.equal(followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [nit, downgradedShouldFix], own: [] }], "passed"), null);
-  assert.equal(followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [], "passed"), null);
+  assert.equal(followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [nit, downgradedShouldFix], own: [] }], { when: "passed" }), null);
+  assert.equal(followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [], { when: "passed" }), null);
 });
 
 test("a confirmed should-fix plans one top-level Backlog build issue depending on its origin, with no done-criteria, that lists the nits too", () => {
-  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 2, leftovers: [nit, shouldFix], own: [] }], "passed");
+  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 2, leftovers: [nit, shouldFix], own: [] }], { when: "passed" });
   assert.ok(plan !== null);
   assert.deepEqual({ ...plan, brief: null, description: null }, {
     kind: "build",
@@ -48,7 +48,7 @@ test("a confirmed should-fix plans one top-level Backlog build issue depending o
 });
 
 test("a downgraded must-fix plans one, naming the severity it was downgraded to and the verifier's reason", () => {
-  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [downgraded], own: [] }], "passed");
+  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [downgraded], own: [] }], { when: "passed" });
   assert.match(plan?.brief ?? "", /- Round 1: The backoff never caps\n {2}`src\/retry.ts:42` \(must-fix\): The backoff never caps\.\n {2}The verifier: Downgraded to should-fix\. No criterion names a cap\./);
 });
 
@@ -56,7 +56,7 @@ test("a finding two rounds held is listed once, with the latest round that held 
   const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [
     { round: 1, leftovers: [shouldFix, nit], own: [] },
     { round: 3, leftovers: [{ ...shouldFix, reason: "Still no log." }], own: [] },
-  ], "passed");
+  ], { when: "passed" });
   const brief = plan?.brief ?? "";
   assert.equal(brief.split("Log the retry.").length - 1, 1);
   assert.match(brief, /- Round 3: Log the retry\n {2}`src\/retry.ts:42` \(should-fix\): Log the retry\.\n {2}The verifier: Confirmed\. Still no log\./);
@@ -65,7 +65,7 @@ test("a finding two rounds held is listed once, with the latest round that held 
 
 test("a follow-up of a follow-up is titled after the first origin, and depends on its own", () => {
   const second = issueIdSchema.parse("WEB-9");
-  const plan = followUpPlan(second, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [shouldFix], own: [] }], "passed");
+  const plan = followUpPlan(second, { id: ORIGIN, title: "Add retries" }, [{ round: 1, leftovers: [shouldFix], own: [] }], { when: "passed" });
   assert.equal(plan?.title, "Follow-ups from WEB-4: Add retries");
   assert.deepEqual(plan?.dependsOn, [second]);
   assert.match(plan?.brief ?? "", /The reviews and verifiers of WEB-9 held/);
@@ -76,14 +76,14 @@ test("a should-fix an earlier round held still files when a later round holds th
   const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [
     { round: 1, leftovers: [shouldFix], own: [] },
     { round: 2, leftovers: [asNit], own: [] },
-  ], "passed");
+  ], { when: "passed" });
   assert.ok(plan !== null, "round 1's should-fix qualifies");
   assert.equal((plan.brief ?? "").split("Log the retry.").length - 1, 1);
   assert.match(plan.brief ?? "", /- Round 2: Log the retry\n {2}`src\/retry.ts:42` \(should-fix\): Log the retry\.\n {2}The verifier: Downgraded to nit\. A later look: only taste\./);
 });
 
 test("a title past the 80 characters an issue's title holds is cut with an ellipsis", () => {
-  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Retry failed webhook deliveries with exponential backoff and a cap on attempts" }, [{ round: 1, leftovers: [shouldFix], own: [] }], "passed");
+  const plan = followUpPlan(ORIGIN, { id: ORIGIN, title: "Retry failed webhook deliveries with exponential backoff and a cap on attempts" }, [{ round: 1, leftovers: [shouldFix], own: [] }], { when: "passed" });
   assert.equal(plan?.title, "Follow-ups from WEB-4: Retry failed webhook deliveries with exponential backoff…");
   assert.equal(plan?.title.length, 80);
 });
@@ -144,4 +144,48 @@ test("only nits is every leftover a nit as triaged: a should-fix downgraded to a
   assert.equal(onlyNits([nit, downgradedShouldFix]), true);
   assert.equal(onlyNits([nit, downgraded]), false);
   assert.equal(onlyNits([]), true);
+});
+
+const defect: BlockingDefect = { title: "Retries drop the payload", claim: "A retried delivery sends an empty body.", anchor: "bug", steps: ["Send a webhook", "Fail its first delivery"] };
+
+/** The filing of round 3's accept, its verdict `verdict`. */
+const acceptedAs = (verdict: Extract<Verdict, { state: "returned" }>): Filing => ({ when: "accepted", unmet: unmetOf(verdict, 3) });
+
+/** The follow-up plan of an accept of `verdict`, round 3 holding its triage as leftovers. */
+const acceptPlan = (verdict: Extract<Verdict, { state: "returned" }>) =>
+  followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 3, leftovers: leftoversOf({ verdict, acceptedAt: 9_000 }), own: [] }], acceptedAs(verdict));
+
+test("an accepted check with one blocking defect plans a follow-up whose brief names that defect's title and claim, once", () => {
+  const plan = acceptPlan({ ...verdictOf("pass", []), blocking: [defect, { ...defect }] });
+  assert.ok(plan !== null, "a blocking defect alone files one");
+  assert.equal(plan.description, "A blocking defect left open when WEB-4 was accepted as it is. Its brief lists each, with its round and the verifier's reason: check each still holds first. Plan this issue's done-criteria before an agent starts.");
+  assert.match(plan.brief ?? "", /- Retries drop the payload \(blocks, .*\): A retried delivery sends an empty body\./);
+  assert.equal((plan.brief ?? "").split("A retried delivery sends an empty body.").length - 1, 1, "listed once");
+});
+
+test("an accepted check with one failed criterion plans a follow-up whose brief names that criterion and the verifier's reason", () => {
+  const failed = verdictOf("fail", []);
+  const plan = acceptPlan({ ...failed, criteria: [{ criterion: "npm run lint passes", result: "fail", shows: "Lint found 2 errors in retry.ts.", evidence: "npm run lint: 2 errors" }] });
+  assert.ok(plan !== null, "a failed criterion alone files one");
+  assert.match(plan.description, /^A failed criterion left open when WEB-4 was accepted as it is\./);
+  assert.match(plan.brief ?? "", /- Criterion: npm run lint passes \(failed\)\n {2}The verifier: Lint found 2 errors in retry\.ts\.\n {2}npm run lint: 2 errors/);
+});
+
+test("an accepted check that failed CI plans a follow-up naming the pull request and its failed checks, with its must-fix findings", () => {
+  const plan = acceptPlan({ ...verdictOf("pass", [anchored]), settlement: { kind: "checked", refused: null, ci: { kind: "fail", forge: "github", number: 41, failedChecks: ["lint", "test (22)"] } } });
+  assert.equal(plan?.description.startsWith("A CI failure and a review finding left open when WEB-4 was accepted as it is."), true, plan?.description);
+  assert.match(plan?.brief ?? "", /- CI failed on #41: `lint`, `test \(22\)`\./);
+  assert.match(plan?.brief ?? "", /- Round 3: Retries drop the payload\n {2}`src\/retry.ts:42` \(must-fix\)/);
+});
+
+test("an accept that leaves only nits open, every criterion passing with no defect or CI failure, plans none", () => {
+  assert.equal(acceptPlan(verdictOf("pass", [nit])), null);
+});
+
+test("no accepted follow-up claims every criterion passed", () => {
+  const plans = [acceptPlan({ ...verdictOf("pass", []), blocking: [defect] }), acceptPlan(verdictOf("fail", [])), acceptPlan(verdictOf("pass", [anchored]))];
+  for (const plan of plans) {
+    assert.ok(plan !== null);
+    assert.doesNotMatch(`${plan.description}\n${plan.brief}`, /every criterion passing/);
+  }
 });

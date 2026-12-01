@@ -157,7 +157,7 @@ An issue's status is derived from what its agents did, never stored:
 | In progress | An agent holds it with no done handoff standing: working, starting, idle without a handoff, fixing its verifier's findings, blocked, gave up, or its last turn failed. A build issue's done handoff stands until its agent changes that code, so a later turn that commits nothing and leaves its tree clean keeps the issue where the handoff placed it. |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff before its verifier starts (see [Review](#review)). |
 | Verifying | A build issue: its review is in, or none could be had, and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI. |
-| In review | A build issue: its done handoff passed ("✓ Verified"), was made with verification off ("Unverified"), or failed on review findings alone and the manager accepted it as it is ("Accepted with follow-ups"), its unfixed findings filed as a follow-up. Its pull request merging makes it Done. |
+| In review | A build issue: its done handoff passed ("✓ Verified"), was made with verification off ("Unverified"), or failed and the manager accepted it as it is ("Accepted with follow-ups", what it left open filed as a follow-up; "Accepted as is" when it left nothing to file). Its pull request merging makes it Done. |
 | Done | A build issue: its pull request merged ("Merged #41", or "Merged !41" on GitLab), or the manager accepted it; final. A research issue: its agent handed off done ("Handed off: <summary>"); a message to that agent makes it In progress again until its next handoff. |
 | Canceled | The manager canceled it. |
 
@@ -185,10 +185,12 @@ closed), `done` accepts one In review, even
 while its agent still holds it (a research issue is never In review, so never
 accepted: its done handoff makes it Done), and `in-review`, with a decision
 saying why, accepts as it is a build issue whose latest verdict failed on
-review findings alone, every criterion passing and CI not failed. The
-accept records that decision, shows on its Activity as the manager's
-"accepted it as it is, into In review", and files the findings it was
-accepted with as a follow-up in Backlog. While the plugin's question at the
+review findings alone, every criterion passing and CI not failed, or, once
+you chose Accept as is at its cap, failed on anything. The accept records
+that decision, shows on its Activity as the manager's "accepted it as it is,
+into In review", and files what it was accepted with, its failed criteria,
+CI failure, must-fix findings and blocking defects, as one follow-up in
+Backlog. Nobody merges it but you. While the plugin's question at the
 issue's cap is open, the accept is refused: it is your call there. Any other change, or `backlog`, `todo` or
 `canceled` while an agent holds the issue, is refused naming why.
 

@@ -105,7 +105,7 @@ test("a finding's mark says it goes to the follow-up exactly when the pass would
   const marked = [downgraded, nit].map((finding) => {
     const { title, file, line, severity, claim, origin } = finding;
     const check = handed({ ...REPORTED, findings: [{ title, file, line, severity, claim, origin }] }, { ...RETURNED, triage: [finding] }).check;
-    return [bodyOf(HANDOFF, check).findings[0]?.triage?.effect, followUpPlan(BBP_19, { id: BBP_19, title: "Retries" }, [{ round: 1, leftovers: [finding], own: [] }], "passed") !== null];
+    return [bodyOf(HANDOFF, check).findings[0]?.triage?.effect, followUpPlan(BBP_19, { id: BBP_19, title: "Retries" }, [{ round: 1, leftovers: [finding], own: [] }], { when: "passed" }) !== null];
   });
   assert.deepEqual(marked, [["follow-up", true], ["nit", false]]);
 });

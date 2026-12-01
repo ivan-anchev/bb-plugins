@@ -42,8 +42,8 @@ For a done handoff:
 - The issue's decisions, under "Decisions on" its id, when it has any: what
   the user and the regional manager decided about it. They are part of the
   work, as its brief is. The plugin's own question at the issue's cap of
-  failed verifications is left out: its answer allows a round, and decides
-  nothing about the work. A question not answered yet is listed, and decides
+  failed verifications is left out: its answer allows a round or takes the
+  work as it is, and says nothing about what the work must do. A question not answered yet is listed, and decides
   nothing either.
 - The regional manager's CREW.md whole, the rules every agent follows, as
   agents and reviewers get it. It is the manager's words, the same for every

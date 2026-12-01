@@ -104,12 +104,15 @@ export function updatedText(issue: Issue, { note, nowReady, accepted }: { note: 
 
 /**
  * What an accept into In review did: where the issue stands until its merge, the follow-up it
- * filed, and, when an agent still holds the issue, that the manager stops it. why stop it: a done
- * handoff of its would replace the accepted one.
+ * filed, or that it left nothing open to file, and, when an agent still holds the issue, that the
+ * manager stops it. why stop it: a done handoff of its would replace the accepted one.
  */
 function acceptedText(issueId: IssueId, { followUpId, holder }: Accepted, link: (id: IssueId) => string): string {
-  const stands = `It is accepted as it is, into In review: its pull request stays watched, issues that depend on it stay blocked, and its merge makes it Done.`;
-  const filed = `The review findings it was accepted with, its unfixed must-fixes among them, are filed as ${link(followUpId)}, top-level in Backlog and depending on ${issueId}: agent_start on it is refused until ${issueId} is Done. It has no done-criteria yet: plan it with issue_update, or cancel it if the user doesn't want it.`;
+  const stands = `It is accepted as it is, into In review: its pull request stays watched, issues that depend on it stay blocked, and its merge, which is the user's call, makes it Done.`;
+  const filed =
+    followUpId === null
+      ? "It left nothing open to file: no failed criterion, CI failure, must-fix finding or blocking defect, and any other finding a nit, which stays in its feed. No follow-up was filed."
+      : `What it was accepted with, whatever failed its last round and the findings its rounds held, is filed as ${link(followUpId)}, top-level in Backlog and depending on ${issueId}: agent_start on it is refused until ${issueId} is Done. It has no done-criteria yet: plan it with issue_update, or cancel it if the user doesn't want it.`;
   const stop = holder === null ? "" : ` ${holder} still holds ${issueId}: stop it with agent_stop, as a done handoff of its would replace the accepted work.`;
   return `${stands} ${filed}${stop}`;
 }

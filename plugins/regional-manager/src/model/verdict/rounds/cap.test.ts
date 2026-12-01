@@ -8,8 +8,8 @@ import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
 import { checkIdSchema, type Check, type CheckSubject } from "../check.ts";
 import type { Verdict } from "../verdict.ts";
-import { capChoice } from "./cap-choice.ts";
-import { capAsks, capLock, countedFailures, mayGoBack, mergeAnswer, stillWaits, type CapQuestion } from "./cap.ts";
+import { CAP_OPTIONS, capChoice } from "./cap-choice.ts";
+import { capAccepts, capAsks, capLock, countedFailures, mayGoBack, stillWaits, type CapQuestion } from "./cap.ts";
 
 const ISSUE = issueIdSchema.parse("WEB-1");
 const A1 = agentIdSchema.parse("a1");
@@ -75,12 +75,15 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   cap,
 });
 
-/** A cap question about WEB-1, asked at `cap` with today's options, answered `text`. */
-const answeredAs = (n: number, cap: number, text: string): CapQuestion => ({
+/** A cap question about WEB-1, asked at `cap` with `options` (today's by default), answered `text`, or unanswered (null). */
+const answeredAs = (n: number, cap: number, text: string | null, options: readonly string[] = CAP_OPTIONS): CapQuestion => ({
   ...question(n, cap, false),
-  options: ["Merge as is, file follow-ups", "One more round", "Cancel the issue"],
-  answer: { text, at: 7_000 },
+  options: [...options],
+  answer: text === null ? null : { text, at: 7_000 },
 });
+
+/** The options questions offered while the cap's first choice was to merge as is. */
+const MERGE_ERA = ["Merge as is, file follow-ups", "One more round", "Cancel the issue"];
 
 /** What settling one more failure on this record asks at (null: nothing), as the settle transaction counts it, the failure included. */
 const asksAfter = (record: readonly { check: Check | null }[], questions: readonly CapQuestion[]): number | null => capAsks(countedFailures([...record, handed(FAILED)]).length, questions);
@@ -145,25 +148,35 @@ test("an unanswered cap question locks its issue only while the issue is open, a
   );
 });
 
-test("while the latest answer at the cap is to merge as is, no failure goes back to an agent and none asks again; any other latest answer allows one more round", () => {
-  const merged = [question(1, 3, true), answeredAs(2, 4, "Merge as is, file follow-ups")];
-  assert.equal(mergeAnswer(merged)?.id, "d2");
-  assert.deepEqual([capAsks(5, merged), mayGoBack(5, merged)], [null, false], "the 5th failure goes back to nobody and asks nothing");
-  for (const text of ["One more round", "Cancel the issue", "Ship it after lunch"]) {
-    const other = [answeredAs(1, 3, text)];
-    assert.equal(mergeAnswer(other), null, `"${text}" is no merge answer`);
-    assert.deepEqual([capAsks(4, other), mayGoBack(4, other)], [4, false], `after "${text}", the next failure asks again`);
+test("the latest answer at the cap lets the manager accept as is when it chose Accept as is, an earlier question's Merge as is, or is in the user's own words", () => {
+  assert.equal(capAccepts([answeredAs(1, 3, "Accept as is, file follow-ups")]), true, "Accept as is");
+  assert.equal(capAccepts([answeredAs(1, 3, "Merge as is, file follow-ups", MERGE_ERA)]), true, "a stored Merge as is reads as an accept");
+  assert.equal(capAccepts([answeredAs(1, 3, "No more rounds, move it to In review")]), true, "their own words, which the manager reads");
+  assert.equal(capAccepts([answeredAs(1, 3, "One more round")]), false, "One more round");
+  assert.equal(capAccepts([answeredAs(1, 3, "Cancel the issue")]), false, "Cancel the issue");
+  assert.equal(capAccepts([answeredAs(1, 3, null)]), false, "an unanswered question");
+  assert.equal(capAccepts([]), false, "no question at all");
+  assert.equal(capAccepts([answeredAs(1, 3, "Accept as is, file follow-ups"), answeredAs(2, 4, null)]), false, "only the latest question's answer counts");
+});
+
+test("any answer at the cap allows one more round: the next failure asks again, and goes back to nobody", () => {
+  for (const text of ["Accept as is, file follow-ups", "One more round", "Cancel the issue", "Ship it after lunch"]) {
+    const answered = [answeredAs(1, 3, text)];
+    assert.deepEqual([capAsks(4, answered), mayGoBack(4, answered)], [4, false], `after "${text}", the next failure asks again`);
   }
 });
 
 test("an answer reads as the choice of the option it names, only when its question offered that option; any other answer is in the user's own words", () => {
-  const today = ["Merge as is, file follow-ups", "One more round", "Cancel the issue"];
   const earlier = ["One more round", "Cancel it"];
   const chosen = (options: string[], text: string) => capChoice({ options, answer: { text, at: 7_000 } });
   assert.deepEqual(
-    [chosen(today, "Merge as is, file follow-ups"), chosen(today, "One more round"), chosen(today, "Cancel the issue"), chosen(today, "Merge it, but fix the cap first")],
-    ["merge", "round", "cancel", null],
+    [chosen(CAP_OPTIONS, "Accept as is, file follow-ups"), chosen(CAP_OPTIONS, "One more round"), chosen(CAP_OPTIONS, "Cancel the issue"), chosen(CAP_OPTIONS, "Accept it, but fix the cap first")],
+    ["accept", "round", "cancel", null],
   );
-  assert.deepEqual([chosen(earlier, "Cancel it"), chosen(earlier, "Merge as is, file follow-ups"), chosen(today, "Cancel it")], ["cancel", null, null], "an earlier question's Cancel it still cancels; an option it never offered is the user's own words");
-  assert.equal(capChoice({ options: today, answer: null }), null, "an unanswered question chose nothing");
+  assert.deepEqual(
+    [chosen(earlier, "Cancel it"), chosen(MERGE_ERA, "Merge as is, file follow-ups"), chosen(earlier, "Merge as is, file follow-ups"), chosen(CAP_OPTIONS, "Cancel it")],
+    ["cancel", "accept", null, null],
+    "an earlier question's Cancel it still cancels and its Merge as is accepts; an option it never offered is the user's own words",
+  );
+  assert.equal(capChoice({ options: CAP_OPTIONS, answer: null }), null, "an unanswered question chose nothing");
 });

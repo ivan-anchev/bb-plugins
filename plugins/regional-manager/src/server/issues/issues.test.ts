@@ -330,7 +330,7 @@ test("an accept into In review is refused without a decision, and with one it pl
   assert.equal(accepted.refused, false);
   assert.equal(
     accepted.text,
-    "Updated WEB-1. It is accepted as it is, into In review: its pull request stays watched, issues that depend on it stay blocked, and its merge makes it Done. The review findings it was accepted with, its unfixed must-fixes among them, are filed as WEB-2, top-level in Backlog and depending on WEB-1: agent_start on it is refused until WEB-1 is Done. It has no done-criteria yet: plan it with issue_update, or cancel it if the user doesn't want it. a1 still holds WEB-1: stop it with agent_stop, as a done handoff of its would replace the accepted work.",
+    "Updated WEB-1. It is accepted as it is, into In review: its pull request stays watched, issues that depend on it stay blocked, and its merge, which is the user's call, makes it Done. What it was accepted with, whatever failed its last round and the findings its rounds held, is filed as WEB-2, top-level in Backlog and depending on WEB-1: agent_start on it is refused until WEB-1 is Done. It has no done-criteria yet: plan it with issue_update, or cancel it if the user doesn't want it. a1 still holds WEB-1: stop it with agent_stop, as a done handoff of its would replace the accepted work.",
   );
   assert.deepEqual(await row(), { lane: "in-review", headline: "Accepted with follow-ups: Retries land with backoff" });
   assert.deepEqual(await recorded(kit, coordinatorId), [REASON]);
@@ -340,7 +340,7 @@ test("an accept into In review is refused without a decision, and with one it pl
 
   const followUp = kit.store.issue(coordinatorId, issueIdSchema.parse("WEB-2")) ?? assert.fail("no follow-up");
   assert.deepEqual([followUp.kind, followUp.rest, followUp.parentId, followUp.dependsOn, followUp.doneCriteria], ["build", "backlog", null, ["WEB-1"], []]);
-  assert.match(followUp.description, /^A review finding left unfixed when WEB-1 was accepted as it is\./);
+  assert.match(followUp.description, /^A review finding left open when WEB-1 was accepted as it is\./);
   assert.match(followUp.brief ?? "", /- Round 1: The backoff never caps\n {2}`src\/retry\.ts:42` \(must-fix\): The backoff never caps\.\n {2}The verifier: Anchored, as it breaks a requirement the issue's brief states explicitly\./);
 
   await call("agent_stop", { agent: "a1" });
@@ -513,7 +513,7 @@ test("an accept is refused leading with the reason when a criterion failed, when
   const criterion = await failedOnce("criterion");
   assert.deepEqual(await criterion.update({ status: "in-review", decision: REASON }), {
     refused: true,
-    text: "WEB-1's latest verdict failed on more than review findings (1 of 1 criteria didn't pass), so it can't be accepted as it is: only a failure on review findings alone can. Message its agent with agent_message, stop it and start a fresh agent on the issue with agent_start, or ask the user.",
+    text: "WEB-1's latest verdict failed on more than review findings (1 of 1 criteria didn't pass), so it can't be accepted as it is: before the user answers at its cap, only a failure on review findings alone can. Message its agent with agent_message, stop it and start a fresh agent on the issue with agent_start, or ask the user.",
   });
 
   const ci = await failedOnce();
@@ -585,12 +585,12 @@ test("an accept is refused while the plugin's question at the issue's cap is ope
   await toCap(kit, threadId, coordinatorId, issue, agentThreadId, "review");
   const [question] = kit.store.decisions(coordinatorId);
   assert.equal(question?.cap, 3);
-  assert.match(textOf(await call("crew_catch_up", {})), /Until the user answers d1, agent_start, agent_message and an accept of WEB-1 are refused\. .* If they choose to merge it as is: It failed on review findings alone, so you may accept it as it is/);
+  assert.match(textOf(await call("crew_catch_up", {})), /Until the user answers d1, agent_start, agent_message and an accept of WEB-1 are refused\./);
   const refused = await update({ status: "in-review", decision: REASON });
   assert.equal(refused.refused, true);
   assert.match(refused.text, /^WEB-1 failed verification 3 times, so the plugin asked the user \(d1\), and until they answer, accepting it is theirs to decide there\. Once they answer, accept it if that is their call\. Wait for their answer/);
 
-  await kit.rpc.answerDecision({ coordinatorId, decisionId: question.id, answer: "Merge as is, file follow-ups" });
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: question.id, answer: "Accept as is, file follow-ups" });
   assert.equal((await update({ status: "in-review", decision: "The user chose to take it as it is (d1)." })).refused, false);
   assert.match(textOf(await call("issue_read", { id: "WEB-1" })), /In review: Accepted with follow-ups: Retries land with backoff/);
 });
@@ -621,8 +621,7 @@ test("a failure's update read after a newer handoff, or after the cap question o
   const capped = textOf(await call("crew_catch_up", {}));
   assert.equal(capped.match(/It can't be accepted as it is now: a newer handoff of WEB-1 replaced it/g)?.length, 1, "the first failure, sent back and replaced since");
   assert.match(capped, /Nothing went back to an agent: the plugin's question at WEB-1's cap \(d1\) is still open\. Until the user answers d1, agent_start, agent_message and an accept of WEB-1 are refused\./, "the second failure, read under the lock, offers only the lock's moves");
-  assert.equal(capped.match(/so you may accept it as it is/g)?.length, 1, "only once the user answers the question the third failure asked");
-  assert.match(capped, /If they choose to merge it as is: It failed on review findings alone, so you may accept it as it is/);
+  assert.doesNotMatch(capped, /so you may accept it as it is/, "the question the third failure asked offers the accept once the user answers it");
 });
 
 test("catch-up offers the accept after a failure on review findings alone, sent back to its agent or reaching the manager, and not after a criterion's", async () => {

@@ -35,22 +35,24 @@ export const countedFailures = (record: readonly { check: Check | null }[]): Che
 /**
  * The one rule for asking at the cap: with `failed` failures counted, the count to ask the user at,
  * or null. It asks once the cap is reached, while no cap question of the issue is open, and only
- * above every count it asked at before, so each answer allows one more round; but never while the
- * user's answer to merge the issue as it is stands (mergeAnswer), which allows no further round.
+ * above every count it asked at before, so each answer allows one more round.
  */
-export function capAsks(failed: number, questions: readonly Pick<CapQuestion, "cap" | "options" | "answer">[]): number | null {
-  if (failed < MAX_FAILED_VERDICTS || questions.some(({ answer }) => answer === null) || mergeAnswer(questions) !== null) return null;
+export function capAsks(failed: number, questions: readonly Pick<CapQuestion, "cap" | "answer">[]): number | null {
+  if (failed < MAX_FAILED_VERDICTS || questions.some(({ answer }) => answer === null)) return null;
   return questions.every(({ cap }) => cap < failed) ? failed : null;
 }
 
 /**
- * The issue's latest cap question when the user answered it by choosing to merge the issue as it
- * is (cap-choice.ts); null otherwise. While it stands, agents may start and be messaged on the issue
- * so one can merge it, but no failure goes back to one, and none asks again.
+ * Whether the user's answer at the issue's cap lets the manager accept its latest failure as it
+ * is, whatever it failed on (issues.ts acceptEdit): its latest cap question is answered with Accept
+ * as is, or in the user's own words, which the manager reads, and accepts only when they ask for
+ * In review or for no more rounds (cap-choice.ts choiceText).
  */
-export function mergeAnswer<Question extends Pick<CapQuestion, "options" | "answer">>(questions: readonly Question[]): Question | null {
+export function capAccepts(questions: readonly Pick<CapQuestion, "options" | "answer">[]): boolean {
   const latest = questions.at(-1);
-  return latest !== undefined && capChoice(latest) === "merge" ? latest : null;
+  if (latest === undefined || latest.answer === null) return false;
+  const choice = capChoice(latest);
+  return choice === "accept" || choice === null;
 }
 
 /** The issue's cap question the user hasn't answered yet; null: none. */
@@ -83,9 +85,8 @@ export function questionWaitedOn<Question extends Pick<Decision, "answer" | "cap
   return waiting.find(({ cap }) => cap === null) ?? waiting[0] ?? null;
 }
 
-/** Whether a failure about to settle as the issue's `failed`th may go back to its agent: never while a cap question is unanswered or an answer to merge as is stands, nor when it asks one. */
-export const mayGoBack = (failed: number, questions: readonly CapQuestion[]): boolean =>
-  unansweredCapQuestion(questions) === null && mergeAnswer(questions) === null && capAsks(failed, questions) === null;
+/** Whether a failure about to settle as the issue's `failed`th may go back to its agent: never while a cap question is unanswered, nor when it asks one. */
+export const mayGoBack = (failed: number, questions: readonly CapQuestion[]): boolean => unansweredCapQuestion(questions) === null && capAsks(failed, questions) === null;
 
 /** The cap question a `checked` event names as asked. why throw: the event is recorded with its question, in one transaction, and only the plugin asks one. */
 export function askedQuestion(decision: Decision | null): CapQuestion {
@@ -134,7 +135,7 @@ export function askedText(issueId: IssueId, { cap, id }: CapQuestion, mayHaveRea
  */
 export function capQuestionText(issueId: IssueId, last: Extract<Verdict, { state: "returned" }>, cap: number): string {
   const passed = last.criteria.filter(({ result }) => result === "pass").length;
-  return `${failureHeadline(last)}, ${passed} of ${last.criteria.length} criteria passed. ${issueId} has failed verification ${cap} times, ${pastCap(cap)}, and nothing goes back to an agent until you answer: merge it as is and file its open findings as a follow-up, give it one more round, or cancel it and close its pull request.`;
+  return `${failureHeadline(last)}, ${passed} of ${last.criteria.length} criteria passed. ${issueId} has failed verification ${cap} times, ${pastCap(cap)}, and nothing goes back to an agent until you answer: accept it as is into In review and file what it leaves open as a follow-up, give it one more round, or cancel it and close its pull request.`;
 }
 
 /** An ordinal in words a round's score and a catch-up use: 3rd, 4th, 21st. */

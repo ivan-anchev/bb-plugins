@@ -341,7 +341,7 @@ export const checkedPr = (subject: CheckSubject, prOf: PrOfBranch): PrSnapshot |
 /**
  * Whether the manager may accept a check as it is (issues.ts acceptEdit): its verdict failed on
  * review findings alone, and CI didn't fail on its commit as its work's pull request was last read
- * (checkedPr). The one eligibility rule the accept, catch-up and the cap question's merge answer read.
+ * (checkedPr). The one eligibility rule the accept before the cap and catch-up read.
  */
 export const acceptableAsIs = ({ verdict, subject }: Pick<Check, "verdict" | "subject">, prOf: PrOfBranch): boolean =>
   failedOnReviewOnly(verdict) && !ciFailedAt(subject, checkedPr(subject, prOf));

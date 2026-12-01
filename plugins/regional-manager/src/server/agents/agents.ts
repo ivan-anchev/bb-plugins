@@ -36,7 +36,7 @@ import { acceptedOf, headlineText, keepsPlaceAfterEnd, STATUS_LABELS, type Issue
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { PrNumber, PrRead } from "../../model/verdict/pr.ts";
-import { capMovesText, capQuestionsOf, mergeAnswer, unansweredCapQuestion } from "../../model/verdict/rounds/cap.ts";
+import { capMovesText, capQuestionsOf, unansweredCapQuestion } from "../../model/verdict/rounds/cap.ts";
 import type { FollowUpOrigin } from "../../model/verdict/rounds/follow-up.ts";
 import { resolvedExecution, type CatalogBb } from "../execution/catalog.ts";
 import { checkoutReadOf, gitStatusOf, type GitStatusBb } from "../git-status.ts";
@@ -372,8 +372,8 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     const asked: Asked = { kind: filed.kind, from, placement: named };
     const spot = await spotOf(coordinatorId, filed.id, asked, prove);
     if ("refused" in spot) return { refused: `Nothing changed. ${spot.refused}` };
-    const merging = branchRefusal(filed.id, keptBranch(coordinatorId, filed.id), asked, spot);
-    if (merging !== null) return { refused: `Nothing changed. ${merging}` };
+    const leaving = branchRefusal(filed.id, acceptedOf(store.record(coordinatorId, filed.id)) !== null, asked, spot);
+    if (leaving !== null) return { refused: `Nothing changed. ${leaving}` };
     const runsOn = await executionFor(coordinatorOf(coordinatorId), execution, spot.environment, whereText(spot));
     if ("refused" in runsOn) return runsOn;
     // why read again: where it runs was read with awaits since, while a merge may have made it Done; this read is the last before quieting.
@@ -521,13 +521,6 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     await turns.runIfFree(agent.coordinatorId, agent.issueId, () => end(agent, how));
   }
 
-  /** What keeps the issue on its pull request's branch now (see KeptBranch); null: nothing. */
-  function keptBranch(coordinatorId: CoordinatorId, issueId: IssueId): KeptBranch | null {
-    const merge = mergeAnswer(capQuestionsOf(store.decisions(coordinatorId), issueId));
-    if (merge !== null) return { kind: "merge", questionId: merge.id };
-    return acceptedOf(store.record(coordinatorId, issueId)) === null ? null : { kind: "accepted" };
-  }
-
   /**
    * capRefusal, on the issue's view read now, but only while a cap question of it is unanswered:
    * else nothing can lock it, and nothing of bb is read. Call in the issue's turn.
@@ -668,22 +661,16 @@ function capRefusal(view: IssueView): string | null {
 }
 
 /**
- * What keeps an issue on its pull request's branch: the user's answer to merge it as is (`merge`,
- * rounds/cap.ts mergeAnswer, by its question's id), or the manager's accept of its latest failure
- * (`accepted`, status.ts acceptedOf), which waits In review for that pull request's merge.
+ * Why no agent may start on the issue `id` where `spot` places it: the manager accepted its latest
+ * failure as it is (`accepted`, status.ts acceptedOf), which keeps it on its pull request's branch
+ * In review until that pull request merges, and the start would leave that branch, which the
+ * issue's branch (agent.ts issueBranch) would no longer name, so its merge would never make it
+ * Done. Only a join, in its last agent's environment on that branch, goes. null: it wasn't
+ * accepted, or it joins.
  */
-type KeptBranch = { kind: "merge"; questionId: string } | { kind: "accepted" };
-
-/**
- * Why no agent may start on the issue `id` where `spot` places it: something keeps it on its pull
- * request's branch (`kept`, null: nothing), and the start would leave that branch, which the issue's
- * branch (agent.ts issueBranch) would no longer name, so its merge would never make it Done. Only a
- * join, in its last agent's environment on that branch, goes. null: nothing keeps it, or it joins.
- */
-function branchRefusal(id: IssueId, kept: KeptBranch | null, { from, placement }: Asked, spot: Spot): string | null {
-  if (kept === null || spot.base.kind === "joined") return null;
-  const because = kept.kind === "merge" ? `The user chose to merge ${id} as it is (${kept.questionId})` : `${id} was accepted as it is and waits In review for its pull request to merge`;
-  const why = `${because}, so an agent starts on it only in its last agent's environment, on its pull request's branch: on a new branch, that pull request would be left behind and its merge wouldn't make ${id} Done.`;
+function branchRefusal(id: IssueId, accepted: boolean, { from, placement }: Asked, spot: Spot): string | null {
+  if (!accepted || spot.base.kind === "joined") return null;
+  const why = `${id} was accepted as it is and waits In review for its pull request to merge, so an agent starts on it only in its last agent's environment, on its pull request's branch: on a new branch, that pull request would be left behind and its merge wouldn't make ${id} Done.`;
   if (from === "default" || placement !== null) return `${why} Start one with no from or placement.`;
   return `${why} bb has removed that environment, so no agent can continue there: ask the user to merge the pull request themselves, which makes ${id} Done.`;
 }

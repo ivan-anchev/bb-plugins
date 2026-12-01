@@ -48,7 +48,7 @@ const FILED_WHEN: Record<FiledWhen, string> = { passed: "when it passed", accept
 /** What a follow-up holds, as its origin's feed says it. */
 const FOLLOW_UP_HOLDS: Record<FiledWhen, string> = {
   passed: "the review findings that held without blocking it",
-  accepted: "the review findings it was accepted with, its unfixed must-fixes among them",
+  accepted: "what was left open when it was accepted as it was",
 };
 
 const said = (text: string): Words => ({ head: null, text });

@@ -47,7 +47,7 @@ export const closedAsSchema = z.enum(["canceled", "accepted"]);
 
 /**
  * What the manager may set as a status. why only these five: the others are evidence, derived
- * (status.ts). in-review is no rest: it accepts a failure on review findings alone as it is, and
+ * (status.ts). in-review is no rest: it accepts a failure as it is (issues.ts acceptEdit), and
  * the issue then reads In review from its accepted check.
  */
 export const managerStatusSchema = z.enum(["backlog", "todo", "canceled", "done", "in-review"]);
