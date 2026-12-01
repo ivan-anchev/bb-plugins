@@ -20,7 +20,7 @@ import type { IssueTurns } from "../../issues/issue-turns.ts";
 import type { Store } from "../../store/store.ts";
 import type { Verify } from "../../verify/verify.ts";
 import { isRunning, latestTurnSeq, listedThreads, type ListBb, type TurnsBb } from "../threads.ts";
-import { holderOf, holding, type ThreadRef } from "./holder.ts";
+import { holderOfThread, holding, type ThreadRef } from "./holder.ts";
 
 type JudgedThread = { id: string; environmentId: string | null; status: string; archivedAt: number | null; deletedAt: number | null };
 
@@ -229,7 +229,7 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
   // why not wait for it: the judgment takes the issue's turn, which the operation that stopped the
   // thread may still hold, and bb's other handlers needn't wait on it.
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
-    const agent = holderOf(bb.pluginId, store, thread);
+    const agent = holderOfThread(bb.pluginId, store, thread);
     if (agent !== null) void onIdle(agent, lastAssistantText);
   });
 

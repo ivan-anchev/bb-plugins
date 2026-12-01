@@ -12,7 +12,7 @@ type HolderStore = Pick<Store, "roleOfThread" | "agent">;
  * The agent whose thread `thread` is while it holds its issue, or null for any other thread. why
  * the plugin's id first: a thread another plugin made is skipped before SQLite is touched.
  */
-export function holderOf(pluginId: string, store: HolderStore, thread: ThreadRef): (Agent & { threadId: string }) | null {
+export function holderOfThread(pluginId: string, store: HolderStore, thread: ThreadRef): (Agent & { threadId: string }) | null {
   if (thread.originPluginId !== pluginId) return null;
   const role = store.roleOfThread(thread.id);
   return role?.kind === "agent" ? holding(store, role.coordinatorId, role.agentId) : null;
