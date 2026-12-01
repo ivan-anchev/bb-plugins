@@ -33,6 +33,7 @@ import { createInbox } from "./inbox/inbox.ts";
 import { PLACEHOLDER, upgradeFrom030 } from "./manager/held-managers.ts";
 import { watchOwnTree } from "./inbox/own-tree-watch.ts";
 import { watchAgentThreads } from "./inbox/thread-watch.ts";
+import { watchTurnEnds } from "./agents/events/turn-end.ts";
 import { registerIssueTools } from "./issues/issue-tools.ts";
 import { issueTurns, type IssueTurns } from "./issues/issue-turns.ts";
 import { createIssues } from "./issues/issues.ts";
@@ -543,8 +544,17 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const handlersOf = <E extends FakeEventName>(event: E): Handlers[E] => (handlers[event] ??= []);
   const fakeThreads = new Map<string, FakeThread>();
   const queue: (QueuedMessage & { threadId: string; text: string })[] = [];
-  /** Each thread's turns as bb records them requested (client/turn/requested), oldest first: who asked, and the message. */
-  const turnRequests = new Map<string, { initiator: string; senderThreadId: null; originPluginId?: string; input: { type: "text"; text: string }[] }[]>();
+  /**
+   * Each thread's turns as bb records them requested (client/turn/requested), oldest first: who
+   * asked (the thread that sent it, null: none), and the message. As bb does, each is numbered in
+   * the thread's one sequence of events, which its turns' starts share.
+   */
+  const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string }[] } }[]>();
+  /** bb records a turn of the thread requested by a message: one a person typed or a plugin spawned with (`senderThreadId` null), or one another thread sent. */
+  function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user"): void {
+    const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text }] };
+    turnRequests.set(threadId, [...(turnRequests.get(threadId) ?? []), { seq: ++sequence, data }]);
+  }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
   const textOfInput = (args: SendArgs): string => args.input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
@@ -737,6 +747,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         queue.push(entry);
         return answer({ delivery: "queued", queuedMessage: { id: entry.id } });
       }
+      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null);
       startTurn(thread);
       delivered.push({ threadId: args.threadId, text: textOfInput(args) });
       return answer({ delivery: "sent" });
@@ -764,12 +775,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the two types the plugin reads:
     // the latest turn started (the plugin asks for one, newest first), or every turn requested, oldest first.
     events: {
-      list: async ({ threadId, types }: { threadId: string; types?: readonly string[] }) => {
+      list: async ({ threadId, types, afterSeq }: { threadId: string; types?: readonly string[]; afterSeq?: string }) => {
         await turnEvents.pending;
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const thread = fakeThread(threadId);
         if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
-        if (types?.[0] === "client/turn/requested") return (turnRequests.get(threadId) ?? []).map((data, at) => ({ seq: at + 1, data, createdAt: thread.activityAt }));
+        if (types?.[0] === "client/turn/requested") {
+          const after = afterSeq === undefined ? 0 : Number(afterSeq);
+          return (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after).map(({ seq, data }) => ({ seq, data, createdAt: thread.activityAt }));
+        }
         // As bb does for a read of any type: its newest event, of which the plugin reads when it came.
         if (types === undefined) return [{ seq: thread.turns.at(-1) ?? 0, data: null, createdAt: thread.activityAt }];
         const latest = thread.turns.at(-1);
@@ -1001,8 +1015,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     registerVerdictTool(bb, { store, verify, copyIn: attachmentCopier(bb) });
     const threadEvents = forwardThreadEvents(bb, { store, agents, verify, onChange, refreshBoard: refreshIssues, refreshIssue: (id, issueId) => invalidated.push(issueTag(id, issueId)) });
     watchAgentThreads({ bb, store, inbox });
+    const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
-    return { spawner, inbox, verify, agents, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, views }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, views }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1156,6 +1171,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     async tick(): Promise<void> {
       const warned = (pass: string) => (error: unknown) => fakeBb.log.warn(`Could not ${pass}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
       await plugin.agents.reconcile().catch(warned("reconcile the agents"));
+      await plugin.turnEnds.reconcile().catch(warned("judge the agents' turns"));
       await plugin.prWatch.tick(clock.now).catch(warned("read the issues' pull requests"));
       await plugin.finalChecks.tick().catch(warned("read which final checks are due"));
       await plugin.verify.reconcile().catch(warned("reconcile the verifiers"));
@@ -1263,14 +1279,21 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** bb records a turn of the thread requested with `text`: by the user, or by this plugin, as its spawn's first message. */
     turnRequested(threadId: string, text: string, by: "user" | "plugin" = "user"): void {
-      const request = { initiator: "user", senderThreadId: null, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text }] };
-      turnRequests.set(threadId, [...(turnRequests.get(threadId) ?? []), request]);
+      requestTurn(threadId, text, null, by);
+    },
+    /** Another thread, `senderThreadId`, messages the thread, as a reviewer or verifier can: bb records the turn requested from it, and starts it. */
+    async messagedBy(threadId: string, senderThreadId: string, text: string): Promise<void> {
+      requestTurn(threadId, text, senderThreadId);
+      await starting(threadId);
+      await active(threadId);
+      delivered.push({ threadId, text });
     },
     /** bb sends a queued message and announces it; `silently`: the announcement is missed, as during a reload. */
     async dispatch(queuedMessageId: string, { silently = false } = {}): Promise<void> {
       const at = queue.findIndex((entry) => entry.id === queuedMessageId);
       const [entry] = queue.splice(at, 1);
       if (entry === undefined) throw new Error(`Nothing queued as ${queuedMessageId}`);
+      requestTurn(entry.threadId, entry.text, entry.senderThreadId);
       startTurn(fakeThread(entry.threadId));
       delivered.push({ threadId: entry.threadId, text: entry.text });
       if (!silently) await emit("message.dispatched", { entry: { id: entry.id } });

@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
+import type { IssueStatus } from "../../../model/issue/status.ts";
+import { coordinating, HEAD, settled, startedAgent, textOf } from "../../test-harness.ts";
+
+const DONE = { status: "done", summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
+const PASS = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "# pass 1" }], findings: [], triage: [] };
+const NEXT = "fedcba9876543210fedcba9876543210fedcba98";
+
+/** A regional manager whose agent a1 holds WEB-1, the manager idle so a doorbell starts its turn. */
+async function holding() {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const { agentThreadId } = await startedAgent(kit, threadId);
+  kit.thread(threadId).status = "idle";
+  const row = async () => (await kit.rpc.board({ coordinatorId })).issues[0] ?? assert.fail("no issue on the board");
+  return { kit, threadId, coordinatorId, agentThreadId, row, doorbells: () => kit.doorbellsSent(threadId) };
+}
+
+test("an agent that goes idle without a handoff is announced, its last answer only in crew_catch_up", async () => {
+  const { kit, threadId, agentThreadId, doorbells, row } = await holding();
+  await kit.idle(agentThreadId, "I stopped halfway: the staging key is missing.");
+  await settled();
+
+  assert.deepEqual(doorbells().map((text) => text.split("\n")[1]), [`- WEB-1 "Add retries" (a1) ended its turn without a handoff`]);
+  assert.doesNotMatch(doorbells().join("\n"), /staging key/);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### WEB-1 "Add retries" \(a1\) ended its turn without a handoff\n\nAt [^\n]+ Its last answer, in its own words:\n\nI stopped halfway: the staging key is missing\./);
+  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Its turn ended without a handoff"]);
+});
+
+test("an agent whose turn ends after its blocked handoff is not announced as stopping without one", async () => {
+  const { kit, coordinatorId, agentThreadId, doorbells } = await holding();
+  await kit.call("agent_handoff", { ...DONE, status: "blocked" }, agentThreadId);
+  await kit.idle(agentThreadId, "Handed off.");
+  await settled();
+
+  assert.equal(doorbells().length, 1);
+  assert.deepEqual(kit.store.unannounced(coordinatorId), []);
+  assert.match(doorbells()[0] ?? "", /handed off: blocked/);
+});
+
+/** Where a done handoff of WEB-1 is left before its agent's later turn: its review running, its verifier running, or its verdict passed. */
+type Stage = Extract<IssueStatus, "reviewing" | "verifying" | "in-review">;
+
+/** A regional manager whose agent a1 handed off done on WEB-1 and ended that turn, the check then driven to `stage`. */
+async function handedOff(stage: Stage) {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const { issue, agentThreadId } = await startedAgent(kit, threadId);
+  kit.thread(threadId).status = "idle";
+  kit.reviewers.reportAtOnce = stage !== "reviewing";
+  await kit.call("agent_handoff", DONE, agentThreadId);
+  await kit.idle(agentThreadId, "Handed off.");
+  const check = () => kit.store.latestHandoff(coordinatorId, a1())?.check ?? assert.fail("no check");
+  const a1 = () => kit.store.agents(coordinatorId)[0]?.id ?? assert.fail("no agent");
+  if (stage === "in-review") {
+    const { verdict } = check();
+    const verifierThreadId = verdict.state === "running" ? verdict.verifierThreadId : assert.fail(`the verdict is ${verdict.state}`);
+    await kit.call("issue_verdict", PASS, verifierThreadId);
+    await kit.idle(verifierThreadId, "Verdict returned.");
+  }
+  const row = async () => (await kit.rpc.board({ coordinatorId })).issues[0] ?? assert.fail("no issue on the board");
+  const events = (kind: InboxEvent["kind"]) => kit.store.unread(coordinatorId).filter(({ event }) => event.kind === kind);
+  assert.equal((await row()).status, stage, `WEB-1 reads ${stage} before the later turn`);
+  return { kit, threadId, coordinatorId, issue, agentThreadId, check, row, events, environmentId: kit.environment(agentThreadId) };
+}
+
+for (const stage of ["reviewing", "verifying", "in-review"] as const) {
+  test(`a later turn on the handed-off commit and a clean tree keeps the issue ${stage} while it runs and after it ends, and tells nobody`, async () => {
+    const { kit, threadId, agentThreadId, row, events } = await handedOff(stage);
+    const doorbells = kit.doorbellsSent(threadId).length;
+
+    await kit.startTurn(agentThreadId); // the user types into the agent's thread
+    assert.equal((await row()).status, stage, "while the turn runs");
+    await kit.idle(agentThreadId, "Answered the user's question.");
+    await settled();
+
+    assert.equal((await row()).status, stage, "after the turn ends");
+    assert.deepEqual(events("idle-without-handoff"), []);
+    assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
+  });
+}
+
+test("a later turn that commits, with no new handoff, ends the done handoff: In progress, the manager told why, and the queued check superseded", async () => {
+  const { kit, threadId, agentThreadId, check, row, events } = await handedOff("reviewing");
+  assert.equal(check().verdict.state, "queued");
+
+  await kit.startTurn(agentThreadId);
+  kit.commit(agentThreadId, NEXT);
+  await kit.idle(agentThreadId, "Pushed a fix for the flaky test.");
+  await settled();
+
+  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Its turn ended without a handoff"]);
+  assert.equal(events("idle-without-handoff").length, 1);
+  assert.equal(check().verdict.state, "superseded");
+  const update = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.match(update, /ended its turn without a handoff\n\nAt [^\n]+ Its done handoff no longer stands: HEAD was fedcba9876543210fedcba9876543210fedcba98, not the claimed 0123456789abcdef0123456789abcdef01234567\. Its check, if one was still to come, was dropped/);
+  assert.match(update, /Its last answer, in its own words:\n\nPushed a fix for the flaky test\./);
+});
+
+test("a later turn that leaves files uncommitted, with no new handoff, ends the done handoff: In progress, the manager told why, and the running check superseded", async () => {
+  const { kit, threadId, agentThreadId, check, row, events, environmentId } = await handedOff("verifying");
+  assert.equal(check().verdict.state, "running");
+
+  await kit.startTurn(agentThreadId);
+  kit.git.changedFiles.set(environmentId, 2);
+  await kit.idle(agentThreadId, "Started on the cleanup.");
+  await settled();
+
+  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Its turn ended without a handoff"]);
+  assert.equal(events("idle-without-handoff").length, 1);
+  assert.equal(check().verdict.state, "superseded");
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Its done handoff no longer stands: the working tree had 2 changed files: \?\? scratch-1\.txt, \?\? scratch-2\.txt\. Its check/);
+});
+
+test("a later turn whose end the plugin never heard of is judged by the tick: the handoff stands through it, and nothing is announced", async () => {
+  const { kit, coordinatorId, threadId, agentThreadId, row } = await handedOff("in-review");
+  const before = kit.store.unannounced(coordinatorId).length;
+  const doorbells = kit.doorbellsSent(threadId).length;
+  const standsThrough = () => kit.store.latestHandoff(coordinatorId, kit.store.agents(coordinatorId)[0]?.id ?? assert.fail("no agent"))?.handoff.standsThrough;
+  const handedTurn = standsThrough();
+
+  await kit.startTurn(agentThreadId);
+  kit.thread(agentThreadId).status = "idle"; // its idle is missed, as during a reload
+  const later = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
+  assert.notEqual(later, handedTurn);
+  await kit.tick();
+  await settled();
+
+  assert.equal(standsThrough(), later);
+  assert.equal((await row()).status, "in-review");
+  assert.equal(kit.store.unannounced(coordinatorId).length, before);
+  assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
+});
+
+test("the manager's errand to an agent whose done handoff stands, ended with its code unchanged, reaches the manager once as the agent's answer, the issue as it was", async () => {
+  const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
+
+  assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Put the rollout notes in the PR description." }, threadId)), "Sent to a1.");
+  assert.equal((await row()).status, "in-review", "while the errand runs");
+  await kit.idle(agentThreadId, "Added the rollout notes to the PR description.");
+  await settled();
+  await kit.tick();
+
+  assert.equal((await row()).status, "in-review");
+  assert.deepEqual(events("idle-without-handoff"), []);
+  assert.equal(events("answered").length, 1);
+  assert.match(kit.doorbellsSent(threadId).at(-1) ?? "", /WEB-1 "Add retries" \(a1\) answered your message/);
+  const update = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.match(update, /### WEB-1 "Add retries" \(a1\) answered your message\n\nAt [^\n]+ It ended the turn your message started with the commit of its done handoff checked out on a clean tree, so that handoff still stands/);
+  assert.match(update, /Its last answer, in its own words:\n\nAdded the rollout notes to the PR description\./);
+  assert.doesNotMatch(update, /ended its turn without a handoff/);
+});
+
+test("the same unchanged turn asked for by another thread's message tells the manager nothing", async () => {
+  const { kit, threadId, agentThreadId, check, row, events } = await handedOff("in-review");
+  const doorbells = kit.doorbellsSent(threadId).length;
+  const { verdict } = check();
+  const verifierThreadId = verdict.state === "returned" ? verdict.verifierThreadId : assert.fail(`the verdict is ${verdict.state}`);
+
+  await kit.messagedBy(agentThreadId, verifierThreadId, "One more thing about the backoff.");
+  await kit.idle(agentThreadId, "Noted.");
+  await settled();
+
+  assert.equal((await row()).status, "in-review");
+  assert.deepEqual([events("answered"), events("idle-without-handoff")], [[], []]);
+  assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
+});

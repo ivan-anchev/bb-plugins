@@ -4,17 +4,6 @@ import { laneOf } from "../../model/board/board-groups.ts";
 import type { PluginThreadEventPayloads } from "@get-bb/plugin-sdk";
 import { coordinating, settled, startedAgent, textOf } from "../test-harness.ts";
 
-const DONE = {
-  status: "done",
-  summary: "Retries land with backoff",
-  did: ["Added exponential backoff"],
-  evidence: ["npm test: 12 passing"],
-  concerns: [],
-  deviations: [],
-  findings: [],
-  headSha: "0123456789abcdef0123456789abcdef01234567",
-};
-
 async function withAgent() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const agentThreadId = (await startedAgent(kit, threadId, { title: "Add retries", brief: "Retry deliveries." })).agentThreadId;
@@ -26,43 +15,6 @@ async function withAgent() {
   };
   return { kit, threadId, coordinatorId, agentThreadId, doorbells, row };
 }
-
-test("an agent that goes idle without a handoff is announced, its last answer only in crew_catch_up", async () => {
-  const { kit, threadId, agentThreadId, doorbells, row } = await withAgent();
-  await kit.idle(agentThreadId, "I stopped halfway: the staging key is missing.");
-  await settled();
-
-  assert.deepEqual(doorbells().map((text) => text.split("\n")[1]), [`- WEB-1 "Add retries" (a1) ended its turn without a handoff`]);
-  assert.doesNotMatch(doorbells().join("\n"), /staging key/);
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### WEB-1 "Add retries" \(a1\) ended its turn without a handoff\n\nAt [^\n]+ Its last answer, in its own words:\n\nI stopped halfway: the staging key is missing\./);
-  assert.deepEqual([(await row())?.lane, (await row())?.headline], ["in-progress", "Its turn ended without a handoff"]);
-});
-
-test("an agent whose turn ends after its handoff is not announced as stopping without one", async () => {
-  const { kit, coordinatorId, agentThreadId, doorbells } = await withAgent();
-  await kit.call("agent_handoff", { ...DONE, status: "blocked" }, agentThreadId);
-  await kit.idle(agentThreadId, "Handed off.");
-  await settled();
-
-  assert.equal(doorbells().length, 1);
-  assert.deepEqual(kit.store.unannounced(coordinatorId), []);
-  assert.match(doorbells()[0] ?? "", /handed off: blocked/);
-});
-
-test("after a handoff, typing into the agent moves its issue out of Verifying, and its end with no new handoff is announced", async () => {
-  const { kit, agentThreadId, doorbells, row } = await withAgent();
-  await kit.call("agent_handoff", DONE, agentThreadId);
-  await kit.idle(agentThreadId, "Handed off.");
-  assert.equal((await row())?.lane, "verifying");
-
-  await kit.startTurn(agentThreadId); // the user types into the agent's thread
-  assert.equal((await row())?.lane, "in-progress");
-
-  await kit.idle(agentThreadId, "Answered the user's question.");
-  await settled();
-  assert.deepEqual([(await row())?.lane, (await row())?.headline], ["in-progress", "Its turn ended without a handoff"]);
-  assert.match(doorbells().at(-1) ?? "", /WEB-1 "Add retries" \(a1\) ended its turn without a handoff/);
-});
 
 test("a failed agent is announced, with bb's error in crew_catch_up", async () => {
   const { kit, threadId, agentThreadId, doorbells } = await withAgent();

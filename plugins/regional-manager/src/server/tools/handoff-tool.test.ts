@@ -50,6 +50,7 @@ test("a handoff is stored whole, trimmed, with its turn and a waived verdict, an
     issueId: "WEB-1",
     agentId: a1,
     turnSeq: kit.thread(agentThreadId).turns.at(-1),
+    standsThrough: kit.thread(agentThreadId).turns.at(-1),
     ...report,
     attachments: [],
     delivery: { kind: "commit", headSha: HEAD, prUrl: "https://github.com/acme/webhooks/pull/7" },
@@ -146,7 +147,7 @@ test("an agent's latest handoff is its newest, never another agent's, and an ear
 
   assert.equal(kit.store.latestHandoff(coordinatorId, a1)?.handoff.status, "done");
   assert.equal(kit.store.latestHandoff(coordinatorId, agentIdSchema.parse("a2"))?.handoff.status, "gave-up");
-  assert.deepEqual(kit.store.handoff(blocked.handoff.id), blocked);
+  assert.deepEqual(kit.store.handoff(blocked.handoff.id), { ...blocked, handoff: { ...blocked.handoff, standsThrough: null } }, "as stored, no longer standing once a1's newer handoff replaced it");
 });
 
 test("a handoff outside its bounds is rejected, and a done one needs its commit", async () => {
@@ -248,15 +249,18 @@ test("a handoff stored under the old caps, 50 items of 2,000 characters in each 
   assert.deepEqual(body?.handoff, { ...lists, attachments: [], report: null });
 });
 
-test("issue_read places the issue by its agent's thread once it has had a turn since its handoff, and keeps the handoff on record", async () => {
+test("issue_read places the issue by its agent's thread once a turn since its handoff changed its code, and keeps the handoff on record", async () => {
   const { kit, threadId, agentThreadId } = await withAgent({ verify: false });
   await kit.call("agent_handoff", DONE, agentThreadId);
   await kit.idle(agentThreadId, "Handed off.");
   assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /^## WEB-1: Add retries\n\nBuild\. In review: Unverified: Retries land with backoff\./);
 
   await kit.startTurn(agentThreadId);
+  assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /^## WEB-1: Add retries\n\nBuild\. In review: Unverified: Retries land with backoff\./, "its done handoff stands while the turn runs");
+  kit.commit(agentThreadId, "fedcba9876543210fedcba9876543210fedcba98");
+  await kit.idle(agentThreadId, "Started on a follow-up.");
   const text = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));
-  assert.match(text, /^## WEB-1: Add retries\n\nBuild\. In progress: Working\./);
+  assert.match(text, /^## WEB-1: Add retries\n\nBuild\. In progress: Its turn ended without a handoff\./);
   assert.match(text, /### Its record\n\n#### a1's handoff\n\nStatus: done/);
 });
 

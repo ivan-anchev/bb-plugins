@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { z } from "zod";
 import type { AgentId } from "../../../model/agent/agent.ts";
-import { handoffIdSchema, type Handoff } from "../../../model/agent/handoff.ts";
+import { handoffIdSchema, type NewHandoff } from "../../../model/agent/handoff.ts";
 import { attachmentIdSchema, type Copied } from "../../../model/attachment.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import type { Check } from "../../../model/verdict/check.ts";
@@ -19,7 +19,7 @@ const SHA = "a".repeat(40);
 const CLEAN: CheckoutRead = { kind: "read", branch: "bb/thr_1", checkout: { headSha: SHA, changedFiles: [], changedFileCount: 0 } };
 const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 
-function handoff(issueId: IssueId, agentId: AgentId, status: "done" | "blocked", at = 3_000): Copied<Handoff> {
+function handoff(issueId: IssueId, agentId: AgentId, status: "done" | "blocked", at = 3_000): Copied<NewHandoff> {
   const made = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId, agentId, at, turnSeq: 1 };
   return status === "done" ? { ...made, ...report, status, delivery: { kind: "commit", headSha: SHA, prUrl: null } } : { ...made, ...report, status };
 }
@@ -104,8 +104,8 @@ test("a done handoff makes a queued check that copies its issue's criteria, veri
     followUpId: null,
     acceptedAt: null,
   });
-  assert.deepEqual(store.handoff(done.id), { handoff: done, check });
-  assert.deepEqual(store.latestHandoff(MANAGER, agentId), { handoff: done, check });
+  assert.deepEqual(store.handoff(done.id), { handoff: { ...done, standsThrough: done.turnSeq }, check });
+  assert.deepEqual(store.latestHandoff(MANAGER, agentId), { handoff: { ...done, standsThrough: done.turnSeq }, check });
   assert.deepEqual(events(store), []);
 });
 
@@ -227,15 +227,72 @@ test("a verdict that passed waits for CI, and one settled as checked gives back 
   assert.deepEqual(events(store), [{ kind: "checked", issueId: issue.id, checkId: failed.id, asked: null }]);
 });
 
+test("a handoff voided while its supersede write fails keeps standing with its check open; a retry voids both and tells the manager once", () => {
+  const { db, store, issue, agentId } = withAgent();
+  const done = handoff(issue.id, agentId, "done");
+  const check = checkOf(store.insertHandoff(done, CLEAN, null));
+  const told = { kind: "idle-without-handoff", issueId: issue.id, agentId, lastAnswer: "Committed a fix.", voided: "HEAD was b, not the claimed a" } as const;
+  const restore = failWrites(db, "UPDATE", "checks");
+
+  assert.throws(() => store.voidHandoff(done.id, told, 4_000), /forced failure/);
+  assert.equal(store.handoff(done.id)?.handoff.standsThrough, 1, "still standing");
+  assert.equal(store.check(check.id)?.verdict.state, "queued", "its check still open");
+  assert.deepEqual(events(store), []);
+
+  restore();
+  assert.equal(store.voidHandoff(done.id, told, 4_100), true);
+  assert.deepEqual([store.handoff(done.id)?.handoff.standsThrough, store.check(check.id)?.verdict.state], [null, "superseded"]);
+  assert.deepEqual(events(store), [told]);
+  assert.equal(store.voidHandoff(done.id, told, 4_200), false, "a voided handoff is voided once, and told once");
+  assert.deepEqual(events(store), [told]);
+});
+
+test("a handoff stands through a later turn only forward, never once voided, and the answer to an errand is told with the move, once; a failed tell moves nothing", () => {
+  const { db, store, issue, agentId } = withAgent();
+  const done = handoff(issue.id, agentId, "done");
+  checkOf(store.insertHandoff(done, CLEAN, null));
+  const answered = { kind: "answered", issueId: issue.id, agentId, lastAnswer: "Edited the PR description." } as const;
+  const restore = failWrites(db, "INSERT", "events");
+
+  assert.throws(() => store.standThrough(done.id, 5, answered, 4_000), /forced failure/);
+  assert.equal(store.handoff(done.id)?.handoff.standsThrough, 1, "the move is undone with its tell");
+  restore();
+  assert.equal(store.standThrough(done.id, 5, answered, 4_100), true);
+  assert.equal(store.standThrough(done.id, 5, answered, 4_200), false, "a turn is judged once");
+  assert.equal(store.standThrough(done.id, 3, null, 4_300), false, "never back");
+  assert.deepEqual([store.handoff(done.id)?.handoff.standsThrough, events(store)], [5, [answered]]);
+
+  store.voidHandoff(done.id, null, 4_400);
+  assert.equal(store.standThrough(done.id, 9, null, 4_500), false, "a voided handoff never stands again");
+  assert.equal(store.handoff(done.id)?.handoff.standsThrough, null);
+});
+
+test("an agent's newer handoff ends its earlier one, which no turn's end judges again; another agent's stands", () => {
+  const { store, issue, agentId } = withAgent();
+  const done = handoff(issue.id, agentId, "done");
+  checkOf(store.insertHandoff(done, CLEAN, null));
+  const other = filedIssue(store, MANAGER, newIssue(), 2_100);
+  const theirs = handoff(other.id, startAgent(store, other.id, "agent-2"), "blocked");
+  store.insertHandoff(theirs, CLEAN, null);
+
+  store.insertHandoff({ ...handoff(issue.id, agentId, "blocked", 3_500), turnSeq: 2 }, CLEAN, null);
+  assert.deepEqual(
+    [store.handoff(done.id)?.handoff.standsThrough, store.latestHandoff(MANAGER, agentId)?.handoff.standsThrough, store.handoff(theirs.id)?.handoff.standsThrough],
+    [null, 2, 1],
+  );
+});
+
 test("a done handoff that fails partway leaves no handoff, no check, the checks it would supersede waiting, and nothing told", () => {
   const { db, store, issue, agentId } = withAgent();
-  checkOf(store.insertHandoff(handoff(issue.id, agentId, "done", 3_000), CLEAN, null));
+  const earlier = handoff(issue.id, agentId, "done", 3_000);
+  checkOf(store.insertHandoff(earlier, CLEAN, null));
   store.setVerify(MANAGER, false, 3_050);
   failWrites(db, "INSERT", "events");
 
   const failing = handoff(issue.id, agentId, "done", 3_100);
   assert.throws(() => store.insertHandoff(failing, CLEAN, null), /forced failure/);
   assert.equal(store.handoff(failing.id), null);
+  assert.equal(store.handoff(earlier.id)?.handoff.standsThrough, 1, "the earlier handoff still stands");
   assert.deepEqual(store.record(MANAGER, issue.id).map(({ check }) => check?.verdict.state), ["queued"]);
   assert.deepEqual(events(store), [{ kind: "verification-toggled", verify: false }]);
 });
@@ -245,7 +302,7 @@ test("a handoff whose second attachment fails to store leaves no handoff, check,
   store.setVerify(MANAGER, false, 2_500);
   const shot = { id: attachmentIdSchema.parse(randomUUID()), name: "sheet.png", about: "Criterion 1: the sheet", type: "image/png", size: 4, bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]) } as const;
   const log = { id: attachmentIdSchema.parse(randomUUID()), name: "e2e.log", about: "The run", type: "text/plain; charset=utf-8", size: 3, bytes: Buffer.from("ok\n") } as const;
-  const attached: Copied<Handoff> = { ...handoff(issue.id, agentId, "done", 3_000), attachments: [shot, log] };
+  const attached: Copied<NewHandoff> = { ...handoff(issue.id, agentId, "done", 3_000), attachments: [shot, log] };
   const files = () => z.object({ n: z.number() }).parse(db.prepare("SELECT count(*) AS n FROM attachment_files").get()).n;
   const restore = failWrites(db, "INSERT", "attachment_files", `NEW.id = '${log.id}'`);
 

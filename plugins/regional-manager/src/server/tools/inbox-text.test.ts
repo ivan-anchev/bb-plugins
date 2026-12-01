@@ -29,6 +29,7 @@ const handoff: Handoff = {
   agentId,
   at: 1_000,
   turnSeq: 1,
+  standsThrough: 1,
   status: "done",
   summary: "Retries land with backoff",
   did: [],

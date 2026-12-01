@@ -28,6 +28,7 @@ const HANDOFF: Handoff = {
   agentId: A1,
   at: 3_000,
   turnSeq: 1,
+  standsThrough: 1,
   summary: "Retries land",
   did: [],
   evidence: [],

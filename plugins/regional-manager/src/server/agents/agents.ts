@@ -29,7 +29,7 @@ import {
 } from "../../model/agent/agent.ts";
 import type { Kind } from "../../model/issue/kind.ts";
 import { catalogRouting, sameModel, type Execution, type RequestedExecution } from "../../model/agent/execution.ts";
-import { handoffIsCurrent, type HandoffId } from "../../model/agent/handoff.ts";
+import { currencyOf, type HandoffId } from "../../model/agent/handoff.ts";
 import { briefToStart, type Issue, type IssueId } from "../../model/issue/issue.ts";
 import type { Related } from "../../model/issue/relations.ts";
 import { acceptedOf, headlineText, keepsPlaceAfterEnd, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
@@ -53,7 +53,8 @@ import type { ForgeRepo } from "../watch/locate.ts";
 import type { PrWatch } from "../watch/pr-watch.ts";
 import { agentBrief } from "./brief.ts";
 import { environmentGone, type EnvironmentsBb } from "./environments.ts";
-import { latestTurnSeq, stopThreads, threadsById, type ListBb } from "./threads.ts";
+import { judgeTurnEnd, type JudgeBb } from "./events/turn-end.ts";
+import { stopThreads, threadsById, type ListBb } from "./threads.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
 type EnvironmentArgs = NewThreadRequest["environment"];
@@ -75,6 +76,7 @@ type AgentsBb = CatalogBb &
   GitStatusBb &
   ThreadExecutionBb &
   FactsBb &
+  JudgeBb &
   EnvironmentsBb &
   QuietBb &
   ListBb<ListedThread> & {
@@ -144,13 +146,12 @@ export type StartOutcome =
 export type StopOutcome = { kind: "stopped"; archived: boolean } | { kind: "already-ended"; how: EndedHow } | { kind: "still-running"; why: string };
 
 /**
- * What a message did: sent or queued by bb, `dropped` saying whether it superseded the check of the
- * agent's done handoff still waiting for its verifier; or nothing, as the agent ended or has no
- * thread yet, as its issue is locked at its cap (`capped`, see capRefusal), or as its issue's other
- * threads aren't quiet (see quietIssue).
+ * What a message did: sent or queued by bb; or nothing, as the agent ended or has no thread yet, as
+ * its issue is locked at its cap (`capped`, see capRefusal), or as its issue's other threads aren't
+ * quiet (see quietIssue).
  */
 type MessageOutcome =
-  | { kind: "sent" | "queued"; dropped: boolean }
+  | { kind: "sent" | "queued" }
   | { kind: "capped"; reason: string }
   | { kind: "unbound" }
   | { kind: "already-ended"; how: EndedHow }
@@ -161,10 +162,10 @@ type Deps = {
   store: FactsStore &
     Pick<
       Store,
-      "coordinator" | "coordinators" | "issue" | "agent" | "issueThreads" | "roleOfThread" | "markNudged" | "insertAgent" | "replaceAgent" | "record" | "latestHandoff" | "handoff" | "agentTicket" | "removeCoordinator" | "supersedeOpenChecks" | "issueDecisions" | "decisions" | "originOf"
+      "coordinator" | "coordinators" | "issue" | "agent" | "issueThreads" | "roleOfThread" | "markNudged" | "insertAgent" | "replaceAgent" | "record" | "latestHandoff" | "handoff" | "agentTicket" | "removeCoordinator" | "issueDecisions" | "decisions" | "originOf"
     >;
   spawner: Pick<Spawner, "agent">;
-  inbox: Pick<Inbox, "endAgent">;
+  inbox: Pick<Inbox, "endAgent" | "standThrough" | "voidHandoff">;
   memory: MemoryRoot;
   turns: IssueTurns;
   prs: Pick<PrWatch, "readNow" | "forgeOf">;
@@ -183,6 +184,9 @@ const WORKTREE = { kind: "worktree" } as const;
 const NO_CHECKOUT: AgentCheckout = { environmentId: null, branch: null, head: null };
 
 export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, placementFacts, onChange, onRemoved }: Deps) {
+  /** What judges an agent's latest turn before it ends (turn-end.ts). */
+  const judge = { bb, store, inbox };
+
   function coordinatorOf(id: CoordinatorId): Coordinator {
     const coordinator = store.coordinator(id);
     // why throw: a tool resolves the caller's role from a bound thread, so its regional manager is bound.
@@ -382,7 +386,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     // was stopped, and it may have committed, pushed, switched branch or left files since.
     const spot = decided.spot.base.kind === "cut" ? await spotOf(coordinatorId, issueId, decided.asked, prove) : decided.spot;
     if ("refused" in spot) return { refused: `${quieted.did}${spot.refused}` };
-    const turnSeq = holder === null || holder.threadId === null ? null : await latestTurnSeq(bb, holder.threadId);
+    const turnSeq = holder === null || holder.threadId === null ? null : (await judgeTurnEnd(judge, { ...holder, threadId: holder.threadId }, null)).latestTurnSeq;
     // why decide again here, with no await from here to the write: while the issue quieted, a merge
     // may have made it Done, or the manager filed a sub-issue under it.
     const { view } = await readIssue(bb, store, { coordinatorId, id: issueId });
@@ -447,10 +451,14 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     }
   }
 
-  /** The handoff the agent leaves as it ends: its latest, while its thread (`turnSeq`: its latest turn) has started none since. Read from the store, with no await before the write it goes into. */
+  /**
+   * The handoff the agent leaves as it ends: its latest, while it stands against its thread's latest
+   * turn (`turnSeq`), whose end was judged just before (turn-end.ts). Read from the store, with no
+   * await before the write it goes into.
+   */
   function leftBy(agent: Agent, turnSeq: number | null): HandoffId | null {
     const latest = store.latestHandoff(agent.coordinatorId, agent.id);
-    return latest !== null && handoffIsCurrent(latest.handoff, turnSeq) ? latest.handoff.id : null;
+    return latest !== null && currencyOf(latest.handoff, turnSeq) === "current" ? latest.handoff.id : null;
   }
 
   /** What a start carries over from the previous agent, with its branch's change request while open as last read; null for a clean start. */
@@ -472,16 +480,19 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
   }
 
   /**
-   * Ends the agent as `how`, in its issue's turn, with the handoff it leaves: its current one, or for
-   * a deleted thread, whose turns can't be read, its latest. Its issue returns to Todo, and its
-   * regional manager is told, unless the issue keeps its place (keepsPlaceAfterEnd): closed, merged,
-   * or placed by that handoff. why bb first and the store right after, with no await between: the
+   * Ends the agent as `how`, in its issue's turn, with the handoff it leaves: its standing one, its
+   * latest turn's end judged first (turn-end.ts), or for a deleted thread, whose turns can't be read,
+   * its latest unless a turn's end voided it. Its issue returns to Todo, and its regional manager is
+   * told, unless the issue keeps its place (keepsPlaceAfterEnd): closed, merged, or placed by that
+   * handoff. why judge here: a stop during, or right after, an errand that left the code unchanged
+   * leaves the issue where its done handoff placed it, never in Todo, and the thread no longer runs,
+   * so the read wakes nothing. why bb first and the store right after, with no await between: the
    * manager closing the issue meanwhile is seen.
    */
   async function end({ coordinatorId, id }: Agent, how: Extract<EndedHow, "stopped" | "archived" | "deleted">): Promise<void> {
     const agent = agentOf(coordinatorId, id);
     if (agent.ended !== null) return;
-    const turnSeq = how === "deleted" || agent.threadId === null ? null : await latestTurnSeq(bb, agent.threadId);
+    const turnSeq = how === "deleted" || agent.threadId === null ? null : (await judgeTurnEnd(judge, { ...agent, threadId: agent.threadId }, null)).latestTurnSeq;
     const { view } = await readIssue(bb, store, { coordinatorId, id: agent.issueId });
     const leftId = leftBy(agent, turnSeq);
     const left = leftId === null ? null : store.handoff(leftId);
@@ -545,10 +556,10 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
      * Refused while the issue is locked at its cap (capRefusalNow), even to an agent that ended.
      * Then it quiets the issue's other threads, its verifiers' and any ended agent's (see
      * quietIssue), as the agent never runs beside its own verifier; while they aren't quiet, it
-     * sends nothing. Once sent, it drops the check of the agent's done handoff still waiting for its
-     * verifier: the manager asked for more work, so that handoff is no longer the agent's last word,
-     * and its next done handoff is checked afresh. A returned verdict is kept: it settles as it
-     * would after any later turn of the agent's, to the manager, with no fix round.
+     * sends nothing. It leaves the check of the agent's done handoff as it is: whether that handoff
+     * is still the agent's last word is a fact about its code, judged as the turn the message starts
+     * ends (turn-end.ts). Left unchanged, the check goes on, its reviewer or verifier stopped by the
+     * quiet and resumed as after any stop; changed, the handoff is voided and the check dropped with it.
      */
     message: ({ coordinatorId, id, issueId }: Agent, text: string): Promise<MessageOutcome | Busy> =>
       turns.run(coordinatorId, issueId, async () => {
@@ -566,10 +577,8 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
           mode: "auto",
           input: [{ type: "text", text, mentions: [] }],
         });
-        // why after the send: one that fails leaves the check to go on once the agent is idle again.
-        const dropped = store.supersedeOpenChecks(coordinatorId, issueId);
         onChange(coordinatorId);
-        return { kind: delivery, dropped };
+        return { kind: delivery };
       }),
 
     /**

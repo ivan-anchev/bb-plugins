@@ -154,7 +154,7 @@ An issue's status is derived from what its agents did, never stored:
 | --- | --- |
 | Backlog | No agent holds it, and the manager rested it here: not planned yet. |
 | Todo | No agent holds it, ready to start. A new issue rests here, and returns here when its agent ends before its work reached Reviewing (on a research issue, Done). |
-| In progress | An agent holds it: working, starting, idle without a handoff, fixing its verifier's findings, blocked, gave up, or its last turn failed. |
+| In progress | An agent holds it with no done handoff standing: working, starting, idle without a handoff, fixing its verifier's findings, blocked, gave up, or its last turn failed. A build issue's done handoff stands until its agent changes that code, so a later turn that commits nothing and leaves its tree clean keeps the issue where the handoff placed it. |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff before its verifier starts (see [Review](#review)). |
 | Verifying | A build issue: its review is in, or none could be had, and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI. |
 | In review | A build issue: its done handoff passed ("✓ Verified"), was made with verification off ("Unverified"), or failed on review findings alone and the manager accepted it as it is ("Accepted with follow-ups"), its unfixed findings filed as a follow-up. Its pull request merging makes it Done. |
@@ -353,8 +353,7 @@ agent, it hands the issue over (see
 The regional manager messages an agent with `agent_message` (it arrives
 marked as from the manager's thread, which the agent's first message names,
 under a line calling it the manager's next instruction, not from you; it
-quiets the issue's other threads first, its verifiers above all, and to an
-agent whose done handoff is being checked, drops that check, see
+quiets the issue's other threads first, its verifiers above all, see
 [Verification](#verification)), and stops one with
 `agent_stop`, which archives its thread too when asked. An agent stopped
 mid-turn before it hands off can be followed by two updates: that it ended its
@@ -572,7 +571,11 @@ work with `agent_handoff`, and the plugin records everything it sees:
   items up to 1,000). It is stored whole.
 - **An agent failed**, with bb's error.
 - **An agent waits on the user**: a question or an approval in its thread.
-- **An agent ended a turn without a handoff**, with its last answer.
+- **An agent ended a turn without a handoff**, with its last answer; when
+  that turn ended a done handoff that stood, with why first.
+- **An agent answered the manager's message** with its done handoff still
+  standing, with its answer. Only a turn the manager's `agent_message` asked
+  for is told; one the agent, a reviewer, a verifier or you started is not.
 - **An issue returned to Todo**: its agent was stopped, archived or deleted
   before its work reached Reviewing.
 - **A build parent's final check is over**: passed, failed, could not run,
@@ -819,16 +822,29 @@ a **verifier** for each one:
   only the newer handoff is checked and announced.
 - **A verifier that never started** (the plugin reloaded at that moment) is
   started by the once-a-minute tick.
+- **A done handoff stands until its code changes**: a build issue's done
+  handoff stands through every later turn of its agent that leaves the
+  commit it named checked out on a clean tree, whoever caused the turn (an
+  errand the manager sent, a CI rerun, a reviewer's or verifier's message,
+  you typing into the thread). Such a turn needs no new handoff, keeps the
+  issue's status and its check, and wakes the manager only when its
+  `agent_message` asked for the turn, with the agent's answer. The plugin
+  judges each turn as it ends, by one read of the agent's environment
+  through bb's git plugin, and no reviewer or verifier starts, nor a fix
+  round goes back, before that judgment. A turn that commits, or leaves
+  files uncommitted, or ends with no new handoff after a fix round went
+  back, or whose environment can't be read, ends the handoff: the issue goes
+  In progress, "Its turn ended without a handoff", a check still to come is
+  dropped, and the manager is told why; the agent's next done handoff is
+  checked afresh. A verdict already returned is kept: it goes to the
+  manager, with no fix round.
 - **A manager's message mid-check**: `agent_message` to an agent whose done
-  handoff is still being checked means the manager wants more work, so the
-  check is moot. Its verifier is quieted first, as every other thread of the
-  issue is before any message (while bb doesn't confirm one stopped, or has
-  a message the user queued for one, the message is refused and nothing is
-  sent), then the message is
-  sent and the check dropped: nothing reports on that handoff, the result
-  says so, and the agent's next done handoff is checked afresh. A verdict
-  already returned is kept: it goes to the manager, with no fix round, and
-  one waiting for CI waits on.
+  handoff is still being checked quiets its reviewer or verifier first, as
+  every other thread of the issue is before any message (while bb doesn't
+  confirm one stopped, or has a message the user queued for one, the
+  message is refused and nothing is sent). The check is not dropped: a
+  stopped reviewer's review is missed, and a stopped verifier is reminded
+  once the agent's turn ends with its code unchanged.
 
 Turn verification off or on from the chip at the top right of the board: it
 reads "Verification on", or an amber "⚠ Verification off", and pressing it
@@ -1035,7 +1051,7 @@ regional manager, never straight to an agent. It wakes the manager, whose
 records a decision, or relays it to the issue's agent with `agent_message`
 when it concerns the agent's work, never while a check of the agent's
 handoff is in flight (Reviewing, Verifying, or a done handoff made while the
-agent's turn still runs), since a message drops that check or cuts across it.
+agent's turn still runs), since a message cuts across that check.
 `issue_read` gives the manager every comment whole, so a relay can wait.
 
 Each comment shows as a card in the order posted, with its id (`m1`, `m2`…):

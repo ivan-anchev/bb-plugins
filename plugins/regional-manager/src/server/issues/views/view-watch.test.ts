@@ -36,11 +36,11 @@ test("a done handoff's statuses are logged once each, in order, as its turn ends
 
   await kit.call("agent_handoff", DONE, agentThreadId);
   await settled();
-  assert.deepEqual(statuses(), ["todo", "in-progress"], "the turn that handed off still runs");
+  assert.deepEqual(statuses(), ["todo", "in-progress", "reviewing"], "Reviewing once its done handoff stands, while the turn that handed off still runs");
   await kit.idle(agentThreadId, "Handed off.");
   await settled();
   verifier();
-  assert.deepEqual(statuses(), ["todo", "in-progress", "reviewing", "verifying"], "Reviewing as the turn ended, Verifying once its reviewer reported and its verifier runs");
+  assert.deepEqual(statuses(), ["todo", "in-progress", "reviewing", "verifying"], "Verifying once its reviewer reported and its verifier runs");
 
   await kit.tick();
   await settled();

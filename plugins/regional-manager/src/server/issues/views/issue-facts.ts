@@ -1,14 +1,16 @@
 // Every issue of a regional manager, viewed: one store read, one listing of its agents' and running
-// verifiers' threads, and a turn read only for a holder that is idle with a handoff to judge. The
+// verifiers' threads, and a turn read only for an idle holder whose latest handoff no turn's end
+// judges (a blocked, gave-up or research one). A done handoff of a commit stands as stored. The
 // board, crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues
 // here, so a status has one derivation.
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
+import { currencyOf, isJudged } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
 import type { Issue } from "../../../model/issue/issue.ts";
 import { acceptedOf, issueViews, type Handed, type HolderThread, type IssueFacts, type IssueView } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
-import { ifCurrent, isLive, threadsById, type ListBb, type TurnsBb } from "../../agents/threads.ts";
+import { isLive, latestTurnSeq, threadsById, type ListBb, type TurnsBb } from "../../agents/threads.ts";
 
 /** An agent's or a running verifier's thread as the views read it. */
 type ListedThread = HolderThread & { id: string; environmentBranchName: string | null; archivedAt: number | null; deletedAt: number | null };
@@ -69,15 +71,25 @@ export async function readBoard(bb: FactsBb, store: FactsStore, coordinatorId: C
   return { reads: reads.map(({ agent, threadId, branch, record }, i) => ({ view: viewAt(views, i), agent, threadId, branch, record })), decisions };
 }
 
-/** The issue's holder, its thread while bb runs it, and its current handoff (its latest on `record`), judged only when its thread is idle. */
+/** The issue's holder, its thread while bb runs it, and its standing handoff (standingOf), of its handoffs on `record`. */
 async function holderOf(bb: TurnsBb, own: readonly Agent[], threadOf: (agent: Agent) => ListedThread | null, record: readonly Handed[]): Promise<IssueFacts["holder"]> {
   const agent = own.find(({ ended }) => ended === null);
   if (agent === undefined) return null;
   const listed = threadOf(agent);
   const thread = listed !== null && isLive(listed) ? listed : null;
   const latest = record.filter(({ handoff }) => handoff.agentId === agent.id).at(-1) ?? null;
-  const current = thread?.status === "idle" ? await ifCurrent(bb, thread.id, latest) : null;
-  return { agent, thread, current };
+  return { agent, thread, current: thread === null || latest === null ? null : await standingOf(bb, thread, latest) };
+}
+
+/**
+ * The holder's latest handoff while it stands, else null. A done handoff of a commit stands until a
+ * later turn's end is judged to change its code (turn-end.ts), whatever its thread does now, so no
+ * turn is read; any other stands while its idle thread started no turn since.
+ */
+async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Promise<Handed | null> {
+  if (isJudged(latest.handoff)) return latest.handoff.standsThrough === null ? null : latest;
+  if (thread.status !== "idle") return null;
+  return currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "current" ? latest : null;
 }
 
 /** How the latest agent ended, with the handoff it left then, from `record` (null: none); null while it holds the issue, or when none started. */

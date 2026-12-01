@@ -306,7 +306,7 @@ failure on review findings alone (below).
 | --- | --- |
 | Backlog | No agent holds it, and you rested it here: not planned yet. |
 | Todo | No agent holds it, ready to start. Where a new issue rests, and where it returns when its agent ends before its work reached Reviewing (on a research issue, Done). |
-| In progress | An agent holds it and is working, idle without a handoff, fixing its verifier's findings, or stopped by something (blocked, gave up, failed). |
+| In progress | An agent holds it and is working with no done handoff standing, idle without a handoff (as after a turn that committed or left files uncommitted once it had handed off), fixing its verifier's findings, or stopped by something (blocked, gave up, failed). |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff as CREW.md instructs reviewers, before its verifier starts. |
 | Verifying | A build issue: its review is in (or none could be had), and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI on the claimed commit. A build parent: its final check is due or running. |
 | In review | A build issue: its done handoff passed verification (or was made with verification off), or you accepted its failure on review findings alone ("Accepted with follow-ups"). It waits for its pull request to merge, or for you to accept it as Done. A build parent: its work is all merged and verification was off, so it waits for you to accept it. |
@@ -388,10 +388,15 @@ in its own environment, on its own branch.
   instruction), and steers a running turn or starts one. It quiets the
   issue's other threads first, its verifiers above all: the plugin's
   reminders queued for them are taken back, and each is stopped, idle or
-  not. To an agent whose done handoff is still being
-  checked, that drops the check, which the result says: nothing reports on
-  that handoff, and the agent's next done handoff is checked afresh. A verdict
-  already returned goes to you, with no fix round. While bb doesn't confirm a
+  not. A build issue's done handoff stands until its agent changes that
+  code: a turn your message starts that commits nothing and leaves the tree
+  clean (rerun CI, open the pull request, edit its description) keeps the
+  issue's status and its check, which goes on once the turn ends, and its
+  answer reaches you as **answered your message**. Never ask an agent to hand
+  off again to restore a status. A turn that commits, or leaves files
+  uncommitted, ends the handoff and drops a check still to come: the issue
+  goes In progress, you're told why, and its next done handoff is checked
+  afresh. While bb doesn't confirm a
   verifier stopped, or has a message the user queued for one, it is refused
   and sends nothing, naming it: call it again shortly.
 - **Stop** one with `agent_stop`. Its thread stops, idle or not, background
@@ -723,7 +728,14 @@ turn. So when you reply after a wake, name the issue your reply is about, as
 - **waiting on the user in its thread**: only the user can answer it, there.
   Say so in your reply.
 - **ended its turn without a handoff**: its last answer is in the update.
-  Message it to finish, or read the issue with `issue_read`.
+  When that turn ended a done handoff that stood (it committed, or left files
+  uncommitted), the update says why first, and any check still to come was
+  dropped. Message it to finish, or read the issue with `issue_read`.
+- **answered your message**: the agent ended the turn your `agent_message`
+  started with its code unchanged, so its done handoff still stands and the
+  issue's status and check are as they were. Its answer is in the update. A
+  turn anyone else started (a reviewer, a verifier, the user) tells you
+  nothing.
 - **returned to Todo: its agent was stopped / archived / deleted**: the agent
   ended before its work reached Reviewing, and the issue has no agent. Start
   another, or plan it again.
@@ -830,8 +842,8 @@ one of three things with it:
   (such as `m4`), so the agent can answer it with `replyTo`. Never relay while
   a check of a handoff on the issue's record is in flight: while the issue is
   Reviewing or Verifying, its verdict waits for CI, or a done handoff was made
-  while the agent's turn still runs (the board then shows In progress, so
-  `crew_catch_up` says so). A message drops that check or cuts across it.
+  while the agent's turn still runs. A message cuts across that check: its review is
+  missed, or its verifier is stopped until the agent's turn ends.
   Read the issue with `issue_read` just before you relay: it says when a
   check is in flight.
 - **Keep** a relay that must wait: `crew_catch_up` gives a comment only
