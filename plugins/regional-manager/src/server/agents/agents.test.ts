@@ -477,15 +477,15 @@ test("work that reached In review survives its agent's end, and a stopped agent'
 
 test("issue_read returns the issue's status, plan, agents and its agent's latest answer", async () => {
   const { kit, threadId, start } = await filed();
-  await start();
+  await kit.idle(threadIn(textOf(await start())), "Halfway: the backoff is in, the retry count isn't.");
 
   const text = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));
-  assert.match(text, /^## WEB-1: Add retries\n\nBuild\. In progress: Working\./);
+  assert.match(text, /^## WEB-1: Add retries\n\nBuild\. In progress: Its turn ended without a handoff\./);
   assert.match(text, /### What it is about\n\nFailed webhook deliveries are lost\./);
   assert.match(text, /### Done when\n\n1\. npm test passes\n2\. a failed delivery is retried 3 times/);
   assert.match(text, /### Review and verification\n\nReviewer: none named: the plugin picks one independent of its agent and its verifier\.\nVerifier: none named: the plugin picks one independent of its agent\./);
   assert.match(text, /### Its record\n\nNo handoff yet\./);
-  assert.match(text, /### Its agent's latest answer\n\nDone: npm test passes\./);
+  assert.match(text, /### Its agent's latest answer\n\nHalfway: the backoff is in, the retry count isn't\./);
 });
 
 test("an agent thread's status change refreshes its regional manager's board, and no other's", async () => {

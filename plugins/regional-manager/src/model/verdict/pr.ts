@@ -151,6 +151,12 @@ export const ciVerdictSchema = z.discriminatedUnion("kind", [
 ]);
 export type CiVerdict = z.infer<typeof ciVerdictSchema>;
 
+/** CI's failure on a commit, with each failed check by name. */
+export type CiFailure = Extract<CiVerdict, { kind: "fail" }>;
+
+/** CI's failure as a read of a pull request shows it on its head commit, each failed check by name; for a read whose CI is "fail". */
+export const ciFailureIn = ({ forge, number, failedChecks }: Pick<PrSnapshot, "forge" | "number" | "failedChecks">): CiFailure => ({ kind: "fail", forge, number, failedChecks });
+
 /** CI on a commit, or that it is still to come: `number` is its pull request's (null: not seen yet). */
 export type Ci = CiVerdict | { kind: "waiting"; number: number | null };
 
@@ -192,7 +198,7 @@ function finishedOnHead({ snapshot: pr, headSeenAt, readAt }: PrFound): CiVerdic
     case "pass":
       return { kind: "pass", forge, number };
     case "fail":
-      return { kind: "fail", forge, number, failedChecks: pr.failedChecks };
+      return ciFailureIn(pr);
     // why settle now: a blocked pipeline waits on a person, never on time, so waiting would hold the
     // issue in Verifying for as long as nobody plays the job. Not checked passes the verdict and
     // says why; the merge still needs the job played.

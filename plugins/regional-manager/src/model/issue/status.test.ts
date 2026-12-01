@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema, type Agent } from "../agent/agent.ts";
-import { handoffIdSchema, type Handoff } from "../agent/handoff.ts";
+import { handoffIdSchema, type Handoff, type Handed } from "../agent/handoff.ts";
 import { decisionIdSchema, type Decision } from "../decision.ts";
 import { coordinatorIdSchema } from "../role.ts";
 import { checkIdSchema, type Check, type FinalCheck } from "../verdict/check.ts";
@@ -9,7 +9,7 @@ import type { PrSnapshot } from "../verdict/pr.ts";
 import type { CriterionResult, Verdict } from "../verdict/verdict.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import { issueIdSchema, type Issue } from "./issue.ts";
-import { headlineText, issueViews, placedByLeft, type Handed, type HolderThread, type IssueFacts, type IssueStatus } from "./status.ts";
+import { headlineText, issueViews, placedByLeft, type HolderThread, type IssueFacts, type IssueStatus } from "./status.ts";
 
 const coordinatorId = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 const issue: Issue = {

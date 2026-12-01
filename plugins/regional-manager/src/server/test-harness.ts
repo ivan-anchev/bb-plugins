@@ -590,6 +590,25 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     return environmentId;
   }
 
+  /**
+   * Each thread's final answer in each turn that ended, by the turn's sequence (null: it gave none),
+   * as bb assembles a thread's output from its latest turn.
+   */
+  const finalAnswers = new Map<string, Map<number, string | null>>();
+
+  /** The thread goes idle, its latest turn, if it had one, ending with `answer` as its final answer, as bb keeps it for the thread's output. */
+  function endTurn(thread: FakeThread, answer: string | null): void {
+    thread.status = "idle";
+    const turn = thread.turns.at(-1);
+    if (turn !== undefined) finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
+  }
+
+  /** What bb gives as the thread's output: its latest turn's final answer; null while that turn hasn't given one. */
+  const outputOf = (threadId: string): string | null => {
+    const turn = fakeThread(threadId).turns.at(-1);
+    return turn === undefined ? null : (finalAnswers.get(threadId)?.get(turn) ?? null);
+  };
+
   /** A new turn starts in the thread, as when someone sends it a message. */
   function startTurn(thread: FakeThread): void {
     thread.status = "active";
@@ -829,6 +848,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const interrupted = thread.status !== "idle" && leaves === "idle";
       thread.status = leaves;
       thread.background = 0;
+      if (interrupted) endTurn(thread, "Interrupted halfway.");
       if (interrupted) await emit("thread.idle", { thread: { ...ref(threadId), environmentId: thread.environmentId }, lastAssistantText: "Interrupted halfway." });
       if (stopRequests.lost !== null) throw stopRequests.lost;
     },
@@ -841,7 +861,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const lives = [...fakeThreads.values()].some((other) => other.environmentId === environmentId && other.archivedAt === null && other.deletedAt === null);
       if (kinds.sandboxes.has(environmentId) && !lives) environmentRecords.destroyed.add(environmentId);
     },
-    output: async () => ({ output: "Done: npm test passes." }),
+    output: async ({ threadId }: { threadId: string }) => ({ output: outputOf(threadId) }),
     // As bb does, an archived or deleted thread is still read by id.
     async get({ threadId }: { threadId: string }) {
       const { title, status } = fakeThread(threadId);
@@ -1053,7 +1073,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /** The thread's turn ends, bb announces it with its last answer, and what the plugin started on hearing it, without waiting for it, has run. */
   async function idle(threadId: string, lastAssistantText: string | null): Promise<void> {
     const thread = fakeThread(threadId);
-    thread.status = "idle";
+    endTurn(thread, lastAssistantText);
     await emit("thread.idle", { thread: { ...ref(threadId), environmentId: thread.environmentId }, lastAssistantText });
     await settled();
   }
@@ -1254,6 +1274,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     threadNow,
     /** The thread's turn ends, bb announces it with its last answer, and what the plugin started on hearing it, without waiting for it, has run. */
     idle,
+    /** The thread's turn ends with `answer` as its final answer, and bb's idle event for it never reaches the plugin, as during a reload. */
+    endsUnheard(threadId: string, answer: string | null): void {
+      endTurn(fakeThread(threadId), answer);
+    },
     reviewers,
     /** The thread's turn left a background command running, which bb doesn't count: the thread reads idle once its turn ends. */
     leavesBackground(threadId: string): void {

@@ -12,6 +12,7 @@ import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
 import type { Verify } from "../../verify/verify.ts";
 import type { Agents } from "../agents.ts";
+import { holderOfThread, type ThreadRef } from "./holder.ts";
 
 const AGENT_THREAD_EVENTS = [
   "thread.active",
@@ -31,7 +32,7 @@ const AGENT_THREAD_EVENTS = [
  */
 const THREAD_NOW_EVENT = "experimental_thread.events";
 
-type ThreadEvent = { thread: { id: string; originPluginId: string | null } };
+type ThreadEvent = { thread: ThreadRef };
 
 /** THREAD_NOW_EVENT, with the field read of the thread as it is now. */
 type ThreadNowEvent = { thread: ThreadEvent["thread"] & Pick<HolderThread, "status"> };
@@ -98,18 +99,10 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
     }),
   );
 
-  /** The agent whose thread this is, while it holds its issue. */
-  function holderOf(payload: ThreadEvent) {
-    const role = roleOf(payload);
-    if (role?.kind !== "agent") return null;
-    const agent = store.agent(role.coordinatorId, role.agentId);
-    return agent?.ended === null ? agent : null;
-  }
-
   const warned = (what: string) => (error: unknown) => bb.log.warn(`Could not ${what}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
 
   bb.events.on("thread.archived", async (payload) => {
-    const agent = holderOf(payload);
+    const agent = holderOfThread(bb.pluginId, store, payload.thread);
     if (agent !== null) await agents.archived(agent).catch(warned(`end ${agent.id}, whose thread was archived`));
   });
 
@@ -119,7 +112,7 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
     // why every agent's, ended or not: the issue's feed links each agent's thread while bb has it. A checker's thread it links as its verdict names it, unread from bb, so its deletion changes nothing there.
     const issue = role?.kind === "agent" ? issueOf(payload) : null;
     if (issue !== null) refreshIssue(issue.coordinatorId, issue.issueId);
-    const agent = holderOf(payload);
+    const agent = holderOfThread(bb.pluginId, store, payload.thread);
     if (agent !== null) await agents.deleted(agent).catch(warned(`end ${agent.id}, whose thread was deleted`));
   });
 

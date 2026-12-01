@@ -28,10 +28,10 @@ test("an edit changes only the fields it names; an issue the manager doesn't hav
   const { store } = freshStore();
   const filed = filedIssue(store, MANAGER, newIssue(), 2_000);
   const edited = store.updateIssue(MANAGER, filed.id, { brief: "Retry with jitter.", verifier: EXECUTION }, { requireUnheld: false, closes: new Map(), at: 3_000 });
-  assert.deepEqual(edited, { issue: { ...filed, brief: "Retry with jitter.", verifier: EXECUTION } });
+  assert.deepEqual(edited, { issue: { ...filed, brief: "Retry with jitter.", verifier: EXECUTION }, accepted: null });
   assert.deepEqual(store.issue(MANAGER, filed.id), { ...filed, brief: "Retry with jitter.", verifier: EXECUTION });
 
-  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { verifier: null, closed: { as: "canceled", at: 3_000 } }, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: { ...filed, brief: "Retry with jitter.", closed: { as: "canceled", at: 3_000 } } });
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { verifier: null, closed: { as: "canceled", at: 3_000 } }, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: { ...filed, brief: "Retry with jitter.", closed: { as: "canceled", at: 3_000 } }, accepted: null });
   assert.deepEqual(store.updateIssue(MANAGER, issueIdSchema.parse("WEB-9"), { title: "Nope" }, { requireUnheld: false, closes: new Map(), at: 3_000 }), { refused: "You have no issue WEB-9." });
 });
 
@@ -46,7 +46,7 @@ test("an edit that needs the issue unheld is refused while an agent holds it, an
   assert.equal(store.issue(MANAGER, filed.id)?.title, "Retries, with jitter", "an edit that may happen while held does");
 
   store.endAgent({ coordinatorId: MANAGER, id: agentId, issueId: filed.id }, "stopped", null, false, 3_000);
-  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { rest: "backlog" }, { requireUnheld: true, closes: new Map(), at: 3_000 }), { issue: { ...filed, title: "Retries, with jitter", rest: "backlog" } });
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { rest: "backlog" }, { requireUnheld: true, closes: new Map(), at: 3_000 }), { issue: { ...filed, title: "Retries, with jitter", rest: "backlog" }, accepted: null });
 });
 
 test("an issue's dependencies are stored in the order added, changed by what is added and removed, and read back with it", () => {
@@ -137,7 +137,7 @@ test("an edit whose log fails to be written takes the edit back with it, its rev
   assert.deepEqual(store.logOf(MANAGER, filed.id), []);
 
   restore();
-  assert.deepEqual(store.updateIssue(MANAGER, filed.id, edit, { requireUnheld: false, closes: new Map(), at: 3_100 }), { issue: { ...filed, title: "Retries, capped", reviewer: EXECUTION, dependsOn: [dependency] } });
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, edit, { requireUnheld: false, closes: new Map(), at: 3_100 }), { issue: { ...filed, title: "Retries, capped", reviewer: EXECUTION, dependsOn: [dependency] }, accepted: null });
   assert.deepEqual(store.issue(MANAGER, filed.id)?.reviewer, EXECUTION, "the reviewer stored");
   assert.deepEqual(store.logOf(MANAGER, filed.id), [
     { at: 3_100, event: { kind: "edited", fields: ["title", "reviewer"] } },
@@ -158,7 +158,7 @@ test("an accept whose follow-up fails to be filed takes its stamp, its decision 
   assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id]);
 
   restore();
-  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { ...accept, decision: { text: "Criteria all pass; the cap is polish.", at: 3_100 } }, { requireUnheld: false, closes: new Map(), at: 3_100 }), { issue: filed });
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, { ...accept, decision: { text: "Criteria all pass; the cap is polish.", at: 3_100 } }, { requireUnheld: false, closes: new Map(), at: 3_100 }), { issue: filed, accepted: { followUpId: "WEB-2" } });
   const followUp = issueIdSchema.parse("WEB-2");
   const stamped = store.check(failed.id);
   assert.deepEqual([stamped?.acceptedAt, stamped?.followUpId], [3_100, followUp]);
@@ -183,7 +183,7 @@ test("an accept whose decision or stamp fails to be written takes every other wr
     assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id], `${what}: no follow-up filed`);
 
     restore();
-    assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed }, `${what}: the retry goes through`);
+    assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed, accepted: { followUpId: "WEB-2" } }, `${what}: the retry goes through`);
     assert.deepEqual(store.recordedDecisions(MANAGER, filed.id).length, 1, `${what}: one decision`);
     assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_000, event: { kind: "accepted" } }], `${what}: one accept`);
     assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id, "WEB-2"], `${what}: one follow-up`);
@@ -200,7 +200,7 @@ test("an accept that leaves nothing open to file, a failure on its checkout with
   assert.deepEqual([store.check(failed.id)?.acceptedAt, store.recordedDecisions(MANAGER, filed.id)], [null, []], "neither stamp nor decision survived");
 
   restore();
-  assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed });
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed, accepted: { followUpId: null } });
   assert.deepEqual([store.check(failed.id)?.acceptedAt, store.check(failed.id)?.followUpId], [3_000, null], "accepted, naming no follow-up");
   assert.equal(store.recordedDecisions(MANAGER, filed.id).length, 1);
   assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_000, event: { kind: "accepted" } }]);

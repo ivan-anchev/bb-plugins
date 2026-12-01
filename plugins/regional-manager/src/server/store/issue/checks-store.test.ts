@@ -234,16 +234,16 @@ test("a handoff voided while its supersede write fails keeps standing with its c
   const told = { kind: "idle-without-handoff", issueId: issue.id, agentId, lastAnswer: "Committed a fix.", voided: "HEAD was b, not the claimed a" } as const;
   const restore = failWrites(db, "UPDATE", "checks");
 
-  assert.throws(() => store.voidHandoff(done.id, told, 4_000), /forced failure/);
+  assert.throws(() => store.voidHandoff(done.id, told, null, 4_000), /forced failure/);
   assert.equal(store.handoff(done.id)?.handoff.standsThrough, 1, "still standing");
   assert.equal(store.check(check.id)?.verdict.state, "queued", "its check still open");
   assert.deepEqual(events(store), []);
 
   restore();
-  assert.equal(store.voidHandoff(done.id, told, 4_100), true);
+  assert.equal(store.voidHandoff(done.id, told, null, 4_100), "voided");
   assert.deepEqual([store.handoff(done.id)?.handoff.standsThrough, store.check(check.id)?.verdict.state], [null, "superseded"]);
   assert.deepEqual(events(store), [told]);
-  assert.equal(store.voidHandoff(done.id, told, 4_200), false, "a voided handoff is voided once, and told once");
+  assert.equal(store.voidHandoff(done.id, told, null, 4_200), "ended", "a voided handoff is voided once, and told once");
   assert.deepEqual(events(store), [told]);
 });
 
@@ -262,7 +262,7 @@ test("a handoff stands through a later turn only forward, never once voided, and
   assert.equal(store.standThrough(done.id, 3, null, 4_300), false, "never back");
   assert.deepEqual([store.handoff(done.id)?.handoff.standsThrough, events(store)], [5, [answered]]);
 
-  store.voidHandoff(done.id, null, 4_400);
+  store.voidHandoff(done.id, null, null, 4_400);
   assert.equal(store.standThrough(done.id, 9, null, 4_500), false, "a voided handoff never stands again");
   assert.equal(store.handoff(done.id)?.handoff.standsThrough, null);
 });

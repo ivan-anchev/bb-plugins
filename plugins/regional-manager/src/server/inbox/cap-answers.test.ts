@@ -74,7 +74,7 @@ async function failsOnMustFix(kit: Kit, coordinatorId: CoordinatorId, agentThrea
 }
 
 /** GitHub reports pull request #41, in `state`, its CI `ci`, on the branch of the agent in `agentThreadId`, and the PR watch reads it. */
-async function openPr(kit: Kit, agentThreadId: string, state: "OPEN" | "MERGED", ci: "SUCCESS" | "FAILURE" = "SUCCESS"): Promise<void> {
+async function openPr(kit: Kit, agentThreadId: string, state: "OPEN" | "MERGED" | "CLOSED", ci: "SUCCESS" | "FAILURE" = "SUCCESS"): Promise<void> {
   const branch = kit.thread(agentThreadId).environmentBranchName ?? assert.fail("no branch");
   kit.github.prs.set(branch, { number: 41, state, isDraft: false, reviewDecision: null, head: HEAD, rollup: ci, failed: ci === "FAILURE" ? ["test"] : [] });
   kit.clock.now += 5 * 60_000; // why five minutes: the PR watch polls a quiet pull request no more often.
@@ -105,6 +105,19 @@ test("answering Accept as is tells the regional manager to accept it into In rev
   assert.match(answered, /^### The user answered d1, the plugin's question at WEB-1's cap\n\nAt \S+ It asked: ✗ A must-fix review finding upheld, 1 of 1 criteria passed\. [^\n]+ It offered: "Accept as is, file follow-ups", "One more round", "Cancel the issue"\. They chose "Accept as is, file follow-ups"\.\n\n/);
   assert.match(answered, /They chose to accept WEB-1 as it is, with no further round: run issue_update \{ id: "WEB-1", status: "in-review", decision: "<their answer, and why>" \}, whatever its last verdict failed on\. It puts WEB-1 In review until its pull request merges, and files what that verdict left open, [^\n]+ as one follow-up: file no other\. Merging stays the user's call, so ask no agent to merge it\./);
   assert.doesNotMatch(answered, /agent_message|agent_start|issue_create/, "no agent is sent to merge, and the accept files the follow-up");
+});
+
+test("answering Accept as is, then merging before the regional manager catches up, reads WEB-1 Done and offers no issue_update step", async () => {
+  const { kit, coordinatorId, fresh, catchUp, row } = await capped();
+  await catchUp();
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: ACCEPT });
+  await settled();
+  await openPr(kit, fresh, "MERGED");
+  assert.equal((await row())?.status, "done");
+
+  const answered = answeredIn(await catchUp());
+  assert.match(answered, /They chose "Accept as is, file follow-ups"\.\n\nWEB-1 is Done now, so their choice leaves nothing to do on it\.\n*$/);
+  assert.doesNotMatch(answered, /issue_update|in-review/);
 });
 
 test("after Accept as is, an accept of a verdict that failed a criterion puts the issue In review with one follow-up listing that criterion and the verifier's reason; with any other answer it is still refused", async () => {
@@ -257,8 +270,39 @@ test("answering one more round or cancel the issue gives each its own guidance: 
   await settled();
   assert.match(cancel.kit.doorbellsSent(cancel.threadId).at(-1) ?? "", /- The user answered d1, the plugin's question at WEB-1's cap: stop its agent, close its pull request and cancel it$/);
   const text = await cancel.catchUp();
-  assert.match(text, /They chose to cancel WEB-1: stop its agent with agent_stop, if one holds it; close its pull request #41 with `gh pr close 41`; and cancel WEB-1 with issue_update \(status "canceled"\)\./);
+  assert.match(text, /They chose to cancel WEB-1: stop its agent with agent_stop, if one holds it; close its pull request #41, if it's still open, with `gh pr close 41`; and cancel WEB-1 with issue_update \(status "canceled"\)\./);
   assert.doesNotMatch(text, /no further round|one more round for/);
+});
+
+test("answering cancel, then canceling WEB-1 before the regional manager catches up, still leaves the open pull request to close", async () => {
+  const { kit, threadId, coordinatorId, catchUp, row } = await capped();
+  await catchUp();
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "Cancel the issue" });
+  await settled();
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped/);
+  const canceled = await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
+  assert.ok(!isRefusal(canceled), textOf(canceled));
+  assert.equal((await row())?.status, "canceled");
+
+  const answered = answeredIn(await catchUp());
+  assert.match(answered, /They chose "Cancel the issue"\.\n\nWEB-1 is Canceled now, so all their choice leaves is to close its pull request #41, if it's still open, with `gh pr close 41`\.\n*$/);
+  assert.doesNotMatch(answered, /issue_update|agent_stop|nothing to do/);
+});
+
+test("answering cancel on WEB-1 whose pull request the plugin saw closed, then reopened, still leaves its close once WEB-1 is Canceled", async () => {
+  const { kit, threadId, coordinatorId, fresh, catchUp, row } = await capped();
+  await catchUp();
+  await openPr(kit, fresh, "CLOSED");
+  await openPr(kit, fresh, "OPEN"); // reopened on GitHub; the plugin no longer reads a pull request it saw closed
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "Cancel the issue" });
+  await settled();
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped/);
+  assert.ok(!isRefusal(await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId)));
+  assert.equal((await row())?.status, "canceled");
+
+  const answered = answeredIn(await catchUp());
+  assert.match(answered, /WEB-1 is Canceled now, so all their choice leaves is to close its pull request #41, if it's still open, with `gh pr close 41`\.\n*$/);
+  assert.doesNotMatch(answered, /nothing to do/);
 });
 
 test("answering cancel before the plugin read any pull request names the issue's branch to close it by", async () => {

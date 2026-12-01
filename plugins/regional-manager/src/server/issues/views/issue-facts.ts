@@ -4,10 +4,10 @@
 // board, crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues
 // here, so a status has one derivation.
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
-import { currencyOf, isJudged } from "../../../model/agent/handoff.ts";
+import { currencyOf, isJudged, type Handed } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
 import type { Issue } from "../../../model/issue/issue.ts";
-import { acceptedOf, issueViews, type Handed, type HolderThread, type IssueFacts, type IssueView } from "../../../model/issue/status.ts";
+import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
 import { isLive, latestTurnSeq, threadsById, type ListBb, type TurnsBb } from "../../agents/threads.ts";

@@ -50,7 +50,7 @@ function line(event: InboxEvent, lookups: Lookups): string {
     case "idle-without-handoff":
       return `${on} ended its turn without a handoff`;
     case "answered":
-      return `${on} answered your message`;
+      return `${on} ${errandEnd(event.lastAnswer)}`;
     case "failed":
       return `${on} failed`;
     case "needs-input":
@@ -77,6 +77,12 @@ function answeredLine(decision: Decision): string {
   const choice = capChoice(decision);
   return choice === null ? asWords : `The user answered ${decision.id}, the plugin's question at ${decision.issueId}'s cap: ${choicePhrase(choice)}`;
 }
+
+/**
+ * How the turn its regional manager's message asked for ended, by the agent's answer in it (null:
+ * bb holds none, as when the turn was stopped before the agent answered).
+ */
+export const errandEnd = (lastAnswer: string | null): string => (lastAnswer === null ? "ended the turn your message started without an answer" : "answered your message");
 
 /** An issue as a wake line names it: its id, its title, and the agent the line is about, as `BBP-1 "Add retries" (a1)`. */
 export const issueName = (issueId: IssueId, titles: ReadonlyMap<IssueId, string>, agentId: AgentId): string => `${titled(issueId, titles)} (${agentId})`;

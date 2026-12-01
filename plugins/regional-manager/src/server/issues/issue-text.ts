@@ -2,13 +2,14 @@
 // and an agent by its id, with a link to its thread, so the manager can both act on them and point
 // the user at them; the catch-up's rows, issue_create, issue_update and issue_read also give each issue's link,
 // which the manager names it to the user by (model/issue/link).
+import type { Handed } from "../../model/agent/handoff.ts";
 import { boardGroups, LANE_LABELS, type BoardItem } from "../../model/board/board-groups.ts";
 import { decisionsText, type IssueDecision } from "../../model/decision.ts";
 import type { Issue, IssueId } from "../../model/issue/issue.ts";
 import { isVerified, PIPELINES } from "../../model/issue/kind.ts";
 import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
 import { isReady, type Related, type Relations } from "../../model/issue/relations.ts";
-import { headlineText, STATUS_LABELS, type Handed, type IssueView } from "../../model/issue/status.ts";
+import { headlineText, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
 import { placementName, refOf, type Agent } from "../../model/agent/agent.ts";
 import { executionText, type Carried, type StartOutcome, type StopOutcome } from "../agents/agents.ts";
 import type { Comment } from "../../model/feed/comment.ts";

@@ -10,7 +10,7 @@ import type { IssueId } from "../issue/issue.ts";
 import { PIPELINES, type Kind } from "../issue/kind.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import type { CoordinatorId } from "../role.ts";
-import type { Check } from "../verdict/check.ts";
+import type { Check, CheckId } from "../verdict/check.ts";
 import { checkoutProblems, type CheckoutRead } from "../verdict/checkout.ts";
 
 export const handoffIdSchema = z.uuid().brand<"handoffId">();
@@ -155,6 +155,9 @@ export type NewHandoff = Made & HandoffReport;
 /** An agent's handoff, as stored. */
 export type Handoff = NewHandoff & Standing;
 
+/** A handoff and the check made of it (null: none was). */
+export type Handed = { handoff: Handoff; check: Check | null };
+
 /** An agent's handoff, as given and not stored yet. */
 export type GivenHandoff = Made & GivenReport;
 
@@ -204,23 +207,37 @@ export function currencyOf(handoff: Handoff, latestTurnSeq: number | null): Curr
   return isJudged(handoff) ? "unjudged" : "ended";
 }
 
+/** What a turn's end left of a done handoff: it stands, or it no longer does, with why in words, which the manager's catch-up quotes. */
+export type TurnLeft = { stands: true } | { voided: string };
+
 /**
  * What a turn's end left of a done handoff of a commit (`handed`, with its check), from the read of
  * its agent's environment made once that turn ended: it stands when the read shows the handoff's
- * commit on a clean tree; else it is voided, with why in words, which the manager's catch-up quotes.
+ * commit on a clean tree; else it is voided.
  * why its check's settlement first: once the verifier's findings went back, the agent owes a new
  * handoff, so a turn that ends without one never leaves the old one standing, whatever its code
  * (else the issue would read "Fixing its verifier's findings" with nobody told), unless the manager
- * accepted that failure meanwhile: then nothing is owed, and its code decides, so a repeat of the
- * same commit is still refused (check.ts repeatedCheck) and can't replace the accept.
+ * accepted that failure: then nothing is owed, and its code decides, so a repeat of the same commit
+ * is still refused (check.ts repeatedCheck) and can't replace the accept. why `unlessAccepted` and
+ * `byCode` with such a void: `handed` was read before the environment was, and the manager may
+ * accept that check meanwhile, so the store checks the accept as it writes the void
+ * (checks-store.ts voidHandoff), and the code's own judgment decides instead when it was.
  * why fail closed on a read that can't tell: a stand nobody proved would show unchecked code as
  * checked; a void costs one wake of the manager, as any turn without a handoff did before.
  */
-export function turnEndOf({ handoff, check }: { handoff: Handoff; check: Check | null }, read: CheckoutRead): { stands: true } | { voided: string } {
+export function turnEndOf({ handoff, check }: Handed, read: CheckoutRead): TurnLeft | { voided: string; unlessAccepted: CheckId; byCode: TurnLeft } {
   // why throw: currencyOf calls no other handoff unjudged, and only an unjudged one is judged.
   if (!isJudged(handoff)) throw new Error(`The handoff ${handoff.id} is not a done handoff of a commit, so no turn's end judges it.`);
-  if (check?.verdict.state === "returned" && check.verdict.settlement.kind === "sent-back" && check.acceptedAt === null) return { voided: "its verifier's findings went back to it, and it ended a turn without handing off again" };
+  const byCode = codeLeft(handoff.delivery.headSha, read);
+  if (check?.verdict.state === "returned" && check.verdict.settlement.kind === "sent-back" && check.acceptedAt === null) {
+    return { voided: "its verifier's findings went back to it, and it ended a turn without handing off again", unlessAccepted: check.id, byCode };
+  }
+  return byCode;
+}
+
+/** What a turn's end left of a done handoff of `headSha`, judged by its code alone, as the read of its environment shows it. */
+function codeLeft(headSha: string, read: CheckoutRead): TurnLeft {
   if (read.kind === "unread") return { voided: `bb's git plugin couldn't read its environment as the turn ended (${read.reason}), so its code isn't known to be unchanged` };
-  const problems = checkoutProblems(handoff.delivery.headSha, read.checkout);
+  const problems = checkoutProblems(headSha, read.checkout);
   return problems.length === 0 ? { stands: true } : { voided: problems.join("; ") };
 }

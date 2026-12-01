@@ -5,8 +5,8 @@
 import { z } from "zod";
 import { agentIdSchema } from "../agent/agent.ts";
 import { decisionIdSchema, type DecisionId } from "../decision.ts";
-import { handoffBody, handoffBodySchema, handoffIdSchema, handoffStatusSchema, type Handoff, type HandoffId } from "../agent/handoff.ts";
-import { issueStatusSchema, type Handed } from "../issue/status.ts";
+import { handoffBody, handoffBodySchema, handoffIdSchema, handoffStatusSchema, type Handoff, type HandoffId, type Handed } from "../agent/handoff.ts";
+import { issueStatusSchema } from "../issue/status.ts";
 import { checkIdSchema, type Check, type CheckId, type FinalCheck } from "../verdict/check.ts";
 import { holds, reviewFindingSchema, reviewPending, storedStepsSchema, triageVariants, type Review, type Severity, type Triaged } from "../verdict/review.ts";
 import { warrantsFollowUp } from "../verdict/rounds/follow-up.ts";

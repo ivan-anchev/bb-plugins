@@ -10,7 +10,7 @@ import { verifierProblem, type Issue, type IssueId, type managerStatusSchema, ty
 import { blockedBy, closesOf, newlyReady, relationsOf, type Related } from "../../model/issue/relations.ts";
 import { headlineText, latestChecked, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import type { Check, CheckId } from "../../model/verdict/check.ts";
+import type { Check } from "../../model/verdict/check.ts";
 import { prRef } from "../../model/verdict/pr.ts";
 import { capAccepts, capMovesText, capQuestionsOf } from "../../model/verdict/rounds/cap.ts";
 import { checkedPr, ciFailedAt, failedOnReviewOnly, type PrOfBranch, failurePhrases, failureReasons, outcome, type Outcome } from "../../model/verdict/verdict.ts";
@@ -84,9 +84,6 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
     const resolved = await resolvedExecution(bb, routing, requested);
     return "refused" in resolved ? { refused: `${where}: ${resolved.refused}` } : resolved;
   }
-
-  /** The follow-up an accepted check filed, as its row names it, in the transaction that stamped it (issues-store.ts updateIssue); null: it left nothing open to file. */
-  const followUpOf = (checkId: CheckId): IssueId | null => store.check(checkId)?.followUpId ?? null;
 
   const holderOf = (issue: Issue): Agent | null => store.agents(issue.coordinatorId).find((agent) => agent.issueId === issue.id && agent.ended === null) ?? null;
 
@@ -198,7 +195,7 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
         // why an accept may leave its agent holding the issue: it may still be working, and the manager is told to stop it (issue-text.ts updatedText).
         const updated = store.updateIssue(issue.coordinatorId, issue.id, edit, { requireUnheld: status !== undefined && status !== "done" && status !== "in-review", closes: closesOf(before ?? []), at });
         if ("refused" in updated) return updated;
-        return { issue: updated.issue, before, accepted: edit.accept === undefined ? null : { followUpId: followUpOf(edit.accept), holder: holder?.id ?? null } };
+        return { issue: updated.issue, before, accepted: updated.accepted === null ? null : { ...updated.accepted, holder: holder?.id ?? null } };
       };
       // why views current as it is written (current-views.ts), whenever a status, parent or dependency changes: the only changes judged by them.
       const written = status === undefined && dependsOn === undefined && plan.parentId === undefined ? { acted: write(null) } : await current.whileCurrent(issue.coordinatorId, write);

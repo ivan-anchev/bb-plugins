@@ -10,7 +10,7 @@ import { z } from "zod";
 import { MAX_TITLE_CHARS, type Issue, type IssueId, type NewIssue } from "../../issue/issue.ts";
 import { clipped } from "../../one-line.ts";
 import type { Check } from "../check.ts";
-import { checkNamesText, prRef, type CiVerdict } from "../pr.ts";
+import { checkNamesText, ciFailureIn, prRef, type CiFailure } from "../pr.ts";
 import { defectText, findingText, severityNow, triageText, type BlockingDefect, type Triaged } from "../review.ts";
 import { checkedPr, ciFailedAt, ciVerdictOf, heldFindings, verifierFindingText, type PrOfBranch, type Verdict, type VerifierFinding } from "../verdict.ts";
 import { findingKey } from "./delta.ts";
@@ -52,9 +52,6 @@ const ownOnlyNits = (own: readonly VerifierFinding[]): boolean => own.every(({ s
 /** A done-criterion as its verifier judged it. */
 type JudgedCriterion = Extract<Verdict, { state: "returned" }>["criteria"][number];
 
-/** CI's failure on a commit, with each failed check by name. */
-type CiFailure = Extract<CiVerdict, { kind: "fail" }>;
-
 /**
  * What failed the round `round` that the regional manager accepted as it is, besides its review
  * findings, which nothing fixed: the defects its verifier found that block it, its criteria that
@@ -77,7 +74,7 @@ function ciFailureOf(verdict: Extract<Verdict, { state: "returned" }>, subject: 
   const settled = ciVerdictOf(verdict);
   if (settled?.kind === "fail") return settled;
   const pr = checkedPr(subject, prOf);
-  return pr !== null && ciFailedAt(subject, pr) ? { kind: "fail", forge: pr.forge, number: pr.number, failedChecks: pr.failedChecks } : null;
+  return pr !== null && ciFailedAt(subject, pr) ? ciFailureIn(pr) : null;
 }
 
 /** How a follow-up is filed: as its origin passed, or as the manager accepted its failure as it is, leaving what failed that round open (`unmet`). */

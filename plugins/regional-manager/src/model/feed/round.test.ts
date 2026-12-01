@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema } from "../agent/agent.ts";
-import { handoffIdSchema, type Handoff } from "../agent/handoff.ts";
+import { handoffIdSchema, type Handoff, type Handed } from "../agent/handoff.ts";
 import { issueIdSchema } from "../issue/issue.ts";
-import type { Handed } from "../issue/status.ts";
 import { coordinatorIdSchema } from "../role.ts";
 import { checkIdSchema, type Check, type FinalCheck } from "../verdict/check.ts";
 import type { Review, ReviewFinding, Triaged } from "../verdict/review.ts";

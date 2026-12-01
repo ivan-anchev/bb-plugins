@@ -12,7 +12,7 @@ import { memoryFileSchema } from "../../model/memory-file.ts";
 import type { Verdict } from "../../model/verdict/verdict.ts";
 import type { InteractionPayload } from "../../model/interaction.ts";
 import { memoryStorage } from "../memory-storage.ts";
-import { ANCHOR_RULE_TEXT, bbHttpError, coordinating, doorbellOf, HEAD, isRefusal, failsVerification, levels, LOCAL_HOST, settled, startedAgent, textOf, threadIn, toCap, withoutLinks, type SendFailure } from "../test-harness.ts";
+import { ANCHOR_RULE_TEXT, bbHttpError, coordinating, doorbellOf, HEAD, isRefusal, failsVerification, levels, LOCAL_HOST, settled, startedAgent, textOf, threadIn, toCap, turnsUntil, withoutLinks, type SendFailure } from "../test-harness.ts";
 import { takeUnread } from "../store/test-store.ts";
 
 const a1 = agentIdSchema.parse("a1");
@@ -1084,6 +1084,32 @@ test("a repeat done handoff of the same clean commit is refused, storing nothing
   assert.equal(textOf(later), repeatRefusal("failed verification, and your regional manager accepted it as it is"), "the accept still stands a turn later");
   assert.equal((await row()).lane, "in-review");
   assert.deepEqual(rowCounts(db).slice(0, 2), accepted.slice(0, 2), "no second handoff or check");
+});
+
+test("an accept made while the fix round's turn end is judged stands: the end of that turn leaves the code to decide, and a repeat done handoff is still refused", async () => {
+  const { db, storage } = memoryStorage();
+  const { kit, threadId, coordinatorId, agentThreadId, row, latest, check } = await withAgent({ storage, turnWaitMs: 60_000 });
+  await failsVerification(kit, coordinatorId, agentThreadId, "review");
+  const failed = check().id;
+  kit.git.holding = true;
+  const judged = kit.idle(agentThreadId, "Read the findings; nothing to change."); // the fix round's turn ends without a handoff
+  assert.ok(await turnsUntil(() => kit.git.held.length === 1), "the turn end's read of the environment is held");
+
+  const accept = await kit.call("issue_update", { id: "WEB-1", status: "in-review", decision: "Every criterion passes; the cap is polish." }, threadId);
+  assert.equal(isRefusal(accept), false, textOf(accept));
+  kit.git.holding = false;
+  for (const release of kit.git.held.splice(0)) release();
+  await judged;
+  await settled();
+  assert.notEqual(latest().handoff.standsThrough, null, "the done handoff still stands: its code was unchanged");
+  const accepted = rowCounts(db);
+
+  await kit.startTurn(agentThreadId);
+  const repeat = await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.equal(textOf(repeat), repeatRefusal("failed verification, and your regional manager accepted it as it is"));
+  assert.deepEqual([check().id, check().acceptedAt !== null], [failed, true], "the accept stands");
+  assert.deepEqual(rowCounts(db).slice(0, 2), accepted.slice(0, 2), "no second handoff or check");
+  assert.equal((await row()).lane, "in-review");
 });
 
 test("a done handoff of a commit that passed gets a check of its own once a turn since changed the code, even back to that commit", async () => {

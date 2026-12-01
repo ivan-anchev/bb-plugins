@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema, type Agent, type AgentId } from "../agent/agent.ts";
-import { handoffIdSchema, type Handoff } from "../agent/handoff.ts";
+import { handoffIdSchema, type Handoff, type Handed } from "../agent/handoff.ts";
 import { decisionIdSchema, type IssueDecision } from "../decision.ts";
 import type { InboxEvent, StoredEvent } from "../inbox/inbox-event.ts";
 import { issueIdSchema } from "../issue/issue.ts";
-import type { Handed, IssueStatus } from "../issue/status.ts";
+import type { IssueStatus } from "../issue/status.ts";
 import { coordinatorIdSchema } from "../role.ts";
 import { checkIdSchema, type Check, type FinalCheck } from "../verdict/check.ts";
 import type { PrSnapshot } from "../verdict/pr.ts";

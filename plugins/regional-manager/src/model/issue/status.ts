@@ -5,7 +5,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { Agent, EndedHow } from "../agent/agent.ts";
-import type { Handoff, HandoffId } from "../agent/handoff.ts";
+import type { Handed, HandoffId } from "../agent/handoff.ts";
 import type { Check, CheckId, FinalCheck } from "../verdict/check.ts";
 import { prRef, type CiVerdict, type PrSnapshot } from "../verdict/pr.ts";
 import { reviewPending } from "../verdict/review.ts";
@@ -35,9 +35,6 @@ type ThreadRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>[numb
 
 /** The holding agent's thread as bb lists it now. */
 export type HolderThread = Pick<ThreadRow, "status" | "hasPendingInteraction">;
-
-/** A handoff and the check made of it (null: none was). */
-export type Handed = { handoff: Handoff; check: Check | null };
 
 /** Everything one issue's view is derived from. Nothing here reads bb or SQLite. */
 export type IssueFacts = {

@@ -5,7 +5,7 @@
 import { z } from "zod";
 import { agentIdSchema, type Agent } from "../agent/agent.ts";
 import type { Execution } from "../agent/execution.ts";
-import { commitSchema, currencyOf, handoffIdSchema, isJudged, type GivenHandoff, type Handoff } from "../agent/handoff.ts";
+import { commitSchema, currencyOf, handoffIdSchema, isJudged, type GivenHandoff, type Handed } from "../agent/handoff.ts";
 import { issueIdSchema, type DoneCriteria, type IssueId } from "../issue/issue.ts";
 import type { CoordinatorId } from "../role.ts";
 import type { Review } from "./review.ts";
@@ -109,7 +109,7 @@ export type Repeated = { headSha: string; check: Check };
  * tree is checked again. why here and not beside currencyOf (handoff.ts): it reads a verdict's
  * outcome, and verdict.ts loads handoff.ts through pr.ts, so handoff.ts can't load it back.
  */
-export function repeatedCheck(latest: { handoff: Handoff; check: Check | null } | null, given: GivenHandoff, now: CheckoutRead): Repeated | null {
+export function repeatedCheck(latest: Handed | null, given: GivenHandoff, now: CheckoutRead): Repeated | null {
   if (latest === null || latest.check === null || given.status !== "done" || given.delivery.kind !== "commit") return null;
   const { handoff, check } = latest;
   const { headSha } = given.delivery;

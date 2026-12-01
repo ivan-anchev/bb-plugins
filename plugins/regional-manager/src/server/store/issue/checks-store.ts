@@ -7,10 +7,10 @@ import { z } from "zod";
 import { agentIdSchema, type AgentId } from "../../../model/agent/agent.ts";
 import { executionSchema } from "../../../model/agent/execution.ts";
 import type { Copied } from "../../../model/attachment.ts";
-import { handoffIdSchema, handoffReportSchema, type HandoffId, type Handoff, type NewHandoff } from "../../../model/agent/handoff.ts";
+import { handoffIdSchema, handoffReportSchema, type HandoffId, type Handoff, type NewHandoff, type Handed } from "../../../model/agent/handoff.ts";
 import { doneCriteriaSchema, issueIdSchema, type Issue, type IssueId } from "../../../model/issue/issue.ts";
 import { isVerified, kindSchema } from "../../../model/issue/kind.ts";
-import type { Closure, Handed } from "../../../model/issue/status.ts";
+import type { Closure } from "../../../model/issue/status.ts";
 import type { DecisionId } from "../../../model/decision.ts";
 import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
@@ -466,17 +466,21 @@ export function checksStore(db: Db) {
      * dropped as superseded, as it would judge a tree that is gone, and `told`, the manager's update
      * of the turn that voided it (null: nobody is told, as when a stop announces the end itself), is
      * recorded. A returned verdict is kept, and settles to the manager with no fix round (verify.ts
-     * stepOf). why one transaction: a voided handoff whose check still ran would put a verdict on
-     * code nobody handed off, and a void nobody is told of leaves the manager waiting on it. Says
-     * whether it voided it.
+     * stepOf). `unlessAccepted`: the check whose findings went back, which voids it only while
+     * nobody accepted that check (handoff.ts turnEndOf; null: none). why one transaction: a voided
+     * handoff whose check still ran would put a verdict on code nobody handed off, a void nobody is
+     * told of leaves the manager waiting on it, and an accept made after the void was judged would
+     * be replaced by the agent's next handoff of the same commit. Says whether it voided it, or
+     * found that check accepted and wrote nothing, or found the handoff no longer standing.
      */
-    voidHandoff(handoffId: HandoffId, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null, at: number): boolean {
+    voidHandoff(handoffId: HandoffId, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null, unlessAccepted: CheckId | null, at: number): "voided" | "accepted" | "ended" {
       return db().transaction(() => {
-        if (db().prepare("UPDATE handoffs SET stands_through = NULL WHERE id = ? AND stands_through IS NOT NULL").run(handoffId).changes === 0) return false;
+        if (unlessAccepted !== null && check(unlessAccepted)?.acceptedAt !== null) return "accepted";
+        if (db().prepare("UPDATE handoffs SET stands_through = NULL WHERE id = ? AND stands_through IS NOT NULL").run(handoffId).changes === 0) return "ended";
         const { coordinatorId, issueId } = ownerOfHandoff(handoffId);
         supersedeOpen(db, coordinatorId, issueId);
         if (told !== null) insertEvent(db, coordinatorId, told, at);
-        return true;
+        return "voided";
       })();
     },
 

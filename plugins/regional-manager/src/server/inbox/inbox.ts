@@ -276,9 +276,11 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
       return moved;
     },
 
-    /** The handoff no longer stands, its open check dropped, telling the regional manager `told` when given (see the store's voidHandoff). */
-    voidHandoff(handoff: Pick<Handoff, "id" | "coordinatorId">, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null): void {
-      if (store.voidHandoff(handoff.id, told, Date.now())) recorded(handoff.coordinatorId);
+    /** The handoff no longer stands, its open check dropped, telling the regional manager `told` when given, unless `unlessAccepted` was accepted (see the store's voidHandoff, and what it says). */
+    voidHandoff(handoff: Pick<Handoff, "id" | "coordinatorId">, told: Extract<InboxEvent, { kind: "idle-without-handoff" }> | null, unlessAccepted: CheckId | null): "voided" | "accepted" | "ended" {
+      const outcome = store.voidHandoff(handoff.id, told, unlessAccepted, Date.now());
+      if (outcome === "voided") recorded(handoff.coordinatorId);
+      return outcome;
     },
 
     /** Ends the agent with what it left, and tells its regional manager when its issue returned to Todo (see endAgent). */
