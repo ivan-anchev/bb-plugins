@@ -5,7 +5,7 @@
 // board, crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues
 // here, so a status has one derivation.
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
-import { currencyOf, isJudged, type Handed } from "../../../model/agent/handoff.ts";
+import { currencyOf, isJudged, type Handed, type Handoff } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
 import type { Issue } from "../../../model/issue/issue.ts";
 import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView, type Standing } from "../../../model/issue/status.ts";
@@ -85,20 +85,40 @@ async function holderOf(bb: TurnsBb, own: readonly Agent[], threadOf: (agent: Ag
 /**
  * The holder's latest handoff while it stands, else null. A done handoff of a commit stands until a
  * later turn's end is judged to change its code (turn-end.ts), and is overtaken while such a turn
- * runs; any other stands while its idle thread started no turn since.
- * why no turn read for an idle thread: the board reads idle holders on every change, and a turn that
- * just ended, not judged yet, leaves the handoff where it was until turn-end.ts judges it a moment
- * later. why one for a thread at work: the turn the handoff was made in still runs right after it,
- * and overtakes nothing.
+ * runs (isOvertaken); any other stands while its idle thread started no turn since.
  */
 async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Promise<Standing | null> {
-  const idle = thread.status === "idle";
-  if (isJudged(latest.handoff)) {
-    if (latest.handoff.standsThrough === null) return null;
-    return { handed: latest, overtaken: !idle && currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "unjudged" };
+  const { handoff } = latest;
+  if (isJudged(handoff)) return handoff.standsThrough === null ? null : { handed: latest, overtaken: await isOvertaken(bb, thread, handoff) };
+  if (thread.status !== "idle") return null;
+  return currencyOf(handoff, await latestTurnSeq(bb, thread.id)) === "current" ? { handed: latest, overtaken: false } : null;
+}
+
+/**
+ * Whether the thread of a done handoff of a commit runs a turn after the last one the handoff stands
+ * through. why pending and starting overtake with no turn read: the handoff was made inside its own
+ * turn once it was active, so a turn starting now is a later one, and bb writes its turn/started
+ * only once it has provisioned the environment, as when a suspended sandbox wakes. why active and
+ * stopping read the turn: right after the handoff, its own turn still runs. why an idle thread reads
+ * none: the board reads idle holders on every change, and a turn that just ended, not judged yet,
+ * leaves the handoff where it was until turn-end.ts judges it a moment later.
+ */
+async function isOvertaken(bb: TurnsBb, thread: ListedThread, handoff: Handoff): Promise<boolean> {
+  switch (thread.status) {
+    case "idle":
+    case "error":
+      return false;
+    case "pending":
+    case "starting":
+      return true;
+    case "active":
+    case "stopping":
+      return currencyOf(handoff, await latestTurnSeq(bb, thread.id)) === "unjudged";
+    default:
+      // why not throw: bb can send a status newer than this plugin's SDK, which reads as idle (status.ts held).
+      thread.status satisfies never;
+      return false;
   }
-  if (!idle) return null;
-  return currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "current" ? { handed: latest, overtaken: false } : null;
 }
 
 /** How the latest agent ended, with the handoff it left then, from `record` (null: none); null while it holds the issue, or when none started. */

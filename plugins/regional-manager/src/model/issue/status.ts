@@ -342,13 +342,13 @@ export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fix
 
 /**
  * An issue an agent holds. Its thread flags it when it waits on a person or its last turn failed;
- * else its standing handoff places it, unless a later turn overtook it and it places the issue past
- * In progress; else its thread's state does.
- * why a later turn reads In progress: the agent is at work, on an errand, a CI rerun or a fix, and
- * the board shows it. Once that turn ends with the code the handoff named unchanged, the handoff
- * places the issue again, with the same check, and nothing is checked anew (turn-end.ts); once one
- * changes it, the issue reads In progress until the next handoff. why a handoff that places it In
- * progress still does: its headline says why the agent works, as "Fixing its verifier's findings".
+ * else its standing handoff places it, unless a later turn overtook it; else its thread's state does.
+ * why a later turn reads by its thread's state: the agent is at work, on an errand, a CI rerun or a
+ * fix, and the board shows it, even over a failure under Needs you. Once that turn ends with the
+ * code the handoff named unchanged, the handoff places the issue again, with the same check, and
+ * nothing is checked anew (turn-end.ts); once one changes it, the issue reads In progress until the
+ * next handoff. why a fix round still reads by its handoff: "Fixing its verifier's findings" is the
+ * work that later turn does, In progress with nothing for the user.
  */
 function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["holder"]>, around: Omit<Around, "fixRounds">): Placing & Pick<IssueView, "placing"> {
   const working = (headline: string) => ({ status: "in-progress", headline, needsYou: null, placing: null }) as const;
@@ -361,7 +361,7 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   if (thread.status === "error") return { ...flagged("Its last turn failed"), placing: null };
   if (current !== null) {
     const placed = byHandoff(kind, current.handed, { ...around, fixRounds: agent.fixRounds });
-    if (!current.overtaken || placed.status === "in-progress") return { ...placed, placing: current.handed.check };
+    if (!current.overtaken || isFixRound(placed)) return { ...placed, placing: current.handed.check };
   }
   switch (thread.status) {
     case "idle":
@@ -381,6 +381,9 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
       return working(IDLE);
   }
 }
+
+/** Whether a done handoff's placing says its agent works on its verifier's findings: In progress, with nothing for the user. */
+const isFixRound = ({ status, needsYou }: Placing): boolean => status === "in-progress" && needsYou === null;
 
 const IDLE = "Its turn ended without a handoff";
 const UNCONFIRMED = "No thread: bb never confirmed starting one. agent_stop ends the agent at once; then agent_start again";

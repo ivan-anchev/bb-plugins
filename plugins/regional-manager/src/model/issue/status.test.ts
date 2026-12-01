@@ -148,14 +148,19 @@ test("a done handoff walks Verifying, then In review, by its check", () => {
   for (const [verdict, expected] of cases) assert.deepEqual(view(held(thread("idle"), { handoff: done, check: checkOf(verdict) })), expected, JSON.stringify(verdict));
 });
 
-test("a later turn after a done handoff reads In progress, Working, where the handoff placed it past In progress; a handoff that placed it In progress keeps its headline", () => {
+test("a later turn after a done handoff reads In progress by its thread's state, a failure under Needs you too; only a fix round keeps its headline", () => {
   const summary = "Retries land with backoff";
-  const past: Verdict[] = [{ state: "queued", checkout: CLEAN }, returned(["pass"], { kind: "waiting-for-ci" }), returned(["pass"]), { state: "waived" }];
-  for (const verdict of past) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
+  const placed: Verdict[] = [
+    { state: "queued", checkout: CLEAN },
+    returned(["pass"], { kind: "waiting-for-ci" }),
+    returned(["pass"]),
+    { state: "waived" },
+    returned(["fail"]),
+    { state: "could-not-run", at: 5_000, verifierThreadId: null, reason: "unread" },
+  ];
+  for (const verdict of placed) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
   const fixing = returned(["fail"], { kind: "sent-back", round: 1, ci: { kind: "none" } });
   assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(fixing) })), at("in-progress", `Fixing its verifier's findings: ${summary}`));
-  const failed = `✗ Failed verification: ${summary}`;
-  assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(returned(["fail"])) })), at("in-progress", failed, failed));
 });
 
 test("a failure the plugin's checkout read made leads its headline with that, though every criterion passed", () => {

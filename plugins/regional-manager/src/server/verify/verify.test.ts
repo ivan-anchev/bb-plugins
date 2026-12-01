@@ -194,6 +194,25 @@ test("a second failed verdict sends nothing to the agent, and the row waits unde
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /It failed verification and is yours to decide: message the agent with agent_message, stop it with agent_stop and start a fresh agent on the issue with agent_start/);
 });
 
+test("the manager's errand after a second failed verdict reads In progress, Working, while the agent works, then the failure under Needs you again, nothing checked anew", async () => {
+  const { kit, threadId, coordinatorId, agentThreadId, row, handOff, verdictReturned } = await withAgent();
+  await handOff();
+  await verdictReturned(FAILS);
+  await handOff();
+  await verdictReturned(FAILS);
+  const failed = ["needs-you", "✗ Failed verification after its fix round: Retries land with backoff"];
+  assert.deepEqual([(await row()).lane, (await row()).headline], failed);
+  const checks = kit.store.record(coordinatorId, issueIdSchema.parse("WEB-1")).length;
+
+  assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "What did the verifier find?" }, threadId)), "Sent to a1.");
+  assert.deepEqual([(await row()).lane, (await row()).headline], ["in-progress", "Working"]);
+  await kit.idle(agentThreadId, "It found the backoff caps at 5000, not 6000.");
+  await settled();
+
+  assert.deepEqual([(await row()).lane, (await row()).headline], failed);
+  assert.equal(kit.store.record(coordinatorId, issueIdSchema.parse("WEB-1")).length, checks, "no new handoff or check");
+});
+
 test("a verdict on a superseded or stale handoff, or of a stopped agent, sends nothing to the agent and spends no round", async () => {
   const superseded = await withAgent();
   await superseded.handOff();

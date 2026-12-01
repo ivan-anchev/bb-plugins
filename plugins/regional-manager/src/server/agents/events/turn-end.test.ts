@@ -98,6 +98,19 @@ for (const stage of ["reviewing", "verifying", "in-review"] as const) {
   });
 }
 
+test("a later turn bb is still starting, before it writes the turn's start (as while a sandbox wakes), reads In progress, Starting", async () => {
+  const { kit, agentThreadId, row } = await handedOff("in-review");
+  const turns = kit.thread(agentThreadId).turns.length;
+
+  kit.thread(agentThreadId).status = "starting"; // bb provisions the environment before the provider writes turn/started
+  await kit.threadNow(agentThreadId);
+  assert.equal(kit.thread(agentThreadId).turns.length, turns, "no turn started yet");
+  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Starting"]);
+
+  kit.thread(agentThreadId).status = "idle"; // the turn never started, as when it is cancelled while bb provisions
+  assert.equal((await row()).status, "in-review");
+});
+
 test("a later turn that commits, with no new handoff, ends the done handoff: In progress, the manager told why, and the queued check superseded", async () => {
   const { kit, threadId, agentThreadId, check, row, events } = await handedOff("reviewing");
   assert.equal(check().verdict.state, "queued");
