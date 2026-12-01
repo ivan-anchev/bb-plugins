@@ -326,7 +326,7 @@ export function checksStore(db: Db) {
      * An agent's handoff and, when it is done on an issue of a verified kind, its check, together.
      * The check copies its issue's criteria, verifier and reviewer as they are now, and starts with the verdict
      * firstVerdict gives it on `checkout`, the agent's environment as read as it handed off: queued
-     * for a verifier and announced with its verdict later, or else announced at once. A done handoff
+     * for a verifier and announced with its verdict later, or else announced at once. Any handoff
      * supersedes every earlier check of its issue still waiting. A blocked or gave-up one, and a done
      * one nothing verifies, is announced at once. The check keeps `branch`, the one its work was on
      * as it was handed off (check.ts). Its attachments' bytes are stored with it (insertAttachments),
@@ -338,8 +338,11 @@ export function checksStore(db: Db) {
       const { id, coordinatorId, issueId, agentId, at, turnSeq, attachments: copied, ...report } = handoff;
       return db().transaction(() => {
         const stored = handoffReportSchema.parse({ ...report, attachments: insertAttachments(db, coordinatorId, copied) });
-        // why the agent's earlier handoffs no longer stand: this one is its latest word, and only its latest is judged (turn-end.ts).
+        // why the agent's earlier handoffs no longer stand, and every check of the issue still waiting
+        // is superseded with them, whatever this one's status: this one is its latest word, only its
+        // latest is judged (turn-end.ts), and a handoff that ended never starts or resumes a check.
         db().prepare("UPDATE handoffs SET stands_through = NULL WHERE coordinator_id = ? AND agent_id = ? AND stands_through IS NOT NULL").run(coordinatorId, agentId);
+        supersedeChecks(db, coordinatorId, issueId);
         // why standing through its own turn: nothing after it has been judged yet (handoff.ts standsThrough).
         db()
           .prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, stands_through, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -348,7 +351,6 @@ export function checksStore(db: Db) {
           insertEvent(db, coordinatorId, { kind: "handoff", issueId, agentId, handoffId: id, status: stored.status }, at);
           return null;
         }
-        supersedeChecks(db, coordinatorId, issueId);
         const { kind, criteria, verifier, reviewer } = z
           .object({ kind: kindSchema, criteria: json(doneCriteriaSchema), verifier: nullableJson(executionSchema), reviewer: nullableJson(executionSchema) })
           .parse(db().prepare("SELECT kind, done_criteria AS criteria, verifier, reviewer FROM issues WHERE coordinator_id = ? AND id = ?").get(coordinatorId, issueId));

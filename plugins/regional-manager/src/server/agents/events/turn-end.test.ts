@@ -165,3 +165,46 @@ test("the same unchanged turn asked for by another thread's message tells the ma
   assert.deepEqual([events("answered"), events("idle-without-handoff")], [[], []]);
   assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
 });
+
+test("an errand whose end went unheard across a reload is told when agent_stop judges it first, with the agent's answer, and WEB-1 stays In review", async () => {
+  const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
+  await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId);
+  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.reload();
+
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped; it no longer holds WEB-1\./);
+  await kit.tick();
+  await settled();
+  assert.deepEqual(
+    events("answered").map(({ event }) => event.kind === "answered" && event.lastAnswer),
+    ["Done: npm test passes."],
+    "the answer bb holds as the thread's output",
+  );
+  assert.deepEqual([(await row()).status, events("returned-to-todo"), events("idle-without-handoff")], ["in-review", [], []]);
+});
+
+test("an errand whose end went unheard, then another thread's turn, tells the manager nothing: never that turn's answer as the errand's", async () => {
+  const { kit, threadId, agentThreadId, check, row, events } = await handedOff("in-review");
+  const { verdict } = check();
+  const verifierThreadId = verdict.state === "returned" ? verdict.verifierThreadId : assert.fail(`the verdict is ${verdict.state}`);
+  await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId);
+  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.reload();
+
+  await kit.messagedBy(agentThreadId, verifierThreadId, "One more thing about the backoff.");
+  await kit.idle(agentThreadId, "An answer to the verifier, not to the manager.");
+  await settled();
+  assert.deepEqual([events("answered"), events("idle-without-handoff")], [[], []]);
+  assert.equal((await row()).status, "in-review");
+});
+
+test("a message from the manager's thread that agent_message didn't send, as its own bb thread tell, tells the manager nothing", async () => {
+  const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
+  const doorbells = kit.doorbellsSent(threadId).length;
+
+  await kit.messagedBy(agentThreadId, threadId, "A message the manager's thread sent itself.");
+  await kit.idle(agentThreadId, "Noted.");
+  await settled();
+  assert.deepEqual([events("answered"), events("idle-without-handoff")], [[], []]);
+  assert.deepEqual([(await row()).status, kit.doorbellsSent(threadId).length], ["in-review", doorbells]);
+});

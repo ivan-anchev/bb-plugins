@@ -267,7 +267,7 @@ test("a handoff stands through a later turn only forward, never once voided, and
   assert.equal(store.handoff(done.id)?.handoff.standsThrough, null);
 });
 
-test("an agent's newer handoff ends its earlier one, which no turn's end judges again; another agent's stands", () => {
+test("an agent's newer handoff, blocked too, ends its earlier one and drops that one's waiting check; another agent's stands", () => {
   const { store, issue, agentId } = withAgent();
   const done = handoff(issue.id, agentId, "done");
   checkOf(store.insertHandoff(done, CLEAN, null));
@@ -280,6 +280,7 @@ test("an agent's newer handoff ends its earlier one, which no turn's end judges 
     [store.handoff(done.id)?.handoff.standsThrough, store.latestHandoff(MANAGER, agentId)?.handoff.standsThrough, store.handoff(theirs.id)?.handoff.standsThrough],
     [null, 2, 1],
   );
+  assert.equal(store.handoff(done.id)?.check?.verdict.state, "superseded", "the ended handoff's check is dropped with it, so it never starts or resumes");
 });
 
 test("a done handoff that fails partway leaves no handoff, no check, the checks it would supersede waiting, and nothing told", () => {

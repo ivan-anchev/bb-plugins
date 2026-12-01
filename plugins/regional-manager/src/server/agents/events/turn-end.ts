@@ -23,9 +23,10 @@ import { isRunning, latestTurnSeq, listedThreads, type ListBb, type TurnsBb } fr
 
 type JudgedThread = { id: string; environmentId: string | null; status: string; archivedAt: number | null; deletedAt: number | null };
 
-/** The part of bb that lists the turns requested of a thread after a sequence, each with the thread that sent it. */
+/** The part of bb that lists the turns requested of a thread after a sequence, each with its sequence, the thread that sent it and the plugin that did; and this plugin's id. */
 type RequestsBb = {
-  sdk: { threads: { events: { list(args: { threadId: string; types: ["client/turn/requested"]; afterSeq: string; order: "asc" }): Promise<readonly { data: unknown }[]> } } };
+  pluginId: string;
+  sdk: { threads: { events: { list(args: { threadId: string; types: ["client/turn/requested"]; afterSeq: string; order: "asc" }): Promise<readonly { seq: number; data: unknown }[]> } } };
 };
 
 /** The parts of bb a judgment reads: the thread's latest turn, its status and environment, bb's git plugin's read of that environment, and who asked for its turns. */
@@ -34,11 +35,12 @@ export type JudgeBb = TurnsBb & GitStatusBb & ListBb<JudgedThread> & RequestsBb;
 type JudgeDeps = { bb: JudgeBb; store: Pick<Store, "latestHandoff" | "coordinator">; inbox: Pick<Inbox, "standThrough" | "voidHandoff"> };
 
 /**
- * Whether the manager hears of the judged turn's end: `answer` reads the agent's last answer, only
- * once it is to be told. null: nobody is told, as when a stop or a handover ends the agent, which
- * announces the end itself.
+ * What the manager hears of the judged turn's end: the agent's answer to an errand it asked for,
+ * which `answer` reads only once it is to be told; and, when `tellsVoid`, a void with why. why a
+ * stop or a handover tells no void: the end of the agent announces it, as returned to Todo, or the
+ * agent's idle does, as ended without a handoff.
  */
-type Telling = { answer(): Promise<string | null> } | null;
+type Telling = { answer(): Promise<string | null>; tellsVoid: boolean };
 
 /**
  * What the end of an agent's latest turn left of its latest handoff (`currency`, null: it made
@@ -67,12 +69,12 @@ export async function judgeTurnEnd({ bb, store, inbox }: JudgeDeps, agent: Agent
   const end = turnEndOf(handed, await treeOf(bb, thread));
   const on = { issueId: agent.issueId, agentId: agent.id };
   if ("stands" in end) {
-    const asked = telling !== null && (await managerAsked(bb, store, agent, since));
+    const asked = await managerAsked(bb, store, agent, since, latestTurn);
     inbox.standThrough(handed.handoff, latestTurn, asked ? { kind: "answered", ...on, lastAnswer: await telling.answer() } : null);
     return { currency: "current", told: asked, latestTurnSeq: latestTurn };
   }
-  inbox.voidHandoff(handed.handoff, telling === null ? null : { kind: "idle-without-handoff", ...on, lastAnswer: await telling.answer(), voided: end.voided });
-  return { currency: "ended", told: telling !== null, latestTurnSeq: latestTurn };
+  inbox.voidHandoff(handed.handoff, telling.tellsVoid ? { kind: "idle-without-handoff", ...on, lastAnswer: await telling.answer(), voided: end.voided } : null);
+  return { currency: "ended", told: telling.tellsVoid, latestTurnSeq: latestTurn };
 }
 
 /** The agent's environment as bb's git plugin reads it now; unread when bb no longer lists its thread or it has none. */
@@ -81,22 +83,30 @@ async function treeOf(bb: GitStatusBb, thread: JudgedThread | undefined): Promis
   return checkoutReadOf(await gitStatusOf(bb, thread.environmentId));
 }
 
-/** What a judgment reads of a turn request: the thread that sent it (null: none, as a person or a spawn). */
-const requestSchema = z.object({ senderThreadId: z.string().nullable() });
+/** What a judgment reads of a turn request: the thread that sent it (null: none, as a person or a spawn), and the plugin that sent it (absent or null: none). */
+const requestSchema = z.object({ senderThreadId: z.string().nullable(), originPluginId: z.string().nullable().optional() });
 
 /**
- * Whether the regional manager's agent_message asked for a turn of the agent after the sequence
- * `since` (the last turn its handoff was judged through): bb records each message it sends, with
- * its sender, as a turn requested of the agent's thread. why bb's record, not one of the plugin's:
- * it is written as the message is taken, so it holds across a reload, and only agent_message sends
- * the agent's thread a message from the manager's.
+ * Whether the regional manager's agent_message asked for the agent's latest turn (`latestTurn`),
+ * of those since the last one its handoff was judged through (`since`): it requested that turn, the
+ * last request before the turn started, or it steered the turn once started, any request after.
+ * bb records each message it takes as a turn requested of the agent's thread, with the thread that
+ * sent it and the plugin that sent it. why both: agent_message is this plugin's message from the
+ * manager's thread, while the manager's own `bb thread tell` names no plugin. why only the latest
+ * turn: the answer told is that turn's, so an errand whose own end went unjudged, as across a
+ * reload, is told only when its turn is the one judged.
  */
-async function managerAsked(bb: RequestsBb, store: JudgeDeps["store"], agent: Agent & { threadId: string }, since: number): Promise<boolean> {
+async function managerAsked(bb: RequestsBb, store: JudgeDeps["store"], agent: Agent & { threadId: string }, since: number, latestTurn: number): Promise<boolean> {
   const manager = store.coordinator(agent.coordinatorId);
   // why throw: an agent is kept while its regional manager is.
   if (manager === null) throw new Error(`The regional manager ${agent.coordinatorId} is missing.`);
   const requests = await bb.sdk.threads.events.list({ threadId: agent.threadId, types: ["client/turn/requested"], afterSeq: String(since), order: "asc" });
-  return requests.some(({ data }) => requestSchema.safeParse(data).data?.senderThreadId === manager.threadId);
+  const fromManager = ({ data }: { data: unknown }): boolean => {
+    const request = requestSchema.safeParse(data).data;
+    return request?.senderThreadId === manager.threadId && request.originPluginId === bb.pluginId;
+  };
+  const requested = requests.filter(({ seq }) => seq < latestTurn).at(-1);
+  return (requested !== undefined && fromManager(requested)) || requests.some((request) => request.seq > latestTurn && fromManager(request));
 }
 
 type ThreadRef = { id: string; originPluginId: string | null };
@@ -161,7 +171,7 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
    * while this waited for the turn: it held the issue as that turn ended.
    */
   async function judgeAndTell(agent: Agent & { threadId: string }, answer: () => Promise<string | null>): Promise<void> {
-    const end = await judgeTurnEnd(judge, agent, { answer });
+    const end = await judgeTurnEnd(judge, agent, { answer, tellsVoid: true });
     if (!end.told && end.currency === "ended") await toldNoneStands(agent, answer);
   }
 
@@ -224,7 +234,7 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
         turns
           .runIfFree(agent.coordinatorId, agent.issueId, async () => {
             const now = standingHolder(agent);
-            if (now !== null) await judgeTurnEnd(judge, now, { answer });
+            if (now !== null) await judgeTurnEnd(judge, now, { answer, tellsVoid: true });
             return "judged" as const;
           })
           // why look again after any judgment: the verify step's pass this tick found the issue's turn taken by it.

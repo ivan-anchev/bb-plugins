@@ -85,6 +85,7 @@ type AgentsBb = CatalogBb &
       threads: {
         send(args: Parameters<Threads["send"]>[0]): Promise<{ delivery: "sent" | "queued" }>;
         archive(args: { threadId: string }): Promise<unknown>;
+        output(args: { threadId: string }): Promise<{ output: string | null }>;
       };
     };
   };
@@ -186,6 +187,16 @@ const NO_CHECKOUT: AgentCheckout = { environmentId: null, branch: null, head: nu
 export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, placementFacts, onChange, onRemoved }: Deps) {
   /** What judges an agent's latest turn before it ends (turn-end.ts). */
   const judge = { bb, store, inbox };
+
+  /**
+   * Judges the agent's latest turn as it ends (turn-end.ts), telling the manager the answer to an
+   * errand it asked for, as when that turn's idle went unheard; returns that turn, for leftBy. why
+   * no void told: the end of the agent announces it.
+   */
+  async function judgedBeforeEnd(agent: Agent & { threadId: string }): Promise<number | null> {
+    const answer = async () => (await bb.sdk.threads.output({ threadId: agent.threadId })).output;
+    return (await judgeTurnEnd(judge, agent, { answer, tellsVoid: false })).latestTurnSeq;
+  }
 
   function coordinatorOf(id: CoordinatorId): Coordinator {
     const coordinator = store.coordinator(id);
@@ -386,7 +397,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     // was stopped, and it may have committed, pushed, switched branch or left files since.
     const spot = decided.spot.base.kind === "cut" ? await spotOf(coordinatorId, issueId, decided.asked, prove) : decided.spot;
     if ("refused" in spot) return { refused: `${quieted.did}${spot.refused}` };
-    const turnSeq = holder === null || holder.threadId === null ? null : (await judgeTurnEnd(judge, { ...holder, threadId: holder.threadId }, null)).latestTurnSeq;
+    const turnSeq = holder === null || holder.threadId === null ? null : await judgedBeforeEnd({ ...holder, threadId: holder.threadId });
     // why decide again here, with no await from here to the write: while the issue quieted, a merge
     // may have made it Done, or the manager filed a sub-issue under it.
     const { view } = await readIssue(bb, store, { coordinatorId, id: issueId });
@@ -492,7 +503,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
   async function end({ coordinatorId, id }: Agent, how: Extract<EndedHow, "stopped" | "archived" | "deleted">): Promise<void> {
     const agent = agentOf(coordinatorId, id);
     if (agent.ended !== null) return;
-    const turnSeq = how === "deleted" || agent.threadId === null ? null : (await judgeTurnEnd(judge, { ...agent, threadId: agent.threadId }, null)).latestTurnSeq;
+    const turnSeq = how === "deleted" || agent.threadId === null ? null : await judgedBeforeEnd({ ...agent, threadId: agent.threadId });
     const { view } = await readIssue(bb, store, { coordinatorId, id: agent.issueId });
     const leftId = leftBy(agent, turnSeq);
     const left = leftId === null ? null : store.handoff(leftId);

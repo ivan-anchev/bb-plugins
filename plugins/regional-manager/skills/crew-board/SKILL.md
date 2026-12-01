@@ -836,8 +836,10 @@ a **verifier** for each one:
   back, or whose environment can't be read, ends the handoff: the issue goes
   In progress, "Its turn ended without a handoff", a check still to come is
   dropped, and the manager is told why; the agent's next done handoff is
-  checked afresh. A verdict already returned is kept: it goes to the
-  manager, with no fix round.
+  checked afresh. A newer handoff of the agent, blocked or gave-up too,
+  ends the earlier one the same way, and drops its check still to come. A
+  verdict already returned is kept: it goes to the manager, with no fix
+  round, once the agent's turn is judged.
 - **A manager's message mid-check**: `agent_message` to an agent whose done
   handoff is still being checked quiets its reviewer or verifier first, as
   every other thread of the issue is before any message (while bb doesn't

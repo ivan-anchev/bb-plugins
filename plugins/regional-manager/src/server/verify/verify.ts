@@ -130,8 +130,11 @@ type Handing = { handoff: GivenHandoff; checkout: CheckoutRead; seen: AgentCheck
 type Returned = Extract<Verdict, { state: "returned" }>;
 type Running = Extract<Verdict, { state: "running" }>;
 
-/** What settling a returned verdict does next: send its findings to the agent, wait for CI, or settle it as it is. */
-type Step = { kind: "send"; ci: CiVerdict } | Exclude<Settlement, { kind: "sent-back" }>;
+/**
+ * What settling a returned verdict does next: send its findings to the agent, wait for CI, wait for
+ * the end of its agent's latest turn to be judged (`waits`, settling nothing), or settle it as it is.
+ */
+type Step = { kind: "send"; ci: CiVerdict } | { kind: "waits" } | Exclude<Settlement, { kind: "sent-back" }>;
 
 /**
  * Who settles a returned verdict: its verifier, from inside issue_verdict, whose turn runs until the
@@ -367,10 +370,10 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    * (`currency`: where its handoff stands against its agent's
    * latest turn, "ended" when bb no longer has the thread; `thread`: that thread, as bb lists it), judged with CI on its commit
    * as the PR status of the agent's branch says, the branch the PR watch reads. One that passed all
-   * but CI waits while CI is still to come. A failed one is sent back while its handoff hasn't
-   * ended, so a turn that left its code unchanged keeps the fix round (one not judged yet waits, see
-   * settleHandoffInTurn),
-   * the agent still holds its issue with a round left, its pull request hasn't merged (a merge
+   * but CI waits while CI is still to come. A failed one waits, settling nothing, while its agent's
+   * latest turn isn't judged: whether it goes back or to the manager hangs on what that turn did to
+   * the code. It is sent back while its handoff hasn't ended, so a turn that left its code
+   * unchanged keeps the fix round, the agent still holds its issue with a round left, its pull request hasn't merged (a merge
    * made the issue Done) and the issue's cap allows it (capAllowsSending); else it is checked, and
    * at the cap its settling asks the user (checks-store.ts settleReturned). One whose round is claimed was being sent when the
    * plugin stopped, as settle owns a claim until it settles it. Its findings may or may not have
@@ -387,6 +390,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     const ci = ciOf({ id: subject.handoffId, headSha: subject.headSha, prUrl: subject.prUrl }, status);
     const judged = judge(verdict, ci);
     if (judged === "waiting-for-ci") return { step: { kind: "waiting-for-ci" }, merged };
+    if (judged === "fail" && currency === "unjudged") return { step: { kind: "waits" }, merged };
     const settledCi = ci.kind === "waiting" ? CI_UNFINISHED : ci;
     const send = judged === "fail" && merged === null && currency !== "ended" && agent.ended === null && agent.fixRounds < MAX_AUTO_FIX_ROUNDS && capAllowsSending(check);
     return { step: send ? { kind: "send", ci: settledCi } : { kind: "checked", refused: null, ci: settledCi }, merged };
@@ -436,24 +440,22 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
    */
   async function settleHandoffInTurn(check: HandoffCheck, by: Settler): Promise<void> {
     const first = await stepNow(check);
-    if (first === null) return;
+    // why nothing on waits: the agent's turn's judgment looks again (turn-end.ts), and the tick does too.
+    if (first === null || first.step.kind === "waits") return;
     if (first.step.kind !== "send") return inbox.settleCheck(check.id, first.step, first.merged);
     if (by === "verdict-tool") return;
-    // why wait, settling nothing: whether its findings can go back hangs on what the agent's latest
-    // turn did to its code. That turn's judgment looks again (turn-end.ts), and the tick does too.
-    if (first.currency === "unjudged") return;
     if (!(await quietFor(check, { kind: "thread", threadId: first.unsettled.agent.threadId }, "its findings wait"))) return;
     // why decide again: bb was asked meanwhile, and the agent may have moved on.
     const now = await stepNow(check);
-    if (now === null) return;
+    if (now === null || now.step.kind === "waits") return;
     if (now.step.kind !== "send") return inbox.settleCheck(check.id, now.step, now.merged);
     store.claimFixRound(check.id, now.step.ci);
     // why settle whatever happened meanwhile: the claim, not the verdict's old state, says the findings are owed.
     inbox.settleCheck(check.id, await sendBack(now.unsettled.agent, now.unsettled.check, now.unsettled.verdict, now.step.ci), now.merged);
   }
 
-  /** The next step for a handoff's verdict while it is unsettled (see stepOf), with where its handoff stands, on bb's and the store's facts read now; null once it is settled. */
-  async function stepNow(check: HandoffCheck): Promise<{ unsettled: NonNullable<ReturnType<typeof unsettledOf>>; currency: Currency; step: Step; merged: number | null } | null> {
+  /** The next step for a handoff's verdict while it is unsettled (see stepOf), on bb's and the store's facts read now; null once it is settled. */
+  async function stepNow(check: HandoffCheck): Promise<{ unsettled: NonNullable<ReturnType<typeof unsettledOf>>; step: Step; merged: number | null } | null> {
     const agent = unsettledOf(check)?.agent;
     if (agent === undefined) return null;
     const thread = (await threadsById(bb, [agent.threadId])).get(agent.threadId) ?? null;
@@ -464,8 +466,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     const latest = sendable ? await latestTurnSeq(bb, agent.threadId) : null;
     const unsettled = unsettledOf(check);
     if (unsettled === null) return null;
-    const currency = sendable ? currencyOf(unsettled.handoff, latest) : "ended";
-    return { unsettled, currency, ...stepOf(unsettled, currency, thread) };
+    return { unsettled, ...stepOf(unsettled, sendable ? currencyOf(unsettled.handoff, latest) : "ended", thread) };
   }
 
   /**

@@ -550,7 +550,11 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * the thread's one sequence of events, which its turns' starts share.
    */
   const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string }[] } }[]>();
-  /** bb records a turn of the thread requested by a message: one a person typed or a plugin spawned with (`senderThreadId` null), or one another thread sent. */
+  /**
+   * bb records a turn of the thread requested by a message: one a person typed or a plugin spawned
+   * with (`senderThreadId` null), or one another thread sent; with the plugin that sent it, as bb
+   * names it (`by` "plugin"), none for a person's or another thread's own.
+   */
   function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user"): void {
     const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text }] };
     turnRequests.set(threadId, [...(turnRequests.get(threadId) ?? []), { seq: ++sequence, data }]);
@@ -747,7 +751,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         queue.push(entry);
         return answer({ delivery: "queued", queuedMessage: { id: entry.id } });
       }
-      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null);
+      // why "plugin": only the plugin sends through this SDK, and bb records the plugin that sent it.
+      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null, "plugin");
       startTurn(thread);
       delivered.push({ threadId: args.threadId, text: textOfInput(args) });
       return answer({ delivery: "sent" });
@@ -1281,7 +1286,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     turnRequested(threadId: string, text: string, by: "user" | "plugin" = "user"): void {
       requestTurn(threadId, text, null, by);
     },
-    /** Another thread, `senderThreadId`, messages the thread, as a reviewer or verifier can: bb records the turn requested from it, and starts it. */
+    /** Another thread, `senderThreadId`, messages the thread itself, as with `bb thread tell`: bb records the turn requested from it, naming no plugin, and starts it. */
     async messagedBy(threadId: string, senderThreadId: string, text: string): Promise<void> {
       requestTurn(threadId, text, senderThreadId);
       await starting(threadId);
@@ -1293,7 +1298,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const at = queue.findIndex((entry) => entry.id === queuedMessageId);
       const [entry] = queue.splice(at, 1);
       if (entry === undefined) throw new Error(`Nothing queued as ${queuedMessageId}`);
-      requestTurn(entry.threadId, entry.text, entry.senderThreadId);
+      requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user");
       startTurn(fakeThread(entry.threadId));
       delivered.push({ threadId: entry.threadId, text: entry.text });
       if (!silently) await emit("message.dispatched", { entry: { id: entry.id } });

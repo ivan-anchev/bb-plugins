@@ -66,7 +66,8 @@ type IssueThread = { threadId: string; agentId: AgentId | null; kind: Role["kind
  *    withdrawQueued); with anything left that bb would send, it stops nothing and says so;
  * 2. stops each, whatever status bb reports, never archiving one (see stopThreads): a thread bb
  *    reports idle can still hold a background command whose finish wakes it;
- * 3. answers quiet only once bb confirms each stopped.
+ * 3. answers quiet only once bb confirms each stopped. A verifier it stopped while it ran is owed
+ *    its reminder again (see oweReminder).
  * why every thread of the issue, ended agents' and superseded reviewers' and verifiers' too: what bb queued for one
  * wakes it as surely as for the holder. why the giver's own thread too, its agent's or a verifier's:
  * that is the side giving the environment up.
@@ -86,6 +87,9 @@ export async function quietIssue(bb: QuietBb, store: QuietStore, coordinatorId: 
   const { withdrawn, left } = await withdrawQueued(bb, store, coordinator.threadId, threads, owedTo);
   if (left.length > 0) return { kind: "left", withdrawn, stopped: [], left };
   const { stopped, unstopped } = await stopThreads(bb, threads.map(({ threadId }) => threadId));
+  // why a verifier stopped while it ran is owed its reminder again: the plugin cut that turn short,
+  // its first or its reminder's, so it is no stop of the verifier's own without a verdict.
+  for (const threadId of stopped) oweReminder(store, threadId, true);
   const done = { withdrawn, stopped: stopped.map(named) };
   if (unstopped.length > 0) return { kind: "unstopped", ...done, unstopped: unstopped.map(({ threadId, why }) => ({ thread: named(threadId), why })) };
   return { kind: "quiet", ...done };

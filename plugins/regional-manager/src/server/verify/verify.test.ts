@@ -476,6 +476,30 @@ test("after its findings went back, a turn that ends with no new handoff ends th
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Its done handoff no longer stands: its verifier's findings went back to it, and it ended a turn without handing off again\./);
 });
 
+test("a failed verdict with no fix round left waits for the agent's unjudged turn before it reaches the manager, then settles checked", async () => {
+  const { kit, coordinatorId, agentThreadId, settlement, verifier, handOff, verdictReturned } = await withAgent();
+  await handOff();
+  await verdictReturned(FAILS);
+  assert.equal(settlement().kind, "sent-back", "its one fix round");
+  kit.commit(agentThreadId, NEXT_SHA);
+  await kit.call("agent_handoff", { ...DONE, headSha: NEXT_SHA }, agentThreadId);
+  await kit.idle(agentThreadId, "Fixed.");
+  await settled();
+  const second = verifier();
+
+  await kit.startTurn(agentThreadId); // the user asks a1 a read-only question
+  await kit.call("issue_verdict", FAILS, second);
+  await kit.idle(second, "Verdict returned.");
+  await kit.tick();
+  await settled();
+  const checked = () => kit.store.unread(coordinatorId).filter(({ event }) => event.kind === "checked");
+  assert.deepEqual([settlement().kind, checked()], ["pending", []], "nothing settles while a1's turn is unjudged");
+
+  await kit.idle(agentThreadId, "Answered.");
+  await settled();
+  assert.deepEqual([settlement().kind, checked().length, kit.store.agent(coordinatorId, a1)?.fixRounds], ["checked", 1, 1]);
+});
+
 test("while the end of the agent's later turn is being judged, no reviewer or verifier starts and no reminder is sent; once judged unchanged they go on", async () => {
   const { kit, agentThreadId, check, verifier, handOff } = await withAgent({ turnWaitMs: 60_000 });
   await kit.call("agent_handoff", DONE, agentThreadId);

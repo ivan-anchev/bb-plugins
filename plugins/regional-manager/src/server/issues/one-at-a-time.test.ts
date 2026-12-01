@@ -763,8 +763,8 @@ test("R141: the reminder stops a1 idle with a background command first, after a 
   assert.deepEqual([check().verdict.state, kit.thread(agentThreadId).status], ["running", "active"], "bb started a1; the check stays, as nothing says the message landed");
 
   kit.leavesBackground(agentThreadId);
-  await kit.call("agent_handoff", { ...DONE, status: "blocked", summary: "Waiting for an external service" }, agentThreadId);
-  await kit.idle(agentThreadId, "Handed off blocked.");
+  // why its verifier was reminded: the message's quiet cut its turn short, and a1's turn ended with the code unchanged.
+  await kit.idle(agentThreadId, "Added jitter to the notes only.");
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"], "the verifier was reminded");
   await kit.backgroundFinishes(agentThreadId);
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"], "a1's background command ended with the stop before the reminder");

@@ -735,3 +735,27 @@ for (const when of ["after", "during"] as const) {
     );
   });
 }
+
+test("agent_message cutting short a reminded verifier's turn keeps its check: once a1's turn ends with the code unchanged, the verifier is reminded again, never given up on", async () => {
+  const { kit, threadId, coordinatorId, rows, start } = await filed();
+  const agentThreadId = threadIn(textOf(await start()));
+  const check = () => kit.store.latestHandoff(coordinatorId, agentIdSchema.parse("a1"))?.check ?? assert.fail("no check");
+  await kit.call("agent_handoff", { ...REPORT, status: "done", headSha: HEAD }, agentThreadId);
+  await kit.idle(agentThreadId, "Handed off.");
+  await settled();
+  const running = check().verdict;
+  const verifierThreadId = running.state === "running" ? running.verifierThreadId : assert.fail(`the verdict is ${running.state}`);
+  const reminders = () => kit.delivered(verifierThreadId).filter((text) => text.includes("no verdict was recorded")).length;
+  await kit.idle(verifierThreadId, "Still thinking."); // its first turn ends without a verdict
+  await settled();
+  assert.deepEqual([reminders(), kit.thread(verifierThreadId).status], [1, "active"], "reminded, and working on it");
+
+  assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId)), "Sent to a1.");
+  await kit.tick();
+  await settled();
+  assert.deepEqual([check().verdict.state, kit.thread(verifierThreadId).status, (await rows())[0]?.[1]], ["running", "idle", "verifying"], "the reminder's turn cut short, the check kept");
+
+  await kit.idle(agentThreadId, "Reran it; it passed.");
+  await settled();
+  assert.deepEqual([check().verdict.state, reminders(), kit.thread(verifierThreadId).status, (await rows())[0]?.[1]], ["running", 2, "active", "verifying"]);
+});
