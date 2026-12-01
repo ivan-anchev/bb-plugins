@@ -107,6 +107,19 @@ test("answering Accept as is tells the regional manager to accept it into In rev
   assert.doesNotMatch(answered, /agent_message|agent_start|issue_create/, "no agent is sent to merge, and the accept files the follow-up");
 });
 
+test("answering Accept as is, then merging before the regional manager catches up, reads WEB-1 Done and offers no issue_update step", async () => {
+  const { kit, coordinatorId, fresh, catchUp, row } = await capped();
+  await catchUp();
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: ACCEPT });
+  await settled();
+  await openPr(kit, fresh, "MERGED");
+  assert.equal((await row())?.status, "done");
+
+  const answered = answeredIn(await catchUp());
+  assert.match(answered, /They chose "Accept as is, file follow-ups"\.\n\nWEB-1 is Done now, so their choice leaves nothing to do on it\.\n*$/);
+  assert.doesNotMatch(answered, /issue_update|in-review/);
+});
+
 test("after Accept as is, an accept of a verdict that failed a criterion puts the issue In review with one follow-up listing that criterion and the verifier's reason; with any other answer it is still refused", async () => {
   const setUp = async (answer: string | null) => {
     const { kit, threadId, coordinatorId } = await coordinating();

@@ -3,11 +3,12 @@
 // store (feed-reader.ts), this merges them. A status is only ever as logged (log-store.ts
 // observeStatuses), never derived here from what happened.
 import type { Agent } from "../agent/agent.ts";
+import type { Handed } from "../agent/handoff.ts";
 import type { DecisionId, IssueDecision } from "../decision.ts";
 import type { InboxEvent, StoredEvent } from "../inbox/inbox-event.ts";
 import type { Issue } from "../issue/issue.ts";
 import type { FiledWhen, FollowUpOrigin } from "../verdict/rounds/follow-up.ts";
-import type { Handed, IssueStatus } from "../issue/status.ts";
+import type { IssueStatus } from "../issue/status.ts";
 import type { FinalCheck } from "../verdict/check.ts";
 import { prBadgeSchema } from "../verdict/pr.ts";
 import { timeOf, type Entry } from "./entry.ts";

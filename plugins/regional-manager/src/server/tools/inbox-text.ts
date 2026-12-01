@@ -5,14 +5,14 @@ import { sameModel } from "../../model/agent/execution.ts";
 import { issueBranch, type Agent } from "../../model/agent/agent.ts";
 import type { Decision, DecisionId } from "../../model/decision.ts";
 import { firstLine, type Comment, type CommentId } from "../../model/feed/comment.ts";
-import type { Handoff, HandoffId } from "../../model/agent/handoff.ts";
+import type { Handoff, HandoffId, Handed } from "../../model/agent/handoff.ts";
 import { attachmentsText } from "../../model/attachment.ts";
 import type { StoredEvent } from "../../model/inbox/inbox-event.ts";
 import { filesText } from "../../model/inbox/own-tree.ts";
-import { askedOf, checkedOf, failedVerification, issueName, titled } from "../../model/inbox/wake-text.ts";
+import { askedOf, checkedOf, errandEnd, failedVerification, issueName, titled } from "../../model/inbox/wake-text.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import { isClosed } from "../../model/issue/relations.ts";
-import { latestChecked, STATUS_LABELS, type Handed, type IssueStatus, type IssueView } from "../../model/issue/status.ts";
+import { latestChecked, STATUS_LABELS, type IssueStatus, type IssueView } from "../../model/issue/status.ts";
 import type { MemoryFile } from "../../model/memory-file.ts";
 import { intervalText, type Reminder } from "../../model/reminder.ts";
 import { checkedAgents, type Check, type CheckId, type FinalCheck } from "../../model/verdict/check.ts";
@@ -111,8 +111,11 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
     }
     case "idle-without-handoff":
       return `### ${on} ended its turn without a handoff\n\n${when} ${voidedText(event.voided)}${answerText(event.lastAnswer)}`;
-    case "answered":
-      return `### ${on} answered your message\n\n${when} It ended the turn your message started with the commit of its done handoff checked out on a clean tree, so that handoff still stands: ${event.issueId}'s status and its check are as they were. ${answerText(event.lastAnswer)}`;
+    case "answered": {
+      const standing = `the commit of its done handoff checked out on a clean tree, so that handoff still stands: ${event.issueId}'s status and its check are as they were.`;
+      if (event.lastAnswer === null) return `### ${on} ${errandEnd(null)}\n\n${when} bb holds no answer of its for that turn, as when a turn is stopped before the agent answers. It ended that turn with ${standing}`;
+      return `### ${on} ${errandEnd(event.lastAnswer)}\n\n${when} It ended the turn your message started with ${standing} ${answerText(event.lastAnswer)}`;
+    }
     case "failed":
       return `### ${on} failed\n\n${when} ${event.error === null ? "bb gave no error message." : `bb's error:\n\n${event.error.trim()}`} Read the issue with issue_read before deciding what to do.`;
     case "needs-input":
@@ -228,20 +231,31 @@ function lockOf(issueId: IssueId, { capQuestions, view }: Pick<Lookups, "capQues
 
 /**
  * A decision the user answered: what was asked and offered, then the answer, marked as theirs. A
- * question the plugin asked at an issue's cap says so, and ends with what their choice leaves to do,
- * with its pull request as its view places it and its branch as its agents' handoffs recorded it
- * (agent.ts issueBranch, with no thread read, as catch-up reads none), which a cancel closes.
+ * question the plugin asked at an issue's cap says so, and ends with what their choice leaves to do
+ * (capNextStep).
  */
-function answeredText(decision: Decision, when: string, { record, view, agents }: Pick<Lookups, "record" | "view" | "agents">): string {
+function answeredText(decision: Decision, when: string, lookups: Pick<Lookups, "record" | "view" | "agents">): string {
   const { id, question, options, answer } = decision;
   if (answer === null) throw new Error(`The decision ${id} is announced as answered, but has no answer.`);
   const offered = options.map((option) => `"${option}"`).join(", ");
   const theirs = options.includes(answer.text) ? `They chose "${answer.text}".` : `Their answer, in their own words:\n\n${answer.text}`;
   if (!isCapQuestion(decision)) return `### The user answered your question ${id}\n\n${when} You asked: ${question} ${options.length === 0 ? "You offered no options." : `You offered: ${offered}.`} ${theirs}`;
+  return `### The user answered ${id}, the plugin's question at ${decision.issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${capNextStep(decision, lookups)}`;
+}
+
+/**
+ * What the answer to a cap question leaves the manager to do about its issue: nothing once its view
+ * places it closed, as when its pull request merged before this catch-up, since each choice's step
+ * is refused on a closed issue; else the choice's step, with its pull request as its view places it
+ * and its branch as its agents' handoffs recorded it (agent.ts issueBranch, with no thread read, as
+ * catch-up reads none), which a cancel closes.
+ */
+function capNextStep(decision: CapQuestion, { record, view, agents }: Pick<Lookups, "record" | "view" | "agents">): string {
   const { issueId } = decision;
+  const closed = closedNow(issueId, { view });
+  if (closed !== null) return `${issueId} is ${STATUS_LABELS[closed]} now, so their choice leaves nothing to do on it.`;
   const branch = issueBranch(agents().filter((agent) => agent.issueId === issueId), () => null, record(issueId))?.branch ?? null;
-  const at = { pr: view(issueId)?.pr ?? null, branch };
-  return `### The user answered ${id}, the plugin's question at ${issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${choiceText(issueId, capChoice(decision), at)}`;
+  return choiceText(issueId, capChoice(decision), { pr: view(issueId)?.pr ?? null, branch });
 }
 
 /** The decisions still waiting for the user (`open`, board-groups.ts waitingDecisions), as catch-up lists them. */

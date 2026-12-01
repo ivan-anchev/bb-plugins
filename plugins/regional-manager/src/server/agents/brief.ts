@@ -8,10 +8,10 @@
 // that delivers commits is told the forge its project is on, its host and CLI, when the PR watch
 // located it (agents.ts passes what `prs.forgeOf` returned), and nothing of a forge when it didn't.
 import { refOf, type AgentId, type Base } from "../../model/agent/agent.ts";
+import type { Handed } from "../../model/agent/handoff.ts";
 import { decisionsText, type IssueDecision } from "../../model/decision.ts";
 import type { Issue } from "../../model/issue/issue.ts";
 import { isVerified, PIPELINES, type Kind } from "../../model/issue/kind.ts";
-import type { Handed } from "../../model/issue/status.ts";
 import type { MemoryText } from "../../model/memory-file.ts";
 import { FORGE, prRef, type PrNumber } from "../../model/verdict/pr.ts";
 import { handoffFieldsText } from "../tools/inbox-text.ts";

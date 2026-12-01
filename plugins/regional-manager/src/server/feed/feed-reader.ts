@@ -5,7 +5,7 @@ import type { IssueFeed } from "../../contract.ts";
 import { feedOf } from "../../model/feed/feed.ts";
 import { bodyOf, roundTarget, type RoundBody, type RoundKey } from "../../model/feed/round.ts";
 import type { Issue, IssueId } from "../../model/issue/issue.ts";
-import type { Handed } from "../../model/issue/status.ts";
+import type { Handed } from "../../model/agent/handoff.ts";
 import { dependentsOf } from "../../model/issue/relations.ts";
 import { filedWhen, type FiledWhen } from "../../model/verdict/rounds/follow-up.ts";
 import type { CoordinatorId } from "../../model/role.ts";

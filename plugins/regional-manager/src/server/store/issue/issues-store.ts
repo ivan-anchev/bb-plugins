@@ -92,9 +92,11 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
      * (Acceptance refusal). What it changed of the plan is logged at `at` (log-event.ts
      * planChanges), and an accept, after the edit's other writes: the store's one plan writer is
      * its one plan logger, so no edit goes unlogged and none is logged that didn't apply. An accept
-     * then files its follow-up, last, so a failure there takes the whole edit back.
+     * then files its follow-up, last, so a failure there takes the whole edit back. Returns the
+     * issue as edited, and what an accept filed: its follow-up's id, null when it left nothing open
+     * to file (`accepted`, null: the edit accepted nothing).
      */
-    updateIssue(coordinatorId: CoordinatorId, id: IssueId, edit: IssueEdit, { requireUnheld, closes, at }: { requireUnheld: boolean; closes: Closes; at: number }): { issue: Issue } | { refused: string } {
+    updateIssue(coordinatorId: CoordinatorId, id: IssueId, edit: IssueEdit, { requireUnheld, closes, at }: { requireUnheld: boolean; closes: Closes; at: number }): { issue: Issue; accepted: { followUpId: IssueId | null } | null } | { refused: string } {
       return db().transaction(() => {
         const now = issues(coordinatorId, id)[0];
         if (now === undefined) return { refused: `You have no issue ${id}.` };
@@ -118,8 +120,7 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
         if (dependsOn !== undefined) writeDependencies(db, next, closes);
         if (decision !== undefined) db().prepare("INSERT INTO issue_decisions (coordinator_id, issue_id, text, at) VALUES (?, ?, ?, ?)").run(coordinatorId, id, decision.text, decision.at);
         appendLog(db, coordinatorId, id, at, [...planChanges(now, next), ...(accept === undefined ? [] : [{ kind: "accepted" } as const])]);
-        if (accept !== undefined) acceptance.accept(coordinatorId, id, accept, at);
-        return { issue: next };
+        return { issue: next, accepted: accept === undefined ? null : { followUpId: acceptance.accept(coordinatorId, id, accept, at) } };
       })();
     },
 

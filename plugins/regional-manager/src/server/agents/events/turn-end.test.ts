@@ -166,10 +166,10 @@ test("the same unchanged turn asked for by another thread's message tells the ma
   assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
 });
 
-test("an errand whose end went unheard across a reload is told when agent_stop judges it first, with the agent's answer, and WEB-1 stays In review", async () => {
+test("an errand whose end went unheard across a reload is told when agent_stop judges it first, with the errand's own answer, and WEB-1 stays In review", async () => {
   const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
   await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId);
-  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.endsUnheard(agentThreadId, "Reran the flaky CI job: run 812 passes."); // its turn ended while no plugin heard it
   kit.reload();
 
   assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped; it no longer holds WEB-1\./);
@@ -177,10 +177,25 @@ test("an errand whose end went unheard across a reload is told when agent_stop j
   await settled();
   assert.deepEqual(
     events("answered").map(({ event }) => event.kind === "answered" && event.lastAnswer),
-    ["Done: npm test passes."],
-    "the answer bb holds as the thread's output",
+    ["Reran the flaky CI job: run 812 passes."],
+    "the errand's own answer, as bb holds it for that turn",
   );
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /answered your message\n\n[^]*Its last answer, in its own words:\n\nReran the flaky CI job: run 812 passes\./);
   assert.deepEqual([(await row()).status, events("returned-to-todo"), events("idle-without-handoff")], ["in-review", [], []]);
+});
+
+test("the manager's errand stopped before the agent answered reaches the manager as ended without an answer, never as answered", async () => {
+  const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
+  await kit.call("agent_message", { agent: "a1", text: "Put the rollout notes in the PR description." }, threadId);
+  await kit.idle(agentThreadId, null); // the user stops the turn in bb before a1 answers, so bb holds no answer for it
+  await settled();
+
+  assert.equal(events("answered").length, 1);
+  assert.match(kit.doorbellsSent(threadId).at(-1) ?? "", /WEB-1 "Add retries" \(a1\) ended the turn your message started without an answer$/);
+  const update = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.match(update, /### WEB-1 "Add retries" \(a1\) ended the turn your message started without an answer\n\nAt [^\n]+ bb holds no answer of its for that turn, as when a turn is stopped before the agent answers\. It ended that turn with the commit of its done handoff checked out on a clean tree, so that handoff still stands/);
+  assert.doesNotMatch(`${update}\n${kit.doorbellsSent(threadId).join("\n")}`, /answered your message|It gave no answer/);
+  assert.equal((await row()).status, "in-review");
 });
 
 test("an errand whose end went unheard, then another thread's turn, tells the manager nothing: never that turn's answer as the errand's", async () => {

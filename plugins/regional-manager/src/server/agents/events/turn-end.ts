@@ -12,7 +12,7 @@
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { Agent } from "../../../model/agent/agent.ts";
-import { currencyOf, isJudged, turnEndOf, type Currency } from "../../../model/agent/handoff.ts";
+import { currencyOf, isJudged, turnEndOf, type Currency, type Handed, type TurnLeft } from "../../../model/agent/handoff.ts";
 import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
 import { checkoutReadOf, gitStatusOf, type GitStatusBb } from "../../git-status.ts";
 import type { Inbox } from "../../inbox/inbox.ts";
@@ -20,6 +20,7 @@ import type { IssueTurns } from "../../issues/issue-turns.ts";
 import type { Store } from "../../store/store.ts";
 import type { Verify } from "../../verify/verify.ts";
 import { isRunning, latestTurnSeq, listedThreads, type ListBb, type TurnsBb } from "../threads.ts";
+import { holderOf, holding, type ThreadRef } from "./holder.ts";
 
 type JudgedThread = { id: string; environmentId: string | null; status: string; archivedAt: number | null; deletedAt: number | null };
 
@@ -67,14 +68,40 @@ export async function judgeTurnEnd({ bb, store, inbox }: JudgeDeps, agent: Agent
   const thread = (await listedThreads(bb, [agent.threadId])).get(agent.threadId);
   if (thread !== undefined && isRunning(thread)) return { currency, ...unjudged };
   const end = turnEndOf(handed, await treeOf(bb, thread));
+  return await recordedEnd({ bb, store, inbox }, agent, { handed, since, latestTurn }, end, telling);
+}
+
+/** A judged turn: the agent's latest (`latestTurn`), the handoff it judges, and the last turn that handoff was judged to stand through (`since`). */
+type Judged = { handed: Handed; since: number; latestTurn: number };
+
+/**
+ * Records what the judged turn left of the handoff (`end`, handoff.ts turnEndOf), telling the
+ * manager what `telling` says. why a void owed to findings that went back is written first, and
+ * the code decides only once the store found that check accepted: the accept may land while the
+ * environment was read, and only the write can see it.
+ */
+async function recordedEnd({ bb, store, inbox }: JudgeDeps, agent: Agent & { threadId: string }, { handed, since, latestTurn }: Judged, end: ReturnType<typeof turnEndOf>, telling: Telling): Promise<TurnEnd> {
   const on = { issueId: agent.issueId, agentId: agent.id };
-  if ("stands" in end) {
+  let answered: Promise<string | null> | null = null;
+  const answer = (): Promise<string | null> => (answered ??= telling.answer());
+  const told = async (voided: string) => (telling.tellsVoid ? { kind: "idle-without-handoff" as const, ...on, lastAnswer: await answer(), voided } : null);
+  const ended: TurnEnd = { currency: "ended", told: telling.tellsVoid, latestTurnSeq: latestTurn };
+
+  /** Records what the turn left, as its code alone decides it. */
+  async function byCode(left: TurnLeft): Promise<TurnEnd> {
+    if ("voided" in left) {
+      inbox.voidHandoff(handed.handoff, await told(left.voided), null);
+      return ended;
+    }
     const asked = await managerAsked(bb, store, agent, since, latestTurn);
-    inbox.standThrough(handed.handoff, latestTurn, asked ? { kind: "answered", ...on, lastAnswer: await telling.answer() } : null);
+    inbox.standThrough(handed.handoff, latestTurn, asked ? { kind: "answered", ...on, lastAnswer: await answer() } : null);
     return { currency: "current", told: asked, latestTurnSeq: latestTurn };
   }
-  inbox.voidHandoff(handed.handoff, telling.tellsVoid ? { kind: "idle-without-handoff", ...on, lastAnswer: await telling.answer(), voided: end.voided } : null);
-  return { currency: "ended", told: telling.tellsVoid, latestTurnSeq: latestTurn };
+
+  if (!("unlessAccepted" in end)) return await byCode(end);
+  if (inbox.voidHandoff(handed.handoff, await told(end.voided), end.unlessAccepted) !== "accepted") return ended;
+  // why its code decides: the manager accepted the check whose findings went back while this turn's end was judged, so nothing is owed.
+  return await byCode(end.byCode);
 }
 
 /** The agent's environment as bb's git plugin reads it now; unread when bb no longer lists its thread or it has none. */
@@ -109,8 +136,6 @@ async function managerAsked(bb: RequestsBb, store: JudgeDeps["store"], agent: Ag
   return (requested !== undefined && fromManager(requested)) || requests.some((request) => request.seq > latestTurn && fromManager(request));
 }
 
-type ThreadRef = { id: string; originPluginId: string | null };
-
 /** The parts of bb the watch uses, down to the fields it reads. */
 type WatchBb = JudgeBb & {
   pluginId: string;
@@ -135,26 +160,13 @@ type WatchDeps = {
 export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): { reconcile(): Promise<void> } {
   const judge = { bb, store, inbox };
 
-  /** The agent whose thread this is while it holds its issue, or null for any other thread. */
-  function holderOf(thread: ThreadRef): (Agent & { threadId: string }) | null {
-    if (thread.originPluginId !== bb.pluginId) return null;
-    const role = store.roleOfThread(thread.id);
-    return role?.kind === "agent" ? holding(role.coordinatorId, role.agentId) : null;
-  }
-
-  /** The agent as stored now while it holds its issue and has a thread; else null. */
-  function holding(coordinatorId: Agent["coordinatorId"], id: Agent["id"]): (Agent & { threadId: string }) | null {
-    const agent = store.agent(coordinatorId, id);
-    return agent !== null && agent.ended === null && agent.threadId !== null ? { ...agent, threadId: agent.threadId } : null;
-  }
-
   /**
    * The agent as stored now while it holds its issue with a thread and its latest handoff is a done
    * handoff of a commit that still stands; else null. why only those: no other handoff's end is
    * judged, and an ended one's was told as its idle came.
    */
   function standingHolder({ coordinatorId, id }: Agent): (Agent & { threadId: string }) | null {
-    const agent = holding(coordinatorId, id);
+    const agent = holding(store, coordinatorId, id);
     const latest = store.latestHandoff(coordinatorId, id)?.handoff ?? null;
     return agent !== null && latest !== null && isJudged(latest) && latest.standsThrough !== null ? agent : null;
   }
@@ -217,7 +229,7 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
   // why not wait for it: the judgment takes the issue's turn, which the operation that stopped the
   // thread may still hold, and bb's other handlers needn't wait on it.
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) => {
-    const agent = holderOf(thread);
+    const agent = holderOf(bb.pluginId, store, thread);
     if (agent !== null) void onIdle(agent, lastAssistantText);
   });
 

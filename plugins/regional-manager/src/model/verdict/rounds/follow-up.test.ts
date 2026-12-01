@@ -199,5 +199,8 @@ test("an accepted check whose verdict settled before CI lists the CI failure its
     followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [], { when: "accepted", unmet: unmetOf({ subject, verdict }, 3, (branch) => (branch === "bb/thr_1" ? { ...snapshot, headSha } : null)) });
   assert.match(planOf(SHA)?.brief ?? "", /- CI failed on #41: `late-test`\./);
   assert.match(planOf(SHA)?.description ?? "", /^A failed criterion and a CI failure left open/);
-  assert.doesNotMatch(planOf("b".repeat(40))?.brief ?? "", /CI failed/, "a failure on a later commit isn't the accepted one's");
+  const later = planOf("b".repeat(40));
+  assert.ok(later !== null, "the failed criterion alone still files one");
+  assert.match(later.brief ?? "", /- Criterion: npm test passes \(failed\)/, "it lists the failed criterion");
+  assert.doesNotMatch(later.brief ?? "", /CI failed/, "a failure on a later commit isn't the accepted one's");
 });

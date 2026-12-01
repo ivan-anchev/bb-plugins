@@ -230,9 +230,10 @@ message from anyone) needs no handoff and changes nothing on the board, and
 your regional manager hears your answer only when its message asked for that
 turn. A turn that commits, or leaves files uncommitted, ends that handoff:
 your issue goes back In progress, so hand off again once your work is
-committed. A done handoff of the same commit on a clean tree, while its check
-is under way, passed, or failed and was accepted, is refused and saves
-nothing: hand off again only once you commit. After a failure nobody
+committed. While that done handoff still stands, a new done handoff of the
+same commit on a clean tree, while its check is under way, passed, or failed
+and was accepted, is refused and saves nothing: hand off again only once you
+commit. Once a turn ended it, a done handoff of that commit is checked afresh. After a failure nobody
 accepted, a repeat is checked again and counts toward your issue's cap.
 If the user types to you after you handed off, answer them; if
 that changes your work, hand off again.
