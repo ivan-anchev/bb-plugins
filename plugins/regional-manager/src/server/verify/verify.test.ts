@@ -1066,7 +1066,7 @@ test("a repeat done handoff of the same clean commit is refused, storing nothing
 
 test("a repeat done handoff of the same clean commit is refused, storing nothing, once its failed verdict was accepted", async () => {
   const { db, storage } = memoryStorage();
-  const { kit, threadId, coordinatorId, agentThreadId } = await withAgent({ storage });
+  const { kit, threadId, coordinatorId, agentThreadId, row } = await withAgent({ storage });
   await failsVerification(kit, coordinatorId, agentThreadId, "review");
   const accept = await kit.call("issue_update", { id: "WEB-1", status: "in-review", decision: "Every criterion passes; the cap is polish." }, threadId);
   assert.equal(isRefusal(accept), false, textOf(accept));
@@ -1076,6 +1076,14 @@ test("a repeat done handoff of the same clean commit is refused, storing nothing
   assert.ok(isRefusal(repeat));
   assert.equal(textOf(repeat), repeatRefusal("failed verification, and your regional manager accepted it as it is"));
   assert.deepEqual(rowCounts(db), accepted, "no handoff, check or inbox event");
+
+  await kit.idle(agentThreadId, "Stopped, as the refusal said."); // that fix round's turn ends with the code unchanged
+  await settled();
+  await kit.startTurn(agentThreadId);
+  const later = await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.equal(textOf(later), repeatRefusal("failed verification, and your regional manager accepted it as it is"), "the accept still stands a turn later");
+  assert.equal((await row()).lane, "in-review");
+  assert.deepEqual(rowCounts(db).slice(0, 2), accepted.slice(0, 2), "no second handoff or check");
 });
 
 test("a done handoff of a commit that passed gets a check of its own once a turn since changed the code, even back to that commit", async () => {
