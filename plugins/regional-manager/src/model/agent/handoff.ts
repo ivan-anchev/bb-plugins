@@ -210,14 +210,16 @@ export function currencyOf(handoff: Handoff, latestTurnSeq: number | null): Curr
  * commit on a clean tree; else it is voided, with why in words, which the manager's catch-up quotes.
  * why its check's settlement first: once the verifier's findings went back, the agent owes a new
  * handoff, so a turn that ends without one never leaves the old one standing, whatever its code
- * (else the issue would read "Fixing its verifier's findings" with nobody told).
+ * (else the issue would read "Fixing its verifier's findings" with nobody told), unless the manager
+ * accepted that failure meanwhile: then nothing is owed, and its code decides, so a repeat of the
+ * same commit is still refused (check.ts repeatedCheck) and can't replace the accept.
  * why fail closed on a read that can't tell: a stand nobody proved would show unchecked code as
  * checked; a void costs one wake of the manager, as any turn without a handoff did before.
  */
 export function turnEndOf({ handoff, check }: { handoff: Handoff; check: Check | null }, read: CheckoutRead): { stands: true } | { voided: string } {
   // why throw: currencyOf calls no other handoff unjudged, and only an unjudged one is judged.
   if (!isJudged(handoff)) throw new Error(`The handoff ${handoff.id} is not a done handoff of a commit, so no turn's end judges it.`);
-  if (check?.verdict.state === "returned" && check.verdict.settlement.kind === "sent-back") return { voided: "its verifier's findings went back to it, and it ended a turn without handing off again" };
+  if (check?.verdict.state === "returned" && check.verdict.settlement.kind === "sent-back" && check.acceptedAt === null) return { voided: "its verifier's findings went back to it, and it ended a turn without handing off again" };
   if (read.kind === "unread") return { voided: `bb's git plugin couldn't read its environment as the turn ended (${read.reason}), so its code isn't known to be unchanged` };
   const problems = checkoutProblems(handoff.delivery.headSha, read.checkout);
   return problems.length === 0 ? { stands: true } : { voided: problems.join("; ") };

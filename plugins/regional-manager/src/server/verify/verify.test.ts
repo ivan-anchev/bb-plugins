@@ -86,9 +86,9 @@ async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
     const current = verdict();
     return current.state === "returned" ? current.settlement : assert.fail(`the verdict is ${current.state}`);
   };
-  /** The agent hands off as done and ends its turn. */
-  async function handOff(): Promise<string> {
-    const answer = textOf(await kit.call("agent_handoff", DONE, agentThreadId));
+  /** The agent hands off as done on `headSha` and ends its turn. */
+  async function handOff(headSha = HEAD): Promise<string> {
+    const answer = textOf(await kit.call("agent_handoff", { ...DONE, headSha }, agentThreadId));
     await kit.idle(agentThreadId, "Handed off.");
     await settled();
     return answer;
@@ -199,7 +199,8 @@ test("a verdict on a superseded or stale handoff, or of a stopped agent, sends n
   await superseded.handOff();
   const replaced = superseded.verifier();
   await superseded.kit.startTurn(superseded.agentThreadId);
-  await superseded.handOff();
+  superseded.kit.commit(superseded.agentThreadId, NEXT_SHA);
+  await superseded.handOff(NEXT_SHA);
   assert.ok(isRefusal(await superseded.kit.call("issue_verdict", FAILS, replaced)));
 
   const stale = await withAgent();
@@ -1012,7 +1013,8 @@ test("a second done handoff supersedes the first verdict and stops its verifier,
   const firstVerifier = verifier();
 
   await kit.startTurn(agentThreadId); // the user asks the agent for one more change
-  await handOff();
+  kit.commit(agentThreadId, NEXT_SHA);
+  await handOff(NEXT_SHA);
   assert.deepEqual(kit.store.handoff(first.handoff.id)?.check?.verdict, { state: "superseded" });
   assert.equal(kit.thread(firstVerifier).status, "idle", "stopped");
   assert.notEqual(verifier(), firstVerifier);
@@ -1025,6 +1027,106 @@ test("a second done handoff supersedes the first verdict and stops its verifier,
     takeUnread(kit.store, coordinatorId, Date.now()).map(({ event }) => event.kind === "checked" && event.checkId),
     [check().id],
   );
+});
+
+/** How many handoffs, checks and inbox events the plugin's database holds. */
+const rowCounts = (db: ReturnType<typeof memoryStorage>["db"]): number[] =>
+  ["handoffs", "checks", "events"].map((table) => z.object({ count: z.number() }).parse(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()).count);
+
+/** What agent_handoff answers a repeat done handoff of HEAD whose check stands `where`. */
+const repeatRefusal = (where: string): string =>
+  `agent_handoff is refused and nothing was saved: ${HEAD} is checked out on a clean tree, as when you handed it off, and its check ${where}. That done handoff still stands. Hand off again only once you commit. To tell your regional manager something about this turn, use issue_comment. Stop here.`;
+
+test("a repeat done handoff of the same clean commit is refused, storing nothing, while its check is under way and once it passed", async () => {
+  const { db, storage } = memoryStorage();
+  const { kit, agentThreadId, latest, verdict, verifier, handOff, verdictReturned } = await withAgent({ storage });
+  await handOff();
+  const first = latest().handoff.id;
+  const running = verifier();
+  const stored = rowCounts(db);
+
+  await kit.startTurn(agentThreadId); // the manager sends a1 an errand, and it hands off again out of habit
+  const pending = await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.ok(isRefusal(pending));
+  assert.equal(textOf(pending), repeatRefusal("is still under way, and its verdict reaches your regional manager by itself"));
+  assert.deepEqual(rowCounts(db), stored, "no handoff, check or inbox event");
+  assert.equal(verifier(), running, "the check goes on");
+  await kit.idle(agentThreadId, "Done with the errand.");
+
+  await verdictReturned(PASSES);
+  await settled();
+  assert.equal(verdict().state, "returned");
+  const passed = rowCounts(db);
+  await kit.startTurn(agentThreadId);
+  const repeat = await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.equal(textOf(repeat), repeatRefusal("passed verification"));
+  assert.deepEqual(rowCounts(db), passed, "no handoff, check or inbox event");
+  assert.equal(latest().handoff.id, first, "the first done handoff still stands");
+});
+
+test("a repeat done handoff of the same clean commit is refused, storing nothing, once its failed verdict was accepted", async () => {
+  const { db, storage } = memoryStorage();
+  const { kit, threadId, coordinatorId, agentThreadId, row } = await withAgent({ storage });
+  await failsVerification(kit, coordinatorId, agentThreadId, "review");
+  const accept = await kit.call("issue_update", { id: "WEB-1", status: "in-review", decision: "Every criterion passes; the cap is polish." }, threadId);
+  assert.equal(isRefusal(accept), false, textOf(accept));
+  const accepted = rowCounts(db);
+
+  const repeat = await kit.call("agent_handoff", DONE, agentThreadId); // a1, in its fix round's turn, finds nothing to change
+  assert.ok(isRefusal(repeat));
+  assert.equal(textOf(repeat), repeatRefusal("failed verification, and your regional manager accepted it as it is"));
+  assert.deepEqual(rowCounts(db), accepted, "no handoff, check or inbox event");
+
+  await kit.idle(agentThreadId, "Stopped, as the refusal said."); // that fix round's turn ends with the code unchanged
+  await settled();
+  await kit.startTurn(agentThreadId);
+  const later = await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.equal(textOf(later), repeatRefusal("failed verification, and your regional manager accepted it as it is"), "the accept still stands a turn later");
+  assert.equal((await row()).lane, "in-review");
+  assert.deepEqual(rowCounts(db).slice(0, 2), accepted.slice(0, 2), "no second handoff or check");
+});
+
+test("a done handoff of a commit that passed gets a check of its own once a turn since changed the code, even back to that commit", async () => {
+  const { kit, agentThreadId, latest, verdict, handOff, verdictReturned } = await withAgent();
+  await handOff();
+  await verdictReturned(PASSES);
+  await settled();
+  await kit.startTurn(agentThreadId);
+  kit.commit(agentThreadId, NEXT_SHA);
+  await kit.idle(agentThreadId, "Tried another approach.");
+  await settled();
+  assert.equal(latest().handoff.standsThrough, null, "that turn voided the done handoff");
+
+  await kit.startTurn(agentThreadId);
+  kit.commit(agentThreadId, HEAD); // and a1 goes back to the commit that passed
+  assert.match(textOf(await kit.call("agent_handoff", DONE, agentThreadId)), /^Handed off\. Once this turn of yours ends, a verifier checks your commit/);
+  assert.equal(verdict().state, "queued");
+});
+
+test("a repeat done handoff after a failure nobody accepted, or of a dirty tree, gets a check of its own", async () => {
+  const { db, storage } = memoryStorage();
+  const { kit, agentThreadId, latest, check, verdict, settlement, handOff, verdictReturned } = await withAgent({ storage });
+  await handOff();
+  await verdictReturned(FAILS);
+  await settled();
+  assert.equal(settlement().kind, "sent-back", "its findings went back to a1");
+  const [handoffs, checks] = rowCounts(db);
+
+  assert.match(textOf(await kit.call("agent_handoff", DONE, agentThreadId)), /^Handed off\. Once this turn of yours ends, a verifier checks your commit/);
+  assert.deepEqual(rowCounts(db).slice(0, 2), [(handoffs ?? 0) + 1, (checks ?? 0) + 1]);
+  const { subject } = check();
+  assert.deepEqual([subject.kind === "handoff" && subject.headSha, verdict().state], [HEAD, "queued"], "a new check of the same commit, counted toward the cap if it fails");
+  const queued = latest().handoff.id;
+
+  const environmentId = kit.thread(agentThreadId).environmentId ?? assert.fail("no environment");
+  kit.git.changedFiles.set(environmentId, 1);
+  assert.match(textOf(await kit.call("agent_handoff", DONE, agentThreadId)), /^Handed off\./, "a tree that isn't clean is checked, as its check fails on it");
+  const dirty = latest().handoff.id;
+  assert.notEqual(dirty, queued);
+
+  kit.git.changedFiles.set(environmentId, 0);
+  assert.match(textOf(await kit.call("agent_handoff", DONE, agentThreadId)), /^Handed off\./, "once cleaned, as the check under way judges the dirty tree");
+  assert.notEqual(latest().handoff.id, dirty);
 });
 
 test("a verifier bb won't start leaves the row Couldn't verify, with bb's reason; one whose answer alone was lost runs", async () => {
