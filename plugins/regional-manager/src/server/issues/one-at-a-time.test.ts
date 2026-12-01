@@ -9,6 +9,8 @@ import { bbHttpError, coordinating, HEAD, isRefusal, settled, startedAgent, text
 
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");
+/** A commit after the handed-off one, as a later turn makes it. */
+const NEXT_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const DONE = { status: "done", summary: "Retries land with backoff", did: ["Added exponential backoff"], evidence: ["npm test: 12 passing"], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 const FAILS = { criteria: [{ criterion: 1, result: "fail", shows: "Ran it.", evidence: "$ npm test\nnot ok 13" }], findings: [] };
 const PASSES = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "$ npm test\nok" }], findings: [] };
@@ -44,8 +46,9 @@ test("a newer done handoff asked while the first's reviewer starts waits for WEB
   kit.providers.holding = true;
   await kit.idle(agentThreadId, "Handed off.");
   assert.ok(kit.providers.held.length > 0, "the first reviewer's start reads the catalog");
-  await kit.startTurn(agentThreadId); // the user asks a1 for one more change
-  const second = kit.call("agent_handoff", DONE, agentThreadId);
+  await kit.startTurn(agentThreadId); // the user asks a1 for one more change, which it commits
+  kit.commit(agentThreadId, NEXT_SHA);
+  const second = kit.call("agent_handoff", { ...DONE, headSha: NEXT_SHA }, agentThreadId);
   await settled();
   assert.equal(kit.store.record(coordinatorId, i1).length, 1, "the second waits for WEB-1, storing nothing yet");
   kit.providers.holding = false;
@@ -72,8 +75,9 @@ test("a superseded verifier bb won't stop keeps the next verifier from starting 
   await kit.idle(agentThreadId, "Handed off.");
   const [old = assert.fail("no verifier")] = verifiers();
   kit.stopRequests.byThread.set(old.id, bbHttpError(500, "internal", "Stop failed"));
-  await kit.startTurn(agentThreadId); // the user asks a1 for one more change
-  await kit.call("agent_handoff", DONE, agentThreadId);
+  await kit.startTurn(agentThreadId); // the user asks a1 for one more change, which it commits
+  kit.commit(agentThreadId, NEXT_SHA);
+  await kit.call("agent_handoff", { ...DONE, headSha: NEXT_SHA }, agentThreadId);
   await kit.idle(agentThreadId, "Handed off.");
 
   assert.deepEqual([verifiers().length, check().verdict.state], [1, "queued"], "no second verifier beside the one bb didn't stop");
@@ -316,10 +320,12 @@ test("findings on their way when the plugin is disposed settle nothing once bb a
 /** The statuses of a1's thread and of a verifier's, in that order. */
 const statusesOf = (kit: Awaited<ReturnType<typeof onI1>>["kit"], agentThreadId: string, verifier: string) => [kit.thread(agentThreadId).status, kit.thread(verifier).status];
 
-/** a1 hands off as done from a turn of its own, as an agent does, and that turn ends; returns its verifier, running. */
-async function handedOff({ kit, agentThreadId, verifiers }: Awaited<ReturnType<typeof onI1>>): Promise<string> {
+/** a1 commits a change in a turn of its own and hands it off as done, as an agent does, and that turn ends; returns its verifier, running. */
+async function handedOff({ kit, coordinatorId, agentThreadId, verifiers }: Awaited<ReturnType<typeof onI1>>): Promise<string> {
   await kit.startTurn(agentThreadId);
-  await kit.call("agent_handoff", DONE, agentThreadId);
+  const headSha = String(kit.store.record(coordinatorId, i1).length + 1).padStart(40, "0");
+  kit.commit(agentThreadId, headSha);
+  await kit.call("agent_handoff", { ...DONE, headSha }, agentThreadId);
   await kit.idle(agentThreadId, "Handed off.");
   return verifiers().at(-1)?.id ?? assert.fail("no verifier");
 }

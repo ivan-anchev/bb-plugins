@@ -272,8 +272,10 @@ test("a newer done handoff replaces a verdict still waiting for CI, so only the 
   await minute();
   await verified();
   const waiting = kit.store.latestHandoff(coordinatorId, a1) ?? assert.fail("no handoff");
-  await kit.startTurn(agentThreadId);
-  await kit.call("agent_handoff", { ...DONE, prUrl: PR_URL }, agentThreadId);
+  await kit.startTurn(agentThreadId); // a1 commits one more change and hands it off
+  const next = "fedcba9876543210fedcba9876543210fedcba98";
+  kit.commit(agentThreadId, next);
+  await kit.call("agent_handoff", { ...DONE, headSha: next, prUrl: PR_URL }, agentThreadId);
   assert.deepEqual(kit.store.handoff(waiting.handoff.id)?.check?.verdict, { ...waiting.check?.verdict, settlement: { kind: "superseded" } }, "its returned verdict kept whole");
   assert.deepEqual(kit.store.waitingForCi(coordinatorId, a1), []);
 });

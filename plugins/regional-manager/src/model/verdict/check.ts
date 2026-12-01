@@ -5,11 +5,12 @@
 import { z } from "zod";
 import { agentIdSchema, type Agent } from "../agent/agent.ts";
 import type { Execution } from "../agent/execution.ts";
-import { commitSchema, handoffIdSchema } from "../agent/handoff.ts";
+import { commitSchema, currencyOf, handoffIdSchema, isJudged, type GivenHandoff, type Handoff } from "../agent/handoff.ts";
 import { issueIdSchema, type DoneCriteria, type IssueId } from "../issue/issue.ts";
 import type { CoordinatorId } from "../role.ts";
 import type { Review } from "./review.ts";
-import type { StoredVerdict, Verdict } from "./verdict.ts";
+import { checkoutProblems, type Checkout, type CheckoutRead } from "./checkout.ts";
+import { outcome, type Outcome, type StoredVerdict, type Verdict } from "./verdict.ts";
 
 export const checkIdSchema = z.uuid().brand<"checkId">();
 export type CheckId = z.infer<typeof checkIdSchema>;
@@ -83,5 +84,55 @@ export function checkedAgents<A extends Pick<Agent, "id" | "issueId">>({ subject
       return agents.filter(({ issueId }) => subject.merged.includes(issueId));
     default:
       return subject satisfies never;
+  }
+}
+
+/**
+ * The outcomes of a check that a done handoff of the same code would only repeat: one still judging
+ * it, and a pass. why not a failure, unless the manager accepted it: a verdict can fail on what lies
+ * outside the commit (CI frozen into it as it settled, a service down), so a repeat after a failure
+ * nobody accepted is checked again, and counts toward the cap as any failure does. why not
+ * unverified, couldn't run or superseded: none of those judged the code.
+ */
+const STANDING_OUTCOMES: ReadonlySet<Outcome> = new Set(["pending", "waiting-for-ci", "pass"]);
+
+/** A done handoff's commit, and the check a new done handoff of it would only repeat. */
+export type Repeated = { headSha: string; check: Check };
+
+/**
+ * The commit and check a new done handoff (`given`) would only repeat, or null when it gets a check
+ * of its own: the agent's latest handoff (`latest`, null: none) still stands (currencyOf), delivered
+ * the same commit, and its check is judging it, passed it, or failed and was accepted, having judged
+ * that commit on a clean tree; and the agent's environment read now (`now`) shows that commit on a
+ * clean tree too. agent_handoff refuses such a handoff and stores nothing (verify.ts handoff). why
+ * the check's tree as well as now's: a check of a dirty tree fails on it, so a repeat on the cleaned
+ * tree is checked again. why here and not beside currencyOf (handoff.ts): it reads a verdict's
+ * outcome, and verdict.ts loads handoff.ts through pr.ts, so handoff.ts can't load it back.
+ */
+export function repeatedCheck(latest: { handoff: Handoff; check: Check | null } | null, given: GivenHandoff, now: CheckoutRead): Repeated | null {
+  if (latest === null || latest.check === null || given.status !== "done" || given.delivery.kind !== "commit") return null;
+  const { handoff, check } = latest;
+  const { headSha } = given.delivery;
+  if (!isJudged(handoff) || handoff.delivery.headSha !== headSha || currencyOf(handoff, given.turnSeq) === "ended") return null;
+  if (!STANDING_OUTCOMES.has(outcome(check.verdict)) && check.acceptedAt === null) return null;
+  return cleanAt(headSha, judgedTree(check.verdict)) && cleanAt(headSha, now.kind === "read" ? now.checkout : null) ? { headSha, check } : null;
+}
+
+/** Whether a checkout (null: none read) is `headSha` on a clean tree. */
+const cleanAt = (headSha: string, checkout: Checkout | null): boolean => checkout !== null && checkoutProblems(headSha, checkout).length === 0;
+
+/** The tree a handoff's check judges: the read made as its agent handed off, which a queued, running and returned verdict keep; null for any other. */
+function judgedTree(verdict: Verdict): Checkout | null {
+  switch (verdict.state) {
+    case "queued":
+    case "running":
+    case "returned":
+      return verdict.checkout;
+    case "could-not-run":
+    case "superseded":
+    case "waived":
+      return null;
+    default:
+      return verdict satisfies never;
   }
 }

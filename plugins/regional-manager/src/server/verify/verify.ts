@@ -25,7 +25,7 @@ import { currencyOf, type Currency, type GivenHandoff, type Handoff } from "../.
 import type { Coordinator } from "../../contract.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { checkedAgents, type Check, type CheckId, type HandoffCheck } from "../../model/verdict/check.ts";
+import { checkedAgents, repeatedCheck, type Check, type Repeated, type CheckId, type HandoffCheck } from "../../model/verdict/check.ts";
 import { isReviewing, reviewPending } from "../../model/verdict/review.ts";
 import type { Checkout, CheckoutRead } from "../../model/verdict/checkout.ts";
 import { ciOf, type CiVerdict } from "../../model/verdict/pr.ts";
@@ -86,6 +86,7 @@ type Deps = {
     Store,
     | "check"
     | "handoff"
+    | "latestHandoff"
     | "agent"
     | "agents"
     | "issue"
@@ -544,15 +545,19 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
   return {
     /**
      * In its issue's turn: stores an agent's handoff, with where its work is and what it ran on,
-     * unless the agent ended while it waited. Returns its check (null: not done). why no verifier
-     * yet: the agent's turn runs until this tool returns; its verifier starts once bb reports it idle.
+     * unless the agent ended while it waited, or it is a done handoff of code whose check still
+     * stands (check.ts repeatedCheck), which stores nothing and returns that commit and check as `repeats`.
+     * Returns its check (null: not done). why no verifier yet: the agent's turn runs until this
+     * tool returns; its verifier starts once bb reports it idle.
      */
-    handoff: ({ handoff, checkout, seen, environmentBranchName, execution }: Handing): Promise<{ check: Check | null } | { ended: EndedHow } | Busy> =>
+    handoff: ({ handoff, checkout, seen, environmentBranchName, execution }: Handing): Promise<{ check: Check | null } | { ended: EndedHow } | { repeats: Repeated } | Busy> =>
       turns.run(handoff.coordinatorId, handoff.issueId, async () => {
         const agent = store.agent(handoff.coordinatorId, handoff.agentId);
         // why throw: the tool resolved the agent from its bound role, and agents are kept while their regional manager is.
         if (agent === null) throw new Error(`The agent ${handoff.agentId} of ${handoff.coordinatorId} is missing.`);
         if (agent.ended !== null) return { ended: agent.ended.how };
+        const repeats = repeatedCheck(store.latestHandoff(agent.coordinatorId, agent.id), handoff, checkout);
+        if (repeats !== null) return { repeats };
         if (seen !== null) store.recordCheckout(agent.coordinatorId, agent.id, seen);
         if (execution !== null) store.recordExecution(agent.coordinatorId, agent.id, execution);
         // why branchOf on the checkout just recorded: it is the branch the board and the PR watch read this work's pull request on, which on a detached HEAD is its delivered pull request's or an earlier handoff's (handoff-tool.ts checkoutSeen).

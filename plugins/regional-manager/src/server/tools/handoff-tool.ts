@@ -7,13 +7,15 @@ import type { Agent, AgentCheckout, EndedHow } from "../../model/agent/agent.ts"
 import { handoffFieldsSchema, handoffIdSchema, reportOf, type GivenReport } from "../../model/agent/handoff.ts";
 import { ATTACHMENT_LIMITS, type GivenAttachment, type Unattached } from "../../model/attachment.ts";
 import type { Issue, IssueId } from "../../model/issue/issue.ts";
-import type { Check } from "../../model/verdict/check.ts";
+import type { Check, Repeated } from "../../model/verdict/check.ts";
+import { outcome as outcomeOf } from "../../model/verdict/verdict.ts";
 import { PIPELINES, shipsCode } from "../../model/issue/kind.ts";
 import type { CheckoutRead } from "../../model/verdict/checkout.ts";
 import { refusedText, type CopyIn } from "../attachments/copy-in.ts";
 import { latestTurnSeq, listedThreads, type TurnsBb } from "../agents/threads.ts";
 import { threadExecution, type ThreadExecutionBb } from "../execution/thread-execution.ts";
 import { checkoutReadOf, gitStatusOf, type GitStatus, type GitStatusBb } from "../git-status.ts";
+import { COMMENT } from "../feed/comment-tool.ts";
 import type { Store } from "../store/store.ts";
 import type { Verify } from "../verify/verify.ts";
 import type { PrWatch } from "../watch/pr-watch.ts";
@@ -84,6 +86,7 @@ export function registerHandoffTool(bb: HandoffBb, { store, verify, prs, copyIn 
       const outcome = await verify.handoff({ handoff, checkout, seen: environment === null ? null : checkoutSeen(caller, environment, published), environmentBranchName: environment?.environmentBranchName ?? null, execution });
       if ("busy" in outcome) return refusedBusy(HANDOFF, outcome);
       if ("ended" in outcome) return endedText(issue.id, outcome.ended);
+      if ("repeats" in outcome) return failed(repeatText(outcome.repeats));
       // why appended to each result: the handoff recorded, and the agent learns what it left out.
       return `${handedOffText(issue, report, outcome.check?.verdict ?? null)}${refusedText(refused)}`;
     },
@@ -97,6 +100,21 @@ function handedOffText(issue: Pick<Issue, "id" | "kind">, report: Unattached<Giv
   if (verdict.state === "waived") return "Handed off. Your regional manager has your report, marked unverified: verification is off. Stop here.";
   if (verdict.state === "could-not-run") return `Handed off. Your regional manager has your report, marked couldn't verify: ${verdict.reason}. Stop here.`;
   return "Handed off. Once this turn of yours ends, a verifier checks your commit against the done-criteria in this environment, and your regional manager gets your report with its verdict. If it fails, its findings may come back to you here, as a message from the verifier. Stop here, and change nothing in this environment until you hear back from the verifier or your regional manager.";
+}
+
+/**
+ * Why a done handoff of code already checked saves nothing, by where its check stands, and what the
+ * agent does instead. why a refusal and not a second handoff showing the old verdict: a stored copy
+ * would add a round to the feed and a check with a borrowed verdict; the handoff that stands says it all.
+ */
+function repeatText({ headSha, check }: Repeated): string {
+  return `${HANDOFF} is refused and nothing was saved: ${headSha} is checked out on a clean tree, as when you handed it off, and its check ${checkStands(check)}. That done handoff still stands. Hand off again only once you commit. To tell your regional manager something about this turn, use ${COMMENT}. Stop here.`;
+}
+
+/** Where a check a repeat would only repeat stands (check.ts repeatedCheck), as a clause of repeatText. */
+function checkStands({ verdict, acceptedAt }: Check): string {
+  if (acceptedAt !== null) return "failed verification, and your regional manager accepted it as it is";
+  return outcomeOf(verdict) === "pass" ? "passed verification" : "is still under way, and its verdict reaches your regional manager by itself";
 }
 
 /** The checkout of an agent whose issue ships no code: never read, and never checked. */
@@ -127,4 +145,4 @@ const HANDOFF_INSTRUCTIONS = `Ending your work: call agent_handoff once, as your
 - A build issue's done handoff: headSha (required), the output of \`git rev-parse HEAD\` after your last commit; prUrl, the pull request (merge request on GitLab), if you opened one.
 - A research issue's done handoff: report (required), your whole report in markdown, up to 20,000 characters. It names no commit: nothing you commit or push is read.
 - attachments: files a person should see beside your claim, such as a screenshot or short recording of a visible change, and a log only when it shows a failure, or something your evidence lines can't carry; never a passing test or check run, whose command and result go in evidence: ${ATTACHMENT_LIMITS}. Each is {path, about}: its absolute path, saved under $BB_THREAD_STORAGE, never in your worktree (an untracked file there fails the clean-tree check), and what it shows in one line, opening "Criterion N:" when it proves one. A file the plugin can't take is left out with its reason, and your handoff still records. [] for none.
-A turn that ends without agent_handoff tells your regional manager you stopped without reporting, except after a done handoff on a build issue: it stands until you change its code, so a later turn that commits nothing and leaves your tree clean (opening or updating your pull request, rerunning CI, editing its description, answering a message) needs no handoff and changes nothing on the board. A turn that commits, or leaves files uncommitted, ends it: hand off again.`;
+A turn that ends without agent_handoff tells your regional manager you stopped without reporting, except after a done handoff on a build issue: it stands until you change its code, so a later turn that commits nothing and leaves your tree clean (opening or updating your pull request, rerunning CI, editing its description, answering a message) needs no handoff and changes nothing on the board. A turn that commits, or leaves files uncommitted, ends it: hand off again. A done handoff of the same commit on a clean tree, while its check is under way, passed, or failed and was accepted, is refused and saves nothing: hand off again only once you commit.`;
