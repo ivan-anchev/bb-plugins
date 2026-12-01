@@ -1,4 +1,4 @@
-// How the plugin reads its threads from bb: by id, in pages, and a thread's latest turn. The board,
+// How the plugin reads its threads from bb: by id, in pages, a thread's latest turn and its turns' ends. The board,
 // the agents, the verify step and the PR watch all read through here, so "listed" and "running"
 // have one meaning.
 
@@ -44,6 +44,17 @@ export async function threadsById<Thread extends { id: string }>(bb: ListBb<Thre
 export async function latestTurnSeq(bb: TurnsBb, threadId: string): Promise<number | null> {
   const [latest] = await bb.sdk.threads.events.list({ threadId, types: ["turn/started"], order: "desc", limit: "1" });
   return latest?.seq ?? null;
+}
+
+/** The part of bb a turn's end is read through: the thread's `turn/completed` events after a sequence, oldest first. */
+export type TurnEndsBb = {
+  sdk: { threads: { events: { list(args: { threadId: string; types: ["turn/completed"]; afterSeq: string; order: "asc"; limit: string }): Promise<{ seq: number }[]> } } };
+};
+
+/** Whether bb lists a turn of the thread completed after the `turn/started` event at `turnSeq`: that turn's end, or a later one's. */
+export async function endedSince(bb: TurnEndsBb, threadId: string, turnSeq: number): Promise<boolean> {
+  const ends = await bb.sdk.threads.events.list({ threadId, types: ["turn/completed"], afterSeq: String(turnSeq), order: "asc", limit: "1" });
+  return ends.length > 0;
 }
 
 /** The part of bb stopping a turn uses: the threads' statuses, and the stop. */

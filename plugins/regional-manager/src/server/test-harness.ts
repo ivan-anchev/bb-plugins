@@ -127,7 +127,7 @@ type FakeExecution = { model: string; reasoningLevel: string; serviceTier: strin
 /**
  * A thread as the fake bb keeps it: what the plugin can list, what it was spawned with, the provider
  * and model bb runs it on (null: bb has no turn of it on record), and the sequence of each of its
- * turns, oldest first.
+ * turns' starts and ends, oldest first.
  */
 type FakeThread = HolderThread & {
   id: string;
@@ -142,6 +142,8 @@ type FakeThread = HolderThread & {
   title: string | null;
   spawnedWith: SpawnArgs;
   turns: number[];
+  /** The sequence of each `turn/completed` bb wrote as one of its turns ended, oldest first. */
+  ends: number[];
   /** Background commands its turns left running. As on bb 0.49 (seen live), a stop ends them, idle thread or not. */
   background: number;
   /** When bb made it, and when its newest event came: its spawn, a turn starting, an ask raised or settled. */
@@ -596,11 +598,16 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    */
   const finalAnswers = new Map<string, Map<number, string | null>>();
 
-  /** The thread goes idle, its latest turn, if it had one, ending with `answer` as its final answer, as bb keeps it for the thread's output. */
+  /**
+   * The thread goes idle, its latest turn, if it had one, ending with `answer` as its final answer, as
+   * bb keeps it for the thread's output. As bb does, a turn's end is written once, as `turn/completed`.
+   */
   function endTurn(thread: FakeThread, answer: string | null): void {
     thread.status = "idle";
     const turn = thread.turns.at(-1);
-    if (turn !== undefined) finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
+    if (turn === undefined) return;
+    finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
+    if ((thread.ends.at(-1) ?? 0) < turn) thread.ends.push(++sequence);
   }
 
   /** What bb gives as the thread's output: its latest turn's final answer; null while that turn hasn't given one. */
@@ -709,6 +716,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         title: args.title ?? null,
         spawnedWith: args,
         turns: [],
+        ends: [],
         background: 0,
         createdAt: clock.now,
         activityAt: clock.now,
@@ -796,10 +804,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         return { ok: true };
       },
     },
-    // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the two types the plugin reads:
-    // the latest turn started (the plugin asks for one, newest first), or every turn requested, oldest first.
+    // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the types the plugin reads:
+    // the latest turn started (the plugin asks for one, newest first), every turn requested, or the turns ended, oldest first.
     events: {
-      list: async ({ threadId, types, afterSeq }: { threadId: string; types?: readonly string[]; afterSeq?: string }) => {
+      list: async ({ threadId, types, afterSeq, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string; limit?: string }) => {
         await turnEvents.pending;
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const thread = fakeThread(threadId);
@@ -807,6 +815,11 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (types?.[0] === "client/turn/requested") {
           const after = afterSeq === undefined ? 0 : Number(afterSeq);
           return (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after).map(({ seq, data }) => ({ seq, data, createdAt: thread.activityAt }));
+        }
+        if (types?.[0] === "turn/completed") {
+          const after = afterSeq === undefined ? 0 : Number(afterSeq);
+          const ends = thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, data: null, createdAt: thread.activityAt }));
+          return limit === undefined ? ends : ends.slice(0, Number(limit));
         }
         // As bb does for a read of any type: its newest event, of which the plugin reads when it came.
         if (types === undefined) return [{ seq: thread.turns.at(-1) ?? 0, data: null, createdAt: thread.activityAt }];

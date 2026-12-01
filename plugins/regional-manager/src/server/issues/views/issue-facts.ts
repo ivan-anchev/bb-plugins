@@ -1,9 +1,9 @@
 // Every issue of a regional manager, viewed: one store read, one listing of its agents' and running
-// verifiers' threads, and a turn read only for a holder whose latest handoff may have been overtaken
-// by a turn: an idle one whose handoff no turn's end judges (a blocked, gave-up or research one), or
-// one at work after a done handoff of a commit that still stands (standingOf). The
-// board, crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues
-// here, so a status has one derivation.
+// verifiers' threads, and one turn read only for a holder that may have turned past its latest
+// handoff: an idle one whose handoff no turn's end judges (a blocked, gave-up or research one), or
+// one at work after a done handoff of a commit that still stands (standingOf). The board,
+// crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues here, so a
+// status has one derivation.
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
 import { currencyOf, isJudged, type Handed, type Handoff } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
@@ -11,13 +11,13 @@ import type { Issue } from "../../../model/issue/issue.ts";
 import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView, type Standing } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
-import { isLive, latestTurnSeq, threadsById, type ListBb, type TurnsBb } from "../../agents/threads.ts";
+import { endedSince, isLive, latestTurnSeq, threadsById, type ListBb, type TurnEndsBb, type TurnsBb } from "../../agents/threads.ts";
 
 /** An agent's or a running verifier's thread as the views read it. */
 type ListedThread = HolderThread & { id: string; environmentBranchName: string | null; archivedAt: number | null; deletedAt: number | null };
 
-/** The parts of bb the views read: the agents' threads and their turns. */
-export type FactsBb = ListBb<ListedThread> & TurnsBb;
+/** The parts of bb the views read: the agents' threads, their turns and their turns' ends. */
+export type FactsBb = ListBb<ListedThread> & TurnsBb & TurnEndsBb;
 
 export type FactsStore = Pick<Store, "issues" | "agents" | "decisions" | "record" | "prOfBranch" | "finalChecks" | "openChecks">;
 
@@ -73,7 +73,7 @@ export async function readBoard(bb: FactsBb, store: FactsStore, coordinatorId: C
 }
 
 /** The issue's holder, its thread while bb runs it, and its standing handoff (standingOf), of its handoffs on `record`. */
-async function holderOf(bb: TurnsBb, own: readonly Agent[], threadOf: (agent: Agent) => ListedThread | null, record: readonly Handed[]): Promise<IssueFacts["holder"]> {
+async function holderOf(bb: TurnsBb & TurnEndsBb, own: readonly Agent[], threadOf: (agent: Agent) => ListedThread | null, record: readonly Handed[]): Promise<IssueFacts["holder"]> {
   const agent = own.find(({ ended }) => ended === null);
   if (agent === undefined) return null;
   const listed = threadOf(agent);
@@ -84,10 +84,10 @@ async function holderOf(bb: TurnsBb, own: readonly Agent[], threadOf: (agent: Ag
 
 /**
  * The holder's latest handoff while it stands, else null. A done handoff of a commit stands until a
- * later turn's end is judged to change its code (turn-end.ts), and is overtaken while such a turn
+ * later turn's end is judged to change its code (turn-end.ts), and is overtaken while a later turn
  * runs (isOvertaken); any other stands while its idle thread started no turn since.
  */
-async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Promise<Standing | null> {
+async function standingOf(bb: TurnsBb & TurnEndsBb, thread: ListedThread, latest: Handed): Promise<Standing | null> {
   const { handoff } = latest;
   if (isJudged(handoff)) return handoff.standsThrough === null ? null : { handed: latest, overtaken: await isOvertaken(bb, thread, handoff) };
   if (thread.status !== "idle") return null;
@@ -95,25 +95,23 @@ async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Pr
 }
 
 /**
- * Whether the thread of a done handoff of a commit runs a turn after the last one the handoff stands
- * through. why pending and starting overtake with no turn read: the handoff was made inside its own
- * turn once it was active, so a turn starting now is a later one, and bb writes its turn/started
- * only once it has provisioned the environment, as when a suspended sandbox wakes. why active and
- * stopping read the turn: right after the handoff, its own turn still runs. why an idle thread reads
- * none: the board reads idle holders on every change, and a turn that just ended, not judged yet,
- * leaves the handoff where it was until turn-end.ts judges it a moment later.
+ * Whether the thread of a done handoff of a commit runs a turn after the one the handoff was made
+ * in: it is at work, and bb lists that turn ended. why its end, not a newer turn/started: bb shows
+ * a thread starting, active or stopping before it writes the next turn's turn/started, as while a
+ * sandbox wakes, so only the handoff's own turn having ended tells a later run from it. why an idle
+ * thread reads none: a turn that just ended, not judged yet, leaves the handoff where it was until
+ * turn-end.ts judges it a moment later, and the board reads idle holders on every change.
  */
-async function isOvertaken(bb: TurnsBb, thread: ListedThread, handoff: Handoff): Promise<boolean> {
+async function isOvertaken(bb: TurnEndsBb, thread: ListedThread, handoff: Handoff): Promise<boolean> {
   switch (thread.status) {
     case "idle":
     case "error":
       return false;
     case "pending":
     case "starting":
-      return true;
     case "active":
     case "stopping":
-      return currencyOf(handoff, await latestTurnSeq(bb, thread.id)) === "unjudged";
+      return await endedSince(bb, thread.id, handoff.turnSeq);
     default:
       // why not throw: bb can send a status newer than this plugin's SDK, which reads as idle (status.ts held).
       thread.status satisfies never;

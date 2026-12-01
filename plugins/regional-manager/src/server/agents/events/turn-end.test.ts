@@ -49,6 +49,9 @@ test("a done handoff places the issue while the turn it was made in still runs, 
   await kit.call("agent_handoff", DONE, agentThreadId);
   assert.equal(kit.thread(agentThreadId).status, "active", "its turn still runs");
   assert.deepEqual([(await row()).status, (await row()).headline], ["reviewing", "Reviewing: Retries land with backoff"]);
+  kit.thread(agentThreadId).status = "stopping"; // someone stops it, and bb waits for the provider to end the turn
+  await kit.threadNow(agentThreadId);
+  assert.deepEqual([(await row()).status, (await row()).headline], ["reviewing", "Reviewing: Retries land with backoff"], "while it stops");
   await kit.idle(agentThreadId, "Handed off.");
   assert.equal((await row()).status, "reviewing", "after it ends");
 });
@@ -91,6 +94,8 @@ for (const stage of ["reviewing", "verifying", "in-review"] as const) {
     await settled();
     await kit.tick();
 
+    const a1 = kit.store.agents(coordinatorId)[0]?.id ?? assert.fail("no agent");
+    assert.equal(kit.store.latestHandoff(coordinatorId, a1)?.handoff.standsThrough, kit.thread(agentThreadId).turns.at(-1), "judged to stand through the later turn");
     assert.equal((await row()).status, stage, "after the turn ends");
     assert.deepEqual({ checks: checked(), verdict: check().verdict, review: check().review, threads: kit.spawned() }, before, "the same check, no new one, and no reviewer or verifier spawned");
     assert.deepEqual(events("idle-without-handoff"), []);
@@ -98,16 +103,22 @@ for (const stage of ["reviewing", "verifying", "in-review"] as const) {
   });
 }
 
-test("a later turn bb is still starting, before it writes the turn's start (as while a sandbox wakes), reads In progress, Starting", async () => {
+test("a later run reads In progress by its thread's state before bb writes its turn's start: starting, active or stopping", async () => {
   const { kit, agentThreadId, row } = await handedOff("in-review");
   const turns = kit.thread(agentThreadId).turns.length;
+  const cases = [
+    ["starting", "Starting"], // bb provisions the environment, as while a sandbox wakes
+    ["active", "Working"], // bb dispatched the message, and the provider hasn't started the turn yet
+    ["stopping", "Stopping"], // someone stopped it while bb provisioned
+  ] as const;
 
-  kit.thread(agentThreadId).status = "starting"; // bb provisions the environment before the provider writes turn/started
-  await kit.threadNow(agentThreadId);
-  assert.equal(kit.thread(agentThreadId).turns.length, turns, "no turn started yet");
-  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Starting"]);
-
-  kit.thread(agentThreadId).status = "idle"; // the turn never started, as when it is cancelled while bb provisions
+  for (const [status, headline] of cases) {
+    kit.thread(agentThreadId).status = status;
+    await kit.threadNow(agentThreadId);
+    assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", headline], status);
+  }
+  assert.equal(kit.thread(agentThreadId).turns.length, turns, "no turn started");
+  kit.thread(agentThreadId).status = "idle"; // the run never started a turn, as when it is cancelled while bb provisions
   assert.equal((await row()).status, "in-review");
 });
 

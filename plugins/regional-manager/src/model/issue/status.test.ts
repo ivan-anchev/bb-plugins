@@ -148,7 +148,7 @@ test("a done handoff walks Verifying, then In review, by its check", () => {
   for (const [verdict, expected] of cases) assert.deepEqual(view(held(thread("idle"), { handoff: done, check: checkOf(verdict) })), expected, JSON.stringify(verdict));
 });
 
-test("a later turn after a done handoff reads In progress by its thread's state, a failure under Needs you too; only a fix round keeps its headline", () => {
+test("a later turn after a done handoff reads In progress by its thread's state, a failure under Needs you too; only findings sent back keep their fix round's headline", () => {
   const summary = "Retries land with backoff";
   const placed: Verdict[] = [
     { state: "queued", checkout: CLEAN },
@@ -157,6 +157,7 @@ test("a later turn after a done handoff reads In progress by its thread's state,
     { state: "waived" },
     returned(["fail"]),
     { state: "could-not-run", at: 5_000, verifierThreadId: null, reason: "unread" },
+    { state: "superseded" }, // In progress with nothing for the user, as a fix round reads, but nothing went back
   ];
   for (const verdict of placed) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
   const fixing = returned(["fail"], { kind: "sent-back", round: 1, ci: { kind: "none" } });

@@ -11,7 +11,7 @@ import { prRef, type CiVerdict, type PrSnapshot } from "../verdict/pr.ts";
 import { reviewPending } from "../verdict/review.ts";
 import type { Decision } from "../decision.ts";
 import { capLock, capQuestionsOf, capText, questionWaitedOn, type CapQuestion } from "../verdict/rounds/cap.ts";
-import { ciVerdictOf, failureHeadline, mayHaveReachedAgent, outcome, type Verdict } from "../verdict/verdict.ts";
+import { ciVerdictOf, failureHeadline, mayHaveReachedAgent, outcome, wasSentBack, type Verdict } from "../verdict/verdict.ts";
 import type { Issue, IssueId } from "./issue.ts";
 import { isVerified, PIPELINES, shipsCode, type Kind, type Stage } from "./kind.ts";
 import { blockedBy, isClosed, statusIn, type Related } from "./relations.ts";
@@ -37,8 +37,8 @@ type ThreadRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>[numb
 export type HolderThread = Pick<ThreadRow, "status" | "hasPendingInteraction">;
 
 /**
- * A holder's standing handoff (`handed`), and whether a later turn of its thread runs now, its end
- * not judged yet (`overtaken`): only a done handoff of a commit stands through one (turn-end.ts).
+ * A holder's standing handoff (`handed`), and whether its thread runs a turn after the one it was
+ * made in (`overtaken`): only a done handoff of a commit stands through one (turn-end.ts).
  */
 export type Standing = { handed: Handed; overtaken: boolean };
 
@@ -347,8 +347,8 @@ export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fix
  * fix, and the board shows it, even over a failure under Needs you. Once that turn ends with the
  * code the handoff named unchanged, the handoff places the issue again, with the same check, and
  * nothing is checked anew (turn-end.ts); once one changes it, the issue reads In progress until the
- * next handoff. why a fix round still reads by its handoff: "Fixing its verifier's findings" is the
- * work that later turn does, In progress with nothing for the user.
+ * next handoff. why a fix round still reads by its handoff: its findings went back (wasSentBack),
+ * so "Fixing its verifier's findings" names the work that later turn does.
  */
 function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["holder"]>, around: Omit<Around, "fixRounds">): Placing & Pick<IssueView, "placing"> {
   const working = (headline: string) => ({ status: "in-progress", headline, needsYou: null, placing: null }) as const;
@@ -359,9 +359,8 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   if (thread === null) return working("Its thread is gone");
   if (thread.hasPendingInteraction) return { ...flagged("Waiting for an answer or an approval in its thread"), placing: null };
   if (thread.status === "error") return { ...flagged("Its last turn failed"), placing: null };
-  if (current !== null) {
-    const placed = byHandoff(kind, current.handed, { ...around, fixRounds: agent.fixRounds });
-    if (!current.overtaken || isFixRound(placed)) return { ...placed, placing: current.handed.check };
+  if (current !== null && (!current.overtaken || isFixRound(current.handed))) {
+    return { ...byHandoff(kind, current.handed, { ...around, fixRounds: agent.fixRounds }), placing: current.handed.check };
   }
   switch (thread.status) {
     case "idle":
@@ -382,8 +381,8 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   }
 }
 
-/** Whether a done handoff's placing says its agent works on its verifier's findings: In progress, with nothing for the user. */
-const isFixRound = ({ status, needsYou }: Placing): boolean => status === "in-progress" && needsYou === null;
+/** Whether a handoff's agent works on its verifier's findings: they went back to it. */
+const isFixRound = ({ check }: Handed): boolean => check !== null && wasSentBack(check.verdict);
 
 const IDLE = "Its turn ended without a handoff";
 const UNCONFIRMED = "No thread: bb never confirmed starting one. agent_stop ends the agent at once; then agent_start again";
@@ -438,7 +437,7 @@ const STAGES: Record<Stage, (evidence: Evidence) => Placing | "left"> = {
       case "fail":
         if (acceptedAt !== null) return "left";
         // why: findings that reached the agent mean it is fixing them; nothing waits on the user.
-        if (verdict.state === "returned" && verdict.settlement.kind === "sent-back") return { status: "in-progress", headline: `Fixing its verifier's findings: ${summary}`, needsYou: null };
+        if (wasSentBack(verdict)) return { status: "in-progress", headline: `Fixing its verifier's findings: ${summary}`, needsYou: null };
         return flagged(`${failureHeadline(verdict)}${failureNote(verdict, fixRounds)}: ${summary}`);
       case "could-not-run":
         return flagged(`Couldn't verify${because(verdict)}: ${summary}`);
