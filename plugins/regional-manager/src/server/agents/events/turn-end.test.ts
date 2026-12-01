@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
+import { issueIdSchema } from "../../../model/issue/issue.ts";
 import type { IssueStatus } from "../../../model/issue/status.ts";
 import { coordinating, HEAD, settled, startedAgent, textOf } from "../../test-harness.ts";
 
@@ -39,6 +40,19 @@ test("an agent whose turn ends after its blocked handoff is not announced as sto
   assert.match(doorbells()[0] ?? "", /handed off: blocked/);
 });
 
+test("a done handoff places the issue while the turn it was made in still runs, never In progress", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const { agentThreadId } = await startedAgent(kit, threadId);
+  kit.reviewers.reportAtOnce = false;
+  const row = async () => (await kit.rpc.board({ coordinatorId })).issues[0] ?? assert.fail("no issue on the board");
+
+  await kit.call("agent_handoff", DONE, agentThreadId);
+  assert.equal(kit.thread(agentThreadId).status, "active", "its turn still runs");
+  assert.deepEqual([(await row()).status, (await row()).headline], ["reviewing", "Reviewing: Retries land with backoff"]);
+  await kit.idle(agentThreadId, "Handed off.");
+  assert.equal((await row()).status, "reviewing", "after it ends");
+});
+
 /** Where a done handoff of WEB-1 is left before its agent's later turn: its review running, its verifier running, or its verdict passed. */
 type Stage = Extract<IssueStatus, "reviewing" | "verifying" | "in-review">;
 
@@ -65,16 +79,20 @@ async function handedOff(stage: Stage) {
 }
 
 for (const stage of ["reviewing", "verifying", "in-review"] as const) {
-  test(`a later turn on the handed-off commit and a clean tree keeps the issue ${stage} while it runs and after it ends, and tells nobody`, async () => {
-    const { kit, threadId, agentThreadId, row, events } = await handedOff(stage);
+  test(`a later turn on the handed-off commit and a clean tree reads In progress while it runs, then ${stage} again with the same check, nothing checked anew, and tells nobody`, async () => {
+    const { kit, threadId, coordinatorId, issue, agentThreadId, check, row, events } = await handedOff(stage);
     const doorbells = kit.doorbellsSent(threadId).length;
+    const checked = () => kit.store.record(coordinatorId, issueIdSchema.parse(issue)).flatMap(({ check }) => (check === null ? [] : [check.id]));
+    const before = { checks: checked(), verdict: check().verdict, review: check().review, threads: kit.spawned() };
 
     await kit.startTurn(agentThreadId); // the user types into the agent's thread
-    assert.equal((await row()).status, stage, "while the turn runs");
+    assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Working"], "while the turn runs");
     await kit.idle(agentThreadId, "Answered the user's question.");
     await settled();
+    await kit.tick();
 
     assert.equal((await row()).status, stage, "after the turn ends");
+    assert.deepEqual({ checks: checked(), verdict: check().verdict, review: check().review, threads: kit.spawned() }, before, "the same check, no new one, and no reviewer or verifier spawned");
     assert.deepEqual(events("idle-without-handoff"), []);
     assert.equal(kit.doorbellsSent(threadId).length, doorbells, "no doorbell rang");
   });
@@ -85,6 +103,7 @@ test("a later turn that commits, with no new handoff, ends the done handoff: In 
   assert.equal(check().verdict.state, "queued");
 
   await kit.startTurn(agentThreadId);
+  assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Working"], "while the turn runs");
   kit.commit(agentThreadId, NEXT);
   await kit.idle(agentThreadId, "Pushed a fix for the flaky test.");
   await settled();
@@ -136,7 +155,7 @@ test("the manager's errand to an agent whose done handoff stands, ended with its
   const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
 
   assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Put the rollout notes in the PR description." }, threadId)), "Sent to a1.");
-  assert.equal((await row()).status, "in-review", "while the errand runs");
+  assert.equal((await row()).status, "in-progress", "while the errand runs");
   await kit.idle(agentThreadId, "Added the rollout notes to the PR description.");
   await settled();
   await kit.tick();

@@ -1,13 +1,14 @@
 // Every issue of a regional manager, viewed: one store read, one listing of its agents' and running
-// verifiers' threads, and a turn read only for an idle holder whose latest handoff no turn's end
-// judges (a blocked, gave-up or research one). A done handoff of a commit stands as stored. The
+// verifiers' threads, and a turn read only for a holder whose latest handoff may have been overtaken
+// by a turn: an idle one whose handoff no turn's end judges (a blocked, gave-up or research one), or
+// one at work after a done handoff of a commit that still stands (standingOf). The
 // board, crew_catch_up, issue_read, issue_update and the unblocked announcement all view issues
 // here, so a status has one derivation.
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
 import { currencyOf, isJudged, type Handed } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
 import type { Issue } from "../../../model/issue/issue.ts";
-import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView } from "../../../model/issue/status.ts";
+import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView, type Standing } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
 import { isLive, latestTurnSeq, threadsById, type ListBb, type TurnsBb } from "../../agents/threads.ts";
@@ -83,13 +84,21 @@ async function holderOf(bb: TurnsBb, own: readonly Agent[], threadOf: (agent: Ag
 
 /**
  * The holder's latest handoff while it stands, else null. A done handoff of a commit stands until a
- * later turn's end is judged to change its code (turn-end.ts), whatever its thread does now, so no
- * turn is read; any other stands while its idle thread started no turn since.
+ * later turn's end is judged to change its code (turn-end.ts), and is overtaken while such a turn
+ * runs; any other stands while its idle thread started no turn since.
+ * why no turn read for an idle thread: the board reads idle holders on every change, and a turn that
+ * just ended, not judged yet, leaves the handoff where it was until turn-end.ts judges it a moment
+ * later. why one for a thread at work: the turn the handoff was made in still runs right after it,
+ * and overtakes nothing.
  */
-async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Promise<Handed | null> {
-  if (isJudged(latest.handoff)) return latest.handoff.standsThrough === null ? null : latest;
-  if (thread.status !== "idle") return null;
-  return currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "current" ? latest : null;
+async function standingOf(bb: TurnsBb, thread: ListedThread, latest: Handed): Promise<Standing | null> {
+  const idle = thread.status === "idle";
+  if (isJudged(latest.handoff)) {
+    if (latest.handoff.standsThrough === null) return null;
+    return { handed: latest, overtaken: !idle && currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "unjudged" };
+  }
+  if (!idle) return null;
+  return currencyOf(latest.handoff, await latestTurnSeq(bb, thread.id)) === "current" ? { handed: latest, overtaken: false } : null;
 }
 
 /** How the latest agent ended, with the handoff it left then, from `record` (null: none); null while it holds the issue, or when none started. */

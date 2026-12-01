@@ -306,7 +306,7 @@ failure as it is (below).
 | --- | --- |
 | Backlog | No agent holds it, and you rested it here: not planned yet. |
 | Todo | No agent holds it, ready to start. Where a new issue rests, and where it returns when its agent ends before its work reached Reviewing (on a research issue, Done). |
-| In progress | An agent holds it and is working with no done handoff standing, idle without a handoff (as after a turn that committed or left files uncommitted once it had handed off), fixing its verifier's findings, or stopped by something (blocked, gave up, failed). |
+| In progress | An agent holds it and is working (on a build issue, after its done handoff too, until that turn ends), idle without a handoff (as after a turn that committed or left files uncommitted once it had handed off), fixing its verifier's findings, or stopped by something (blocked, gave up, failed). |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff as CREW.md instructs reviewers, before its verifier starts. |
 | Verifying | A build issue: its review is in (or none could be had), and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI on the claimed commit. A build parent: its final check is due or running. |
 | In review | A build issue: its done handoff passed verification (or was made with verification off), or you accepted its failure as it is ("Accepted with follow-ups", or "Accepted as is" when it left nothing to file). It waits for its pull request to merge, or for you to accept it as Done. A build parent: its work is all merged and verification was off, so it waits for you to accept it. |
@@ -396,8 +396,9 @@ in its own environment, on its own branch.
   reminders queued for them are taken back, and each is stopped, idle or
   not. A build issue's done handoff stands until its agent changes that
   code: a turn your message starts that commits nothing and leaves the tree
-  clean (rerun CI, open the pull request, edit its description) keeps the
-  issue's status and its check, which goes on once the turn ends, and its
+  clean (rerun CI, open the pull request, edit its description) shows the
+  issue In progress while it runs, then puts it back where it was with its
+  check, which goes on once the turn ends, nothing checked anew; its
   answer reaches you as **answered your message**. Never ask an agent to hand
   off again to restore a status. A turn that commits, or leaves files
   uncommitted, ends the handoff and drops a check still to come: the issue

@@ -154,7 +154,7 @@ An issue's status is derived from what its agents did, never stored:
 | --- | --- |
 | Backlog | No agent holds it, and the manager rested it here: not planned yet. |
 | Todo | No agent holds it, ready to start. A new issue rests here, and returns here when its agent ends before its work reached Reviewing (on a research issue, Done). |
-| In progress | An agent holds it with no done handoff standing: working, starting, idle without a handoff, fixing its verifier's findings, blocked, gave up, or its last turn failed. A build issue's done handoff stands until its agent changes that code, so a later turn that commits nothing and leaves its tree clean keeps the issue where the handoff placed it. |
+| In progress | An agent holds it with no done handoff standing: working, starting, idle without a handoff, fixing its verifier's findings, blocked, gave up, or its last turn failed. A build issue's done handoff stands until its agent changes that code: while a later turn runs the issue reads In progress, and once that turn ends with nothing committed and its tree clean, it is back where the handoff placed it, with the same check. |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff before its verifier starts (see [Review](#review)). |
 | Verifying | A build issue: its review is in, or none could be had, and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI. |
 | In review | A build issue: its done handoff passed ("✓ Verified"), was made with verification off ("Unverified"), or failed and the manager accepted it as it is ("Accepted with follow-ups", what it left open filed as a follow-up; "Accepted as is" when it left nothing to file). Its pull request merging makes it Done. |
@@ -828,8 +828,9 @@ a **verifier** for each one:
   handoff stands through every later turn of its agent that leaves the
   commit it named checked out on a clean tree, whoever caused the turn (an
   errand the manager sent, a CI rerun, a reviewer's or verifier's message,
-  you typing into the thread). Such a turn needs no new handoff, keeps the
-  issue's status and its check, and wakes the manager only when its
+  you typing into the thread). Such a turn needs no new handoff: the issue
+  reads In progress while it runs, then is back where it was with the same
+  check, nothing reviewed or verified anew, and it wakes the manager only when its
   `agent_message` asked for the turn, with the agent's answer. The plugin
   judges each turn as it ends, by one read of the agent's environment
   through bb's git plugin, and no reviewer or verifier starts, nor a fix

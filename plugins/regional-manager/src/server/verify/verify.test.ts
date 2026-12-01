@@ -452,7 +452,7 @@ test("a failed verdict returned while the agent's later turn runs settles nothin
   assert.equal(settlement().kind, "pending", "it waits for the agent's turn to be judged");
   assert.deepEqual(kit.sent().filter((args) => args.threadId === agentThreadId), [], "nothing sent to the agent yet");
   assert.deepEqual(kit.store.unannounced(coordinatorId), [], "nothing settled to the manager");
-  assert.equal((await row()).lane, "verifying");
+  assert.equal((await row()).lane, "in-progress", "the agent at work");
 
   await kit.idle(agentThreadId, "Answered the user.");
   await settled();

@@ -753,7 +753,7 @@ test("agent_message cutting short a reminded verifier's turn keeps its check: on
   assert.equal(textOf(await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId)), "Sent to a1.");
   await kit.tick();
   await settled();
-  assert.deepEqual([check().verdict.state, kit.thread(verifierThreadId).status, (await rows())[0]?.[1]], ["running", "idle", "verifying"], "the reminder's turn cut short, the check kept");
+  assert.deepEqual([check().verdict.state, kit.thread(verifierThreadId).status, (await rows())[0]?.[1]], ["running", "idle", "in-progress"], "the reminder's turn cut short, the check kept, a1 at work");
 
   await kit.idle(agentThreadId, "Reran it; it passed.");
   await settled();

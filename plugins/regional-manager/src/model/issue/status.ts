@@ -36,16 +36,21 @@ type ThreadRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>[numb
 /** The holding agent's thread as bb lists it now. */
 export type HolderThread = Pick<ThreadRow, "status" | "hasPendingInteraction">;
 
+/**
+ * A holder's standing handoff (`handed`), and whether a later turn of its thread runs now, its end
+ * not judged yet (`overtaken`): only a done handoff of a commit stands through one (turn-end.ts).
+ */
+export type Standing = { handed: Handed; overtaken: boolean };
+
 /** Everything one issue's view is derived from. Nothing here reads bb or SQLite. */
 export type IssueFacts = {
   issue: Issue;
   /**
    * The agent holding it now; its thread (null: bb no longer lists it); and its standing handoff
-   * (issue-facts.ts standingOf): a done handoff of a commit no later turn was judged to change,
-   * whether its thread is idle or at work, or any other while its idle thread started no turn since;
-   * null when none stands.
+   * (issue-facts.ts standingOf): a done handoff of a commit no later turn was judged to change, or
+   * any other while its idle thread started no turn since; null when none stands.
    */
-  holder: { agent: Agent; thread: HolderThread | null; current: Handed | null } | null;
+  holder: { agent: Agent; thread: HolderThread | null; current: Standing | null } | null;
   /** With no holder: how its latest agent ended, and the handoff it left then (null: none); null when no agent ever started on it. */
   ended: { how: EndedHow; left: Handed | null } | null;
   /** Its latest done handoff with a check, when the manager accepted that check's failure as it is (acceptedOf); null otherwise. */
@@ -151,7 +156,7 @@ function issueView({ issue, holder, ended, accepted, pr, openDecisions, verifier
   }
   if (holder !== null) {
     const placed = held(issue.kind, holder, { pr, verifierAsks });
-    return { ...base, ...placed, needsYou: waitingOn(placed, openDecisions), closedBy: handedOffClose(placed, holder.current) };
+    return { ...base, ...placed, needsYou: waitingOn(placed, openDecisions), closedBy: handedOffClose(placed, holder.current?.handed ?? null) };
   }
   const left = ended?.left ?? null;
   const after = left === null ? null : placedByLeft(issue.kind, left, { pr, verifierAsks });
@@ -337,11 +342,13 @@ export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fix
 
 /**
  * An issue an agent holds. Its thread flags it when it waits on a person or its last turn failed;
- * else a standing handoff places it, whatever its thread is doing; else its thread's state does.
- * why a standing handoff before the thread's state: a turn that leaves the code it named unchanged
- * (an errand, a CI rerun, another thread's message) moves nothing, so the issue keeps Reviewing,
- * Verifying or In review while it runs, rather than flipping to In progress and back
- * (turn-end.ts). A turn that changes the code shows once it ends: as its new handoff, or In progress.
+ * else its standing handoff places it, unless a later turn overtook it and it places the issue past
+ * In progress; else its thread's state does.
+ * why a later turn reads In progress: the agent is at work, on an errand, a CI rerun or a fix, and
+ * the board shows it. Once that turn ends with the code the handoff named unchanged, the handoff
+ * places the issue again, with the same check, and nothing is checked anew (turn-end.ts); once one
+ * changes it, the issue reads In progress until the next handoff. why a handoff that places it In
+ * progress still does: its headline says why the agent works, as "Fixing its verifier's findings".
  */
 function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["holder"]>, around: Omit<Around, "fixRounds">): Placing & Pick<IssueView, "placing"> {
   const working = (headline: string) => ({ status: "in-progress", headline, needsYou: null, placing: null }) as const;
@@ -352,7 +359,10 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   if (thread === null) return working("Its thread is gone");
   if (thread.hasPendingInteraction) return { ...flagged("Waiting for an answer or an approval in its thread"), placing: null };
   if (thread.status === "error") return { ...flagged("Its last turn failed"), placing: null };
-  if (current !== null) return { ...byHandoff(kind, current, { ...around, fixRounds: agent.fixRounds }), placing: current.check };
+  if (current !== null) {
+    const placed = byHandoff(kind, current.handed, { ...around, fixRounds: agent.fixRounds });
+    if (!current.overtaken || placed.status === "in-progress") return { ...placed, placing: current.handed.check };
+  }
   switch (thread.status) {
     case "idle":
       return working(IDLE);
