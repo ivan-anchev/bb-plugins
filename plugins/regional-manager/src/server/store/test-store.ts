@@ -122,16 +122,26 @@ export const passWithShouldFix = (store: Store, issueId: IssueId, agentId: Agent
 export const failOnMustFix = (store: Store, issueId: IssueId, agentId: AgentId, n: number, at: number, coordinatorId = MANAGER): Check =>
   settledRound(store, { coordinatorId, issueId, agentId, n, at }, { title: "The backoff never caps", severity: "must-fix", claim: "The backoff never caps." }, { result: "anchored", anchor: "brief", steps: null, reason: "The brief says retries back off." });
 
-/** A done handoff (the `n`th of the agent, at `at`) whose reviewer reported `finding` at `src/retry.ts:10`, triaged so as every criterion passed, settled as checked. */
+/**
+ * A done handoff as passWithShouldFix makes one, whose reviewer reported one nit that the verifier
+ * confirmed as every criterion passed, but whose agent left `src/scratch.ts` changed: a failure on
+ * its checkout alone, which leaves nothing open for a follow-up.
+ */
+export const failOnDirtyTree = (store: Store, issueId: IssueId, agentId: AgentId, n: number, at: number, coordinatorId = MANAGER): Check =>
+  settledRound(store, { coordinatorId, issueId, agentId, n, at }, { title: "Name the constant", severity: "nit", claim: "Name the constant." }, { result: "confirmed", reason: "It reads better." }, ["src/scratch.ts"]);
+
+/** A done handoff (the `n`th of the agent, at `at`) whose reviewer reported `finding` at `src/retry.ts:10`, triaged so as every criterion passed, its tree read with `changedFiles` (none: clean), settled as checked. */
 function settledRound(
   store: Store,
   { coordinatorId, issueId, agentId, n, at }: { coordinatorId: CoordinatorId; issueId: IssueId; agentId: AgentId; n: number; at: number },
   finding: Pick<ReviewFinding, "title" | "severity" | "claim">,
   triage: z.infer<typeof triageSchema>,
+  changedFiles: string[] = [],
 ): Check {
   const headSha = "a".repeat(40);
+  const checkout = { headSha, changedFiles, changedFileCount: changedFiles.length };
   const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId, agentId, at, turnSeq: n, summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
-  const check = store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha, prUrl: null } }, { kind: "read", branch: null, checkout: { headSha, changedFiles: [], changedFileCount: 0 } }, null);
+  const check = store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha, prUrl: null } }, { kind: "read", branch: null, checkout }, null);
   if (check === null) throw new Error(`${issueId}'s done handoff made no check`);
   const on = { coordinatorId, issueId, checkId: check.id };
   const of = coordinatorId === MANAGER ? `${n}` : `${n}-${coordinatorId}`;
@@ -142,7 +152,7 @@ function settledRound(
   store.insertCheckerTicket(`verifier-${of}`, { kind: "verifier", ...on }, at);
   store.bindTicket(`verifier-${of}`, `thr_verifier-${of}`);
   const criteria = [{ criterion: "npm test passes", result: "pass" as const, shows: "Ran it.", evidence: "ok" }];
-  store.receiveVerdict(check.id, { state: "returned", attachments: [], verifierThreadId: `thr_verifier-${of}`, headSha, checkout: { headSha, changedFiles: [], changedFileCount: 0 }, criteria, blocking: [], findings: [], triage: [triage], model, sameModel: false }, at);
+  store.receiveVerdict(check.id, { state: "returned", attachments: [], verifierThreadId: `thr_verifier-${of}`, headSha, checkout, criteria, blocking: [], findings: [], triage: [triage], model, sameModel: false }, at);
   if (store.settleReturned(check.id, { kind: "checked", refused: null, ci: { kind: "none" } }, at, null) === null) throw new Error(`${issueId}'s round didn't settle`);
   return check;
 }

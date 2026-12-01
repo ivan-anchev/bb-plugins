@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { knownCloses, rememberCloses, type IssueEdit } from "./issues-store.ts";
-import { EXECUTION, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../test-store.ts";
+import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../test-store.ts";
 
 test("issues are numbered WEB-1, WEB-2… within their regional manager, and read back as filed", () => {
   const { store } = freshStore();
@@ -166,4 +166,43 @@ test("an accept whose follow-up fails to be filed takes its stamp, its decision 
   assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_100, event: { kind: "accepted" } }]);
   assert.deepEqual(store.issues(MANAGER).map(({ id, dependsOn }) => [id, dependsOn]), [[filed.id, []], [followUp, [filed.id]]], "one follow-up, depending on its origin");
   assert.match(store.issue(MANAGER, followUp)?.brief ?? "", /`src\/retry\.ts:10` \(must-fix\): The backoff never caps\./);
+});
+
+test("an accept whose decision or stamp fails to be written takes every other write back with it, and a retry of the same update leaves one decision, one accept and one follow-up", () => {
+  const writes: [string, "INSERT" | "UPDATE", string][] = [["decision", "INSERT", "issue_decisions"], ["stamp", "UPDATE", "checks"]];
+  for (const [what, op, table] of writes) {
+    const { db, store } = freshStore();
+    const filed = filedIssue(store, MANAGER, newIssue(), 2_000);
+    const failed = failOnMustFix(store, filed.id, startAgent(store, filed.id, "agent-1"), 1, 2_500);
+    const accept: IssueEdit = { decision: { text: "The user chose Accept as is (d1).", at: 3_000 }, accept: failed.id };
+    const restore = failWrites(db, op, table);
+    assert.throws(() => store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), /forced failure/, what);
+    assert.deepEqual([store.check(failed.id)?.acceptedAt, store.check(failed.id)?.followUpId], [null, null], `${what}: no stamp, no follow-up named`);
+    assert.deepEqual(store.recordedDecisions(MANAGER, filed.id), [], `${what}: no decision`);
+    assert.deepEqual(store.logOf(MANAGER, filed.id), [], `${what}: no log`);
+    assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id], `${what}: no follow-up filed`);
+
+    restore();
+    assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed }, `${what}: the retry goes through`);
+    assert.deepEqual(store.recordedDecisions(MANAGER, filed.id).length, 1, `${what}: one decision`);
+    assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_000, event: { kind: "accepted" } }], `${what}: one accept`);
+    assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id, "WEB-2"], `${what}: one follow-up`);
+  }
+});
+
+test("an accept that leaves nothing open to file, a failure on its checkout with only a nit, files no follow-up and doesn't throw; a retry after a failed write leaves one decision and one accept", () => {
+  const { db, store } = freshStore();
+  const filed = filedIssue(store, MANAGER, newIssue(), 2_000);
+  const failed = failOnDirtyTree(store, filed.id, startAgent(store, filed.id, "agent-1"), 1, 2_500);
+  const accept: IssueEdit = { decision: { text: "No more rounds: the scratch file is harmless.", at: 3_000 }, accept: failed.id };
+  const restore = failWrites(db, "INSERT", "issue_log");
+  assert.throws(() => store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), /forced failure/);
+  assert.deepEqual([store.check(failed.id)?.acceptedAt, store.recordedDecisions(MANAGER, filed.id)], [null, []], "neither stamp nor decision survived");
+
+  restore();
+  assert.deepEqual(store.updateIssue(MANAGER, filed.id, accept, { requireUnheld: false, closes: new Map(), at: 3_000 }), { issue: filed });
+  assert.deepEqual([store.check(failed.id)?.acceptedAt, store.check(failed.id)?.followUpId], [3_000, null], "accepted, naming no follow-up");
+  assert.equal(store.recordedDecisions(MANAGER, filed.id).length, 1);
+  assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_000, event: { kind: "accepted" } }]);
+  assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id], "no follow-up filed");
 });

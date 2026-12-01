@@ -18,12 +18,13 @@ import { checkIdSchema, checkSubjectSchema, type Check, type CheckId, type Final
 import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
 import type { CiVerdict } from "../../../model/verdict/pr.ts";
 import { firstReview, reviewSchema, type Review } from "../../../model/verdict/review.ts";
-import { failureReasons, firstVerdict, isSettled, outcome, storedVerdictSchema, type FirstVerdict, type StoredVerdict, type Verdict } from "../../../model/verdict/verdict.ts";
+import { failureReasons, firstVerdict, isSettled, outcome, storedVerdictSchema, type FirstVerdict, type PrOfBranch, type StoredVerdict, type Verdict } from "../../../model/verdict/verdict.ts";
+import { prStore } from "./pr-store.ts";
 import type { ModelRef } from "../../../model/agent/execution.ts";
 import { CAP_OPTIONS } from "../../../model/verdict/rounds/cap-choice.ts";
 import { capAsks, capQuestionsOf, capQuestionText, countedFailures } from "../../../model/verdict/rounds/cap.ts";
 import { readInOrder } from "../../../model/verdict/rounds/delta.ts";
-import { filedWhen, followUpPlan, leftoversOf, ownFindingsOf, type FiledWhen, type FollowUpOrigin } from "../../../model/verdict/rounds/follow-up.ts";
+import { filedWhen, followUpPlan, leftoversOf, ownFindingsOf, unmetOf, type FiledWhen, type Filing, type FollowUpOrigin } from "../../../model/verdict/rounds/follow-up.ts";
 import { numberedRounds } from "../../../model/feed/feed.ts";
 import { insertAttachments } from "../attachments-store.ts";
 import { decisionsOf, insertDecision, insertEvent } from "../inbox/inbox-store.ts";
@@ -204,21 +205,24 @@ export function checksStore(db: Db) {
    * Files the issue's follow-up as the one plan says (rounds/follow-up.ts followUpPlan), from every
    * round of the issue no follow-up collected yet, a handoff's or a build parent's final check's
    * (whose verifier's own findings it files, as it has no review), as `checkId` passed or was accepted
-   * (`when`), and stamps with it each round's check it collected, and that check, which names the
-   * follow-up it filed. A round is so collected once. `close`: how that check closed the issue as it
-   * filed it (null: it is open). Returns the follow-up; null when the rounds left only nits, and
-   * nothing is filed. Call inside the transaction that settles or accepts the check.
+   * (`when`), with, on an accept, what failed that check's round besides its findings
+   * (rounds/follow-up.ts unmetOf), and stamps with it each round's check it collected, and that
+   * check, which names the follow-up it filed. A round is so collected once. `close`: how that check
+   * closed the issue as it filed it (null: it is open). Returns the follow-up; null when the rounds
+   * left only nits and an accept nothing else open, and nothing is filed. Call inside the
+   * transaction that settles or accepts the check.
    */
   function fileFollowUp(coordinatorId: CoordinatorId, issueId: IssueId, checkId: CheckId, when: FiledWhen, close: Closure | null, at: number): Issue | null {
     const record = handed("WHERE h.coordinator_id = ? AND h.issue_id = ? ORDER BY h.rowid", coordinatorId, issueId);
-    const collected = numberedRounds(record, finalChecksOf(coordinatorId, issueId)).flatMap((begun) => {
+    const rounds = numberedRounds(record, finalChecksOf(coordinatorId, issueId));
+    const collected = rounds.flatMap((begun) => {
       const judged = begun.kind === "handoff" ? begun.handed.check : begun.check;
       if (judged === null || judged.followUpId !== null) return [];
       const leftovers = leftoversOf(judged);
       const own = ownFindingsOf(judged);
       return leftovers.length === 0 && own.length === 0 ? [] : [{ round: begun.number, checkId: judged.id, leftovers, own }];
     });
-    const plan = followUpPlan(issueId, firstOriginOf(coordinatorId, issueId), collected, when);
+    const plan = followUpPlan(issueId, firstOriginOf(coordinatorId, issueId), collected, filingOf(when, rounds, checkId, (branch) => prStore(db).prOfBranch(coordinatorId, branch)?.snapshot ?? null));
     if (plan === null) return null;
     // why the check's own close, never a view's: none is read here, and a pass closes its issue by itself or with a merge it was judged on, so the dependency starts knowing it and no later read announces it as news (issues-store.ts writeDependencies).
     const filed = fileIssue(db, coordinatorId, plan, new Map(close === null ? [] : [[issueId, close]]), at);
@@ -246,10 +250,7 @@ export function checksStore(db: Db) {
     },
     accept(coordinatorId, issueId, checkId, at) {
       db().prepare("UPDATE checks SET accepted_at = ? WHERE id = ?").run(at, checkId);
-      const followUp = fileFollowUp(coordinatorId, issueId, checkId, "accepted", null, at);
-      // why throw, which rolls the accept back: an accepted check failed on must-fix findings alone (verdict.ts failedOnReviewOnly), so its leftovers are never only nits.
-      if (followUp === null) throw new Error(`The accept of ${issueId} left only nits to file.`);
-      return followUp.id;
+      return fileFollowUp(coordinatorId, issueId, checkId, "accepted", null, at)?.id ?? null;
     },
   };
 
@@ -708,4 +709,19 @@ const handoffRowSchema = z.object({
 function toHandoff(row: unknown): Handoff {
   const { report, ...made } = handoffRowSchema.parse(row);
   return { ...made, ...report };
+}
+
+/**
+ * How the check `checkId` files its issue's follow-up, of the issue's numbered `rounds`: as it
+ * passed; or as the manager accepted it, with what failed its round besides its findings, its
+ * pull request read as the PR watch last saved it (`prOf`). why throw: an accept takes only a
+ * returned verdict of a done handoff (issues.ts acceptProblem), in the transaction that reads these rounds.
+ */
+function filingOf(when: FiledWhen, rounds: ReturnType<typeof numberedRounds>, checkId: CheckId, prOf: PrOfBranch): Filing {
+  if (when === "passed") return { when };
+  for (const begun of rounds) {
+    const check = begun.kind === "handoff" ? begun.handed.check : null;
+    if (check?.id === checkId && check.verdict.state === "returned") return { when, unmet: unmetOf({ subject: check.subject, verdict: check.verdict }, begun.number, prOf) };
+  }
+  throw new Error(`The accepted check ${checkId} has no returned verdict on its issue's record.`);
 }

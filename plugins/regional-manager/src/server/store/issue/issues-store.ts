@@ -35,8 +35,8 @@ export type IssueEdit = Partial<Pick<Issue, "kind" | "title" | "description" | "
 export type Acceptance = {
   /** Why the check can't be accepted now: it is no longer the issue's latest check of a done handoff, or it was accepted already; null when it can. Writes nothing. */
   refusal(coordinatorId: CoordinatorId, issueId: IssueId, checkId: CheckId): string | null;
-  /** Stamps the check accepted at `at` and files the issue's follow-up with its unfixed findings (rounds/follow-up.ts); returns the follow-up's id. */
-  accept(coordinatorId: CoordinatorId, issueId: IssueId, checkId: CheckId, at: number): IssueId;
+  /** Stamps the check accepted at `at` and files the issue's follow-up with what it left open (rounds/follow-up.ts); returns the follow-up's id, null when it left nothing open to file. */
+  accept(coordinatorId: CoordinatorId, issueId: IssueId, checkId: CheckId, at: number): IssueId | null;
 };
 
 /** Dependencies an edit adds and removes. */

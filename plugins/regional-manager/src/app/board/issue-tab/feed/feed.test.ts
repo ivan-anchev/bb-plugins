@@ -563,7 +563,7 @@ test("an issue with no brief yet draws no Brief fold", async () => {
   assert.equal(tab().queryAllByText("Brief").length, 0);
 });
 
-test("an accept draws as a row, and its follow-up as a row naming the findings it was accepted with", async () => {
+test("an accept draws as a row, and its follow-up as a row naming what was left open", async () => {
   const at = Date.UTC(2026, 10, 26, 9, 34);
   const entries: Entry[] = [
     { kind: "logged", at, event: { kind: "accepted" } },
@@ -572,7 +572,7 @@ test("an accept draws as a row, and its follow-up as a row naming the findings i
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries }) });
   const [accept, followUp] = activity(tab()).texts();
   assert.equal(accept, `Accepted as it is, into In review ${shortTime(at)}`);
-  assert.match(followUp ?? "", /^Follow-up WEB-9 filed in Backlog, with the review findings it was accepted with, its unfixed must-fixes among them/);
+  assert.match(followUp ?? "", /^Follow-up WEB-9 filed in Backlog, with what was left open when it was accepted as it was/);
 });
 
 test("a follow-up filed on its origin's accept begins its feed saying so", async () => {

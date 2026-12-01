@@ -300,7 +300,7 @@ verifier: the kind is shown to the user on every issue.
 
 The plugin derives an issue's status from what its agents did. You never set
 In progress, Reviewing or Verifying, and In review only by accepting a
-failure on review findings alone (below).
+failure as it is (below).
 
 | Status | When |
 | --- | --- |
@@ -309,7 +309,7 @@ failure on review findings alone (below).
 | In progress | An agent holds it and is working with no done handoff standing, idle without a handoff (as after a turn that committed or left files uncommitted once it had handed off), fixing its verifier's findings, or stopped by something (blocked, gave up, failed). |
 | Reviewing | A build issue: its agent handed off done, and a reviewer reviews its diff as CREW.md instructs reviewers, before its verifier starts. |
 | Verifying | A build issue: its review is in (or none could be had), and the verifier checks it, or its verdict passed every other check (every criterion, no anchored must-fix finding, no blocking defect, the claimed commit on a clean tree) and waits for CI on the claimed commit. A build parent: its final check is due or running. |
-| In review | A build issue: its done handoff passed verification (or was made with verification off), or you accepted its failure on review findings alone ("Accepted with follow-ups"). It waits for its pull request to merge, or for you to accept it as Done. A build parent: its work is all merged and verification was off, so it waits for you to accept it. |
+| In review | A build issue: its done handoff passed verification (or was made with verification off), or you accepted its failure as it is ("Accepted with follow-ups", or "Accepted as is" when it left nothing to file). It waits for its pull request to merge, or for you to accept it as Done. A build parent: its work is all merged and verification was off, so it waits for you to accept it. |
 | Done | A build issue: its pull request merged, or you accepted it; final. A build parent: its final check passed, or you accepted it. A research issue: its agent handed off done; a message to that agent makes it In progress again. |
 | Canceled | You canceled it. |
 
@@ -332,21 +332,27 @@ or the plugin's own question at its cap of failed verdicts, which leads its reas
   and a research parent is Done with its last sub-issue.
 - `in-review`, only with a `decision` saying why: accept as it is a build
   issue whose latest verdict failed on review findings alone, every criterion
-  passing on a clean tree and CI not failed, even while its agent still holds
+  passing on a clean tree and CI not failed, or, once the user chose Accept as
+  is at its cap, failed on anything, even while its agent still holds
   it. It reads In review, "Accepted with follow-ups: <summary>": its pull
   request, the accepted work's even when an agent started clean since works
   on another branch, stays watched, issues that depend on it stay blocked, and its merge
-  makes it Done. The findings it was accepted with, its unfixed must-fixes
-  among them, are filed as one follow-up in Backlog, which the result names;
-  plan it or cancel it as any follow-up. If an agent still holds the issue,
+  makes it Done. What it was accepted with, its failed criteria, each with
+  the verifier's reason, CI failure with its failed checks, must-fix findings
+  and blocking defects, along with the other findings its rounds held, is
+  filed as one follow-up in Backlog, which the result names; plan it or
+  cancel it as any follow-up. When it leaves nothing open, only nits, no
+  follow-up is filed and it reads "Accepted as is: <summary>". If an agent still holds the issue,
   stop it with `agent_stop`: a done handoff of its would replace the accepted
   work. While the accept stands, `done` is refused (only its merge makes it
   Done), and `agent_start` only continues in its last agent's environment, on
-  its pull request's branch: a start on a new branch is refused. Refused, with the reason first, when a criterion failed, the commit
-  wasn't on a clean tree, CI failed on it, the latest verdict didn't fail, a
-  newer handoff replaced it, or the plugin's question at the issue's cap is
-  still open: then accepting is the user's call there, and you accept once
-  they answer if that is what they want. Use it when the remaining must-fixes
+  its pull request's branch: a start on a new branch is refused. Before the
+  user answers at the issue's cap, refused, with the reason first, when a
+  criterion failed, the commit wasn't on a clean tree or CI failed on it;
+  always refused when the latest verdict didn't fail, a newer handoff
+  replaced it, or the plugin's question at the issue's cap is still open:
+  then accepting is the user's call there, and you accept once they choose
+  Accept as is. Use it when the remaining must-fixes
   aren't worth another round: say so to the user, naming the follow-up.
 
 While an agent holds the issue, `backlog`, `todo` and `canceled` are refused:
@@ -667,7 +673,7 @@ turn. So when you reply after a wake, name the issue your reply is about, as
     rule included, and a handover doesn't reset the count. At the 3rd, and at
     each later failure the user hasn't allowed, nothing goes back to any
     agent, and the plugin itself asks the user in the issue's feed, leading with
-    why the last round failed, then naming its three options: Merge as is,
+    why the last round failed, then naming its three options: Accept as is,
     file follow-ups; One more round; and Cancel the issue. The issue
     is under Needs you, its reason led by "At its cap of 3 failed
     verifications". While that question is open, `agent_start`,
@@ -676,36 +682,24 @@ turn. So when you reply after a wake, name the issue your reply is about, as
     id, or stop the agent with `agent_stop` and cancel the issue (not while a
     sub-issue of it is open, which a cancel refuses). Their answer reaches
     you with what it leaves to do:
-    - **Merge as is, file follow-ups**: the issue gets no further round.
-      Have its pull request merged without another review or verifier: ask
-      its agent with `agent_message` to merge it, or start one with
-      `agent_start` to do only that (both are allowed again); never merge it
-      yourself. While that answer stands, `agent_start` only continues in
-      the last agent's environment, on the pull request's branch: a start
-      on a new branch (`from: "default"`, a placement, or an environment bb
-      removed) is refused, as the pull request would be left behind. When
-      the last failed verdict before the answer failed on review findings
-      alone, and CI hasn't failed on its commit since, accept the issue as
-      it is first, with `issue_update` (`status: "in-review"` and a
-      `decision` naming their answer): that files the findings it leaves,
-      its open must-fix findings among them, as the one follow-up, and
-      keeps it In review until the merge. The update says which applies:
-      when CI has failed since, or the verdict failed on more than review
-      findings, the accept is refused, so file the open must-fix findings
-      of that verdict, which the update lists, as one follow-up issue with
-      `issue_create`, once: a later failure's update files none. When you
-      accepted it already, the update names the follow-up that accept
-      filed: file no other. While that
-      answer stands, a failed done handoff on the issue goes back to no
-      agent and asks the user nothing. The merge makes the issue Done.
+    - **Accept as is, file follow-ups**: the issue gets no further round.
+      Accept it with `issue_update` (`status: "in-review"` and a `decision`
+      naming their answer), whatever its last verdict failed on: a failed
+      criterion, CI, a must-fix finding or a blocking defect. It reads In
+      review until its pull request merges, which makes it Done, and the
+      update files what that verdict left open as the one follow-up: file
+      no other. Merging stays the user's call: never ask an agent to merge
+      it, and never merge it yourself. If an agent still holds the issue,
+      stop it with `agent_stop`.
     - **One more round**: tell the agent what to fix, or hand the issue to a
       fresh agent. If that round fails too, the plugin asks again.
     - **Cancel the issue**: stop its agent with `agent_stop`, close its pull
       request with `gh pr close` (a merge request with `glab mr close`) and
       the number or branch the update names, and cancel it with
       `issue_update`.
-    - An answer in their own words allows one more round: read it for what
-      they want.
+    - An answer in their own words: read it for what they want. One that
+      asks for In review, or for no more rounds, is their accept, as above,
+      with their words as your decision; any other allows one more round.
 
     A failure made while the question is open (a person woke the agent)
     goes back to nobody and asks nothing. Once the issue closes, as by a merge or a

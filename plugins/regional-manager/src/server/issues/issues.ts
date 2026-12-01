@@ -1,7 +1,7 @@
 // What a regional manager does to its issues: file one, change its plan, its dependencies or where it
 // rests, close it, and read it whole. A status the manager writes is checked against the one derived
 // from the facts (issue-facts.ts): it may rest an issue no agent holds, cancel one, accept one In
-// review as Done, or accept a failure on review findings alone into In review, and nothing else;
+// review as Done, or accept a failure as it is into In review, and nothing else;
 // every other status is evidence.
 import type { z } from "zod";
 import type { Agent, AgentId } from "../../model/agent/agent.ts";
@@ -12,7 +12,7 @@ import { headlineText, latestChecked, STATUS_LABELS, type IssueView } from "../.
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Check, CheckId } from "../../model/verdict/check.ts";
 import { prRef } from "../../model/verdict/pr.ts";
-import { capMovesText } from "../../model/verdict/rounds/cap.ts";
+import { capAccepts, capMovesText, capQuestionsOf } from "../../model/verdict/rounds/cap.ts";
 import { checkedPr, ciFailedAt, failedOnReviewOnly, type PrOfBranch, failurePhrases, failureReasons, outcome, type Outcome } from "../../model/verdict/verdict.ts";
 import { executionText } from "../agents/agents.ts";
 import type { EnvironmentThread } from "../agents/environments.ts";
@@ -54,7 +54,7 @@ type IssueChange = Partial<Pick<Issue, "kind" | "title" | "description" | "doneC
 type Refused = { refused: string };
 
 /** What an accept into In review did: the follow-up it filed, and the agent that still holds the issue (null: none). */
-export type Accepted = { followUpId: IssueId; holder: AgentId | null };
+export type Accepted = { followUpId: IssueId | null; holder: AgentId | null };
 
 /** Why a write judged on every issue viewed made none: changes kept coming while they were read. */
 const OVERTAKEN = "your issues kept changing while they were read, so nothing was written. Try again.";
@@ -85,12 +85,8 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
     return "refused" in resolved ? { refused: `${where}: ${resolved.refused}` } : resolved;
   }
 
-  /** The follow-up an accepted check filed, as its row names it. why throw: an accept files one in the transaction that stamps it (issues-store.ts updateIssue). */
-  function followUpOf(checkId: CheckId): IssueId {
-    const followUpId = store.check(checkId)?.followUpId ?? null;
-    if (followUpId === null) throw new Error(`The accepted check ${checkId} filed no follow-up.`);
-    return followUpId;
-  }
+  /** The follow-up an accepted check filed, as its row names it, in the transaction that stamped it (issues-store.ts updateIssue); null: it left nothing open to file. */
+  const followUpOf = (checkId: CheckId): IssueId | null => store.check(checkId)?.followUpId ?? null;
 
   const holderOf = (issue: Issue): Agent | null => store.agents(issue.coordinatorId).find((agent) => agent.issueId === issue.id && agent.ended === null) ?? null;
 
@@ -117,11 +113,10 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
   /**
    * The edit that accepts the issue's failure as it is, into In review, or why it can't be: it needs
    * a decision saying why, an open issue, no cap question of it still open (the user's call there,
-   * rounds/cap.ts), and a latest verdict that failed on review findings alone (verdict.ts
-   * failedOnReviewOnly), not yet accepted, on a commit CI didn't fail on as its pull request was
-   * last read. why the issue's record, never `view.placing`: no check places the issue while its
-   * agent's thread works, nor the one its ended agent didn't leave. updateIssue checks again that
-   * the check is still the latest as it writes.
+   * rounds/cap.ts), and a latest verdict that failed, not yet accepted (acceptProblem). why the
+   * issue's record, never `view.placing`: no check places the issue while its agent's thread works,
+   * nor the one its ended agent didn't leave. updateIssue checks again that the check is still the
+   * latest as it writes.
    */
   function acceptEdit(view: IssueView, decision: string | undefined): IssueEdit | Refused {
     const { id } = view.issue;
@@ -134,7 +129,8 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
     }
     const latest = latestChecked(store.record(view.issue.coordinatorId, id));
     if (latest === null) return { refused: `${id} has no done handoff with a verdict, so there is no failure to accept.` };
-    const problem = acceptProblem(latest.check, id, (branch) => store.prOfBranch(view.issue.coordinatorId, branch)?.snapshot ?? null);
+    const atCap = capAccepts(capQuestionsOf(store.decisions(view.issue.coordinatorId), id));
+    const problem = acceptProblem(latest.check, id, atCap, (branch) => store.prOfBranch(view.issue.coordinatorId, branch)?.snapshot ?? null);
     return problem === null ? { accept: latest.check.id } : { refused: problem };
   }
 
@@ -230,10 +226,12 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
 
 /**
  * Why the issue's latest check can't be accepted as it is, leading with the reason, then the moves
- * that work; null when it can: its verdict failed on review findings alone, it isn't accepted yet,
- * and CI didn't fail on its commit as its work's pull request was last read (verdict.ts checkedPr).
+ * that work; null when it can: its verdict failed and isn't accepted yet, and either the user's
+ * answer at the issue's cap lets the manager accept it whatever it failed on (`atCap`,
+ * rounds/cap.ts capAccepts), or it failed on review findings alone, on a commit CI didn't fail on
+ * as its work's pull request was last read (verdict.ts checkedPr).
  */
-function acceptProblem(latest: Check, id: IssueId, prOf: PrOfBranch): string | null {
+function acceptProblem(latest: Check, id: IssueId, atCap: boolean, prOf: PrOfBranch): string | null {
   const { verdict, subject, acceptedAt } = latest;
   if (acceptedAt !== null) return `${id}'s latest verdict was accepted already, so nothing changed.`;
   const result = outcome(verdict);
@@ -241,7 +239,8 @@ function acceptProblem(latest: Check, id: IssueId, prOf: PrOfBranch): string | n
   if (result !== "fail") return `${id}'s latest verdict didn't fail (${OUTCOME_WORDS[result]}), so there is no failure on review findings to accept.`;
   // why throw: only a returned verdict fails (verdict.ts outcome).
   if (verdict.state !== "returned") throw new Error(`${id}'s failed verdict hasn't returned.`);
-  if (!failedOnReviewOnly(verdict)) return `${id}'s latest verdict failed on more than review findings (${notReviewOnly(verdict)}), so it can't be accepted as it is: only a failure on review findings alone can. ${FIX_IT}`;
+  if (atCap) return null;
+  if (!failedOnReviewOnly(verdict)) return `${id}'s latest verdict failed on more than review findings (${notReviewOnly(verdict)}), so it can't be accepted as it is: before the user answers at its cap, only a failure on review findings alone can. ${FIX_IT}`;
   const pr = checkedPr(subject, prOf);
   return pr !== null && ciFailedAt(subject, pr) ? `CI failed on ${prRef(pr)} at ${verdict.headSha.slice(0, 7)}, the commit ${id}'s latest verdict checked, so it can't be accepted as it is. ${FIX_IT}` : null;
 }

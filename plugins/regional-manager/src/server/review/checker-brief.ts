@@ -82,8 +82,8 @@ export function checkedIssue(store: Pick<Store, "issue" | "issueDecisions">, coo
 /**
  * What the user and the regional manager decided about the issue, as a reviewer's and a
  * verifier's first message give it: the decisions agents get (decision.ts decisionsText), less the
- * plugin's own questions at the issue's cap, whose answer allows a round and decides nothing about
- * the work. Nothing when that leaves none.
+ * plugin's own questions at the issue's cap, whose answer allows a round or takes the work as it
+ * is, and says nothing about what the work must do. Nothing when that leaves none.
  */
 export function decisionsPart(issueId: Issue["id"], decisions: readonly IssueDecision[]): string[] {
   const about = decisions.filter((decision) => decision.kind === "recorded" || decision.cap === null);

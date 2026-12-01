@@ -17,8 +17,8 @@ import type { MemoryFile } from "../../model/memory-file.ts";
 import { intervalText, type Reminder } from "../../model/reminder.ts";
 import { checkedAgents, type Check, type CheckId, type FinalCheck } from "../../model/verdict/check.ts";
 import { checkoutText, worktreeText } from "../../model/verdict/checkout.ts";
-import { capChoice, choiceText, mergeStandsText, type AnsweredAt, type FollowUp } from "../../model/verdict/rounds/cap-choice.ts";
-import { askedQuestion, askedText, capMovesText, countedFailures, isCapQuestion, mergeAnswer, unansweredCapQuestion, type CapQuestion } from "../../model/verdict/rounds/cap.ts";
+import { capChoice, choiceText } from "../../model/verdict/rounds/cap-choice.ts";
+import { askedQuestion, askedText, capMovesText, isCapQuestion, unansweredCapQuestion, type CapQuestion } from "../../model/verdict/rounds/cap.ts";
 import { checkNamesText, FORGE, PR_CHANGE_WORDS, prName, prRef, type CiVerdict, type PrSnapshot } from "../../model/verdict/pr.ts";
 import { defectText, findingText, holds, triageText, type Review, type Triaged } from "../../model/verdict/review.ts";
 import { acceptableAsIs, checkInFlight, type PrOfBranch, ciVerdictOf, failurePhrases, failureReasons, heldFindings, mayHaveReachedAgent, outcome, verifierFindingText, type Verdict } from "../../model/verdict/verdict.ts";
@@ -228,49 +228,20 @@ function lockOf(issueId: IssueId, { capQuestions, view }: Pick<Lookups, "capQues
 
 /**
  * A decision the user answered: what was asked and offered, then the answer, marked as theirs. A
- * question the plugin asked at an issue's cap says so, and ends with what their choice leaves to do.
+ * question the plugin asked at an issue's cap says so, and ends with what their choice leaves to do,
+ * with its pull request as its view places it and its branch as its agents' handoffs recorded it
+ * (agent.ts issueBranch, with no thread read, as catch-up reads none), which a cancel closes.
  */
-function answeredText(decision: Decision, when: string, lookups: Pick<Lookups, "record" | "view" | "agents" | "prOf">): string {
+function answeredText(decision: Decision, when: string, { record, view, agents }: Pick<Lookups, "record" | "view" | "agents">): string {
   const { id, question, options, answer } = decision;
   if (answer === null) throw new Error(`The decision ${id} is announced as answered, but has no answer.`);
   const offered = options.map((option) => `"${option}"`).join(", ");
   const theirs = options.includes(answer.text) ? `They chose "${answer.text}".` : `Their answer, in their own words:\n\n${answer.text}`;
   if (!isCapQuestion(decision)) return `### The user answered your question ${id}\n\n${when} You asked: ${question} ${options.length === 0 ? "You offered no options." : `You offered: ${offered}.`} ${theirs}`;
   const { issueId } = decision;
-  return `### The user answered ${id}, the plugin's question at ${issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${choiceText(issueId, capChoice(decision), answeredAt(issueId, answer.at, lookups))}`;
-}
-
-/**
- * Where the issue stood for an answer at its cap given at `answeredAt`: its branch as its agents'
- * handoffs recorded it (agent.ts issueBranch, with no thread read, as catch-up reads none), and its
- * pull request as its view places it, with the follow-up of its last counted failure returned
- * before the answer (rounds/cap.ts countedFailures). why before: the follow-up files what the user
- * chose to merge past, never a later round's findings.
- */
-function answeredAt(issueId: IssueId, answeredAt: number, { record, view, agents, prOf }: Pick<Lookups, "record" | "view" | "agents" | "prOf">): AnsweredAt {
-  const lastFailure = countedFailures(record(issueId)).filter(({ verdict }) => verdict.state === "returned" && verdict.at <= answeredAt).at(-1) ?? null;
-  const pr = view(issueId)?.pr ?? null;
   const branch = issueBranch(agents().filter((agent) => agent.issueId === issueId), () => null, record(issueId))?.branch ?? null;
-  const followUp = followUpOf(lastFailure);
-  if (pr?.state === "merged") return { branch, merge: { kind: "merged", pr, followUp } };
-  const acceptable = followUp.kind === "by-hand" && lastFailure !== null && acceptableAsIs(lastFailure, prOf);
-  return { branch, merge: { kind: "unmerged", pr, followUp: acceptable ? { kind: "accept" } : followUp } };
-}
-
-/**
- * The merge answer's follow-up of the failure it answered (null: none returned): once the manager
- * accepted it, the one that accept filed; else its must-fix findings, to file by hand. why accepted
- * only: a pass's follow-up collects a failed round too, but leaves out the must-fix findings that
- * failed it. why throw: an accept files its follow-up in the transaction that stamps it
- * (issues-store.ts updateIssue), and its unfixed must-fixes always warrant one.
- */
-function followUpOf(failure: Check | null): FollowUp {
-  if (failure === null) return { kind: "by-hand", mustFix: [] };
-  if (failure.acceptedAt !== null) {
-    if (failure.followUpId === null) throw new Error(`The accepted check ${failure.id} filed no follow-up.`);
-    return { kind: "filed", id: failure.followUpId };
-  }
-  return { kind: "by-hand", mustFix: failure.verdict.state === "returned" ? heldFindings(failure.verdict).failing : [] };
+  const at = { pr: view(issueId)?.pr ?? null, branch };
+  return `### The user answered ${id}, the plugin's question at ${issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${choiceText(issueId, capChoice(decision), at)}`;
 }
 
 /** The decisions still waiting for the user (`open`, board-groups.ts waitingDecisions), as catch-up lists them. */
@@ -337,8 +308,7 @@ const MOVE_TO_AN_AGENT =
 /**
  * What a failed done handoff leaves the regional manager to do, led by what its failure asked the
  * user at the issue's cap, if it did: nothing once the issue closed, as by a merge or a cancel;
- * the merge, while the user's answer to merge it as is stands; else decide, or, while the issue's
- * cap question is open, only what works then (rounds/cap.ts).
+ * else decide, or, while the issue's cap question is open, only what works then (rounds/cap.ts).
  */
 function failedNextStep(check: Check, askedId: DecisionId | null, lookups: Pick<Lookups, "decision" | "capQuestions" | "view" | "record" | "prOf">): string {
   const asked = askedId === null ? null : askedQuestion(lookups.decision(askedId));
@@ -346,16 +316,13 @@ function failedNextStep(check: Check, askedId: DecisionId | null, lookups: Pick<
   const closed = closedNow(check.issueId, lookups);
   // why first: a closed issue takes no agent, and its question no longer waits for the user.
   if (closed !== null) return `${led}${closedText(check.issueId, closed, asked)}`;
-  const merge = mergeAnswer(lookups.capQuestions(check.issueId));
-  if (merge !== null) return `${led}${mergeStandsText(check.issueId, merge.id, lookups.view(check.issueId)?.pr ?? null)}`;
   const open = lockOf(check.issueId, lookups);
   if (open === null) {
     const offer = acceptOffer(check, lookups);
     return `${led}${FAILED_IS_YOURS}${offer === null ? "" : ` ${offer.kind === "offer" ? acceptMove(check.issueId) : offer.why}`}`;
   }
   const held = asked?.id === open.id ? "" : `Nothing went back to an agent: the plugin's question at ${check.issueId}'s cap (${open.id}) is still open. `;
-  const afterAnswer = isLatest(check, lookups) && acceptableAsIs(check, lookups.prOf) ? ` If they choose to merge it as is: ${acceptMove(check.issueId)}` : "";
-  return `${led}${held}Until the user answers ${open.id}, agent_start, agent_message and an accept of ${check.issueId} are refused. ${capMovesText(check.issueId, open.id, lookups.view(check.issueId))}${afterAnswer}`;
+  return `${led}${held}Until the user answers ${open.id}, agent_start, agent_message and an accept of ${check.issueId} are refused. ${capMovesText(check.issueId, open.id, lookups.view(check.issueId))}`;
 }
 
 /**
