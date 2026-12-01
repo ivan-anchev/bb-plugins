@@ -274,6 +274,21 @@ test("answering one more round or cancel the issue gives each its own guidance: 
   assert.doesNotMatch(text, /no further round|one more round for/);
 });
 
+test("answering cancel, then canceling WEB-1 before the regional manager catches up, still leaves the open pull request to close", async () => {
+  const { kit, threadId, coordinatorId, catchUp, row } = await capped();
+  await catchUp();
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "Cancel the issue" });
+  await settled();
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped/);
+  const canceled = await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
+  assert.ok(!isRefusal(canceled), textOf(canceled));
+  assert.equal((await row())?.status, "canceled");
+
+  const answered = answeredIn(await catchUp());
+  assert.match(answered, /They chose "Cancel the issue"\.\n\nWEB-1 is Canceled now, so all their choice leaves is to close its pull request #41 with `gh pr close 41`\.\n*$/);
+  assert.doesNotMatch(answered, /issue_update|agent_stop|nothing to do/);
+});
+
 test("answering cancel before the plugin read any pull request names the issue's branch to close it by", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);

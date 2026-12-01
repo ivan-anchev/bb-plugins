@@ -6,7 +6,7 @@
 // round. Only the plugin's own words are here, so a doorbell may hold them.
 import type { Decision } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
-import { FORGE, prRef, type PrNumber } from "../pr.ts";
+import { FORGE, prRef, type PrNumber, type PrSnapshot } from "../pr.ts";
 
 const CHOICES = ["accept", "round", "cancel"] as const;
 type CapChoice = (typeof CHOICES)[number];
@@ -47,13 +47,16 @@ export function choicePhrase(choice: CapChoice): string {
   }
 }
 
+/** Where the answered question's issue stands, as catch-up reads it: its pull request as its view places it (null: none known), its branch as its agents' handoffs recorded it (null: none recorded), and, once it is closed, its status's label (null: open). */
+type IssueNow = { pr: Pick<PrSnapshot, "forge" | "number" | "state"> | null; branch: string | null; closedAs: string | null };
+
 /**
  * What the answer `choice` (null: one in the user's own words) leaves the regional manager to do
- * about `issueId`, as catch-up gives it under the answer. A cancel closes its pull request: `pr`, as
- * its view places it (null: none known), else by `branch`, as its agents' handoffs recorded it
- * (null: none recorded).
+ * about `issueId`, as catch-up gives it under the answer; a cancel closes its pull request. Once
+ * the issue is closed (closedText), only that close can be left.
  */
-export function choiceText(issueId: IssueId, choice: CapChoice | null, { pr, branch }: { pr: PrNumber | null; branch: string | null }): string {
+export function choiceText(issueId: IssueId, choice: CapChoice | null, { pr, branch, closedAs }: IssueNow): string {
+  if (closedAs !== null) return closedText(issueId, choice, closedAs, { pr, branch });
   switch (choice) {
     case "accept":
       return `They chose to accept ${issueId} as it is, with no further round: ${acceptMove(issueId)}`;
@@ -66,6 +69,18 @@ export function choiceText(issueId: IssueId, choice: CapChoice | null, { pr, bra
     default:
       return choice satisfies never;
   }
+}
+
+/**
+ * What the answer leaves once its issue is closed, as when its pull request merged, or the manager
+ * canceled it, before this catch-up: every issue_update and agent step is refused on a closed issue,
+ * so only a cancel's close of its pull request is left, unless its pull request is known merged or
+ * closed already.
+ */
+function closedText(issueId: IssueId, choice: CapChoice | null, closedAs: string, { pr, branch }: Pick<IssueNow, "pr" | "branch">): string {
+  const now = `${issueId} is ${closedAs} now`;
+  if (choice !== "cancel" || (pr !== null && pr.state !== "open")) return `${now}, so their choice leaves nothing to do on it.`;
+  return `${now}, so all their choice leaves is to ${closeText(pr, branch)}.`;
 }
 
 /**

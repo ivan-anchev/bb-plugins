@@ -244,18 +244,16 @@ function answeredText(decision: Decision, when: string, lookups: Pick<Lookups, "
 }
 
 /**
- * What the answer to a cap question leaves the manager to do about its issue: nothing once its view
- * places it closed, as when its pull request merged before this catch-up, since each choice's step
- * is refused on a closed issue; else the choice's step, with its pull request as its view places it
- * and its branch as its agents' handoffs recorded it (agent.ts issueBranch, with no thread read, as
- * catch-up reads none), which a cancel closes.
+ * What the answer to a cap question leaves the manager to do about its issue (cap-choice.ts
+ * choiceText), by where its view places it now, open or closed, its pull request as that view places
+ * it, and its branch as its agents' handoffs recorded it (agent.ts issueBranch, with no thread read,
+ * as catch-up reads none), which a cancel closes.
  */
 function capNextStep(decision: CapQuestion, { record, view, agents }: Pick<Lookups, "record" | "view" | "agents">): string {
   const { issueId } = decision;
   const closed = closedNow(issueId, { view });
-  if (closed !== null) return `${issueId} is ${STATUS_LABELS[closed]} now, so their choice leaves nothing to do on it.`;
   const branch = issueBranch(agents().filter((agent) => agent.issueId === issueId), () => null, record(issueId))?.branch ?? null;
-  return choiceText(issueId, capChoice(decision), { pr: view(issueId)?.pr ?? null, branch });
+  return choiceText(issueId, capChoice(decision), { pr: view(issueId)?.pr ?? null, branch, closedAs: closed === null ? null : STATUS_LABELS[closed] });
 }
 
 /** The decisions still waiting for the user (`open`, board-groups.ts waitingDecisions), as catch-up lists them. */
