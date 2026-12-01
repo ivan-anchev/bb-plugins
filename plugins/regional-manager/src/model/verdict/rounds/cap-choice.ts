@@ -6,7 +6,7 @@
 // round. Only the plugin's own words are here, so a doorbell may hold them.
 import type { Decision } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
-import { FORGE, prRef, type PrNumber, type PrSnapshot } from "../pr.ts";
+import { FORGE, prRef, type PrNumber } from "../pr.ts";
 
 const CHOICES = ["accept", "round", "cancel"] as const;
 type CapChoice = (typeof CHOICES)[number];
@@ -47,8 +47,8 @@ export function choicePhrase(choice: CapChoice): string {
   }
 }
 
-/** Where the answered question's issue stands, as catch-up reads it: its pull request as its view places it (null: none known), its branch as its agents' handoffs recorded it (null: none recorded), and, once it is closed, its status's label (null: open). */
-type IssueNow = { pr: Pick<PrSnapshot, "forge" | "number" | "state"> | null; branch: string | null; closedAs: string | null };
+/** Where the answered question's issue stands, as catch-up reads it: its pull request's number as its view places it (null: none known), its branch as its agents' handoffs recorded it (null: none recorded), and, once it is closed, its status's label (null: open). */
+type IssueNow = { pr: PrNumber | null; branch: string | null; closedAs: string | null };
 
 /**
  * What the answer `choice` (null: one in the user's own words) leaves the regional manager to do
@@ -74,12 +74,12 @@ export function choiceText(issueId: IssueId, choice: CapChoice | null, { pr, bra
 /**
  * What the answer leaves once its issue is closed, as when its pull request merged, or the manager
  * canceled it, before this catch-up: every issue_update and agent step is refused on a closed issue,
- * so only a cancel's close of its pull request is left, unless its pull request is known merged or
- * closed already.
+ * so only a cancel's close of its pull request is left. why kept whatever its pull request's state:
+ * the plugin stops reading a closed pull request, so a saved Closed may have been reopened since.
  */
 function closedText(issueId: IssueId, choice: CapChoice | null, closedAs: string, { pr, branch }: Pick<IssueNow, "pr" | "branch">): string {
   const now = `${issueId} is ${closedAs} now`;
-  if (choice !== "cancel" || (pr !== null && pr.state !== "open")) return `${now}, so their choice leaves nothing to do on it.`;
+  if (choice !== "cancel") return `${now}, so their choice leaves nothing to do on it.`;
   return `${now}, so all their choice leaves is to ${closeText(pr, branch)}.`;
 }
 
@@ -91,12 +91,13 @@ const acceptMove = (issueId: IssueId): string =>
   `run issue_update { id: "${issueId}", status: "in-review", decision: "<their answer, and why>" }, whatever its last verdict failed on. It puts ${issueId} In review until its pull request merges, and files what that verdict left open, whichever of its failed criteria, CI failure, must-fix findings and blocking defects it has, as one follow-up: file no other. Merging stays the user's call, so ask no agent to merge it.`;
 
 /**
- * How to close the issue's pull request or merge request: by its number, with its forge's command;
+ * How to close the issue's pull request or merge request: by its number, with its forge's command,
+ * if it's still open, as its state may have changed since the plugin last read it;
  * else by its branch, which each forge's CLI resolves to its change request, naming both forges'
  * commands, as no read says which forge it is on.
  */
 function closeText(pr: PrNumber | null, branch: string | null): string {
-  if (pr !== null) return `close its ${prText(pr)} with \`${FORGE[pr.forge].close} ${pr.number}\``;
+  if (pr !== null) return `close its ${prText(pr)}, if it's still open, with \`${FORGE[pr.forge].close} ${pr.number}\``;
   const { github, gitlab } = FORGE;
   if (branch !== null) return `close its pull request or merge request, if one is open on its branch, with \`${github.close} ${branch}\` on GitHub or \`${gitlab.close} ${branch}\` on GitLab`;
   return `close its pull request or merge request, if it has one, with \`${github.close}\` on GitHub or \`${gitlab.close}\` on GitLab, and its number`;
