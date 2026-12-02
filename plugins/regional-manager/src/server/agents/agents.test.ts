@@ -595,7 +595,7 @@ test("while a cap question is open, agent_stop still stops the agent, and the is
   assert.deepEqual((await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId], 0);
   assert.equal(textOf(await start()), "agent_start is refused: WEB-1 is canceled, so no agent can start on it.", "a closed issue is refused as closed: its question no longer locks it");
   await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId, decisionId: decisionIdSchema.parse("d1"), answer: "One more round" }), /^.*d1 no longer takes an answer: WEB-1 is Canceled, so no round is left for it to allow\.$/);
-  assert.equal(kit.store.decisions(coordinatorId).find(({ id }) => id === "d1")?.answer, null, "a late press stores nothing");
+  assert.equal(kit.store.decisions(coordinatorId).find(({ id }) => id === "d1")?.outcome, null, "a late press stores nothing");
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
   assert.doesNotMatch(caughtUp, /The user answered/, "and wakes nobody");
   assert.equal(caughtUp.match(/found nothing\.\n\nWEB-1 is Canceled now, so no agent can start on it and this failure needs nothing from you\.\n\n/g)?.length, 1, "a1's second failure, read after the cancel, says what is so now");

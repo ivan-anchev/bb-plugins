@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { commentIdSchema } from "../../../../../model/feed/comment-id.ts";
 import { COORDINATOR } from "../../test-tab.ts";
 import type { PageStep } from "./reloaded-page.ts";
 import { OPTIONS, openQuestion, press, watchFocusDrops } from "./test-question.ts";
@@ -172,6 +173,25 @@ test("an answered card draws its rows as the open card did: none chosen for an a
   const { card, answered } = await openQuestion();
   await answered("Eight");
   await waitFor(() => assert.deepEqual(drawn(card()), NONE_CHOSEN));
+});
+
+test("an answer the manager recorded from chat or a comment marks no option, even one it names, and shows the words headed with where they were given", async () => {
+  const { card, settled } = await openQuestion();
+  await settled({ kind: "answered", text: "Five", source: { kind: "chat" }, at: 6_500 });
+  await waitFor(() => assert.deepEqual(drawn(card()), NONE_CHOSEN));
+  assert.match(card().querySelector(".rmi-q-reply")?.textContent ?? "", /^Answered in chat .+Five$/);
+
+  await settled({ kind: "answered", text: "Five, and log each retry", source: { kind: "comment", commentId: commentIdSchema.parse("m4") }, at: 6_500 });
+  await waitFor(() => assert.match(card().querySelector(".rmi-q-reply")?.textContent ?? "", /^Answered in comment m4 .+Five, and log each retry$/));
+  assert.deepEqual(drawn(card()), NONE_CHOSEN);
+});
+
+test("a withdrawn question marks no option and shows Withdrawn with the manager's reason, and takes no answer", async () => {
+  const { card, settled } = await openQuestion();
+  await settled({ kind: "withdrawn", reason: "Superseded by d12", at: 6_500 });
+  await waitFor(() => assert.deepEqual(drawn(card()), NONE_CHOSEN));
+  assert.match(card().querySelector(".rmi-q-reply")?.textContent ?? "", /^Withdrawn .+Superseded by d12$/);
+  assert.equal(within(card()).queryByRole("textbox"), null, "no field for an answer");
 });
 
 test("the words kept for a question are its regional manager's and its own: another decision's, or another manager's d9, fill none in", async () => {

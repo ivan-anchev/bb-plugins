@@ -5,14 +5,14 @@ import "../../../../test-browser.ts";
 import assert from "node:assert/strict";
 import { fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../../contract.ts";
-import { decisionIdSchema, type AskedDecision } from "../../../../../model/decision.ts";
+import { decisionIdSchema, type AskedDecision, type Outcome } from "../../../../../model/decision.ts";
 import { FEED, issue, opened } from "../../test-tab.ts";
 
 const WEB_1 = [issue("WEB-1", { status: "in-progress", headline: "Round 3 running" })];
 export const OPTIONS = ["Three", "Five", "Seven"];
 
-/** d9, "How many retries?", with OPTIONS (or `options`), Three recommended, answered with `answer` (null: open). */
-function asking(answer: string | null, options: readonly string[]): AskedDecision {
+/** d9, "How many retries?", with OPTIONS (or `options`), Three recommended, settled as `outcome` (null: open). */
+function asking(outcome: Outcome | null, options: readonly string[]): AskedDecision {
   return {
     kind: "asked",
     id: decisionIdSchema.parse("d9"),
@@ -20,7 +20,7 @@ function asking(answer: string | null, options: readonly string[]): AskedDecisio
     options: [...options],
     recommended: options.includes("Three") ? "Three" : null,
     at: 6_400,
-    answer: answer === null ? null : { text: answer, at: 6_500 },
+    outcome,
     cap: null,
   };
 }
@@ -42,8 +42,10 @@ export async function openQuestion(options: readonly string[] = OPTIONS) {
       assert.ok(field instanceof HTMLTextAreaElement);
       return field;
     },
-    /** The feed reads d9 answered with `text`. */
-    answered: (text: string) => mounted.refeed("WEB-1", feedWith(asking(text, options))),
+    /** The feed reads d9 answered with `text` in its card. */
+    answered: (text: string) => mounted.refeed("WEB-1", feedWith(asking({ kind: "answered", text, source: { kind: "feed" }, at: 6_500 }, options))),
+    /** The feed reads d9 settled as `outcome`. */
+    settled: (outcome: Outcome) => mounted.refeed("WEB-1", feedWith(asking(outcome, options))),
   };
 }
 

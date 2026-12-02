@@ -377,7 +377,7 @@ test("every write to what an issue's view is read from counts for its regional m
   counted("a done handoff", () => store.insertHandoff(done, { kind: "unread", reason: "unused" }, null));
   counted("a pull request read", () => store.savePrRead(MANAGER, "bb/retries", { issueId: i1, agentId }, null, null, 3_000));
   const decision = counted("a decision asked", () => store.insertDecision(MANAGER, { question: "Which queue?", options: [], recommended: null, issueId: i1 }, 3_000));
-  counted("a decision answered", () => store.answerDecision(MANAGER, decision.id, "SQS", 3_100));
+  counted("a decision answered", () => store.settleDecision(MANAGER, decision.id, { kind: "answered", text: "SQS", source: { kind: "feed" }, at: 3_100 }));
   counted("the agent ended", () => store.endAgent({ coordinatorId: MANAGER, id: agentId, issueId: i1 }, "stopped", null, false, 4_000));
 
   const allow = failWrites(db, "INSERT", "issue_relations");
@@ -680,4 +680,27 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
   );
   const check = reopened.check(checkIdSchema.parse(id)) ?? assert.fail("no check");
   assert.deepEqual(check.verdict.state === "returned" && check.verdict.settlement, { kind: "checked", refused: null, ci: { ...ci, forge: "github" } });
+});
+
+test("answers stored before a question kept how it was settled read as answered in its card, or in chat on a question naming no issue; open ones stay open", () => {
+  const { db, storage } = memoryStorage();
+  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
+  db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
+  db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
+  // As the release before stored them: the answer and its time in their own columns.
+  const ask = db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at, answer, answered_at) VALUES (?, ?, ?, '[\"Yes\",\"No\"]', 2000, ?, ?)");
+  ask.run(MANAGER, "WEB-1", "Ship on Friday?", "Yes", 3_000);
+  ask.run(MANAGER, null, "Use MIT?", "MIT, and a NOTICE file", 3_100);
+  ask.run(MANAGER, "WEB-1", "Tag it?", null, null);
+
+  const store = openStore(storage);
+
+  assert.deepEqual(store.decisions(MANAGER).map(({ question, outcome }) => [question, outcome]), [
+    ["Ship on Friday?", { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 3_000 }],
+    ["Use MIT?", { kind: "answered", text: "MIT, and a NOTICE file", source: { kind: "chat" }, at: 3_100 }],
+    ["Tag it?", null],
+  ]);
+  const columns = db.prepare("SELECT name FROM pragma_table_info('decisions')").all().map((row) => z.object({ name: z.string() }).parse(row).name);
+  assert.ok(!columns.includes("answer") && !columns.includes("answered_at"), "the old columns are gone");
 });

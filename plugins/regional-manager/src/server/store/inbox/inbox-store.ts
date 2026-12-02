@@ -1,7 +1,7 @@
 // What the plugin tells a regional manager, and what it waits on the user for: events and the
 // doorbells that announce them, the reminders it set itself, and the decisions it put to the user.
 import { z } from "zod";
-import { decisionIdSchema, type DecisionId, type Decision, type NewDecision } from "../../../model/decision.ts";
+import type { Decision, DecisionId, NewDecision, Outcome } from "../../../model/decision.ts";
 import { inboxEventSchema, type InboxEvent, type StoredEvent } from "../../../model/inbox/inbox-event.ts";
 import { ownTreeEventAfter, type OwnTreeEvent } from "../../../model/inbox/own-tree.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
@@ -11,23 +11,11 @@ import { nextDue, reminderIdSchema, type Reminder, type ReminderId } from "../..
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { knownCloses, rememberCloses } from "../issue/issues-store.ts";
 import { json, type Db } from "../rows.ts";
+import { decisionOf, decisionsOf, insertDecision, settle } from "./decision-rows.ts";
 
 /** Records something to tell the regional manager, neither announced nor read yet. Call inside the transaction that records what it tells. */
 export function insertEvent(db: Db, coordinatorId: CoordinatorId, event: InboxEvent, at: number): void {
   db().prepare("INSERT INTO events (coordinator_id, event, at) VALUES (?, ?, ?)").run(coordinatorId, JSON.stringify(event), at);
-}
-
-/** Puts a decision to the user, flagging `issueId` Needs you until answered, and returns it with its id; `cap` and `recommended` as decision.ts says. Call inside the transaction that decides to ask. */
-export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, options, recommended, issueId, cap }: NewDecision, at: number): Decision {
-  const row = db()
-    .prepare(`INSERT INTO decisions (coordinator_id, issue_id, question, options, recommended, asked_at, cap) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${DECISION_COLUMNS}`)
-    .get(coordinatorId, issueId, question, JSON.stringify(options), recommended, at, cap);
-  return toDecision(row);
-}
-
-/** Every decision put to the user for the regional manager, in the order asked. */
-export function decisionsOf(db: Db, coordinatorId: CoordinatorId): Decision[] {
-  return db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY id`).all(coordinatorId).map(toDecision);
 }
 
 export function inboxStore(db: Db) {
@@ -211,28 +199,26 @@ export function inboxStore(db: Db) {
     /** Puts the regional manager's question to the user, flagging `issueId` Needs you until answered, and returns it with its id. */
     insertDecision: (coordinatorId: CoordinatorId, asked: Omit<NewDecision, "cap">, at: number): Decision => insertDecision(db, coordinatorId, { ...asked, cap: null }, at),
 
-    /** A decision by its id, answered or not; null when there is none. */
-    decision(id: DecisionId): Decision | null {
-      const row = db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE id = ?`).get(rowIdOfDecision(id));
-      return row === undefined ? null : toDecision(row);
-    },
+    /** A decision by its id, settled or not; null when there is none. */
+    decision: (id: DecisionId): Decision | null => decisionOf(db, id),
 
     /** Every decision the regional manager put to the user, in the order it asked them. */
     decisions: (coordinatorId: CoordinatorId): Decision[] => decisionsOf(db, coordinatorId),
 
     /**
-     * Stores the user's answer to one of the regional manager's decisions, and records it for the
-     * manager, together; or says why it didn't: it has no decision by that id, or that one was answered.
+     * Settles one of the regional manager's decisions as `outcome`: an answer given in its card is
+     * recorded for the manager in the same transaction, to wake it, while one it recorded from
+     * elsewhere, or its own withdrawal, tells it nothing, as it did that itself. Or says why it didn't:
+     * it has no decision by that id, or that one was settled.
      */
-    answerDecision(coordinatorId: CoordinatorId, id: DecisionId, answer: string, at: number): "answered" | "already-answered" | "unknown" {
+    settleDecision(coordinatorId: CoordinatorId, id: DecisionId, outcome: Outcome): "settled" | "already-settled" | "unknown" {
       return db().transaction(() => {
-        const updated = db().prepare("UPDATE decisions SET answer = ?, answered_at = ? WHERE id = ? AND coordinator_id = ? AND answer IS NULL").run(answer, at, rowIdOfDecision(id), coordinatorId);
-        if (updated.changes > 0) {
-          insertEvent(db, coordinatorId, { kind: "decision-answered", decisionId: id }, at);
-          return "answered";
+        if (settle(db, coordinatorId, id, outcome)) {
+          if (outcome.kind === "answered" && outcome.source.kind === "feed") insertEvent(db, coordinatorId, { kind: "decision-answered", decisionId: id }, outcome.at);
+          return "settled";
         }
-        const exists = db().prepare("SELECT 1 FROM decisions WHERE id = ? AND coordinator_id = ?").get(rowIdOfDecision(id), coordinatorId) !== undefined;
-        return exists ? "already-answered" : "unknown";
+        const exists = decisionsOf(db, coordinatorId).some((decision) => decision.id === id);
+        return exists ? "already-settled" : "unknown";
       })();
     },
   };
@@ -247,22 +233,3 @@ const rowIdOf = (id: ReminderId): number => Number(id.slice(1));
 const REMINDER_COLUMNS = "id, note, due_at AS dueAt, every_ms AS everyMs";
 const reminderRowSchema = z.object({ id: reminderRowIdSchema, note: z.string(), dueAt: z.number(), everyMs: z.number().nullable() });
 const toReminder = (row: unknown): Reminder => reminderRowSchema.parse(row);
-
-/** A decision's row id is its number: `d7` is row 7. */
-const rowIdOfDecision = (id: DecisionId): number => Number(id.slice(1));
-const DECISION_COLUMNS = "id, issue_id AS issueId, question, options, recommended, asked_at AS askedAt, answer, answered_at AS answeredAt, cap";
-const decisionRowSchema = z.object({
-  id: z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`)),
-  issueId: issueIdSchema.nullable(),
-  question: z.string(),
-  options: json(z.array(z.string())),
-  recommended: z.string().nullable(),
-  askedAt: z.number(),
-  cap: z.number().int().min(1).nullable(),
-});
-// why a union: the answer and its time are written together, or not at all.
-const answerColumnsSchema = z.union([
-  z.object({ answer: z.null(), answeredAt: z.null() }).transform(() => null),
-  z.object({ answer: z.string(), answeredAt: z.number() }).transform(({ answer, answeredAt }) => ({ text: answer, at: answeredAt })),
-]);
-const toDecision = (row: unknown): Decision => ({ ...decisionRowSchema.parse(row), answer: answerColumnsSchema.parse(row) });

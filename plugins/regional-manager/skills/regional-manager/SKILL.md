@@ -830,11 +830,27 @@ once: carry on with other work, or end your turn. Their answer wakes you, and
 the answered question stays in the issue's feed.
 `crew_catch_up` lists the questions still waiting, so don't ask one twice.
 
+When the user answers one of your questions in your thread or in a comment
+on its issue instead of its card, record it with `crew_record_answer`:
+`decision`, `answer` in their own words, and `source`, `"chat"` for your
+thread or the comment's id, such as `"m4"`. A comment must be the user's, on
+the question's issue. It takes the question off their board, and the issue's
+feed shows it answered in chat or in that comment. It has the effect an
+answer in the card has, and doesn't wake you, so act on it at once. Never
+record an answer they didn't give. The plugin's question at an issue's cap
+takes only one of its three options, as written; words that choose none are
+refused, so reply to the user instead. An answer can't be changed once given.
+
 A question listed "on no issue" was asked before every question had to name
 an issue. Its row under Needs you opens your thread, and the user answers it
-there: record their answer, in their own words, with `crew_record_answer`
-(`decision` and `answer`), which takes it off their board. It refuses a
-question about an issue: only the user answers that, in the issue's feed.
+there: record their answer with `source` `"chat"`.
+
+Withdraw a question that no longer needs an answer, because it was
+superseded, decided otherwise or its issue's plan changed, with
+`crew_withdraw_question`: `decision` and a one-line `reason`. It leaves Needs
+you and stays among the issue's decisions as withdrawn, with your reason. The
+plugin's question at a cap is the user's to decide: it is refused. Canceling
+an issue withdraws your questions still open on it, as "issue canceled".
 
 Never ask in your reply and wait for an answer, and never use a question tool
 or form of your own: while one waits for the user, bb holds every message to

@@ -4,7 +4,7 @@
 // answer in the user's own words makes none of them: the regional manager reads its words, which
 // accept the work when they ask for In review or for no more rounds, and otherwise allow one more
 // round. Only the plugin's own words are here, so a doorbell may hold them.
-import type { Decision } from "../../decision.ts";
+import { answerOf, type Decision } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
 import { FORGE, prRef, type PrNumber } from "../pr.ts";
 
@@ -24,13 +24,22 @@ export const CAP_OPTIONS = CHOICES.map((choice) => OPTION[choice]);
 const EARLIER_OPTION: Readonly<Record<string, CapChoice>> = { "Cancel it": "cancel", "Merge as is, file follow-ups": "accept" };
 
 /**
- * The choice the answer to a cap question makes: the option it names, when the question offered
- * that option; null while it is unanswered, or for an answer in the user's own words, which is any
- * answer naming no option the question offered.
+ * The choice the answer to a cap question makes (choiceOf); null while it is unanswered, or for an
+ * answer in the user's own words.
  */
-export function capChoice({ options, answer }: Pick<Decision, "options" | "answer">): CapChoice | null {
-  if (answer === null || !options.includes(answer.text)) return null;
-  return EARLIER_OPTION[answer.text] ?? CHOICES.find((choice) => OPTION[choice] === answer.text) ?? null;
+export function capChoice(question: Pick<Decision, "options" | "outcome">): CapChoice | null {
+  const answer = answerOf(question);
+  return answer === null ? null : choiceOf(question.options, answer.text);
+}
+
+/**
+ * The choice an answer's text makes at a cap question offering `options`: the option it names, when
+ * the question offered that option; null for an answer in the user's own words, which is any answer
+ * naming no option the question offered.
+ */
+export function choiceOf(options: readonly string[], text: string): CapChoice | null {
+  if (!options.includes(text)) return null;
+  return EARLIER_OPTION[text] ?? CHOICES.find((choice) => OPTION[choice] === text) ?? null;
 }
 
 /** The choice in a phrase, as a doorbell gives it after the question's id: "accept it as is into In review, with no further round, and file what it leaves open as a follow-up". */

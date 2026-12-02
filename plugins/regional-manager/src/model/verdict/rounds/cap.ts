@@ -3,7 +3,7 @@
 // count each question was asked at (decisions.cap), and on the failure's `checked` event, the
 // question it asked: the failures are counted from the issue's checks every time, those settled
 // before the cap existed included, and the lock is an unanswered cap question naming an open issue.
-import type { Decision, DecisionId } from "../../decision.ts";
+import { answerOf, isOpen, type Decision, type DecisionId } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
 import type { IssueView } from "../../issue/status.ts";
 import type { Check } from "../check.ts";
@@ -37,8 +37,8 @@ export const countedFailures = (record: readonly { check: Check | null }[]): Che
  * or null. It asks once the cap is reached, while no cap question of the issue is open, and only
  * above every count it asked at before, so each answer allows one more round.
  */
-export function capAsks(failed: number, questions: readonly Pick<CapQuestion, "cap" | "answer">[]): number | null {
-  if (failed < MAX_FAILED_VERDICTS || questions.some(({ answer }) => answer === null)) return null;
+export function capAsks(failed: number, questions: readonly Pick<CapQuestion, "cap" | "outcome">[]): number | null {
+  if (failed < MAX_FAILED_VERDICTS || questions.some(isOpen)) return null;
   return questions.every(({ cap }) => cap < failed) ? failed : null;
 }
 
@@ -48,15 +48,15 @@ export function capAsks(failed: number, questions: readonly Pick<CapQuestion, "c
  * as is, or in the user's own words, which the manager reads, and accepts only when they ask for
  * In review or for no more rounds (cap-choice.ts choiceText).
  */
-export function capAccepts(questions: readonly Pick<CapQuestion, "options" | "answer">[]): boolean {
+export function capAccepts(questions: readonly Pick<CapQuestion, "options" | "outcome">[]): boolean {
   const latest = questions.at(-1);
-  if (latest === undefined || latest.answer === null) return false;
+  if (latest === undefined || answerOf(latest) === null) return false;
   const choice = capChoice(latest);
   return choice === "accept" || choice === null;
 }
 
 /** The issue's cap question the user hasn't answered yet; null: none. */
-export const unansweredCapQuestion = (questions: readonly CapQuestion[]): CapQuestion | null => questions.find(({ answer }) => answer === null) ?? null;
+export const unansweredCapQuestion = (questions: readonly CapQuestion[]): CapQuestion | null => questions.find(isOpen) ?? null;
 
 /**
  * The lock: the issue's unanswered cap question while the issue is open (`closed`: whether it is
@@ -71,7 +71,7 @@ export const capLock = (questions: readonly CapQuestion[], closed: boolean): Cap
  * cancel). The one rule the board, the rail badge, crew_catch_up, the issue's feed and the answer
  * RPC read decisions by.
  */
-export const stillWaits = ({ answer, cap }: Pick<Decision, "answer" | "cap">, issueClosed: boolean): boolean => answer === null && !(cap !== null && issueClosed);
+export const stillWaits = (decision: Pick<Decision, "outcome" | "cap">, issueClosed: boolean): boolean => isOpen(decision) && !(decision.cap !== null && issueClosed);
 
 /**
  * The question an issue waits on the user for, of its `questions` in the order asked: the first of
@@ -80,7 +80,7 @@ export const stillWaits = ({ answer, cap }: Pick<Decision, "answer" | "cap">, is
  * where the cap's own reason already leads the issue's Needs you line. The board's line and the
  * question its row opens the issue's tab at both read this, so the two never differ.
  */
-export function questionWaitedOn<Question extends Pick<Decision, "answer" | "cap">>(questions: readonly Question[], issueClosed: boolean): Question | null {
+export function questionWaitedOn<Question extends Pick<Decision, "outcome" | "cap">>(questions: readonly Question[], issueClosed: boolean): Question | null {
   const waiting = questions.filter((question) => stillWaits(question, issueClosed));
   return waiting.find(({ cap }) => cap === null) ?? waiting[0] ?? null;
 }

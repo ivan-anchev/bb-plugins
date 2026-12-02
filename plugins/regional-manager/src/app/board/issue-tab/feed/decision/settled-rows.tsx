@@ -1,23 +1,55 @@
-// A question that takes no answer any more, in its card: answered, its options with the one chosen
-// marked, or the user's own words, as Markdown, once under them; lapsed, its options and why none takes an answer.
-// The rows keep the open card's shape, so the choice reads as the row the user pressed.
-import type { AskedDecision } from "../../../../../model/decision.ts";
+// A question that takes no answer any more, in its card: answered in its card, its options with the
+// one chosen marked, or the user's own words, as Markdown, once under them; answered elsewhere, in
+// the manager's thread or a comment, which the manager recorded, its options unmarked and the words
+// under them with where they were given; withdrawn by the manager, its options unmarked and its
+// reason; lapsed, its options and why none takes an answer. The rows keep the open card's shape, so
+// a choice reads as the row the user pressed, and only a press in the card marks one.
+import type { ReactNode } from "react";
+import { sourceText, type Answered, type AskedDecision, type Outcome } from "../../../../../model/decision.ts";
 import { STATUS_LABELS, type IssueStatus } from "../../../../../model/issue/status.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
 import { shortTime } from "../../../../ui/time.ts";
 import { When } from "../byline.tsx";
 import { ResultGlyph } from "../round/result-glyph.tsx";
 
-type Answered = NonNullable<AskedDecision["answer"]>;
-
 /** The option an answer chose, by its place among the options, and when it was chosen. */
 type Chosen = { index: number; at: number };
 
+/** A settled question: answered, as Answer shows it, or withdrawn, with the manager's reason. */
+export function Settled({ decision, outcome }: { decision: AskedDecision; outcome: Outcome }) {
+  switch (outcome.kind) {
+    case "answered":
+      return <Answer decision={decision} answer={outcome} />;
+    case "withdrawn":
+      return (
+        <>
+          <SettledRows options={decision.options} chosen={null} />
+          <Reply head={<>Withdrawn</>} at={outcome.at} text={outcome.reason} />
+        </>
+      );
+    default:
+      // why nothing: the server may be newer than this bundle for a moment after an update.
+      outcome satisfies never;
+      return null;
+  }
+}
+
 /**
- * An answered question: an answer that is one of its options shows only as that option marked; one
- * in the user's own words, which no option matches, shows once, under the options.
+ * An answered question. Given in its card, an answer that is one of its options shows only as that
+ * option marked, and one in the user's own words, which no option matches, shows once, under the
+ * options. Given elsewhere, no option is marked, as none was pressed: the words show under the
+ * options, with where they were given.
  */
-export function Answer({ decision, answer }: { decision: AskedDecision; answer: Answered }) {
+function Answer({ decision, answer }: { decision: AskedDecision; answer: Answered }) {
+  const { source } = answer;
+  if (source.kind !== "feed") {
+    return (
+      <>
+        <SettledRows options={decision.options} chosen={null} />
+        <Reply head={<>Answered {sourceText(source)}</>} at={answer.at} text={answer.text} />
+      </>
+    );
+  }
   // why one match, by index: it marks the option and hides the words, so neither can disagree with the other.
   const index = decision.options.findIndex((option) => option === answer.text);
   const chosen = index === -1 ? null : { index, at: answer.at };
@@ -25,16 +57,31 @@ export function Answer({ decision, answer }: { decision: AskedDecision; answer: 
     <>
       <SettledRows options={decision.options} chosen={chosen} />
       {chosen === null && (
-        <div className="rmi-q-reply">
-          <p className="rmi-decision-head">
-            <span className="rmi-actor">You</span> answered <When at={answer.at} />
-          </p>
-          <div className="rmi-decision-text">
-            <TabMarkdown text={answer.text} />
-          </div>
-        </div>
+        <Reply
+          head={
+            <>
+              <span className="rmi-actor">You</span> answered
+            </>
+          }
+          at={answer.at}
+          text={answer.text}
+        />
       )}
     </>
+  );
+}
+
+/** Words under a settled question's options, as Markdown, headed by who or how and when. */
+function Reply({ head, at, text }: { head: ReactNode; at: number; text: string }) {
+  return (
+    <div className="rmi-q-reply">
+      <p className="rmi-decision-head">
+        {head} <When at={at} />
+      </p>
+      <div className="rmi-decision-text">
+        <TabMarkdown text={text} />
+      </div>
+    </div>
   );
 }
 

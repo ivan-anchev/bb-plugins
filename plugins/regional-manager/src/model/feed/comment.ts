@@ -6,9 +6,8 @@ import { z } from "zod";
 import { agentIdSchema } from "../agent/agent.ts";
 import { answerSchema } from "../decision.ts";
 import { issueIdSchema } from "../issue/issue.ts";
+import { commentIdSchema } from "./comment-id.ts";
 
-export const commentIdSchema = z.string().regex(/^m[1-9][0-9]*$/, "A comment id is m1, m2 and so on").brand<"commentId">();
-export type CommentId = z.infer<typeof commentIdSchema>;
 
 /**
  * One press of the tab's Send, which the browser keeps with the draft until the server takes it:

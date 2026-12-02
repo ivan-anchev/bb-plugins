@@ -8,7 +8,7 @@ import { DISPLAY_NAME } from "../name.ts";
 import { coordinating, harness, HEAD, isRefusal, startedAgent, textOf } from "./test-harness.ts";
 import { finalCheckBrief } from "./verify/verifier-brief.ts";
 
-const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_end_turn", "issue_create", "issue_update", "issue_read", "agent_start", "agent_message", "agent_stop", "issue_comment"];
+const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "issue_create", "issue_update", "issue_read", "agent_start", "agent_message", "agent_stop", "issue_comment"];
 
 test("a regional manager is offered its tools, its skill and rules naming the product", async () => {
   const kit = harness();
@@ -214,5 +214,14 @@ test("a regional manager's rules tell it to set jira on an issue started from a 
   assert.match(rules, /When the user starts work from a Jira ticket \("let's work on ABC-1234"\), set jira on its issue with issue_create or issue_update/);
   assert.match(rules, /its link, which you compose as <site>\/browse\/<KEY>/);
   assert.match(rules, /The Jira site is in RULES\.md; when it names none, ask the user once for it with crew_ask_user and record their answer there as a dated line\./);
+  assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
+});
+
+test("a regional manager's rules tell it to record an answer the user gave in its thread or a comment, with its source and only their words, and to withdraw a moot question", async () => {
+  const { kit, threadId } = await coordinating();
+  const rules = kit.configurationFor(threadId, {}).instructions ?? "";
+  assert.match(rules, /When the user answers one of your questions in your thread or in a comment instead, record it with crew_record_answer: their words, and where they gave it \("chat", or the comment's id\)\./);
+  assert.match(rules, /Never record an answer they didn't give\./);
+  assert.match(rules, /Withdraw a question that's moot, superseded or decided otherwise, with crew_withdraw_question and a one-line reason\./);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
 });

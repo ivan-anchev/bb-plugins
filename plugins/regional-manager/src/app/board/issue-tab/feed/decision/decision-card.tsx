@@ -17,7 +17,7 @@ import { useAnswer } from "../../../use-answer.ts";
 import { ManagerName, When } from "../byline.tsx";
 import { Clamp } from "../clamp.tsx";
 import { OpenRows, pressAnswerKey } from "./open-rows.tsx";
-import { Answer, Lapsed } from "./settled-rows.tsx";
+import { Lapsed, Settled } from "./settled-rows.tsx";
 
 /** `status`: the issue's status now; `onRevealed`, for a question asked to be shown, called once it showed (null: none asked). */
 type DecisionCardProps = { coordinatorId: CoordinatorId; decision: IssueDecision; status: IssueStatus; onRevealed: (() => void) | null };
@@ -45,9 +45,8 @@ export function DecisionCard({ coordinatorId, decision, status, onRevealed }: De
 }
 
 /**
- * A question put to the user: open, its numbered rows answer it; answered, its options with the one
- * chosen marked, or an answer in the user's own words under them; lapsed, its options and why none
- * takes an answer. One component for all three, so the card stays as the rows go, and takes the focus
+ * A question put to the user: open, its numbered rows answer it; settled, answered or withdrawn, as
+ * settled-rows.tsx shows it; lapsed, its options and why none takes an answer. One component for all three, so the card stays as the rows go, and takes the focus
  * they held as they leave (open-rows.tsx), whatever took them: an answer from this card, the Board or
  * another window, or the issue's close.
  */
@@ -62,8 +61,8 @@ function Question({ coordinatorId, decision, status, onRevealed }: Omit<Decision
         {decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>} asked you <When at={decision.at} />
       </p>
       <p className="rmi-decision-text">{decision.question}</p>
-      {decision.answer !== null ? (
-        <Answer decision={decision} answer={decision.answer} />
+      {decision.outcome !== null ? (
+        <Settled decision={decision} outcome={decision.outcome} />
       ) : takesAnswer ? (
         <OpenRows coordinatorId={coordinatorId} decision={decision} sent={sent} send={send} />
       ) : (

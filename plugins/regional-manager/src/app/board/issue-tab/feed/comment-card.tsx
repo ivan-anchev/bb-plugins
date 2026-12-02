@@ -1,7 +1,8 @@
 // A comment in an issue's feed: the user's, posted from the tab and sent to the regional manager, or
 // a reply from the manager or the agent holding the issue, quoting a line of what it answers. Its
 // text, as Markdown, is cut to three lines, opening on press.
-import { firstLine, type Comment, type CommentId } from "../../../../model/feed/comment.ts";
+import type { CommentId } from "../../../../model/feed/comment-id.ts";
+import { firstLine, type Comment } from "../../../../model/feed/comment.ts";
 import type { Entry } from "../../../../model/feed/entry.ts";
 import type { CoordinatorId } from "../../../../model/role.ts";
 import { useManagerName } from "../../../profile/use-manager.ts";

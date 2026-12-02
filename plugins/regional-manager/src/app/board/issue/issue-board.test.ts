@@ -41,7 +41,7 @@ const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7
 const MANAGER_NAME = "Webhook retries";
 
 /** A question on no issue: one asked before every question had to name an issue. */
-const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", options: ["MIT", "Apache-2.0"], recommended: null, askedAt: 1_000, answer: null, cap: null };
+const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", options: ["MIT", "Apache-2.0"], recommended: null, askedAt: 1_000, outcome: null, cap: null };
 
 const ISSUES: IssueRow[] = [
   issue("WEB-1", { status: "in-progress", needsYou: "Failed after its fix round", headline: "✗ Failed after its fix round", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one" } }),
@@ -518,7 +518,7 @@ test("a question on no issue shows the manager's avatar beside it and opens the 
   assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: COORDINATOR.threadId }]);
   assert.deepEqual(view.experimental_panelCalls, [], "and opens no tab");
 
-  act(() => reread([issue("WEB-5", {})], [{ ...QUESTION, answer: { text: "MIT", at: 2_000 } }]));
+  act(() => reread([issue("WEB-5", {})], [{ ...QUESTION, outcome: { kind: "answered", text: "MIT", source: { kind: "feed" }, at: 2_000 } }]));
   assert.equal(view.queryByRole("region", { name: /^Needs you/ }), null);
 });
 

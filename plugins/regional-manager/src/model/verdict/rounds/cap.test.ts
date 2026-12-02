@@ -71,7 +71,7 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   options: ["One more round", "Cancel it"],
   recommended: null,
   askedAt: 6_000,
-  answer: answered ? { text: "One more round", at: 7_000 } : null,
+  outcome: answered ? { kind: "answered", text: "One more round", source: { kind: "feed" }, at: 7_000 } : null,
   cap,
 });
 
@@ -79,7 +79,7 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
 const answeredAs = (n: number, cap: number, text: string | null, options: readonly string[] = CAP_OPTIONS): CapQuestion => ({
   ...question(n, cap, false),
   options: [...options],
-  answer: text === null ? null : { text, at: 7_000 },
+  outcome: text === null ? null : { kind: "answered", text, source: { kind: "feed" }, at: 7_000 },
 });
 
 /** The options questions offered while the cap's first choice was to merge as is. */
@@ -168,7 +168,7 @@ test("any answer at the cap allows one more round: the next failure asks again, 
 
 test("an answer reads as the choice of the option it names, only when its question offered that option; any other answer is in the user's own words", () => {
   const earlier = ["One more round", "Cancel it"];
-  const chosen = (options: string[], text: string) => capChoice({ options, answer: { text, at: 7_000 } });
+  const chosen = (options: string[], text: string) => capChoice({ options, outcome: { kind: "answered", text, source: { kind: "feed" }, at: 7_000 } });
   assert.deepEqual(
     [chosen(CAP_OPTIONS, "Accept as is, file follow-ups"), chosen(CAP_OPTIONS, "One more round"), chosen(CAP_OPTIONS, "Cancel the issue"), chosen(CAP_OPTIONS, "Accept it, but fix the cap first")],
     ["accept", "round", "cancel", null],
@@ -178,5 +178,5 @@ test("an answer reads as the choice of the option it names, only when its questi
     ["cancel", "accept", null, null],
     "an earlier question's Cancel it still cancels and its Merge as is accepts; an option it never offered is the user's own words",
   );
-  assert.equal(capChoice({ options: CAP_OPTIONS, answer: null }), null, "an unanswered question chose nothing");
+  assert.equal(capChoice({ options: CAP_OPTIONS, outcome: null }), null, "an unanswered question chose nothing");
 });

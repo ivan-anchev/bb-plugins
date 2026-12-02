@@ -36,15 +36,15 @@ const answerDraftKeyOf = (coordinatorId: CoordinatorId, decisionId: DecisionId):
 export const answerDraftSchema = z.string().min(1).max(MAX_ANSWER_CHARS);
 
 /**
- * Drops what the browser keeps for each decision the board reads answered: an answered decision takes
- * no answer again. why from the board's read, not the card: a failed send must keep what was typed,
+ * Drops what the browser keeps for each decision the board reads settled: an answered or withdrawn
+ * decision takes no answer again. why from the board's read, not the card: a failed send must keep what was typed,
  * so only a read tells it landed, and the board reads every decision while no issue's tab may be open.
  */
 export function useAnsweredDraftsDropped(coordinatorId: CoordinatorId, decisions: readonly Decision[]): void {
   // why an effect: the drafts live in the browser's storage, outside React.
   useEffect(
     function dropAnsweredDrafts() {
-      for (const { id, answer } of decisions) if (answer !== null) writeStored(localStorage, answerDraftKeyOf(coordinatorId, id), null);
+      for (const { id, outcome } of decisions) if (outcome !== null) writeStored(localStorage, answerDraftKeyOf(coordinatorId, id), null);
     },
     [coordinatorId, decisions],
   );

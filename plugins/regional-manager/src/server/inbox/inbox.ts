@@ -4,8 +4,8 @@
 // again (on every tick, after a reload) sends only what no doorbell has announced yet.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
 import type { Agent, AgentId, EndedHow } from "../../model/agent/agent.ts";
-import type { DecisionId } from "../../model/decision.ts";
-import type { CommentId } from "../../model/feed/comment.ts";
+import type { DecisionId, Outcome } from "../../model/decision.ts";
+import type { CommentId } from "../../model/feed/comment-id.ts";
 import type { GivenHandoff, Handoff, HandoffId, NewHandoff } from "../../model/agent/handoff.ts";
 import type { Copied } from "../../model/attachment.ts";
 import { wakes, type InboxEvent, type StoredEvent } from "../../model/inbox/inbox-event.ts";
@@ -79,7 +79,7 @@ type InboxStore = Pick<
   | "dueReminders"
   | "fireReminder"
   | "decision"
-  | "answerDecision"
+  | "settleDecision"
   | "recordOwnTree"
   | "recordUnblocked"
 >;
@@ -310,11 +310,15 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
       if (store.setVerify(id, verify, Date.now())) recorded(id);
     },
 
-    /** The user's answer to a decision: stores it and wakes the coordinating thread, unless it can't be stored (see answerDecision). */
-    answerDecision(id: CoordinatorId, decisionId: DecisionId, answer: string): ReturnType<Store["answerDecision"]> {
-      const outcome = store.answerDecision(id, decisionId, answer, Date.now());
-      if (outcome === "answered") recorded(id);
-      return outcome;
+    /**
+     * Settles a decision as `outcome` at `at` (see settleDecision): the user's answer in its card
+     * wakes the coordinating thread; one it recorded from elsewhere, or its withdrawal, only shows.
+     */
+    settleDecision(id: CoordinatorId, decisionId: DecisionId, outcome: Outcome): ReturnType<Store["settleDecision"]> {
+      const settled = store.settleDecision(id, decisionId, outcome);
+      // why recorded either way: it rings only for an unannounced event, which only an answer in the card records.
+      if (settled === "settled") recorded(id);
+      return settled;
     },
 
     /**

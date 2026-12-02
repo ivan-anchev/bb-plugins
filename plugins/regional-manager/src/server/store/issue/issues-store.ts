@@ -15,6 +15,7 @@ import { planChanges } from "../../../model/feed/log-event.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import type { CheckId } from "../../../model/verdict/check.ts";
 import { appendLog } from "../feed/log-store.ts";
+import { withdrawOpenOf } from "../inbox/decision-rows.ts";
 import { json, jsonOrNull, nullableJson, type Db } from "../rows.ts";
 
 /**
@@ -120,6 +121,8 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
           .run(next.kind, next.title, next.description, next.brief, JSON.stringify(next.doneCriteria), jsonOrNull(next.verifier), jsonOrNull(next.reviewer), jsonOrNull(next.jira), next.rest, next.closed?.as ?? null, next.closed?.at ?? null, next.parentId, coordinatorId, id);
         if (dependsOn !== undefined) writeDependencies(db, next, closes);
         if (decision !== undefined) db().prepare("INSERT INTO issue_decisions (coordinator_id, issue_id, text, at) VALUES (?, ?, ?, ?)").run(coordinatorId, id, decision.text, decision.at);
+        // why here: a canceled issue's questions are moot, and none may wait under Needs you after it.
+        if (next.closed?.as === "canceled") withdrawOpenOf(db, coordinatorId, id, CANCELED_REASON, at);
         appendLog(db, coordinatorId, id, at, [...planChanges(now, next), ...(accept === undefined ? [] : [{ kind: "accepted" } as const])]);
         return { issue: next, accepted: accept === undefined ? null : { followUpId: acceptance.accept(coordinatorId, id, accept, at) } };
       })();
@@ -134,6 +137,9 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
     },
   };
 }
+
+/** Why a question on an issue was withdrawn as the issue was canceled. */
+const CANCELED_REASON = "issue canceled";
 
 const recordedRowSchema = z.object({ text: z.string(), at: z.number().int() });
 

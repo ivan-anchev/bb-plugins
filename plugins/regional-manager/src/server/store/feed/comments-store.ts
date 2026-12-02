@@ -2,7 +2,8 @@
 // regional manager is told of it, in one transaction: the user's wakes it, an agent's waits for its
 // next catch-up, and its own tells it nothing.
 import { z } from "zod";
-import { commentAuthorSchema, commentIdSchema, commentSchema, type Comment, type CommentAuthor, type CommentId, type SubmissionId } from "../../../model/feed/comment.ts";
+import { commentIdSchema, type CommentId } from "../../../model/feed/comment-id.ts";
+import { commentAuthorSchema, commentSchema, type Comment, type CommentAuthor, type SubmissionId } from "../../../model/feed/comment.ts";
 import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../model/role.ts";

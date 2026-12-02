@@ -5,7 +5,8 @@ import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react
 import { coordinatorContract } from "../../../../contract.ts";
 import { agentIdSchema } from "../../../../model/agent/agent.ts";
 import { decisionIdSchema } from "../../../../model/decision.ts";
-import { commentIdSchema, type Comment } from "../../../../model/feed/comment.ts";
+import { commentIdSchema } from "../../../../model/feed/comment-id.ts";
+import type { Comment } from "../../../../model/feed/comment.ts";
 import type { Entry } from "../../../../model/feed/entry.ts";
 import { HUES } from "../../../../model/profile/avatar.ts";
 import { STATUS_LABELS } from "../../../../model/issue/status.ts";
@@ -112,7 +113,7 @@ test("once the answer lands the question shows it answered, and focus on the opt
   fireEvent.click(option);
   await waitFor(() => assert.equal(answers.length, 1));
   const answered: Entry[] = FEED.entries.map((entry) =>
-    entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, answer: { text: "Ship now", at: 7_000 } } } : entry,
+    entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, outcome: { kind: "answered", text: "Ship now", source: { kind: "feed" }, at: 7_000 } } } : entry,
   );
   await refeed("WEB-1", () => ({ ...FEED, entries: answered }));
   await waitFor(() => assert.deepEqual(marked(card()), ["Ship now"]));
@@ -121,7 +122,7 @@ test("once the answer lands the question shows it answered, and focus on the opt
 
 /** FEED with a question d9 asking "How many retries?" with these options, answered with `answer`. */
 function answeredWith(options: string[], answer: string) {
-  const asked: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d9"), question: "How many retries?", options, recommended: null, at: 6_400, answer: { text: answer, at: 6_500 }, cap: null } };
+  const asked: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d9"), question: "How many retries?", options, recommended: null, at: 6_400, outcome: { kind: "answered", text: answer, source: { kind: "feed" }, at: 6_500 }, cap: null } };
   return { feedOf: () => ({ ...FEED, entries: [...FEED.entries, asked] }) };
 }
 
@@ -173,7 +174,7 @@ test("a question answered elsewhere, on the Board or in another window, while fo
   option.focus();
   fireEvent.focus(option);
   const elsewhere: Entry[] = FEED.entries.map((entry) =>
-    entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, answer: { text: "Ship now", at: 7_000 } } } : entry,
+    entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, outcome: { kind: "answered", text: "Ship now", source: { kind: "feed" }, at: 7_000 } } } : entry,
   );
   await refeed("WEB-1", () => ({ ...FEED, entries: elsewhere }));
   await waitFor(() => assert.deepEqual(marked(card()), ["Ship now"]));
@@ -540,7 +541,7 @@ test("the brief folds under the description, closed until the reader opens it, s
 
 test("the description, the brief, comments, decisions and an answer in the user's own words go to bb's Markdown as written, which draws their links, code and lists", async () => {
   const md = (what: string) => `${what} [PR](https://github.com/acme/webhooks/pull/219), \`retry.ts\`, and:\n\n- one\n- two`;
-  const answered: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d3"), question: "Cap at five?", options: ["Yes", "No"], recommended: null, at: 6_600, answer: { text: md("Cap at three, see"), at: 6_700 }, cap: null } };
+  const answered: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d3"), question: "Cap at five?", options: ["Yes", "No"], recommended: null, at: 6_600, outcome: { kind: "answered", text: md("Cap at three, see"), source: { kind: "feed" }, at: 6_700 }, cap: null } };
   const decided: Entry = { kind: "decision", decision: { kind: "recorded", text: `Cap at three. ${md("Rest, see")}`, at: 6_800 } };
   const feed = { ...FEED, description: md("Lost, see"), brief: md("Retry, see"), entries: [answered, decided, comment(1, 6_900, { kind: "user" }, md("Comment, see"), null)] };
   // why WEB-4: a comment sent on WEB-1 by an earlier test stays on its way, which its card shows.

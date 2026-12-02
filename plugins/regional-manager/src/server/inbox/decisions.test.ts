@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { needsYouBadge } from "../../app/needs-you-label.ts";
 import { boardTag, coordinatorContract, issueTag } from "../../contract.ts";
 import { boardGroups, laneOf } from "../../model/board/board-groups.ts";
-import { decisionIdSchema } from "../../model/decision.ts";
+import { answerOf, decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { memoryStorage } from "../memory-storage.ts";
@@ -45,7 +45,7 @@ test("crew_ask_user returns at once, and the question waits on its issue and on 
 
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(
-    board.decisions.map(({ id, issueId, question, options, recommended, answer }) => ({ id, issueId, question, options, recommended, given: answer })),
+    board.decisions.map(({ id, issueId, question, options, recommended, outcome }) => ({ id, issueId, question, options, recommended, given: outcome })),
     [{ id: d1, issueId: "WEB-1", question: QUESTION, options: ["main", "release/2"], recommended: "release/2", given: null }],
   );
   assert.deepEqual(boardGroups(board.decisions, board.issues).map(({ lane, rows }) => [lane, rows.map((row) => row.kind)]), [["needs-you", ["issue"]]], "the issue it flags, and no row of its own");
@@ -106,7 +106,7 @@ test("an answer wakes the Coordinator with its own question, and crew_catch_up r
 
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(boardGroups(board.decisions, board.issues), [], "answered, it is on no lane");
-  assert.equal(board.decisions[0]?.answer?.text, "release/2");
+  assert.equal(answerOf(board.decisions[0] ?? assert.fail("no decision"))?.text, "release/2");
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 0 }, "the badge counts no issue for it");
 });
 
@@ -162,7 +162,7 @@ test("a question about an issue flags it Needs you until the user answers, its l
   assert.match(read, /### Decisions\n\n[^#]*- \S+: asked the user \(d1\): Start WEB-1 now\? They answered at \S+: Yes$/m, "answered, it stays among the issue's decisions");
   const feed = await kit.rpc.issueFeed({ coordinatorId, issueId: issueIdSchema.parse("WEB-1") });
   const asked = feed.entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" ? [entry.decision] : []));
-  assert.deepEqual(asked.map(({ id, question, answer }) => [id, question, answer?.text]), [["d1", "Start WEB-1 now?", "Yes"]], "and in its feed");
+  assert.deepEqual(asked.map(({ id, question, outcome }) => [id, question, outcome]), [["d1", "Start WEB-1 now?", { kind: "answered", text: "Yes", source: { kind: "feed" }, at: asked[0]?.outcome?.at }]], "and in its feed");
 
   const unknown = await kit.call("crew_ask_user", { question: "Start WEB-9?", issue: "WEB-9" }, threadId);
   assert.ok(isRefusal(unknown));
@@ -188,10 +188,11 @@ test("an answer in the user's own words reaches crew_catch_up whole, and never t
 test("a decision is answered once: a second answer is refused, and the first stands and wakes once", async () => {
   const { kit, coordinatorId, doorbells } = await asked();
   await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "main" });
-  await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "release/2" }), { code: "conflict", message: "d1 was already answered; an answer can't be changed." });
+  await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "release/2" }), { code: "conflict", message: "d1 was already answered or withdrawn; an answer can't be changed." });
   await settled();
 
-  assert.equal((await kit.rpc.board({ coordinatorId })).decisions[0]?.answer?.text, "main");
+  const outcome = (await kit.rpc.board({ coordinatorId })).decisions[0]?.outcome;
+  assert.equal(outcome?.kind === "answered" && outcome.text, "main");
   assert.equal(doorbells().length, 1);
 });
 
@@ -203,7 +204,7 @@ test("only the Coordinator that asked can be answered: another's decision is ref
   const other = role.coordinatorId;
 
   await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId: other, decisionId: d1, answer: "main" }), { code: "not_found" });
-  assert.equal((await kit.rpc.board({ coordinatorId })).decisions[0]?.answer, null);
+  assert.equal((await kit.rpc.board({ coordinatorId })).decisions[0]?.outcome, null);
 });
 
 test("crew_ask_user refuses more than five options, two alike or a question on two lines, and asks nothing", async () => {
@@ -245,7 +246,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.deepEqual(await counted(), 2);
   // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const raw = await kit.rpc.board({ coordinatorId });
-  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["answer", "askedAt", "cap", "id", "issueId", "options", "question", "recommended"]));
+  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "id", "issueId", "options", "outcome", "question", "recommended"]));
   assert.deepStrictEqual(raw.decisions.map(({ cap, recommended }) => [cap, recommended]), [[3, null], [3, null]], "the plugin's own question recommends no option");
 
   const web1 = kit.store.agents(coordinatorId).find(({ issueId, ended }) => issueId === "WEB-1" && ended === null) ?? assert.fail("no holder");
@@ -258,7 +259,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.equal((await boardOf(kit, coordinatorId)).issues.find(({ id }) => id === "WEB-1")?.status, "done");
   assert.deepEqual(await needsYouLane(), ["WEB-2"], "WEB-1's question no longer flags it; WEB-2's does");
   assert.deepEqual(await counted(), 1);
-  assert.equal(kit.store.decision(d1)?.answer, null, "nothing was written: the question is still unanswered");
+  assert.equal(kit.store.decision(d1)?.outcome, null, "nothing was written: the question is still unanswered");
 });
 
 test("a cap question asked while the board's host read is held arrives with its issue's reason: the badge counts the issue from the read that placed it, as the board shows it", async () => {
@@ -398,7 +399,7 @@ test("an answer to the plugin's question at the cap, sent as its issue is cancel
   release();
 
   await assert.rejects(answered, { code: "conflict", message: "d1 no longer takes an answer: WEB-1 is Canceled, so no round is left for it to allow." });
-  assert.equal(kit.store.decision(d1)?.answer, null);
+  assert.equal(kit.store.decision(d1)?.outcome, null);
   assert.ok(!kit.store.unread(coordinatorId).slice(before).some(({ event }) => event.kind === "decision-answered"), "nobody is told of an answer");
 });
 
@@ -442,30 +443,19 @@ test("a question on no issue is answered in the manager's thread: catch-up says 
   const decisions = /## Decisions\n\n[^#]*/.exec(textOf(await kit.call("crew_catch_up", {}, threadId)))?.[0] ?? assert.fail("no decisions section");
   assert.match(decisions, /- d1 on no issue, asked \S+: Target main or release\/2\? Options: "main", "release\/2"\. It names no issue, so the user answers it in your thread, where its row under Needs you takes them: record their answer with crew_record_answer\./);
 
-  assert.equal(textOf(await kit.call("crew_record_answer", { decision: "d1", answer: "release/2, and tag it" }, threadId)), "Recorded the user's answer to d1; it has left Needs you on their board, and stays among the decisions crew_catch_up returns.");
+  assert.equal(
+    textOf(await kit.call("crew_record_answer", { decision: "d1", answer: "release/2, and tag it", source: "chat" }, threadId)),
+    "Recorded the user's answer to d1, given in chat; it has left Needs you on their board. Act on it now: recording it doesn't wake you.",
+  );
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(boardGroups(board.decisions, board.issues), [], "the row is gone");
-  assert.equal(board.decisions[0]?.answer?.text, "release/2, and tag it");
+  assert.deepEqual(kit.store.decision(d1)?.outcome, { kind: "answered", text: "release/2, and tag it", source: { kind: "chat" }, at: kit.store.decision(d1)?.outcome?.at });
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
-  assert.match(caughtUp, /### The user answered your question d1\n\nAt \S+ You asked: Target main or release\/2\? You offered: "main", "release\/2"\. Their answer, in their own words:\n\nrelease\/2, and tag it\n/);
+  assert.doesNotMatch(caughtUp, /The user answered/, "the manager recorded it, so no update tells it again");
   assert.match(caughtUp, /## Decisions\n\nNone waiting for the user\./);
 
-  const again = await kit.call("crew_record_answer", { decision: "d1", answer: "main" }, threadId);
+  const again = await kit.call("crew_record_answer", { decision: "d1", answer: "main", source: "chat" }, threadId);
   assert.ok(isRefusal(again));
-  assert.equal(textOf(again), "crew_record_answer is refused: d1 was already answered, and an answer can't be changed. crew_catch_up returns it.");
-  assert.equal(kit.store.decision(d1)?.answer?.text, "release/2, and tag it", "the first answer stands");
-});
-
-test("crew_record_answer refuses a question about an issue, which the user answers in its feed, and one the manager doesn't have, storing nothing", async () => {
-  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
-  await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
-  await kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"], issue: "WEB-1" }, threadId);
-
-  const filed = await kit.call("crew_record_answer", { decision: "d1", answer: "main" }, threadId);
-  assert.ok(isRefusal(filed));
-  assert.equal(textOf(filed), "crew_record_answer is refused: d1 is about WEB-1, so the user answers it in WEB-1's feed, where its row under Needs you opens it. If they told you their answer, point them there.");
-  const unknown = await kit.call("crew_record_answer", { decision: "d9", answer: "main" }, threadId);
-  assert.ok(isRefusal(unknown));
-  assert.equal(textOf(unknown), "You have no question d9. crew_catch_up lists those still waiting.");
-  assert.equal(kit.store.decisions(coordinatorId)[0]?.answer, null);
+  assert.equal(textOf(again), "crew_record_answer is refused: d1 was already answered in chat, and that can't be changed.");
+  assert.equal(answerOf(kit.store.decision(d1) ?? assert.fail("no decision"))?.text, "release/2, and tag it", "the first answer stands");
 });

@@ -314,6 +314,16 @@ export const MIGRATIONS: readonly string[] = [
   // The Jira ticket an issue was started from (jira-ticket.ts); null: none, as for every issue filed
   // before. why one JSON column: its key and link are one fact, never half written.
   `ALTER TABLE issues ADD COLUMN jira TEXT`,
+
+  // How a question was settled (decision.ts Outcome), as JSON; null while it is open. why one
+  // column: an answer with where it was given and when, or a withdrawal with its reason, is one
+  // fact, never half written. An answer stored before was given in its card, or, on a question
+  // naming no issue, which no card holds, in the manager's thread (crew_record_answer).
+  `ALTER TABLE decisions ADD COLUMN outcome TEXT`,
+  `UPDATE decisions SET outcome = json_object('kind', 'answered', 'text', answer, 'source', json_object('kind', CASE WHEN issue_id IS NULL THEN 'chat' ELSE 'feed' END), 'at', answered_at)
+     WHERE answer IS NOT NULL`,
+  `ALTER TABLE decisions DROP COLUMN answer`,
+  `ALTER TABLE decisions DROP COLUMN answered_at`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

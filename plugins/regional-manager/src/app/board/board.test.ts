@@ -50,7 +50,7 @@ const decision = (id: string, answered: boolean): Decision => ({
   recommended: null,
   askedAt: 1_000,
   cap: null,
-  answer: answered ? { text: "Yes", at: 2_000 } : null,
+  outcome: answered ? { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 2_000 } : null,
 });
 
 const BLOCKED = "Blocked: Needs a staging key";

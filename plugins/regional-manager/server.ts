@@ -8,6 +8,7 @@ import { createAgents } from "./src/server/agents/agents.ts";
 import { defaultBranchReader, placementFactsReader } from "./src/server/agents/environments.ts";
 import { forwardThreadEvents } from "./src/server/agents/events/thread-events.ts";
 import { watchTurnEnds } from "./src/server/agents/events/turn-end.ts";
+import { answerer } from "./src/server/board/answer.ts";
 import { boardHandlers, openIssuesHandler } from "./src/server/board/board-rpc.ts";
 import { createBoard } from "./src/server/board/board.ts";
 import { createFeedReader } from "./src/server/feed/feed-reader.ts";
@@ -98,7 +99,8 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
-  registerCrewTools(bb, { store, inbox, memory, board, onChange: refreshBoard });
+  const answer = answerer({ store, inbox, views });
+  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard });
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -141,7 +143,7 @@ export default function plugin(host: BbPluginApi): void {
   bb.rpc.register(privateContract, {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
     ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
-    ...boardHandlers({ store, board, inbox, views }),
+    ...boardHandlers({ store, board, inbox, answer }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),
     ...memoryHandlers(store, memory, inbox),
     ...attachmentHandlers(bb, store),
