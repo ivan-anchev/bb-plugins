@@ -83,7 +83,9 @@ const facts = (over: Partial<IssueFacts>): IssueFacts => ({ issue, holder: null,
 /** WEB-1 named by one unanswered question: the plugin's at its cap when `cap` is a count, else the regional manager's. */
 const asking = (cap: number | null): Partial<IssueFacts> => ({ openDecisions: [question(cap)] });
 const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", options: [], recommended: null, askedAt: 1_000, answer: null, cap });
-const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current } });
+const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current: current === null ? null : { handed: current, overtaken: false } } });
+/** WEB-1 held by an agent whose thread runs a later turn than the one its done handoff `handed` stands through, that turn's end not judged yet. */
+const overtaken = (handed: Handed): Partial<IssueFacts> => ({ holder: { agent, thread: thread("active"), current: { handed, overtaken: true } } });
 const view = (over: Partial<IssueFacts>) => {
   const [placed] = issueViews([facts(over)]);
   return placed === undefined ? assert.fail("no view") : { status: placed.status, headline: placed.headline, needsYou: placed.needsYou };
@@ -144,6 +146,22 @@ test("a done handoff walks Verifying, then In review, by its check", () => {
     [{ state: "superseded" }, at("in-progress", `Replaced by a newer handoff: ${summary}`)],
   ];
   for (const [verdict, expected] of cases) assert.deepEqual(view(held(thread("idle"), { handoff: done, check: checkOf(verdict) })), expected, JSON.stringify(verdict));
+});
+
+test("a later turn after a done handoff reads In progress by its thread's state, a failure under Needs you too; only findings sent back keep their fix round's headline", () => {
+  const summary = "Retries land with backoff";
+  const placed: Verdict[] = [
+    { state: "queued", checkout: CLEAN },
+    returned(["pass"], { kind: "waiting-for-ci" }),
+    returned(["pass"]),
+    { state: "waived" },
+    returned(["fail"]),
+    { state: "could-not-run", at: 5_000, verifierThreadId: null, reason: "unread" },
+    { state: "superseded" }, // In progress with nothing for the user, as a fix round reads, but nothing went back
+  ];
+  for (const verdict of placed) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
+  const fixing = returned(["fail"], { kind: "sent-back", round: 1, ci: { kind: "none" } });
+  assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(fixing) })), at("in-progress", `Fixing its verifier's findings: ${summary}`));
 });
 
 test("a failure the plugin's checkout read made leads its headline with that, though every criterion passed", () => {

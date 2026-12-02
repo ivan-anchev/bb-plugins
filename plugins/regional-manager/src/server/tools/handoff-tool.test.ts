@@ -256,7 +256,7 @@ test("issue_read places the issue by its agent's thread once a turn since its ha
   assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /^## WEB-1: Add retries\n\nBuild\. In review: Unverified: Retries land with backoff\./);
 
   await kit.startTurn(agentThreadId);
-  assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /^## WEB-1: Add retries\n\nBuild\. In review: Unverified: Retries land with backoff\./, "its done handoff stands while the turn runs");
+  assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /^## WEB-1: Add retries\n\nBuild\. In progress: Working\./, "its agent at work while the turn runs");
   kit.commit(agentThreadId, "fedcba9876543210fedcba9876543210fedcba98");
   await kit.idle(agentThreadId, "Started on a follow-up.");
   const text = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));

@@ -226,7 +226,8 @@ without reporting, with your last answer attached, unless a done handoff of
 yours on a build issue still stands. That handoff stands until you change its
 code: a later turn that commits nothing and leaves your tree clean (opening or
 updating your pull request, rerunning CI, editing its description, answering a
-message from anyone) needs no handoff and changes nothing on the board, and
+message from anyone) needs no handoff: your issue reads In progress while it
+runs and returns to where it was, with its check, once it ends, and
 your regional manager hears your answer only when its message asked for that
 turn. A turn that commits, or leaves files uncommitted, ends that handoff:
 your issue goes back In progress, so hand off again once your work is

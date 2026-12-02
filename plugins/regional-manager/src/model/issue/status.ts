@@ -11,7 +11,7 @@ import { prRef, type CiVerdict, type PrSnapshot } from "../verdict/pr.ts";
 import { reviewPending } from "../verdict/review.ts";
 import type { Decision } from "../decision.ts";
 import { capLock, capQuestionsOf, capText, questionWaitedOn, type CapQuestion } from "../verdict/rounds/cap.ts";
-import { ciVerdictOf, failureHeadline, mayHaveReachedAgent, outcome, type Verdict } from "../verdict/verdict.ts";
+import { ciVerdictOf, failureHeadline, mayHaveReachedAgent, outcome, wasSentBack, type Verdict } from "../verdict/verdict.ts";
 import type { Issue, IssueId } from "./issue.ts";
 import { isVerified, PIPELINES, shipsCode, type Kind, type Stage } from "./kind.ts";
 import { blockedBy, isClosed, statusIn, type Related } from "./relations.ts";
@@ -36,16 +36,21 @@ type ThreadRow = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["list"]>>[numb
 /** The holding agent's thread as bb lists it now. */
 export type HolderThread = Pick<ThreadRow, "status" | "hasPendingInteraction">;
 
+/**
+ * A holder's standing handoff (`handed`), and whether its thread runs a turn after the one it was
+ * made in (`overtaken`): only a done handoff of a commit stands through one (turn-end.ts).
+ */
+export type Standing = { handed: Handed; overtaken: boolean };
+
 /** Everything one issue's view is derived from. Nothing here reads bb or SQLite. */
 export type IssueFacts = {
   issue: Issue;
   /**
    * The agent holding it now; its thread (null: bb no longer lists it); and its standing handoff
-   * (issue-facts.ts standingOf): a done handoff of a commit no later turn was judged to change,
-   * whether its thread is idle or at work, or any other while its idle thread started no turn since;
-   * null when none stands.
+   * (issue-facts.ts standingOf): a done handoff of a commit no later turn was judged to change, or
+   * any other while its idle thread started no turn since; null when none stands.
    */
-  holder: { agent: Agent; thread: HolderThread | null; current: Handed | null } | null;
+  holder: { agent: Agent; thread: HolderThread | null; current: Standing | null } | null;
   /** With no holder: how its latest agent ended, and the handoff it left then (null: none); null when no agent ever started on it. */
   ended: { how: EndedHow; left: Handed | null } | null;
   /** Its latest done handoff with a check, when the manager accepted that check's failure as it is (acceptedOf); null otherwise. */
@@ -151,7 +156,7 @@ function issueView({ issue, holder, ended, accepted, pr, openDecisions, verifier
   }
   if (holder !== null) {
     const placed = held(issue.kind, holder, { pr, verifierAsks });
-    return { ...base, ...placed, needsYou: waitingOn(placed, openDecisions), closedBy: handedOffClose(placed, holder.current) };
+    return { ...base, ...placed, needsYou: waitingOn(placed, openDecisions), closedBy: handedOffClose(placed, holder.current?.handed ?? null) };
   }
   const left = ended?.left ?? null;
   const after = left === null ? null : placedByLeft(issue.kind, left, { pr, verifierAsks });
@@ -337,11 +342,13 @@ export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fix
 
 /**
  * An issue an agent holds. Its thread flags it when it waits on a person or its last turn failed;
- * else a standing handoff places it, whatever its thread is doing; else its thread's state does.
- * why a standing handoff before the thread's state: a turn that leaves the code it named unchanged
- * (an errand, a CI rerun, another thread's message) moves nothing, so the issue keeps Reviewing,
- * Verifying or In review while it runs, rather than flipping to In progress and back
- * (turn-end.ts). A turn that changes the code shows once it ends: as its new handoff, or In progress.
+ * else its standing handoff places it, unless a later turn overtook it; else its thread's state does.
+ * why a later turn reads by its thread's state: the agent is at work, on an errand, a CI rerun or a
+ * fix, and the board shows it, even over a failure under Needs you. Once that turn ends with the
+ * code the handoff named unchanged, the handoff places the issue again, with the same check, and
+ * nothing is checked anew (turn-end.ts); once one changes it, the issue reads In progress until the
+ * next handoff. why a fix round still reads by its handoff: its findings went back (wasSentBack),
+ * so "Fixing its verifier's findings" names the work that later turn does.
  */
 function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["holder"]>, around: Omit<Around, "fixRounds">): Placing & Pick<IssueView, "placing"> {
   const working = (headline: string) => ({ status: "in-progress", headline, needsYou: null, placing: null }) as const;
@@ -352,7 +359,9 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
   if (thread === null) return working("Its thread is gone");
   if (thread.hasPendingInteraction) return { ...flagged("Waiting for an answer or an approval in its thread"), placing: null };
   if (thread.status === "error") return { ...flagged("Its last turn failed"), placing: null };
-  if (current !== null) return { ...byHandoff(kind, current, { ...around, fixRounds: agent.fixRounds }), placing: current.check };
+  if (current !== null && (!current.overtaken || isFixRound(current.handed))) {
+    return { ...byHandoff(kind, current.handed, { ...around, fixRounds: agent.fixRounds }), placing: current.handed.check };
+  }
   switch (thread.status) {
     case "idle":
       return working(IDLE);
@@ -371,6 +380,9 @@ function held(kind: Kind, { agent, thread, current }: NonNullable<IssueFacts["ho
       return working(IDLE);
   }
 }
+
+/** Whether a handoff's agent works on its verifier's findings: they went back to it. */
+const isFixRound = ({ check }: Handed): boolean => check !== null && wasSentBack(check.verdict);
 
 const IDLE = "Its turn ended without a handoff";
 const UNCONFIRMED = "No thread: bb never confirmed starting one. agent_stop ends the agent at once; then agent_start again";
@@ -425,7 +437,7 @@ const STAGES: Record<Stage, (evidence: Evidence) => Placing | "left"> = {
       case "fail":
         if (acceptedAt !== null) return "left";
         // why: findings that reached the agent mean it is fixing them; nothing waits on the user.
-        if (verdict.state === "returned" && verdict.settlement.kind === "sent-back") return { status: "in-progress", headline: `Fixing its verifier's findings: ${summary}`, needsYou: null };
+        if (wasSentBack(verdict)) return { status: "in-progress", headline: `Fixing its verifier's findings: ${summary}`, needsYou: null };
         return flagged(`${failureHeadline(verdict)}${failureNote(verdict, fixRounds)}: ${summary}`);
       case "could-not-run":
         return flagged(`Couldn't verify${because(verdict)}: ${summary}`);

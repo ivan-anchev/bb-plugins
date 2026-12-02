@@ -430,5 +430,8 @@ export function ciVerdictOf(verdict: EitherReturned): CiVerdict | null {
 /** Whether a returned verdict is final: its findings reached the agent, it is its coordinating thread's, or it was superseded. why by its CI otherwise: every other settled verdict keeps one. */
 export const isSettled = (verdict: EitherReturned): boolean => verdict.settlement.kind === "superseded" || ciVerdictOf(verdict) !== null;
 
+/** Whether a verdict's findings reached its agent as a fix round (see `sent-back`). */
+export const wasSentBack = (verdict: Verdict): boolean => verdict.state === "returned" && verdict.settlement.kind === "sent-back";
+
 /** Whether a verdict's findings may or may not have reached its agent (see `maybe-sent-back`). */
 export const mayHaveReachedAgent = (verdict: Verdict): boolean => verdict.state === "returned" && verdict.settlement.kind === "maybe-sent-back";
