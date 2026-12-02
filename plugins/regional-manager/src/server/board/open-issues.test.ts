@@ -111,5 +111,5 @@ test("openIssues lists an issue at its cap under Needs you, its reason led by th
   await kit.call("agent_stop", { agent: "a2" }, threadId);
   assert.ok(!textOf(await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId)).includes("refused"));
   assert.deepEqual(await work(), { needsYou: [], underWay: [], parents: [], decisions: [] }, "the canceled issue's question no longer waits, here or on the board");
-  assert.deepEqual((await kit.rpc.board({ coordinatorId })).decisions.map(({ id, answer }) => [id, answer]), [["d1", null]], "nothing was written: it is still unanswered");
+  assert.deepEqual((await kit.rpc.board({ coordinatorId })).decisions.map(({ id, outcome }) => [id, outcome]), [["d1", null]], "nothing was written: it is still unanswered");
 });

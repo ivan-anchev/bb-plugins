@@ -83,7 +83,7 @@ const thread = (status: HolderThread["status"], hasPendingInteraction = false): 
 const facts = (over: Partial<IssueFacts>): IssueFacts => ({ issue, holder: null, ended: null, accepted: null, pr: null, openDecisions: [], finalCheck: null, verifierAsks: false, ...over });
 /** WEB-1 named by one unanswered question: the plugin's at its cap when `cap` is a count, else the regional manager's. */
 const asking = (cap: number | null): Partial<IssueFacts> => ({ openDecisions: [question(cap)] });
-const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", options: [], recommended: null, askedAt: 1_000, answer: null, cap });
+const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", options: [], recommended: null, askedAt: 1_000, outcome: null, cap });
 const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current: current === null ? null : { handed: current, overtaken: false } } });
 /** WEB-1 held by an agent whose thread runs a later turn than the one its done handoff `handed` stands through, that turn's end not judged yet. */
 const overtaken = (handed: Handed): Partial<IssueFacts> => ({ holder: { agent, thread: thread("active"), current: { handed, overtaken: true } } });
@@ -207,13 +207,13 @@ test("a closed issue a question of the manager's still waits on stays under Need
   assert.deepEqual(view({ ...asking(null), issue: { ...issue, closed: { as: "canceled", at: 9_000 } } }).needsYou, "Another round?");
   assert.deepEqual(view({ ...asking(null), issue: { ...issue, closed: { as: "accepted", at: 9_000 } } }).needsYou, "Another round?");
   assert.equal(view({ ...asking(3), pr: pr("merged") }).needsYou, null, "the plugin's question at its cap lapses as the issue closes");
-  assert.equal(view({ openDecisions: [{ ...question(null), answer: { text: "No", at: 1_500 } }], pr: pr("merged") }).needsYou, null, "answered, it waits on nothing");
+  assert.equal(view({ openDecisions: [{ ...question(null), outcome: { kind: "answered", text: "No", source: { kind: "feed" }, at: 1_500 } }], pr: pr("merged") }).needsYou, null, "answered, it waits on nothing");
 });
 
 test("an issue that two questions wait on gives the one asked first as its reason, whatever order they come in", () => {
   const later: Decision = { ...question(null), id: decisionIdSchema.parse("d4"), question: "Ship it on Friday?", askedAt: 2_000 };
   assert.deepEqual(view({ openDecisions: [later, question(null)] }).needsYou, "Another round?");
-  assert.deepEqual(view({ openDecisions: [later, { ...question(null), answer: { text: "No", at: 1_500 } }] }).needsYou, "Ship it on Friday?", "answered, the first no longer waits");
+  assert.deepEqual(view({ openDecisions: [later, { ...question(null), outcome: { kind: "answered", text: "No", source: { kind: "feed" }, at: 1_500 } }] }).needsYou, "Ship it on Friday?", "answered, the first no longer waits");
 });
 
 test("an issue whose cap question is open Needs you with a reason that leads with its cap, and its headline carries no count", () => {

@@ -685,6 +685,9 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   db.exec("ALTER TABLE issues DROP COLUMN jira");
+  db.exec("ALTER TABLE decisions ADD COLUMN answer TEXT");
+  db.exec("ALTER TABLE decisions ADD COLUMN answered_at INTEGER");
+  db.exec("ALTER TABLE decisions DROP COLUMN outcome");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
@@ -720,7 +723,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
 
   // As the release before this rule left a verdict that passed with the must-fix finding confirmed: settled, and its last migration still to run.
   db.exec(`UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0].result', 'confirmed'), '$.mustFixFails')`);
-  // why the issue log, comments, the decisions' cap and recommended option, the events' doorbell, the checks' follow-up and accept and the named reviewers dropped too: they came after this rule, and their migrations run again.
+  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept and the named reviewers dropped too: they came after this rule, and their migrations run again.
   db.exec("DROP TABLE issue_log");
   db.exec("DROP TABLE comments");
   db.exec("DROP TABLE attachment_files");
@@ -732,6 +735,9 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   db.exec("ALTER TABLE issues DROP COLUMN jira");
+  db.exec("ALTER TABLE decisions ADD COLUMN answer TEXT");
+  db.exec("ALTER TABLE decisions ADD COLUMN answered_at INTEGER");
+  db.exec("ALTER TABLE decisions DROP COLUMN outcome");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
@@ -827,7 +833,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   assert.equal(stored.state === "returned" && stored.settlement.kind, left, "as the release before this rule left it");
   // The release before this rule let a confirmed must-fix finding pass, and stored no mustFixFails.
   before.db.prepare("UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0]', json(?)), '$.mustFixFails')").run(JSON.stringify({ result: triaged, reason: "It never caps." }));
-  // why the issue log, comments, the decisions' cap and recommended option, the events' doorbell, the checks' follow-up and accept and the named reviewers dropped too: they came after this rule, and their migrations run again.
+  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept and the named reviewers dropped too: they came after this rule, and their migrations run again.
   before.db.exec("DROP TABLE issue_log");
   before.db.exec("DROP TABLE comments");
   before.db.exec("DROP TABLE attachment_files");
@@ -840,6 +846,9 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
   before.db.exec("ALTER TABLE issues DROP COLUMN jira");
+  before.db.exec("ALTER TABLE decisions ADD COLUMN answer TEXT");
+  before.db.exec("ALTER TABLE decisions ADD COLUMN answered_at INTEGER");
+  before.db.exec("ALTER TABLE decisions DROP COLUMN outcome");
   before.migrated.applied = BEFORE_MUST_FIX;
   agent.kit.reload();
   return agent;

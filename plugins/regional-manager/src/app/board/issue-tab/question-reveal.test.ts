@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { coordinatorContract, type IssueRow } from "../../../contract.ts";
-import { decisionIdSchema, type Decision } from "../../../model/decision.ts";
+import { decisionIdSchema, type Decision, type Outcome } from "../../../model/decision.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
 import { agent, COORDINATOR, FEED, id, issue, MANAGER_NAME, opened } from "./test-tab.ts";
 
@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 const ASKING = "Ship #219 to everyone now?";
-const D2: Decision = { id: decisionIdSchema.parse("d2"), issueId: id("WEB-1"), question: ASKING, options: ["Ship now", "Wait a day"], recommended: null, askedAt: 6_300, answer: null, cap: null };
+const D2: Decision = { id: decisionIdSchema.parse("d2"), issueId: id("WEB-1"), question: ASKING, options: ["Ship now", "Wait a day"], recommended: null, askedAt: 6_300, outcome: null, cap: null };
 const WEB_1 = issue("WEB-1", { status: "in-progress", needsYou: ASKING, headline: "Round 3 running", agent: agent("a2") });
 const BLOCKED = "Blocked: Needs a staging key";
 
@@ -90,7 +90,8 @@ test("a row under Needs you that no question waits on opens its tab as any row d
 
 test("a question answered before its tab opens is taken as shown: the tab opens on nothing, and opening it again moves no focus", async () => {
   (await board([WEB_1], [D2])).press();
-  const answered = { ...FEED, entries: FEED.entries.map((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, answer: { text: "Ship now", at: 7_000 } } } : entry)) };
+  const outcome: Outcome = { kind: "answered", text: "Ship now", source: { kind: "feed" }, at: 7_000 };
+  const answered = { ...FEED, entries: FEED.entries.map((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.id === "d2" ? { ...entry, decision: { ...entry.decision, outcome } } : entry)) };
   await opened("WEB-1", [WEB_1], { feedOf: () => answered });
   cleanup();
 

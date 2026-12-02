@@ -22,6 +22,7 @@ import { createAgents } from "./agents/agents.ts";
 import { defaultBranchReader, placementFactsReader } from "./agents/environments.ts";
 import { forwardThreadEvents } from "./agents/events/thread-events.ts";
 import type { TurnsBb } from "./agents/threads.ts";
+import { answerer } from "./board/answer.ts";
 import { boardHandlers, openIssuesHandler } from "./board/board-rpc.ts";
 import { createFeedReader } from "./feed/feed-reader.ts";
 import { feedHandlers } from "./feed/feed-rpc.ts";
@@ -1044,7 +1045,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: () => clock.now });
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
-    registerCrewTools(bb, { store, inbox, memory, board, onChange: refreshIssues });
+    const answer = answerer({ store, inbox, views });
+    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues });
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -1055,7 +1057,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     watchAgentThreads({ bb, store, inbox });
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
-    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, views }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {

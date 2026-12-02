@@ -4,7 +4,7 @@
 // the doorbell that announces it; so does the user's answer to a decision, kept with the decision.
 import { z } from "zod";
 import { agentIdSchema, endedHowSchema } from "../agent/agent.ts";
-import { commentIdSchema } from "../feed/comment.ts";
+import { commentIdSchema } from "../feed/comment-id.ts";
 import { decisionIdSchema } from "../decision.ts";
 import { handoffIdSchema, handoffStatusSchema } from "../agent/handoff.ts";
 import { issueIdSchema } from "../issue/issue.ts";

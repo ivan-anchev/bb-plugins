@@ -1291,7 +1291,7 @@ test("an issue's third failed verdict, by a fresh agent with its fix round unspe
   assert.deepEqual(third?.state === "returned" && third.settlement, { kind: "checked", refused: null, ci: { kind: "none" } });
   assert.deepEqual(kit.sent().slice(sentBefore).filter((args) => args.threadId === fresh || args.threadId === agentThreadId), [], "nothing went to either agent");
   assert.equal(kit.store.agent(coordinatorId, a2)?.fixRounds, 0, "no round was spent");
-  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ id, issueId, cap, answer }) => ({ id, issueId, cap, answer })), [{ id: "d1", issueId: i1, cap: 3, answer: null }]);
+  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ id, issueId, cap, outcome }) => ({ id, issueId, cap, outcome })), [{ id: "d1", issueId: i1, cap: 3, outcome: null }]);
   assert.equal((await row()).needsYou, "At its cap of 3 failed verifications: ✗ Failed verification: Retries land with backoff");
   assert.match(doorbells().at(-1) ?? "", /- WEB-1 "Add retries" \(a2\) handed off: done, failed verification; WEB-1's 3rd failed verification, its cap: nothing went back to an agent, and the plugin asked the user \(d1\)$/);
   assert.match(
@@ -1313,7 +1313,7 @@ test("a failure settled while a cap question is open, as when a person wakes the
   assert.deepEqual(fourth?.state === "returned" && fourth.settlement, { kind: "checked", refused: null, ci: { kind: "none" } });
   assert.deepEqual(kit.sent().slice(sentBefore).filter((args) => args.threadId === fresh), [], "sent to nobody, though a2's round is unspent");
   assert.equal(kit.store.agent(coordinatorId, a2)?.fixRounds, 0);
-  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ cap, answer }) => ({ cap, answer })), [{ cap: 3, answer: null }], "and asked nothing more");
+  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ cap, outcome }) => ({ cap, outcome })), [{ cap: 3, outcome: null }], "and asked nothing more");
 });
 
 /** The sections of a first message, each from its heading: what a test compares where a brief must not change. */

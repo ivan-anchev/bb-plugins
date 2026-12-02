@@ -1,23 +1,27 @@
 // The regional manager's tools that are about the whole crew rather than one issue or agent:
-// catching up, its memory, its reminders, its questions to the user and their answers given in its
-// thread, and ending a quiet turn. Every call resolves the
+// catching up, its memory, its reminders, its questions to the user, their answers given in its
+// thread or a comment, and its withdrawal of one that's moot, and ending a quiet turn. Every call resolves the
 // caller's role from the plugin's database by its thread id, never from the thread's metadata, which
 // any client, plugin or the thread's own agent can write.
 import { z } from "zod";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
-import { answerSchema, decisionIdSchema, isOpen, optionsSchema, questionSchema } from "../../model/decision.ts";
+import { answerSchema, decisionIdSchema, isOpen, optionsSchema, questionSchema, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId } from "../../model/decision.ts";
+import { commentIdSchema } from "../../model/feed/comment-id.ts";
+import type { Comment } from "../../model/feed/comment.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import { memoryContentSchema, memoryFileSchema, memoryVersionSchema } from "../../model/memory-file.ts";
 import { AT_FORMS, parseAt, parseEvery, reminderIdSchema, reminderNoteSchema } from "../../model/reminder.ts";
 import type { CoordinatorId, Role } from "../../model/role.ts";
-import { capQuestionsOf } from "../../model/verdict/rounds/cap.ts";
+import { askedQuestion, capQuestionsOf, isCapQuestion, type CapQuestion } from "../../model/verdict/rounds/cap.ts";
+import { choiceOf } from "../../model/verdict/rounds/cap-choice.ts";
+import type { Answer } from "../board/answer.ts";
 import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
 import { boardText } from "../issues/issue-text.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import { replacedFileReadRefusal, replacedFileWriteRefusal } from "../memory/memory-upgrade.ts";
 import type { Store } from "../store/store.ts";
-import { openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
+import { capNextStep, openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
 import { catchUpText, readText, writeResult } from "./memory-text.ts";
 import { failed, forManager, type ToolsBb } from "./tool-kit.ts";
 
@@ -27,21 +31,24 @@ const MEMORY_WRITE = "crew_memory_write";
 const REMIND = "crew_remind";
 const ASK_USER = "crew_ask_user";
 const RECORD_ANSWER = "crew_record_answer";
+const WITHDRAW_QUESTION = "crew_withdraw_question";
 const END_TURN = "crew_end_turn";
 
 /** What configure offers a regional manager of these tools. */
-export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, END_TURN];
+export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
 type Deps = {
-  store: Pick<Store, "roleOfThread" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "answerDecision" | "comment" | "record" | "prOfBranch">;
-  inbox: Pick<Inbox, "unread" | "markRead">;
+  store: Pick<Store, "roleOfThread" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
+  inbox: Pick<Inbox, "unread" | "markRead" | "settleDecision">;
   memory: MemoryRoot;
   board: Pick<BoardReader, "issues">;
-  /** Runs after a decision is asked or answered, to show it on the regional manager's board. */
+  /** Stores an answer the user gave elsewhere, as one from its card is (board/answer.ts). */
+  answer: Answer;
+  /** Runs after a decision is asked, to show it on the regional manager's board. */
   onChange(id: CoordinatorId): void;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, onChange }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
@@ -159,19 +166,56 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: RECORD_ANSWER,
     description:
-      "Record the user's answer to one of your questions that names no issue, asked before every question had to name one, when they give it to you in your thread. Such a question waits under Needs you on their board, its row opening your thread, until it is answered: recording their answer takes it off. Give their answer in their own words, never one they didn't give. A question about an issue is answered by the user alone, in that issue's feed: this refuses it.",
+      "Record the user's answer to one of your open questions when they gave it to you in your thread or in a comment on its issue instead of its card: it leaves Needs you, and its issue's feed shows where they answered. Give their answer in their own words, never one they didn't give. The plugin's question at an issue's cap takes one of its options, as written. An answer can't be changed once recorded. Recording it doesn't wake you: act on it now.",
     presentation: { label: { pending: "Recording the user's answer", completed: "Recorded the user's answer" }, icon: { glyph: "MessageSquare" } },
     parameters: z.object({
       decision: decisionIdSchema.describe("The question, such as d7, as crew_catch_up's Decisions lists it."),
-      answer: answerSchema.describe("The user's answer, as they gave it in your thread."),
+      answer: answerSchema.describe("The user's answer, in their words."),
+      source: answerFromSchema.describe('Where they gave it: "chat" for your thread, or the id of their comment on the question\'s issue, such as "m4".'),
     }),
-    execute: forManager(store, RECORD_ANSWER, (id, { decision, answer }) => {
+    execute: forManager(store, RECORD_ANSWER, async (id, { decision, answer: text, source: from }) => {
       const asked = store.decisions(id).find((each) => each.id === decision);
       if (asked === undefined) return failed(`You have no question ${decision}. crew_catch_up lists those still waiting.`);
-      if (asked.issueId !== null) return failed(`${RECORD_ANSWER} is refused: ${decision} is about ${asked.issueId}, so the user answers it in ${asked.issueId}'s feed, where its row under Needs you opens it. If they told you their answer, point them there.`);
-      if (store.answerDecision(id, decision, answer, Date.now()) !== "answered") return failed(`${RECORD_ANSWER} is refused: ${decision} was already answered, and an answer can't be changed. crew_catch_up returns it.`);
-      onChange(id);
-      return `Recorded the user's answer to ${decision}; it has left Needs you on their board, and stays among the decisions crew_catch_up returns.`;
+      const source: AnswerSource = from === "chat" ? { kind: "chat" } : { kind: "comment", commentId: from };
+      const refusal = settledRefusal(RECORD_ANSWER, asked) ?? sourceRefusal(asked, source, (issueId) => store.commentsOf(id, issueId)) ?? capAnswerRefusal(asked, text);
+      if (refusal !== null) return failed(refusal);
+      const answered = await answer(id, decision, text, source);
+      switch (answered.kind) {
+        case "answered":
+          return recordedText(asked, source, (question) => capNextStep(question, { record: (issueId) => store.record(id, issueId), view: () => answered.view, agents: () => store.agents(id) }), store.decision);
+        case "already-settled":
+          return failed(settledRefusal(RECORD_ANSWER, store.decision(decision) ?? asked) ?? `${RECORD_ANSWER} is refused: ${decision} was settled meanwhile.`);
+        case "unknown":
+          return failed(`You have no question ${decision}. crew_catch_up lists those still waiting.`);
+        case "lapsed":
+          return failed(`${RECORD_ANSWER} is refused: ${answered.text}`);
+        case "changing":
+          return failed(`${RECORD_ANSWER} is refused: ${decision} wasn't recorded, as its issues kept changing while they were read. Try again.`);
+        default:
+          return answered satisfies never;
+      }
+    }),
+  });
+
+  bb.agents.registerTool({
+    name: WITHDRAW_QUESTION,
+    description:
+      "Withdraw one of your open questions that no longer needs an answer: it was superseded, decided otherwise, or its issue's plan changed. It leaves Needs you, and stays among its issue's decisions as withdrawn, with your reason. The plugin's question at an issue's cap is the user's to answer: this refuses it.",
+    presentation: { label: { pending: "Withdrawing the question", completed: "Withdrew the question" }, icon: { glyph: "MessageSquare" } },
+    parameters: z.object({
+      decision: decisionIdSchema.describe("The question, such as d7, as crew_catch_up's Decisions lists it."),
+      reason: withdrawalReasonSchema.describe('Why it no longer needs an answer, in one line, such as "Superseded by d12".'),
+    }),
+    execute: forManager(store, WITHDRAW_QUESTION, (id, { decision, reason }) => {
+      const asked = store.decisions(id).find((each) => each.id === decision);
+      if (asked === undefined) return failed(`You have no question ${decision}. crew_catch_up lists those still waiting.`);
+      if (asked.cap !== null) return failed(`${WITHDRAW_QUESTION} is refused: ${decision} is the plugin's question at ${asked.issueId ?? "its issue"}'s cap, which the user decides. If they answered it in your thread or a comment, record it with ${RECORD_ANSWER}.`);
+      const refusal = settledRefusal(WITHDRAW_QUESTION, asked);
+      if (refusal !== null) return failed(refusal);
+      const settled = inbox.settleDecision(id, decision, { kind: "withdrawn", reason, at: Date.now() });
+      if (settled !== "settled") return failed(settledRefusal(WITHDRAW_QUESTION, store.decision(decision) ?? asked) ?? `${WITHDRAW_QUESTION} is refused: ${decision} was settled meanwhile.`);
+      const where = asked.issueId === null ? "" : `, and ${asked.issueId}'s feed shows it withdrawn, with your reason`;
+      return `Withdrew ${decision}: it has left Needs you on their board${where}. It takes no answer now: if it matters again, ask anew with ${ASK_USER}.`;
     }),
   });
 
@@ -204,4 +248,44 @@ function memoryOwner(role: Role): CoordinatorId {
     case "reviewer":
       return role.coordinatorId;
   }
+}
+
+/** Where an answer came from, as crew_record_answer takes it: "chat", or the id of the user's comment. */
+const answerFromSchema = z.union([z.literal("chat"), commentIdSchema]);
+
+/** Why `tool` can't settle `asked`: it was answered or withdrawn already, and stays so; null while it is open. */
+function settledRefusal(tool: string, { id, outcome }: Decision): string | null {
+  if (outcome === null) return null;
+  const how = outcome.kind === "answered" ? `already answered ${sourceText(outcome.source)}` : `withdrawn (${outcome.reason})`;
+  return `${tool} is refused: ${id} was ${how}, and that can't be changed.`;
+}
+
+/**
+ * Why the answer can't be recorded from `source`: a comment must be the user's, on the question's
+ * issue. null when it can, as from chat always.
+ */
+function sourceRefusal({ id, issueId }: Decision, source: AnswerSource, comments: (issueId: IssueId) => readonly Comment[]): string | null {
+  if (source.kind !== "comment") return null;
+  const refused = `${RECORD_ANSWER} is refused: `;
+  if (issueId === null) return `${refused}${id} names no issue, so no comment holds its answer. Give source "chat" if they answered in your thread.`;
+  const comment = comments(issueId).find((each) => each.id === source.commentId);
+  if (comment === undefined) return `${refused}${issueId} has no comment ${source.commentId}. issue_read gives every comment on it by its id.`;
+  if (comment.author.kind !== "user") return `${refused}${source.commentId} on ${issueId} isn't the user's, so it holds no answer of theirs. Name the user's comment that answers ${id}.`;
+  return null;
+}
+
+/** Why `text` can't answer the plugin's question at a cap: it names none of its choices as written (cap-choice.ts choiceOf). null when it does, or for any other question. */
+function capAnswerRefusal({ id, cap, issueId, options }: Decision, text: string): string | null {
+  if (cap === null || choiceOf(options, text) !== null) return null;
+  return `${RECORD_ANSWER} is refused: ${id} is the plugin's question at ${issueId ?? "its issue"}'s cap, and the plugin reads an answer to it only as one of its choices, as written: ${options.map((option) => `"${option}"`).join(", ")}. Give the one the user chose; if their words choose none, reply to them instead.`;
+}
+
+/** What recording the answer to `asked` from `source` did, and, for the plugin's question at a cap, what their choice leaves to do (`capStep`, inbox-text.ts capNextStep). */
+function recordedText(asked: Decision, source: AnswerSource, capStep: (question: CapQuestion) => string, decision: (id: DecisionId) => Decision | null): string {
+  const { id, issueId } = asked;
+  const where = sourceText(source);
+  if (issueId === null) return `Recorded the user's answer to ${id}, given ${where}; it has left Needs you on their board. Act on it now: recording it doesn't wake you.`;
+  const recorded = `Recorded the user's answer to ${id}, given ${where}: it has left Needs you on their board, and ${issueId}'s feed shows it answered ${where}.`;
+  if (!isCapQuestion(asked)) return `${recorded} It stays among ${issueId}'s decisions, which issue_read and the agents you start on it see. Act on it now: recording it doesn't wake you.`;
+  return `${recorded} ${capStep(askedQuestion(decision(id)))}`;
 }

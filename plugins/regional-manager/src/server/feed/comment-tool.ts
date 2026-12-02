@@ -4,7 +4,8 @@
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { holderOf } from "../../model/agent/agent.ts";
-import { commentIdSchema, commentTextSchema, type CommentAuthor, type CommentId } from "../../model/feed/comment.ts";
+import { commentIdSchema, type CommentId } from "../../model/feed/comment-id.ts";
+import { commentTextSchema, type CommentAuthor } from "../../model/feed/comment.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId, Role } from "../../model/role.ts";
 import type { Inbox } from "../inbox/inbox.ts";

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { commentIdSchema, submissionIdSchema } from "../../../model/feed/comment.ts";
+import { commentIdSchema } from "../../../model/feed/comment-id.ts";
+import { submissionIdSchema } from "../../../model/feed/comment.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent, takeUnread } from "../test-store.ts";
 
 const m1 = commentIdSchema.parse("m1");

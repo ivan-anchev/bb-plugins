@@ -111,7 +111,8 @@ and no tool can turn verification on or off.
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |
 | `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with up to five options and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
-| `crew_record_answer` | regional manager | Records the answer you gave in its thread to one of its questions that names no issue, asked before every question had to name one, taking it off Needs you. It refuses a question about an issue, which you answer in that issue's feed. |
+| `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
+| `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
 | `issue_create` | regional manager | Files an issue: `kind`, `title`, `description`, and optionally `brief`, `doneCriteria`, `status` (todo or backlog), `verifier`, `reviewer`, `parent` and `dependsOn`. |
 | `issue_update` | regional manager | Changes an issue's kind (until an agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies, or rests, cancels or accepts it with `status`; with `decision`, alone or with the rest, records what was decided about it and why. |
@@ -1099,7 +1100,18 @@ when you gave it, in that issue's Activity. A question asked before every
 question had to name an issue has its own row under Needs you, the manager's
 avatar beside it; pressing it opens the manager's thread, where you can tell
 it your answer; it records your words with `crew_record_answer`, which takes
-the row off. The thread's
+the row off.
+
+You can also answer any question in the manager's thread or in a comment on
+its issue instead of its card. The manager records your words with
+`crew_record_answer`, naming where you gave them, and the question leaves
+Needs you with the same effect as an answer in its card. Its card then marks
+no option and shows your words headed "Answered in chat" or "Answered in
+comment m4". A question the manager no longer needs answered, because it was
+superseded or decided otherwise, it withdraws with a reason, and its card
+shows "Withdrawn" with that reason. Canceling an issue withdraws the
+manager's questions still open on it, as "issue canceled". The plugin's own
+question at an issue's cap is never withdrawn: you decide it. The thread's
 `crew_catch_up` returns your answer, as the option you chose or in your own
 words, with its question. A decision is answered once: a second answer, as
 from another window, is refused.

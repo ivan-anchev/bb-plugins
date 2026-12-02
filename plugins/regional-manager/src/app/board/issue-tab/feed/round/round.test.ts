@@ -191,7 +191,7 @@ test("only the round whose failure asked the user at the cap says so by its scor
     if (entry.kind === "round" && entry.round.number === 2 && entry.round.verdict !== null) {
       return { ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, fixRound: null, asked: d4 } } };
     }
-    return entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.answer === null ? { ...entry, decision: { ...entry.decision, id: d4, cap: 3 } } : entry;
+    return entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.outcome === null ? { ...entry, decision: { ...entry.decision, id: d4, cap: 3 } } : entry;
   });
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: capped }) });
   const { card, head } = rounds(tab());
@@ -215,7 +215,7 @@ function cappedAtRound2(): Entry[] {
     if (entry.kind === "round" && entry.round.number === 2 && entry.round.verdict !== null) {
       return [{ ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, fixRound: null, asked: d4 } } }];
     }
-    return [entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.answer === null ? { ...entry, decision: { ...entry.decision, id: d4, cap: 3 } } : entry];
+    return [entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.outcome === null ? { ...entry, decision: { ...entry.decision, id: d4, cap: 3 } } : entry];
   });
 }
 

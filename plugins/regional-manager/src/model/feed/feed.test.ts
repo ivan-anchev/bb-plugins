@@ -12,7 +12,8 @@ import type { PrSnapshot } from "../verdict/pr.ts";
 import type { Review, Triaged } from "../verdict/review.ts";
 import type { CriterionResult, Verdict } from "../verdict/verdict.ts";
 import { shownIn, timeOf, type Entry, type Filter } from "./entry.ts";
-import { commentIdSchema, type Comment } from "./comment.ts";
+import { commentIdSchema } from "./comment-id.ts";
+import type { Comment } from "./comment.ts";
 import { feedOf } from "./feed.ts";
 
 /** What feedOf is made of. */
@@ -84,7 +85,7 @@ function bbp19(): FeedFacts {
   const three = handed(handoff(3, A2, 5_000), returned(["pass", "pass", "fail"], 5_500, { kind: "sent-back", round: 1, ci: { kind: "none" } }));
   const four = handed(handoff(4, A2, 5_800), returned(["pass", "pass", "pass"], 6_400, { kind: "checked", refused: null, ci: { kind: "pass", forge: "github", number: 219 } }));
   const decisions: IssueDecision[] = [
-    { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", options: ["Keep", "Hide"], recommended: null, at: 3_700, answer: { text: "Keep", at: 3_800 }, cap: null },
+    { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", options: ["Keep", "Hide"], recommended: null, at: 3_700, outcome: { kind: "answered", text: "Keep", source: { kind: "feed" }, at: 3_800 }, cap: null },
     { kind: "recorded", text: "a1 loops: hand BBP-19 to a fresh agent.", at: 4_700 },
     { kind: "recorded", text: "Verified and merged.", at: 6_700 },
   ];
