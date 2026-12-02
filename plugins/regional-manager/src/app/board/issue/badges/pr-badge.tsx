@@ -1,9 +1,10 @@
 // An issue's pull request or merge request, Activity Sidebar's badge (src/ui/row/pr-badge.tsx): its
-// glyph and number in its state's token on a 10% wash of it (issue-board.css `.rmi-pr`), then a dot
+// glyph and number in its state's token on a 10% wash of it (badges.css `.rmi-pr`), then a dot
 // for CI on its head commit, as the plugin last read them. It links to the change request. A
 // GitLab number reads `!41`, as GitLab writes it; GitHub's stays bare, as Activity Sidebar's does.
+import "./badges.css";
 import type { ReactNode } from "react";
-import { FORGE, prRef, type PrBadgeFacts } from "../../../model/verdict/pr.ts";
+import { FORGE, prRef, type PrBadgeFacts } from "../../../../model/verdict/pr.ts";
 
 type BadgeState = "open" | "draft" | "merged" | "closed";
 

@@ -22,7 +22,7 @@ import type { DependencyChange, IssueEdit } from "../store/issue/issues-store.ts
 import type { Store } from "../store/store.ts";
 import type { CurrentViews } from "./views/current-views.ts";
 import { readIssues, type FactsBb, type FactsStore, type IssueRead } from "./views/issue-facts.ts";
-import { checkersNote, issueText } from "./issue-text.ts";
+import { checkersNote, issueText, jiraNote } from "./issue-text.ts";
 
 /** The parts of bb the issues read: their agents' threads, environments and turns, bb's catalog, and an agent's latest answer. */
 type IssuesBb = FactsBb & ListBb<EnvironmentThread> & CatalogBb & { pluginId: string; sdk: { threads: { output(args: { threadId: string }): Promise<{ output: string | null }> } } };
@@ -39,10 +39,10 @@ type Deps = {
 type IssueRequest = Omit<NewIssue, "verifier" | "reviewer"> & { verifier?: RequestedExecution; reviewer?: RequestedExecution };
 
 /**
- * What issue_update changes; a field left out stays. `verifier: null` or `reviewer: null` gives that choice back to the plugin; `parentId: null` makes it
- * top-level. `decision`: what was decided and why, recorded among its decisions as of now.
+ * What issue_update changes; a field left out stays. `verifier: null` or `reviewer: null` gives that choice back to the plugin; `jira: null` drops
+ * the ticket; `parentId: null` makes it top-level. `decision`: what was decided and why, recorded among its decisions as of now.
  */
-type IssueChange = Partial<Pick<Issue, "kind" | "title" | "description" | "doneCriteria" | "parentId">> & {
+type IssueChange = Partial<Pick<Issue, "kind" | "title" | "description" | "doneCriteria" | "jira" | "parentId">> & {
   brief?: string;
   decision?: string;
   verifier?: RequestedExecution | null;
@@ -161,7 +161,7 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
      * Applies the change, or says why it can't, changing nothing: a verifier bb can't run or that is
      * the model of the agent holding the issue, a reviewer bb can't run (any other is taken, the
      * agent's or the verifier's model included), a status the issue as it stands can't take, or a
-     * plan that can't stand (plan.ts). Returns the issue, what a verifier or reviewer change applies to, the
+     * plan that can't stand (plan.ts). Returns the issue, what a verifier, reviewer or Jira ticket change applies to, the
      * issues a status, parent or dependency change made ready (a cancel or an accept as Done closes
      * a dependency; a removed dependency may have been the last open one, a parent left the last
      * blocking one), and what an accept into In review did (null: none was made).
@@ -204,7 +204,8 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
       const { issue: updated, before, accepted } = written.acted;
       onChange(issue.coordinatorId);
       const nowReady = before === null ? [] : newlyReady(before, await viewsOf(issue.coordinatorId));
-      return { issue: updated, note: checkersNote(updated, { verifier: requestedVerifier !== undefined, reviewer: requestedReviewer !== undefined }), nowReady, accepted };
+      const notes = [checkersNote(updated, { verifier: requestedVerifier !== undefined, reviewer: requestedReviewer !== undefined }), plan.jira === undefined ? null : jiraNote(updated)].filter((note) => note !== null);
+      return { issue: updated, note: notes.length === 0 ? null : notes.join(" "), nowReady, accepted };
     },
 
     /** The issue whole, as issue_read returns it, with the issues it depends on and those that depend on it, and its decisions. */

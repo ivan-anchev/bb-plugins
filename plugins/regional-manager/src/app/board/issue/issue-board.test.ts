@@ -9,6 +9,7 @@ import { coordinatorContract, type IssueRow } from "../../../contract.ts";
 import { agentIdSchema } from "../../../model/agent/agent.ts";
 import { decisionIdSchema, type Decision, type OpenDecision } from "../../../model/decision.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
+import { jiraKeySchema } from "../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
 
@@ -32,7 +33,7 @@ afterEach(cleanup);
 const SHA = "3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39";
 
 function issue(id: string, fields: Partial<IssueRow>): IssueRow {
-  return { id: issueIdSchema.parse(id), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${id}`, status: "todo", needsYou: null, headline: "Planned", agent: null, pr: null, ...fields };
+  return { id: issueIdSchema.parse(id), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${id}`, status: "todo", needsYou: null, headline: "Planned", agent: null, pr: null, jira: null, ...fields };
 }
 
 const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
@@ -519,4 +520,33 @@ test("a question on no issue shows the manager's avatar beside it and opens the 
 
   act(() => reread([issue("WEB-5", {})], [{ ...QUESTION, answer: { text: "MIT", at: 2_000 } }]));
   assert.equal(view.queryByRole("region", { name: /^Needs you/ }), null);
+});
+
+const TICKET = { key: jiraKeySchema.parse("ABC-1234"), url: "https://acme.atlassian.net/browse/ABC-1234" };
+
+test("a row started from a Jira ticket shows one Jira link after its pills and before its pull request, opening the ticket in a new tab; a row without one shows none", () => {
+  const { view } = mount([{ ...SPLIT[0], jira: TICKET, pr: ISSUES[1]?.pr ?? null }, ...SPLIT.slice(1)], []);
+  const meta = boxOf(row(view, "WEB-1")).querySelector(".rmi-meta") ?? assert.fail("no meta");
+  const links = meta.querySelectorAll("a.rmi-jira");
+  assert.equal(links.length, 1);
+  const link = links[0] ?? assert.fail("no Jira link");
+  assert.deepEqual(
+    ["href", "target", "rel", "aria-label"].map((name) => link.getAttribute(name)),
+    ["https://acme.atlassian.net/browse/ABC-1234", "_blank", "noreferrer", "Jira ABC-1234, opens in a new tab"],
+  );
+  assert.equal(link.textContent, "ABC-1234");
+  assert.deepEqual([...meta.children].map((child) => child.className), ["rmi-pill", "rmi-jira", "rmi-pr"], "the count, then the ticket, then the pull request");
+  assert.equal(boxOf(row(view, "WEB-5")).querySelector(".rmi-jira"), null, "no ticket, no link");
+});
+
+test("Tab goes from a row to its count, its Jira link, then its pull request", async () => {
+  const user = pressing();
+  const { view } = mount([{ ...SPLIT[0], jira: TICKET, pr: ISSUES[1]?.pr ?? null }, ...SPLIT.slice(1)], []);
+  row(view, "WEB-1").focus();
+  const stops = [];
+  for (let i = 0; i < 3; i += 1) {
+    await user.tab();
+    stops.push(document.activeElement?.getAttribute("aria-label"));
+  }
+  assert.deepEqual(stops, ["Sub-issues, 1 of 3 done", "Jira ABC-1234, opens in a new tab", "Pull request 41, open, CI passing"]);
 });

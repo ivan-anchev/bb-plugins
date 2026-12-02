@@ -24,6 +24,7 @@ const rowOf = ({ view, agent, threadId }: IssueRead): IssueRow => ({
   headline: view.headline,
   agent: agent === null ? null : { id: agent.id, threadId },
   pr: view.pr,
+  jira: view.issue.jira,
 });
 
 export function createBoard(bb: FactsBb, store: BoardStore) {

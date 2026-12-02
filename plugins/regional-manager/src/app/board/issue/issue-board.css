@@ -1,5 +1,5 @@
 /* The board's lanes and what its rows share with the issue's tab, from Activity Sidebar's app.css: its
-   PR badge and state glyphs; the row itself is row/issue-row.css, the lane header
+   state glyphs; the row itself is row/issue-row.css, its badges badges/badges.css, the lane header
    ui/lane-header/lane-header.css. Every colour is a bb theme token
    (the user's theme sets them), never a literal. bb does not scope a plugin's stylesheet, so every
    class carries the `rmi-` prefix. */
@@ -33,58 +33,6 @@
   font-size: 11px;
   color: var(--subtle-foreground);
 }
-
-/* --- Its pull request: glyph and number in its state's token on a 10% wash of it, then CI -------- */
-.rmi-pr {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 11px;
-  line-height: 14px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-decoration: none;
-  outline: none;
-}
-.rmi-pr::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: currentColor;
-  opacity: 0.1;
-}
-.rmi-pr > * {
-  position: relative;
-}
-@media (hover: hover) {
-  .rmi-pr:hover::before {
-    opacity: 0.18;
-  }
-}
-.rmi-pr:focus-visible {
-  box-shadow: 0 0 0 1.5px var(--ring);
-}
-.rmi-pr[data-state="open"] { color: var(--success); }
-.rmi-pr[data-state="draft"] { color: var(--muted-foreground); }
-.rmi-pr[data-state="merged"] { color: var(--pr-merged); }
-.rmi-pr[data-state="closed"] { color: var(--destructive-text); }
-.rmi-ci {
-  width: 5px;
-  height: 5px;
-  margin-left: 2px;
-  border-radius: 999px;
-}
-.rmi-ci[data-ci="pass"] { background: var(--success); }
-.rmi-ci[data-ci="pending"],
-.rmi-ci[data-ci="blocked"] { background: var(--warning-text); }
-.rmi-ci[data-ci="fail"] { background: var(--destructive-text); }
 
 /* --- A thread named in an issue's tab: quiet words and an arrow, brighter under the pointer ------- */
 .rmi-thread-link {

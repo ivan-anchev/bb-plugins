@@ -108,6 +108,7 @@ export function followUpPlan(origin: IssueId, firstOrigin: Pick<Issue, "id" | "t
     doneCriteria: [],
     verifier: null,
     reviewer: null,
+    jira: null,
     rest: "backlog",
     parentId: null,
     dependsOn: [origin],

@@ -3,11 +3,12 @@ import { afterEach, test } from "node:test";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { cleanup, fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../contract.ts";
+import { jiraKeySchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
 import { agent, assignee, FEED, issue, opened, SHA } from "../test-tab.ts";
 
-// The issue tab's head as a sheet of properties: its status, its pull request and every agent that
+// The issue tab's head as a sheet of properties: its status, its pull request, its Jira ticket and every agent that
 // held it, each its provider's mark and its id, with the working ring on one bb runs a turn of.
 
 afterEach(cleanup);
@@ -156,4 +157,24 @@ test("with Reduce motion the ring asks for no animation frame and rests on eight
     arcs.map(({ from, to }) => [round(from), round(to)]),
     Array.from({ length: 8 }, (_, i) => [round(45 * i - 10.95), round(45 * i + 10.95)]),
   );
+});
+
+test("an issue started from a Jira ticket has a Jira row between Pull request and Assignee, its ticket's link opening in a new tab; one without has none", async () => {
+  const jira = { key: jiraKeySchema.parse("ABC-1234"), url: "https://acme.atlassian.net/browse/ABC-1234" };
+  const { tab } = await opened("BBP-76", [{ ...BBP_76, jira }], { feedOf: feedWith(BBP_76_AGENTS) });
+  assert.deepEqual(rows(tab()), ["Status", "Pull request", "Jira", "Assignee"]);
+  const label = [...tab().getByRole("banner").querySelectorAll("dt")].find((dt) => dt.textContent === "Jira") ?? assert.fail("no Jira row");
+  const value = label.nextElementSibling;
+  if (!(value instanceof HTMLElement)) assert.fail("no Jira value");
+  const link = within(value).getByRole("link", { name: "Jira ABC-1234, opens in a new tab" });
+  assert.deepEqual(
+    ["href", "target", "rel", "class"].map((name) => link.getAttribute(name)),
+    ["https://acme.atlassian.net/browse/ABC-1234", "_blank", "noreferrer", "rmi-jira"],
+  );
+  assert.equal(link.textContent, "ABC-1234", "the mark is hidden; the key is its words");
+  cleanup();
+
+  const { tab: plain } = await opened("BBP-76", [BBP_76], { feedOf: feedWith(BBP_76_AGENTS) });
+  assert.deepEqual(rows(plain()), ["Status", "Pull request", "Assignee"]);
+  assert.equal(plain().getByRole("banner").querySelector(".rmi-jira"), null);
 });

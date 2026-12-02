@@ -637,3 +637,42 @@ test("catch-up offers the accept after a failure on review findings alone, sent 
   await failsVerification(criterion.kit, criterion.coordinatorId, criterion.agentThreadId);
   assert.doesNotMatch(textOf(await criterion.call("crew_catch_up", {})), /failed on review findings alone/);
 });
+
+const TICKET = { key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" };
+
+test("issue_create files the Jira ticket the work came from, issue_read prints its key and link, and issue_update with jira null clears it", async () => {
+  const { call, update } = await managing();
+  assert.ok(withoutLinks(textOf(await call("issue_create", { ...ISSUE, jira: TICKET }))).includes("Its Jira ticket is ABC-1234, https://acme.atlassian.net/browse/ABC-1234: the Board shows it as a badge that opens the link."));
+  const read = async () => textOf(await call("issue_read", { id: "WEB-1" }));
+  assert.ok((await read()).includes("\n### Jira ticket\n\nABC-1234: https://acme.atlassian.net/browse/ABC-1234\n"), await read());
+
+  assert.deepEqual(await update({ jira: null }), { refused: false, text: "Updated WEB-1. WEB-1 has no Jira ticket now." });
+  assert.ok((await read()).includes("\n### Jira ticket\n\nNone. Set one with issue_update's jira when the work comes from a Jira ticket.\n"), await read());
+  assert.deepEqual(await update({ title: "Retries, with jitter" }), { refused: false, text: "Updated WEB-1." }, "an update that leaves jira out says nothing of it");
+  assert.deepEqual(await update({ jira: { key: "OPS-7", url: "https://acme.atlassian.net/browse/OPS-7" } }), { refused: false, text: "Updated WEB-1. Its Jira ticket is OPS-7, https://acme.atlassian.net/browse/OPS-7: the Board shows it as a badge that opens the link." });
+});
+
+/** Files an issue, and updates one, with `jira` over TICKET: both tools must refuse it with a reason matching `reason`, filing nothing. */
+async function refusesTicket(jira: object, reason: RegExp): Promise<void> {
+  const { call, statuses } = await managing();
+  await assert.rejects(call("issue_create", { ...ISSUE, jira: { ...TICKET, ...jira } }), reason);
+  await assert.rejects(call("issue_update", { id: "WEB-1", jira: { ...TICKET, ...jira } }), reason);
+  assert.deepEqual(await statuses(), [], "nothing was filed");
+}
+
+test("a lowercase Jira key is refused, naming it in capitals", () => refusesTicket({ key: "abc-1234", url: "https://acme.atlassian.net/browse/abc-1234" }, /A Jira key is in capitals: write ABC-1234, not abc-1234\./));
+
+test("a Jira key whose number has a leading zero is refused, naming it without", () => refusesTicket({ key: "ABC-01234" }, /A Jira key's number has no leading zero: write ABC-1234, not ABC-01234\./));
+
+test("an http: Jira link is refused, naming the https one", () => refusesTicket({ url: "http://acme.atlassian.net/browse/ABC-1234" }, /A Jira link is https only: give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234, not a http link\./));
+
+test("a Jira link with a query or a fragment is refused, naming the link without", async () => {
+  const fix = /A Jira link has no query or fragment: drop what follows .+ and give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234\./;
+  await refusesTicket({ url: "https://acme.atlassian.net/browse/ABC-1234?focusedCommentId=10" }, fix);
+  await refusesTicket({ url: "https://acme.atlassian.net/browse/ABC-1234#comment-10" }, fix);
+});
+
+test("a Jira link whose path isn't /browse/<key> is refused, naming the /browse/ link", () =>
+  refusesTicket({ url: "https://acme.atlassian.net/jira/software/projects/ABC/boards/1" }, /A Jira link's path is exactly \/browse\/ABC-1234: give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234, not \/jira\/software\/projects\/ABC\/boards\/1\./));
+
+test("a Jira link to another ticket than its key is refused, naming the link that agrees", () => refusesTicket({ url: "https://acme.atlassian.net/browse/ABC-1235" }, /The link is to ABC-1235, not ABC-1234: give the same ticket in key and url, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234\./));

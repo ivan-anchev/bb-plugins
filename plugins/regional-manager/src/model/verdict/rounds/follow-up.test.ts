@@ -35,6 +35,7 @@ test("a confirmed should-fix plans one top-level Backlog build issue depending o
     doneCriteria: [],
     verifier: null,
     reviewer: null,
+    jira: null,
     rest: "backlog",
     parentId: null,
     dependsOn: [ORIGIN],

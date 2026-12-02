@@ -726,6 +726,7 @@ test("a pass with leftovers in two rounds files one top-level Backlog build issu
     doneCriteria: [],
     verifier: null,
     reviewer: null,
+    jira: null,
     rest: "backlog",
     parentId: null,
     dependsOn: [issue.id],

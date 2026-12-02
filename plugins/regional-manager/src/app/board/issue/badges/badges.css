@@ -1,0 +1,100 @@
+/* An issue's badges, on its Board row and in its tab: its pull request (pr-badge.tsx), from Activity
+   Sidebar's app.css, and the Jira ticket it was started from (jira-badge.tsx), which wears the PR
+   badge's metrics, wash, hover and focus in the draft PR's muted ink. Every colour is a bb theme
+   token, never a literal; every class carries the `rmi-` prefix, as bb does not scope a plugin's
+   stylesheet. */
+
+/* --- Both: a glyph and words in the badge's ink on a 10% wash of it, 18% under the pointer -------- */
+.rmi-pr,
+.rmi-jira {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-decoration: none;
+  outline: none;
+}
+.rmi-pr::before,
+.rmi-jira::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0.1;
+}
+.rmi-pr > *,
+.rmi-jira > * {
+  position: relative;
+}
+@media (hover: hover) {
+  .rmi-pr:hover::before,
+  .rmi-jira:hover::before {
+    opacity: 0.18;
+  }
+}
+.rmi-pr:focus-visible,
+.rmi-jira:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ring);
+}
+
+/* --- Its pull request: in its state's token, then CI ---------------------------------------------- */
+.rmi-pr[data-state="open"] { color: var(--success); }
+.rmi-pr[data-state="draft"] { color: var(--muted-foreground); }
+.rmi-pr[data-state="merged"] { color: var(--pr-merged); }
+.rmi-pr[data-state="closed"] { color: var(--destructive-text); }
+.rmi-ci {
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border-radius: 999px;
+}
+.rmi-ci[data-ci="pass"] { background: var(--success); }
+.rmi-ci[data-ci="pending"],
+.rmi-ci[data-ci="blocked"] { background: var(--warning-text); }
+.rmi-ci[data-ci="fail"] { background: var(--destructive-text); }
+
+/* --- Its Jira ticket: the mark and the key in muted ink, brighter under the pointer --------------- */
+/* Its hit area runs the row's height, as the count pill's does (issue-row.css `button.rmi-pill`). */
+.rmi-jira {
+  gap: 3px;
+  color: var(--muted-foreground);
+  touch-action: manipulation;
+}
+.rmi-jira::after {
+  content: "";
+  position: absolute;
+  inset: -7px -2px;
+}
+@media (hover: hover) {
+  .rmi-jira:hover {
+    color: var(--foreground);
+  }
+}
+.rmi-jira:active::before {
+  opacity: 0.22;
+}
+.rmi-jira svg {
+  flex: 0 0 11px;
+}
+/* A Board too narrow for the key keeps the mark alone, a 16 square; the key stays in its name and
+   tooltip. why the row's only: the tab's sheet has room for the key at any width. */
+@container (max-width: 420px) {
+  .rmi-meta .rmi-jira {
+    justify-content: center;
+    width: 16px;
+    padding: 0;
+  }
+  .rmi-meta .rmi-jira-key {
+    display: none;
+  }
+}

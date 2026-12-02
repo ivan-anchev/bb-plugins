@@ -104,20 +104,34 @@ issue.
   (see [Issue ids](#issue-ids)), and it rests in Todo, or in Backlog
   with `status: "backlog"`. Optionally name a build issue's `verifier` and
   `reviewer` (see [Who runs what](#who-runs-what)), with `dependsOn` the issues it waits
-  for (see [Dependencies](#dependencies)), and with `parent` the issue it is
-  a piece of (see [Sub-issues](#sub-issues)).
+  for (see [Dependencies](#dependencies)), with `parent` the issue it is
+  a piece of (see [Sub-issues](#sub-issues)), and with `jira` the Jira ticket
+  the work was started from (see [Jira tickets](#jira-tickets)).
 - **Change** one with `issue_update`: its title, description, brief,
-  done-criteria, verifier, reviewer, parent or dependencies (`dependsOn: { add, remove }`),
+  done-criteria, verifier, reviewer, Jira ticket (`jira`, or null to drop
+  it), parent or dependencies (`dependsOn: { add, remove }`),
   whenever you like, and its `kind` until an agent has started on it. A brief or criteria change reaches an agent already
   running only if you tell it with `agent_message`; a check already running
   keeps the criteria, verifier and reviewer it started with.
 - **Read** one with `issue_read`: its status and why, what blocks it, its
   plan, its parent and sub-issues, what it depends on and what it blocks, its
-  decisions, the reviewer and verifier named, each agent
+  decisions, the reviewer and verifier named, its Jira ticket, each agent
   with what it ran on, every handoff with its verdict, whether a check is in
   flight, its comments whole, and its agent's latest answer.
 - **Record a decision** on one with `issue_update` and `decision` (see
   [One place for each thing](#one-place-for-each-thing)).
+
+### Jira tickets
+
+When the user starts work from a Jira ticket ("let's work on ABC-1234"), set
+`jira` on its issue: `{ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" }`.
+Compose the link yourself as `<site>/browse/<KEY>` from the Jira site in
+RULES.md; when it names none, ask the user once with `crew_ask_user` and
+record their answer there as a dated line. The key is the project's key in
+capitals, a dash and the number with no leading zero; the link is https,
+with no sign-in, query or fragment, and its path is exactly `/browse/<key>`
+for the same key. Anything else is refused with the fix. The plugin never
+calls Jira: the Board shows the key as a badge that opens the link.
 - **Name** one to the user by its link, as `crew_catch_up`, `issue_create`,
   `issue_update` and `issue_read` give it: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
   copied whole. In chat it reads as the issue's live status and id, shows the

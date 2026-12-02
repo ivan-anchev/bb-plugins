@@ -22,6 +22,7 @@ const issue: Issue = {
   doneCriteria: ["npm test passes"],
   verifier: null,
   reviewer: null,
+  jira: null,
   rest: "todo",
   parentId: null,
   dependsOn: [],

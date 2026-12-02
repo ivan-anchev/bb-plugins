@@ -684,6 +684,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
+  db.exec("ALTER TABLE issues DROP COLUMN jira");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
@@ -730,6 +731,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
+  db.exec("ALTER TABLE issues DROP COLUMN jira");
   db.exec("ALTER TABLE checks DROP COLUMN follow_up_id");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
@@ -837,6 +839,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE issues DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE handoffs DROP COLUMN stands_through");
+  before.db.exec("ALTER TABLE issues DROP COLUMN jira");
   before.migrated.applied = BEFORE_MUST_FIX;
   agent.kit.reload();
   return agent;

@@ -1164,8 +1164,10 @@ and ends with its [memory](#read-and-edit-memory):
   you, after any question asked before every question named an issue. A
   question on an issue has no row of its own: its issue's row says it.
 - **Issues**, each row one line: its status's glyph, its id in mono, in a
-  column the ids share, its title, fading out at its end, then its pills
-  and, once it has one, its pull request: its number in its state's colour,
+  column the ids share, its title, fading out at its end, then its pills,
+  the Jira ticket it was started from when it has one (the Jira mark and
+  the key in muted ink, the mark alone on a Board under 420 wide, a link
+  that opens the ticket in a new tab), and, once it has one, its pull request: its number in its state's colour,
   with a dot for its CI, which opens it on its forge (`!41` on GitLab). A flagged issue draws
   Needs you's red glyph in place of its status's, wherever its row is; its
   status is in the row's spoken label, its card and its tab. Under Needs
@@ -1189,7 +1191,8 @@ and ends with its [memory](#read-and-edit-memory):
   and Tab moves into it to scroll it from the keyboard; Escape there closes
   it and puts focus back on its row):
   its title whole, up to
-  three lines; its status, and its agent; what it waits on you for, or else
+  three lines; its status, its agent and its Jira key ("Done · a138 ·
+  ABC-1234", as text: the row's badge is the link); what it waits on you for, or else
   its headline (such as "Working", "Verifying: <summary>" or "✓ Verified:
   <summary>"); its pills spelled out ("3 of 7 done", "Blocked by BBP-6",
   "Blocks BBP-7, BBP-19"); and its sub-issues, hung from their heading on
@@ -1224,7 +1227,8 @@ Pressing an issue, or Enter or Space on its row, opens it in its own tab in
 the same side panel, beside the Board, titled with its id and title; pressing
 an issue whose tab is open focuses that tab rather than adding a second one.
 Close a tab with its close button. bb keeps the tabs across a reload. The tab
-heads with the issue's status, id and kind, its pull request with CI and its
+heads with the issue's status, id and kind, its pull request with CI, its
+Jira ticket (a **Jira** row with the row's badge, when it has one) and its
 agent's thread, then its title and headline whole, which its row fades out at
 its edge, and changes as the board does. Under them come what it is about;
 its agent's **Brief**, folded until pressed (none until it has one); its

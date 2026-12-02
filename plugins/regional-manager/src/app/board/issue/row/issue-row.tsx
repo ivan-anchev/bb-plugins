@@ -1,17 +1,18 @@
 // One issue on the board, Activity Sidebar's one-line row (src/ui/row/row.tsx): its status glyph in
 // the 30 slot, or Needs you's while it waits on the user; its id in mono, in a column the ids share;
-// its title fading out; then its pills and its pull request. Under Needs you alone a second line
+// its title fading out; then its pills, the Jira ticket it was started from, and its pull request. Under Needs you alone a second line
 // carries what it waits on the user for, as that is what the user acts on; everywhere else the
 // headline is the hover card's (hover-card/), and the issue's own tab's. Pressing the row opens the
-// issue's tab beside the Board, or focuses it (`onOpen`). Its pull request sits
-// outside the row's button, its own control, and so does a parent's count of its sub-issues, which
-// folds them (pills.tsx). A sub-issue's row away from its parent names the parent ahead of its id.
+// issue's tab beside the Board, or focuses it (`onOpen`). Its pull request and its Jira ticket sit
+// outside the row's button, each its own link, and so does a parent's count of its sub-issues, which
+// folds them (pills.tsx): Tab goes row, count, Jira, pull request. A sub-issue's row away from its parent names the parent ahead of its id.
 import "./issue-row.css";
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 import type { IssueRow as Row } from "../../../../contract.ts";
 import type { IssueId } from "../../../../model/issue/issue.ts";
 import { STATUS_LABELS, type IssueStatus } from "../../../../model/issue/status.ts";
-import { PrBadge } from "../pr-badge.tsx";
+import { JiraBadge } from "../badges/jira-badge.tsx";
+import { PrBadge } from "../badges/pr-badge.tsx";
 import { IssueGlyph } from "../status-glyph.tsx";
 import { FadingText } from "./fading-text.tsx";
 import { IssuePills, type SubIssueToggle } from "./pills.tsx";
@@ -64,6 +65,7 @@ export function IssueRow({ ref, issue, under, ask, toggle, onOpen, hover, childr
       </button>
       <span className="rmi-meta">
         <IssuePills issue={issue} length="short" toggle={toggle} />
+        {issue.jira !== null && <JiraBadge ticket={issue.jira} />}
         {issue.pr !== null && <PrBadge pr={issue.pr} />}
       </span>
       {children}

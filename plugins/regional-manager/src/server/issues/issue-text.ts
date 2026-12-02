@@ -6,6 +6,7 @@ import type { Handed } from "../../model/agent/handoff.ts";
 import { boardGroups, LANE_LABELS, type BoardItem } from "../../model/board/board-groups.ts";
 import { decisionsText, type IssueDecision } from "../../model/decision.ts";
 import type { Issue, IssueId } from "../../model/issue/issue.ts";
+import type { JiraTicket } from "../../model/issue/jira/jira-ticket.ts";
 import { isVerified, PIPELINES } from "../../model/issue/kind.ts";
 import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
 import { isReady, type Related, type Relations } from "../../model/issue/relations.ts";
@@ -87,7 +88,7 @@ const byId: NameOf = (issueId) => issueId;
 
 /** What issue_create says it filed, what blocks it as it is filed, and its link. */
 export const filedText = (issue: Issue, blockedBy: readonly Related[], pluginId: string): string =>
-  `Filed ${issue.id} (${issue.kind})${issue.parentId === null ? "" : ` as a sub-issue of ${linksOf(pluginId, issue)(issue.parentId)}`} in ${STATUS_LABELS[issue.rest]}${blockedText(blockedBy, ", blocked by ", linksOf(pluginId, issue))}.${reviewerFiledText(issue)}${issue.verifier === null ? "" : ` Its done handoffs are checked on ${executionText(issue.verifier)}.`} Link: ${linksOf(pluginId, issue)(issue.id)}`;
+  `Filed ${issue.id} (${issue.kind})${issue.parentId === null ? "" : ` as a sub-issue of ${linksOf(pluginId, issue)(issue.parentId)}`} in ${STATUS_LABELS[issue.rest]}${blockedText(blockedBy, ", blocked by ", linksOf(pluginId, issue))}.${reviewerFiledText(issue)}${issue.verifier === null ? "" : ` Its done handoffs are checked on ${executionText(issue.verifier)}.`}${issue.jira === null ? "" : ` ${jiraText(issue.jira)}`} Link: ${linksOf(pluginId, issue)(issue.id)}`;
 
 /** What issue_create says of the reviewer named on what it filed: "" with none named. */
 function reviewerFiledText({ kind, reviewer }: Issue): string {
@@ -95,6 +96,12 @@ function reviewerFiledText({ kind, reviewer }: Issue): string {
   if (!isVerified(kind)) return ` ${executionText(reviewer)} is its reviewer, though nothing reviews a ${PIPELINES[kind].label.toLowerCase()} issue: it reviews only once the issue is build work.`;
   return ` Its done handoffs are reviewed on ${executionText(reviewer)}.`;
 }
+
+/** The Jira ticket an issue was started from, as the tools name it: its key and its link. */
+const jiraText = ({ key, url }: JiraTicket): string => `Its Jira ticket is ${key}, ${url}: the Board shows it as a badge that opens the link.`;
+
+/** What an update that set or dropped the issue's Jira ticket says of it. */
+export const jiraNote = ({ id, jira }: Issue): string => (jira === null ? `${id} has no Jira ticket now.` : jiraText(jira));
 
 /** What issue_update says it did: anything its change implies, the issues it made ready, by their links, and its own link. */
 export function updatedText(issue: Issue, { note, nowReady, accepted }: { note: string | null; nowReady: readonly IssueId[]; accepted: Accepted | null }, pluginId: string): string {
@@ -248,7 +255,7 @@ function reviewerText(issue: Issue): string {
 
 /**
  * An issue whole: its status and why, what blocks it, its plan, its decisions, its relations, the
- * reviewer and verifier named, each agent with what it runs on, every handoff of every agent with its verdict, a
+ * reviewer and verifier named, its Jira ticket, each agent with what it runs on, every handoff of every agent with its verdict, a
  * build parent's final checks, oldest first, whether a check on its record is in flight, its
  * comments whole, and its agent's latest answer (null: none).
  */
@@ -280,6 +287,7 @@ export function issueText(
     `### Decisions\n\n${decisions.length === 0 ? "None yet. Record one with issue_update's decision." : decisionsText(decisions)}`,
     `### Relations\n\n${relationsText(relations, linksOf(pluginId, issue))}`,
     `### Review and verification\n\n${checkersLines(issue)}`,
+    `### Jira ticket\n\n${issue.jira === null ? "None. Set one with issue_update's jira when the work comes from a Jira ticket." : `${issue.jira.key}: ${issue.jira.url}`}`,
     `### Agents\n\n${agents.length === 0 ? "None started." : agents.map((agent) => agentLine(agent, threadId)).join("\n")}`,
     `### Its record\n\n${record.handed.length === 0 ? "No handoff yet." : record.handed.map((handed) => `#### ${handed.handoff.agentId}'s handoff\n\n${handoffText(handed, lookups)}`).join("\n\n")}`,
     ...(record.finalChecks.length === 0 ? [] : [`### Its final checks\n\n${record.finalChecks.map((check) => `#### ${new Date(check.at).toISOString()}\n\n${finalCheckText(check, lookups)}`).join("\n\n")}`]),

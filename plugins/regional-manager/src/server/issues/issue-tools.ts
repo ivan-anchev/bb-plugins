@@ -6,6 +6,7 @@ import { z } from "zod";
 import { decisionTextSchema } from "../../model/decision.ts";
 import { requestedExecutionSchema } from "../../model/agent/execution.ts";
 import { briefSchema, descriptionSchema, doneCriteriaSchema, issueIdSchema, managerStatusSchema, restSchema, titleSchema, type Issue, type IssueId } from "../../model/issue/issue.ts";
+import { jiraTicketSchema } from "../../model/issue/jira/jira-ticket.ts";
 import { kindSchema } from "../../model/issue/kind.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Store } from "../store/store.ts";
@@ -28,6 +29,10 @@ const VERIFIER = requestedExecutionSchema.describe(
 
 const REVIEWER = requestedExecutionSchema.describe(
   "What reviews this issue's done handoffs' diffs before its verifier checks them: a provider and a model bb can run where its agent works (on bb's primary machine while no agent holds the issue), and optionally a reasoning level. Any such model is taken, the agent's or the verifier's included, and reviews as named; where bb can't run it when a review comes, no review is had, and the verdict says why. Left out, the plugin picks one independent of the agent and the verifier. A research issue may name one, unused until it is build work.",
+);
+
+const JIRA = jiraTicketSchema.describe(
+  "The Jira ticket the work was started from: its key, such as ABC-1234, and its link, <site>/browse/<key> over https, such as https://acme.atlassian.net/browse/ABC-1234. The Board shows the key as a badge that opens the link; the plugin never calls Jira.",
 );
 
 /** The most issues one issue depends on, or one change adds or removes. */
@@ -73,11 +78,12 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
       status: restSchema.optional().describe("todo (the default): ready to start. backlog: not planned yet, as when you propose it and wait for the user."),
       verifier: VERIFIER.optional().describe(`${VERIFIER.description} A research issue has none.`),
       reviewer: REVIEWER.optional(),
+      jira: JIRA.optional(),
       parent: PARENT.optional(),
       dependsOn: DEPENDS_ON.optional(),
     }),
-    execute: forManager(store, CREATE, async (id, { brief, doneCriteria, status, parent, dependsOn, ...plan }) => {
-      const filed = await issues.create(id, { ...plan, brief: brief ?? null, doneCriteria: doneCriteria ?? [], rest: status ?? "todo", parentId: parent ?? null, dependsOn: dependsOn ?? [] });
+    execute: forManager(store, CREATE, async (id, { brief, doneCriteria, status, jira, parent, dependsOn, ...plan }) => {
+      const filed = await issues.create(id, { ...plan, brief: brief ?? null, doneCriteria: doneCriteria ?? [], jira: jira ?? null, rest: status ?? "todo", parentId: parent ?? null, dependsOn: dependsOn ?? [] });
       return "refused" in filed ? failed(filed.refused) : filedText(filed.issue, filed.blockedBy, bb.pluginId);
     }),
   });
@@ -85,7 +91,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
   bb.agents.registerTool({
     name: UPDATE,
     description:
-      "Change one of your issues: its kind (only before any agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies (dependsOn: add and remove), or where it stands. status: backlog or todo rests an issue no agent holds (and reopens a canceled one); canceled closes one no agent holds, and a parent only once its sub-issues are closed; done accepts one that is In review (a build parent is once its sub-issues are closed and merged while verification is off; with it on, its final check passing makes it Done; a research issue never is: its agent's done handoff makes it Done, and a research parent is Done with its last sub-issue); in-review, only with a decision saying why, accepts as it is a build issue whose latest verdict failed on review findings alone (every criterion passed, on a clean tree, and CI didn't fail), or, once the user chose Accept as is at its cap of failed verifications, failed on anything: it reads In review, \"Accepted with follow-ups\", until its pull request merges, which makes it Done, and what it was accepted with, its failed criteria, CI failure, must-fix findings and blocking defects among the findings its rounds held, is filed as one follow-up in Backlog (\"Accepted as is\" when it leaves nothing to file). While the plugin's question at the issue's cap is open, the accept is refused: it is the user's call there. Every other status is the plugin's to say, from what its agents did. A build issue's verifier change applies from its next done handoff on, or a parent's from its next final check; verifier: null lets the plugin pick again, and drops the one named when the issue becomes research. A reviewer change applies from its next done handoff on, on any model bb can run where its agent works, the agent's or the verifier's included; reviewer: null lets the plugin pick again. A status or dependency change that makes issues ready says so: \"Now ready: BBP-3\". decision records what was decided about the issue on it, with the time: the issue's decisions are where its calls live, with the user's answers to questions naming it, and issue_read and every agent you start on it see them. An update may carry a decision alone.",
+      "Change one of your issues: its kind (only before any agent has started on it), title, description, brief, done-criteria, verifier, reviewer, Jira ticket (jira), parent or dependencies (dependsOn: add and remove), or where it stands. status: backlog or todo rests an issue no agent holds (and reopens a canceled one); canceled closes one no agent holds, and a parent only once its sub-issues are closed; done accepts one that is In review (a build parent is once its sub-issues are closed and merged while verification is off; with it on, its final check passing makes it Done; a research issue never is: its agent's done handoff makes it Done, and a research parent is Done with its last sub-issue); in-review, only with a decision saying why, accepts as it is a build issue whose latest verdict failed on review findings alone (every criterion passed, on a clean tree, and CI didn't fail), or, once the user chose Accept as is at its cap of failed verifications, failed on anything: it reads In review, \"Accepted with follow-ups\", until its pull request merges, which makes it Done, and what it was accepted with, its failed criteria, CI failure, must-fix findings and blocking defects among the findings its rounds held, is filed as one follow-up in Backlog (\"Accepted as is\" when it leaves nothing to file). While the plugin's question at the issue's cap is open, the accept is refused: it is the user's call there. Every other status is the plugin's to say, from what its agents did. A build issue's verifier change applies from its next done handoff on, or a parent's from its next final check; verifier: null lets the plugin pick again, and drops the one named when the issue becomes research. A reviewer change applies from its next done handoff on, on any model bb can run where its agent works, the agent's or the verifier's included; reviewer: null lets the plugin pick again. A status or dependency change that makes issues ready says so: \"Now ready: BBP-3\". decision records what was decided about the issue on it, with the time: the issue's decisions are where its calls live, with the user's answers to questions naming it, and issue_read and every agent you start on it see them. An update may carry a decision alone.",
     presentation: { label: { pending: "Updating an issue", completed: "Updated an issue" }, icon: { glyph: "Workflow" } },
     parameters: z.strictObject({
       id: issueIdSchema,
@@ -97,6 +103,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
       status: managerStatusSchema.optional(),
       verifier: VERIFIER.nullable().optional(),
       reviewer: REVIEWER.nullable().optional(),
+      jira: JIRA.nullable().optional().describe(`${JIRA.description} null drops the one set.`),
       parent: PARENT.nullable().optional().describe(`${PARENT.description} null makes it top-level again.`),
       dependsOn: z
         .strictObject({ add: DEPENDS_ON.default([]), remove: z.array(issueIdSchema).max(MAX_DEPENDENCIES).default([]).describe("Issues it no longer depends on.") })
@@ -116,7 +123,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
   bb.agents.registerTool({
     name: READ,
     description:
-      "Read one of your issues whole: its status and why, what blocks it, its description, brief and done-criteria, its parent and sub-issues, what it depends on and what it blocks, its decisions (the user's answers to questions naming it and those you recorded), the reviewer and verifier named, each agent with what it runs on, every handoff with its verdict, whether a check of one is in flight (message its agent only once none is), every comment on it whole by its id, and its agent's latest answer.",
+      "Read one of your issues whole: its status and why, what blocks it, its description, brief and done-criteria, its parent and sub-issues, what it depends on and what it blocks, its decisions (the user's answers to questions naming it and those you recorded), the reviewer and verifier named, the Jira ticket it was started from, each agent with what it runs on, every handoff with its verdict, whether a check of one is in flight (message its agent only once none is), every comment on it whole by its id, and its agent's latest answer.",
     presentation: { label: { pending: "Reading an issue", completed: "Read an issue" }, icon: { glyph: "FileText" } },
     parameters: z.object({ id: issueIdSchema }),
     execute: forIssue(READ, (issue) => issues.read(issue)),

@@ -1,8 +1,8 @@
 // An issue's hover card (card-intent.ts says when it shows), Activity Sidebar's card by the row
-// (src/ui/card/card-body.tsx): the issue's title whole, up to three lines; its status, and its agent;
-// what it waits on the user for, or else its headline, which the row leaves out; its pills spelled
-// out; and its sub-issues as a tree on the board's rails, or what blocks it and what it blocks, each
-// the other issue's glyph, id and title. A board row's card opens under its row, or above it where
+// (src/ui/card/card-body.tsx): the issue's title whole, up to three lines; its status, its agent and
+// its Jira key, as plain text (the row's badge is the link); what it waits on the user for, or else
+// its headline, which the row leaves out; its pills spelled out; and its sub-issues as a tree on
+// the board's rails, or what blocks it and what it blocks, each the other issue's glyph, id and title. A board row's card opens under its row, or above it where
 // the panel has no room below; an issue link's card in chat floats by the link, fixed in the window
 // (placement.ts). Display only: the row's label, or the link, names the issue, and pressing either
 // opens the issue's tab, which holds the rest, so the card is hidden from a screen reader, unless it
@@ -79,6 +79,7 @@ export function Card({ issue, issues, presence, failure, attach, place, classNam
         <p className="rmi-card-when">
           {STATUS_LABELS[issue.status]}
           {issue.agent !== null && ` · ${issue.agent.id}`}
+          {issue.jira !== null && ` · ${issue.jira.key}`}
         </p>
         {issue.needsYou === null ? (
           issue.headline !== null && <p className="rmi-card-headline">{issue.headline}</p>
