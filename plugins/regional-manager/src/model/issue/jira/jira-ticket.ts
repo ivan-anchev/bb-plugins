@@ -1,4 +1,4 @@
-// The Jira ticket an issue was started from: its key and its link, as the manager gives them. The
+// The Jira ticket an issue was started from: its key and its link. The
 // plugin never calls Jira: the Board shows the key as a badge that opens the link, and nothing more
 // is read of the ticket. why one type, parsed here: the tools, the store, the Board's row and both
 // badges carry it unchanged, so its rules hold wherever it is.
