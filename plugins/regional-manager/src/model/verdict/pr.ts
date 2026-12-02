@@ -37,13 +37,8 @@ export const prName = (pr: PrNumber): string => `${FORGE[pr.forge].short} ${prRe
  */
 const ciSchema = z.enum(["none", "pending", "pass", "fail", "blocked"]);
 
-/**
- * A branch's change request as one successful read of its forge found it. `review`: the blocking
- * feedback first, `unresolved-discussions` only on GitLab, which reports review feedback as
- * discussion threads. `failedChecks`: each failed check or job by name, while CI fails, as the forge
- * gave them.
- */
-export const prSnapshotSchema = z.object({
+/** What every forge's change request has, as one successful read found it; see prSnapshotSchema. */
+const prReadShape = {
   ...prNumberShape,
   url: z.url(),
   state: z.enum(["open", "merged", "closed"]),
@@ -52,11 +47,24 @@ export const prSnapshotSchema = z.object({
   ci: ciSchema,
   headSha: commitSchema,
   failedChecks: z.array(z.string()),
-});
+};
+
+/**
+ * A branch's change request as one successful read of its forge found it. `review`: the blocking
+ * feedback first, `unresolved-discussions` only on GitLab, which reports review feedback as
+ * discussion threads. `failedChecks`: each failed check or job by name, while CI fails, as the forge
+ * gave them. `unresolvedDiscussions`, GitLab's only: how many of its discussion threads are
+ * unresolved, whatever `review` says; null when it isn't known, as on a GitLab without the counts.
+ * why a default null: a snapshot saved before the count was kept reads without it.
+ */
+export const prSnapshotSchema = z.union([
+  z.object({ ...prReadShape, forge: z.literal("github").default("github") }),
+  z.object({ ...prReadShape, forge: z.literal("gitlab"), unresolvedDiscussions: z.number().int().nonnegative().nullable().default(null) }),
+]);
 export type PrSnapshot = z.infer<typeof prSnapshotSchema>;
 
 /** What a change request's badge shows of a snapshot (app pr-badge.tsx): its forge and number, link, state and CI. */
-export const prBadgeSchema = prSnapshotSchema.pick({ forge: true, number: true, url: true, state: true, draft: true, ci: true, failedChecks: true });
+export const prBadgeSchema = z.object(prReadShape).pick({ forge: true, number: true, url: true, state: true, draft: true, ci: true, failedChecks: true });
 export type PrBadgeFacts = z.infer<typeof prBadgeSchema>;
 
 /**
@@ -93,7 +101,7 @@ export type PrRead = { kind: "read"; pr: PrSnapshot | null } | { kind: "unread";
 export type PrStatus = ({ snapshot: null } | PrFound) & { unavailable: PrUnavailable | null };
 
 /** A change in a branch's pull request worth waking its coordinating thread for. */
-export const prChangeSchema = z.enum(["opened", "reopened", "merged", "closed", "ci-passed", "ci-failed", "approved", "changes-requested", "unresolved-discussions"]);
+export const prChangeSchema = z.enum(["opened", "reopened", "merged", "closed", "ci-passed", "ci-failed", "approved", "changes-requested", "unresolved-discussions", "new-unresolved-discussion"]);
 export type PrChange = z.infer<typeof prChangeSchema>;
 
 /** Each change in words, as the doorbell and the catch-up say it. */
@@ -107,13 +115,15 @@ export const PR_CHANGE_WORDS: Record<PrChange, string> = {
   approved: "approved",
   "changes-requested": "changes requested",
   "unresolved-discussions": "unresolved discussions",
+  "new-unresolved-discussion": "new unresolved discussion",
 };
 
 /**
  * What changed between two snapshots of a branch's pull request that its coordinating thread should
  * hear of, in that order: it opened, reopened, merged or closed; its CI turned green or red; a
- * review approved it, asked for changes or left discussions unresolved. Empty: nothing did. why not
- * a new pending run: the thread can't act on it, and the run's end is the change.
+ * review approved it, asked for changes or left discussions unresolved; a GitLab merge request
+ * gained an unresolved discussion, whatever its review says. Empty: nothing did. why not a new
+ * pending run: the thread can't act on it, and the run's end is the change.
  */
 export function meaningfulChanges(before: PrSnapshot | null, after: PrSnapshot): PrChange[] {
   if (before === null) return after.state === "open" ? ["opened", ...feedbackFirstSeen(after)] : [after.state];
@@ -121,7 +131,19 @@ export function meaningfulChanges(before: PrSnapshot | null, after: PrSnapshot):
   if (before.state !== after.state) changes.push(after.state === "open" ? "reopened" : after.state);
   if (before.ci !== after.ci && (after.ci === "pass" || after.ci === "fail")) changes.push(after.ci === "pass" ? "ci-passed" : "ci-failed");
   if (before.review !== after.review && after.review !== "none") changes.push(after.review);
+  // why not beside "unresolved discussions": that change already names the discussion that rose.
+  if (discussionsRose(before, after) && !changes.includes("unresolved-discussions")) changes.push("new-unresolved-discussion");
   return changes;
+}
+
+/**
+ * Whether a GitLab merge request has more unresolved discussions than when last read. why not
+ * when either count is unknown: a snapshot saved before the count was kept, or read from a GitLab
+ * without it, can't tell a new discussion from one it already had.
+ */
+function discussionsRose(before: PrSnapshot, after: PrSnapshot): boolean {
+  if (before.forge !== "gitlab" || after.forge !== "gitlab" || before.unresolvedDiscussions === null || after.unresolvedDiscussions === null) return false;
+  return after.unresolvedDiscussions > before.unresolvedDiscussions;
 }
 
 /**

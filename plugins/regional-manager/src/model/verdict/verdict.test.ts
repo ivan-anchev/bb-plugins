@@ -161,13 +161,14 @@ test("a verdict stored before settlements existed reads as settled", () => {
 
 const HEAD = "a".repeat(40);
 const PR_URL = "https://github.com/octo-org/widgets/pull/12";
+type GitHubPr = Extract<PrSnapshot, { forge: "github" }>;
 const passed = () => returned(["pass", "pass"], { kind: "pending" });
-const snapshot = (fields: Partial<PrSnapshot>): PrSnapshot => ({ forge: "github", number: 12, url: PR_URL, state: "open", draft: false, review: "none", ci: "pending", headSha: HEAD, failedChecks: [], ...fields });
+const snapshot = (fields: Partial<GitHubPr>): PrSnapshot => ({ forge: "github", number: 12, url: PR_URL, state: "open", draft: false, review: "none", ci: "pending", headSha: HEAD, failedChecks: [], ...fields });
 const HANDOFF = handoffIdSchema.parse("6f1c2a54-0b8e-4c3e-9d7a-2f5e8b1c4d90");
 /** The done handoff CI is judged for: its commit is HEAD, and it names this pull request (null: none). */
 const claim = (prUrl: string | null) => ({ id: HANDOFF, headSha: HEAD, prUrl });
 /** A PR status whose latest read that found the pull request came since the handoff, a minute after a read first saw its head. */
-const seen = (fields: Partial<PrSnapshot>) => ({ snapshot: snapshot(fields), headSeenAt: 0, readAt: 60_000, handoffAtRead: HANDOFF, unavailable: null });
+const seen = (fields: Partial<GitHubPr>) => ({ snapshot: snapshot(fields), headSeenAt: 0, readAt: 60_000, handoffAtRead: HANDOFF, unavailable: null });
 
 test("a handoff that names a pull request with no snapshot yet is waiting-for-ci, not a pass", () => {
   assert.equal(judge(passed(), ciOf(claim(PR_URL), null)), "waiting-for-ci");
@@ -181,7 +182,7 @@ test("a snapshot for a different head SHA does not settle the verdict, whatever 
 });
 
 test("judge: CI on the handoff's commit decides a verdict that passed every criterion; failed criteria fail whatever CI says", () => {
-  const ci = (fields: Partial<PrSnapshot>) => ciOf(claim(PR_URL), seen(fields));
+  const ci = (fields: Partial<GitHubPr>) => ciOf(claim(PR_URL), seen(fields));
   assert.equal(judge(passed(), ci({ ci: "pending" })), "waiting-for-ci");
   assert.equal(judge(passed(), ci({ ci: "pass" })), "pass");
   assert.equal(judge(passed(), ci({ ci: "fail" })), "fail");

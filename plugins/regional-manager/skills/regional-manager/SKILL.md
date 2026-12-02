@@ -743,12 +743,14 @@ turn. So when you reply after a wake, name the issue your reply is about, as
   what it needs of BBP-2. If an agent already holds it, tell that agent with
   `agent_message`.
 - **PR #n or MR !n: opened, reopened, merged, closed, CI passed, CI failed,
-  approved, changes requested, unresolved discussions**: the issue's pull
-  request (`PR #n`, GitHub) or merge request (`MR !n`, GitLab), as the plugin
-  read it from the project's forge; unresolved discussions are GitLab's
-  alone. A merge makes the issue Done. Changes requested, unresolved
-  discussions or failing CI after a verified handoff are yours: message the
-  agent. Never merge or approve one yourself.
+  approved, changes requested, unresolved discussions, new unresolved
+  discussion**: the issue's pull request (`PR #n`, GitHub) or merge request
+  (`MR !n`, GitLab), as the plugin read it from the project's forge;
+  unresolved discussions are GitLab's alone, and a new unresolved discussion
+  means one more is open than at the last read, whatever the review says. A
+  merge makes the issue Done. Changes requested, unresolved discussions or
+  failing CI after a verified handoff are yours: message the agent. Never
+  merge or approve one yourself.
 - **the user edited a file**: reread it in the memory below and follow it.
 - **the user turned verification on or off**: done handoffs made from then
   on are checked, or reach you unverified.

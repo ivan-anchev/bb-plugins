@@ -68,7 +68,7 @@ async function one(fields: Node): Promise<PrSnapshot | null> {
 }
 
 test("a GitLab merge request reads as a snapshot on GitLab: its iid a number, its URL, its head, locked as open", async () => {
-  assert.deepEqual(await one({}), { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "none", ci: "none", headSha: HEAD, failedChecks: [] });
+  assert.deepEqual(await one({}), { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "none", unresolvedDiscussions: 0, ci: "none", headSha: HEAD, failedChecks: [] });
   assert.deepEqual(
     await Promise.all(["opened", "locked", "merged", "closed"].map(async (state) => (await one({ state }))?.state)),
     ["open", "open", "merged", "closed"],
@@ -104,7 +104,7 @@ test("discussions: an older GitLab lacking a discussion count is read again with
   const nodes = new Map<string, Node>([["feat", { approved: true, approvers: 1, discussions: { resolvable: 2, resolved: 0 }, pipeline: { status: "FAILED", jobs: [{ name: "unit-tests", allowFailure: false }] } }]]);
   const glab = glabAnswering(nodes, ["resolvableDiscussionsCount", "resolvedDiscussionsCount"]);
   const read = createGitLabReader(glab.run);
-  for (let i = 0; i < 2; i++) assert.deepEqual(await read(REPO, ["feat"]), { kind: "read", prs: new Map([["feat", { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "approved", ci: "fail", headSha: HEAD, failedChecks: ["unit-tests"] }]]) });
+  for (let i = 0; i < 2; i++) assert.deepEqual(await read(REPO, ["feat"]), { kind: "read", prs: new Map([["feat", { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "approved", unresolvedDiscussions: null, ci: "fail", headSha: HEAD, failedChecks: ["unit-tests"] }]]) });
   assert.deepEqual(glab.runs.map(feedbackAsked), [true, false, false], "asked once, then never again on that host");
   await read({ ...REPO, host: "gitlab.com" }, ["feat"]);
   assert.deepEqual(glab.runs.slice(3).map(feedbackAsked), [true, false], "another host is asked for them on its own");

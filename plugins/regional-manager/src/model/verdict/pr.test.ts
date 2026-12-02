@@ -4,13 +4,27 @@ import { handoffIdSchema } from "../agent/handoff.ts";
 import { checkNamesText, ciOf, ciRunning, meaningfulChanges, type PrSnapshot, type PrStatus, type PrUnavailable } from "./pr.ts";
 
 const HEAD = "a".repeat(40);
-const pr = (fields: Partial<PrSnapshot> = {}): PrSnapshot => ({
+const pr = (fields: Partial<Extract<PrSnapshot, { forge: "github" }>> = {}): PrSnapshot => ({
   forge: "github",
   number: 12,
   url: "https://github.com/octo-org/widgets/pull/12",
   state: "open",
   draft: false,
   review: "none",
+  ci: "pending",
+  headSha: HEAD,
+  failedChecks: [],
+  ...fields,
+});
+/** A GitLab merge request, with no unresolved discussion unless given. */
+const mr = (fields: Partial<Extract<PrSnapshot, { forge: "gitlab" }>> = {}): PrSnapshot => ({
+  forge: "gitlab",
+  number: 12,
+  url: "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/12",
+  state: "open",
+  draft: false,
+  review: "none",
+  unresolvedDiscussions: 0,
   ci: "pending",
   headSha: HEAD,
   failedChecks: [],
@@ -23,10 +37,10 @@ test("meaningfulChanges: one case per transition, a new pending run among those 
     ["first seen merged: merged", null, pr({ state: "merged" }), ["merged"]],
     ["first seen closed: closed", null, pr({ state: "closed" }), ["closed"]],
     ["first seen open on GitHub with changes requested: opened alone, as before", null, pr({ review: "changes-requested" }), ["opened"]],
-    ["first seen open on GitLab with unresolved discussions: opened, then them", null, pr({ forge: "gitlab", review: "unresolved-discussions" }), ["opened", "unresolved-discussions"]],
-    ["first seen open on GitLab with changes requested: opened, then them", null, pr({ forge: "gitlab", review: "changes-requested" }), ["opened", "changes-requested"]],
-    ["first seen open on GitLab approved: opened alone", null, pr({ forge: "gitlab", review: "approved" }), ["opened"]],
-    ["first seen merged on GitLab with unresolved discussions: merged alone", null, pr({ forge: "gitlab", state: "merged", review: "unresolved-discussions" }), ["merged"]],
+    ["first seen open on GitLab with unresolved discussions: opened, then them", null, mr({ review: "unresolved-discussions" }), ["opened", "unresolved-discussions"]],
+    ["first seen open on GitLab with changes requested: opened, then them", null, mr({ review: "changes-requested" }), ["opened", "changes-requested"]],
+    ["first seen open on GitLab approved: opened alone", null, mr({ review: "approved" }), ["opened"]],
+    ["first seen merged on GitLab with unresolved discussions: merged alone", null, mr({ state: "merged", review: "unresolved-discussions" }), ["merged"]],
     ["open → merged", pr(), pr({ state: "merged" }), ["merged"]],
     ["open → closed", pr(), pr({ state: "closed" }), ["closed"]],
     ["closed → open: reopened", pr({ state: "closed" }), pr(), ["reopened"]],
@@ -47,6 +61,22 @@ test("meaningfulChanges: one case per transition, a new pending run among those 
     ["marked ready from draft: no event", pr({ draft: true }), pr(), []],
     ["a push whose CI still passes: no event", pr({ ci: "pass" }), pr({ ci: "pass", headSha: "b".repeat(40) }), []],
     ["nothing changed: no event", pr(), pr(), []],
+  ];
+  for (const [name, before, after, expected] of cases) assert.deepEqual(meaningfulChanges(before, after), expected, name);
+});
+
+test("meaningfulChanges: a GitLab merge request gaining an unresolved discussion is a change, whatever its review says; losing one isn't", () => {
+  const cases: [string, PrSnapshot, PrSnapshot, ReturnType<typeof meaningfulChanges>][] = [
+    ["1 → 2 unresolved", mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), ["new-unresolved-discussion"]],
+    ["2 → 1 unresolved: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), []],
+    ["1 → 0 unresolved: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ unresolvedDiscussions: 0 }), []],
+    ["1 → 2 while changes are requested", mr({ review: "changes-requested", unresolvedDiscussions: 1 }), mr({ review: "changes-requested", unresolvedDiscussions: 2 }), ["new-unresolved-discussion"]],
+    ["1 → 2 as CI passes: in that order", mr({ review: "changes-requested", unresolvedDiscussions: 1 }), mr({ review: "changes-requested", unresolvedDiscussions: 2, ci: "pass" }), ["ci-passed", "new-unresolved-discussion"]],
+    ["0 → 1: unresolved discussions alone, which already names it", mr(), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), ["unresolved-discussions"]],
+    ["0 → 2 as changes are requested: both", mr(), mr({ review: "changes-requested", unresolvedDiscussions: 2 }), ["changes-requested", "new-unresolved-discussion"]],
+    ["a count not known before, as on a snapshot saved before it was kept: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: null }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 3 }), []],
+    ["a count not known now, as on a GitLab without it: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ unresolvedDiscussions: null }), []],
+    ["the same count again: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), []],
   ];
   for (const [name, before, after, expected] of cases) assert.deepEqual(meaningfulChanges(before, after), expected, name);
 });
@@ -122,7 +152,7 @@ test("ciOf: past the window, only a read that still sees zero checks makes them 
 });
 
 test("ciOf: a GitLab pipeline blocked on a manual job settles at once as not checked, naming the merge request; it never waits, and the watch doesn't read it every tick", () => {
-  const blocked = pr({ forge: "gitlab", number: 41, url: "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/41", ci: "blocked" });
+  const blocked = mr({ number: 41, url: "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/41", ci: "blocked" });
   assert.deepEqual(ciOf(claim(blocked.url), read(blocked, null, 0)), { kind: "not-checked", reason: "!41's pipeline is blocked on a manual job nobody has played" });
   assert.equal(ciRunning(blocked), false, "nothing runs until a person plays the job");
   assert.deepEqual(ciOf(claim(null), read({ ...blocked, ci: "fail", failedChecks: ["unit-tests"] })), { kind: "fail", forge: "gitlab", number: 41, failedChecks: ["unit-tests"] });
@@ -133,7 +163,7 @@ test("ciOf: a GitLab read that can't succeed until someone acts reads under the 
   assert.deepEqual(ciOf(claim("https://gitlab.corp.test/g/p/-/merge_requests/41"), read(null, signedOut)), { kind: "not-checked", reason: "MR status unavailable: glab isn't signed in to gitlab.corp.test" });
   const offForge: PrUnavailable = { kind: "persistent", reason: "its project has no git remote", forge: null };
   assert.deepEqual(ciOf(claim("https://example.test/pull/1"), read(null, offForge)), { kind: "not-checked", reason: "PR status unavailable: its project has no git remote" });
-  assert.deepEqual(ciOf(claim(null), read(pr({ forge: "gitlab", state: "merged", headSha: "b".repeat(40) }))), { kind: "not-checked", reason: "!12 was merged before CI finished on this commit" });
+  assert.deepEqual(ciOf(claim(null), read(mr({ state: "merged", headSha: "b".repeat(40) }))), { kind: "not-checked", reason: "!12 was merged before CI finished on this commit" });
 });
 
 test("check names: each in a code span of at most 100 characters on one line, with no backtick, line break, control, zero-width or bidi character left", () => {
