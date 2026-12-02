@@ -65,19 +65,26 @@ test("a PR read whose change fails to be told keeps the snapshot as last read, a
   );
 });
 
-test("a GitLab snapshot saved before the unresolved count was kept reads with none known, and its first read after wakes no one for the discussions it had; the next new one does", () => {
-  const { db, store } = freshStore();
-  const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
-  const on = { issueId, agentId: startAgent(store, issueId, "agent-1") };
+test("a GitLab snapshot saved before the unresolved count was kept reads with none known, and its first read after wakes no one for the discussions it had, even once requested changes stop masking them; the next new one does", () => {
   const url = "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/41";
-  const mr = (unresolvedDiscussions: number): PrSnapshot => ({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: "unresolved-discussions", unresolvedDiscussions, ci: "pending", headSha: "a".repeat(40), failedChecks: [] });
-  // why raw JSON: the row as a release before the count was kept wrote it, which PrSnapshot can't type.
-  const savedBefore = JSON.stringify({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: "unresolved-discussions", ci: "pending", headSha: "a".repeat(40), failedChecks: [] });
-  db.prepare("INSERT INTO pr_snapshots (coordinator_id, branch, snapshot, head_seen_at, read_at, handoff_at_read, unavailable, polled_at) VALUES (?, ?, ?, 3000, 3000, NULL, NULL, 3000)").run(MANAGER, "bb/retries", savedBefore);
+  const mr = (fields: Pick<Extract<PrSnapshot, { forge: "gitlab" }>, "review" | "draft" | "unresolvedDiscussions">): PrSnapshot => ({ forge: "gitlab", number: 41, url, state: "open", ci: "pending", headSha: "a".repeat(40), failedChecks: [], ...fields });
+  const cases = [
+    { saved: "unresolved-discussions", draft: false, had: 2 },
+    { saved: "changes-requested", draft: true, had: 1 },
+  ] as const;
+  for (const { saved, draft, had } of cases) {
+    const { db, store } = freshStore();
+    const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
+    const on = { issueId, agentId: startAgent(store, issueId, "agent-1") };
+    // why raw JSON: the row as a release before the count was kept wrote it, which PrSnapshot can't type.
+    const savedBefore = JSON.stringify({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: saved, ci: "pending", headSha: "a".repeat(40), failedChecks: [] });
+    db.prepare("INSERT INTO pr_snapshots (coordinator_id, branch, snapshot, head_seen_at, read_at, handoff_at_read, unavailable, polled_at) VALUES (?, ?, ?, 3000, 3000, NULL, NULL, 3000)").run(MANAGER, "bb/retries", savedBefore);
 
-  assert.deepEqual(store.prOfBranch(MANAGER, "bb/retries")?.snapshot, { ...mr(0), unresolvedDiscussions: null });
-  store.savePrRead(MANAGER, "bb/retries", on, mr(2), null, 3_100);
-  assert.deepEqual(store.unannounced(MANAGER), [], "two discussions it may already have had: no event");
-  store.savePrRead(MANAGER, "bb/retries", on, mr(3), null, 3_200);
-  assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "pr", ...on, pr: mr(3), changes: ["new-unresolved-discussion"] }]);
+    assert.deepEqual(store.prOfBranch(MANAGER, "bb/retries")?.snapshot, mr({ review: saved, draft: false, unresolvedDiscussions: null }), saved);
+    store.savePrRead(MANAGER, "bb/retries", on, mr({ review: "unresolved-discussions", draft, unresolvedDiscussions: had }), null, 3_100);
+    assert.deepEqual(store.unannounced(MANAGER), [], `${saved}: discussions it may already have had, no event`);
+    const next = mr({ review: "unresolved-discussions", draft, unresolvedDiscussions: had + 1 });
+    store.savePrRead(MANAGER, "bb/retries", on, next, null, 3_200);
+    assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "pr", ...on, pr: next, changes: ["new-unresolved-discussion"] }], saved);
+  }
 });

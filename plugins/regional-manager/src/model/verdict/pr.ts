@@ -121,29 +121,39 @@ export const PR_CHANGE_WORDS: Record<PrChange, string> = {
 /**
  * What changed between two snapshots of a branch's pull request that its coordinating thread should
  * hear of, in that order: it opened, reopened, merged or closed; its CI turned green or red; a
- * review approved it, asked for changes or left discussions unresolved; a GitLab merge request
- * gained an unresolved discussion, whatever its review says. Empty: nothing did. why not a new
- * pending run: the thread can't act on it, and the run's end is the change.
+ * review approved it or asked for changes; a GitLab merge request gained unresolved discussions.
+ * Empty: nothing did. why not a new pending run: the thread can't act on it, and the run's end is
+ * the change. why a GitLab merge request other than the one read before is first seen: its
+ * feedback is its own, never a change from another's. why GitLab only: GitHub's wakes stay as
+ * they were.
  */
 export function meaningfulChanges(before: PrSnapshot | null, after: PrSnapshot): PrChange[] {
-  if (before === null) return after.state === "open" ? ["opened", ...feedbackFirstSeen(after)] : [after.state];
+  if (before === null || (after.forge === "gitlab" && before.number !== after.number)) return after.state === "open" ? ["opened", ...feedbackFirstSeen(after)] : [after.state];
   const changes: PrChange[] = [];
   if (before.state !== after.state) changes.push(after.state === "open" ? "reopened" : after.state);
   if (before.ci !== after.ci && (after.ci === "pass" || after.ci === "fail")) changes.push(after.ci === "pass" ? "ci-passed" : "ci-failed");
-  if (before.review !== after.review && after.review !== "none") changes.push(after.review);
-  // why not beside "unresolved discussions": that change already names the discussion that rose.
-  if (discussionsRose(before, after) && !changes.includes("unresolved-discussions")) changes.push("new-unresolved-discussion");
+  changes.push(...(after.forge === "gitlab" ? mrReviewChanges(before, after) : prReviewChanges(before, after)));
   return changes;
 }
 
+/** A GitHub pull request's review moving to approved or changes requested. */
+const prReviewChanges = (before: PrSnapshot, after: PrSnapshot): PrChange[] => (before.review !== after.review && after.review !== "none" ? [after.review] : []);
+
 /**
- * Whether a GitLab merge request has more unresolved discussions than when last read. why not
- * when either count is unknown: a snapshot saved before the count was kept, or read from a GitLab
- * without it, can't tell a new discussion from one it already had.
+ * A GitLab merge request's review moving to approved or changes requested, and its unresolved
+ * discussions growing: from none, "unresolved discussions", else "new unresolved discussion". why
+ * the count and never the review for discussions: the review shows them only once nothing masks
+ * them (requested changes do), so a review that moves to unresolved discussions may be showing
+ * old ones as another is resolved. why nothing when either count is unknown: a snapshot saved
+ * before the count was kept, or read from a GitLab without it, can't tell a new discussion from
+ * one it already had.
  */
-function discussionsRose(before: PrSnapshot, after: PrSnapshot): boolean {
-  if (before.forge !== "gitlab" || after.forge !== "gitlab" || before.unresolvedDiscussions === null || after.unresolvedDiscussions === null) return false;
-  return after.unresolvedDiscussions > before.unresolvedDiscussions;
+function mrReviewChanges(before: PrSnapshot, after: Extract<PrSnapshot, { forge: "gitlab" }>): PrChange[] {
+  const changes: PrChange[] = before.review !== after.review && (after.review === "approved" || after.review === "changes-requested") ? [after.review] : [];
+  const was = before.forge === "gitlab" ? before.unresolvedDiscussions : null;
+  const is = after.unresolvedDiscussions;
+  if (was !== null && is !== null && is > was) changes.push(was === 0 ? "unresolved-discussions" : "new-unresolved-discussion");
+  return changes;
 }
 
 /**

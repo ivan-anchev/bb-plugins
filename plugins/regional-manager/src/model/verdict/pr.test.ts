@@ -65,7 +65,7 @@ test("meaningfulChanges: one case per transition, a new pending run among those 
   for (const [name, before, after, expected] of cases) assert.deepEqual(meaningfulChanges(before, after), expected, name);
 });
 
-test("meaningfulChanges: a GitLab merge request gaining an unresolved discussion is a change, whatever its review says; losing one isn't", () => {
+test("meaningfulChanges: a GitLab merge request gaining an unresolved discussion is a change, whatever its review says; losing one, or its review showing old ones, isn't", () => {
   const cases: [string, PrSnapshot, PrSnapshot, ReturnType<typeof meaningfulChanges>][] = [
     ["1 → 2 unresolved", mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), ["new-unresolved-discussion"]],
     ["2 → 1 unresolved: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), []],
@@ -73,7 +73,13 @@ test("meaningfulChanges: a GitLab merge request gaining an unresolved discussion
     ["1 → 2 while changes are requested", mr({ review: "changes-requested", unresolvedDiscussions: 1 }), mr({ review: "changes-requested", unresolvedDiscussions: 2 }), ["new-unresolved-discussion"]],
     ["1 → 2 as CI passes: in that order", mr({ review: "changes-requested", unresolvedDiscussions: 1 }), mr({ review: "changes-requested", unresolvedDiscussions: 2, ci: "pass" }), ["ci-passed", "new-unresolved-discussion"]],
     ["0 → 1: unresolved discussions alone, which already names it", mr(), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), ["unresolved-discussions"]],
-    ["0 → 2 as changes are requested: both", mr(), mr({ review: "changes-requested", unresolvedDiscussions: 2 }), ["changes-requested", "new-unresolved-discussion"]],
+    ["0 → 2 as changes are requested: both", mr(), mr({ review: "changes-requested", unresolvedDiscussions: 2 }), ["changes-requested", "unresolved-discussions"]],
+    ["approved → 1 unresolved", mr({ review: "approved" }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), ["unresolved-discussions"]],
+    ["2 → 1 as requested changes are lifted, unmasking the one left: no event", mr({ review: "changes-requested", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", draft: true, unresolvedDiscussions: 1 }), []],
+    ["2 → 2 as requested changes are lifted: no event", mr({ review: "changes-requested", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), []],
+    ["a count not known before, with requested changes masking it, unmasked: no event", mr({ review: "changes-requested", unresolvedDiscussions: null }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), []],
+    ["another merge request on the branch, !41 with 1 → !42 with 2: first seen, opened with its own", mr({ number: 41, review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ number: 42, review: "unresolved-discussions", unresolvedDiscussions: 2 }), ["opened", "unresolved-discussions"]],
+    ["another merge request on the branch, after a merged one: opened, not reopened", mr({ number: 41, state: "merged" }), mr({ number: 42 }), ["opened"]],
     ["a count not known before, as on a snapshot saved before it was kept: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: null }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 3 }), []],
     ["a count not known now, as on a GitLab without it: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 1 }), mr({ unresolvedDiscussions: null }), []],
     ["the same count again: no event", mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), mr({ review: "unresolved-discussions", unresolvedDiscussions: 2 }), []],

@@ -746,8 +746,9 @@ turn. So when you reply after a wake, name the issue your reply is about, as
   approved, changes requested, unresolved discussions, new unresolved
   discussion**: the issue's pull request (`PR #n`, GitHub) or merge request
   (`MR !n`, GitLab), as the plugin read it from the project's forge;
-  unresolved discussions are GitLab's alone, and a new unresolved discussion
-  means one more is open than at the last read, whatever the review says. A
+  both discussion changes are GitLab's alone: unresolved discussions when
+  the first opens, a new unresolved discussion when one more is open than
+  at the last read, whatever the review says. A
   merge makes the issue Done. Changes requested, unresolved discussions or
   failing CI after a verified handoff are yours: message the agent. Never
   merge or approve one yourself.

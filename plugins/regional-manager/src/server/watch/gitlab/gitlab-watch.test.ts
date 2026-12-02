@@ -244,7 +244,7 @@ test("discussions: a draft merge request with 2 resolvable discussions and 1 res
   assert.equal(kit.doorbellsSent(threadId).length, doorbells);
 });
 
-test("discussions: requested changes read changes requested even with unresolved discussions, naming the new ones beside them, an approval with no approver records nothing, and an approver with every discussion resolved reads approved", async () => {
+test("discussions: requested changes read changes requested even with unresolved discussions, naming the discussions beside them, an approval with no approver records nothing, and an approver with every discussion resolved reads approved", async () => {
   const { kit, threadId, mr, minute, prChanges } = await agentOnGitLab();
   mr();
   await minute();
@@ -253,12 +253,12 @@ test("discussions: requested changes read changes requested even with unresolved
   assert.deepEqual(await prChanges(), [["opened"]], "approved with an empty approvedBy: no review change");
   mr({ detailedMergeStatus: "REQUESTED_CHANGES", resolvableDiscussionsCount: 2, resolvedDiscussionsCount: 0 });
   await minute();
-  assert.equal(kit.doorbellsSent(threadId).at(-1), doorbellOf('WEB-1 "Add retries" (a1) MR !41: changes requested, new unresolved discussion'));
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /MR !41: changes requested, new unresolved discussion/);
+  assert.equal(kit.doorbellsSent(threadId).at(-1), doorbellOf('WEB-1 "Add retries" (a1) MR !41: changes requested, unresolved discussions'));
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /MR !41: changes requested, unresolved discussions/);
   mr({ approved: true, approvers: 1, detailedMergeStatus: "MERGEABLE", resolvableDiscussionsCount: 2, resolvedDiscussionsCount: 2 });
   await minute();
   assert.equal(kit.doorbellsSent(threadId).at(-1), doorbellOf('WEB-1 "Add retries" (a1) MR !41: approved'));
-  assert.deepEqual(await prChanges(), [["opened"], ["changes-requested", "new-unresolved-discussion"], ["approved"]]);
+  assert.deepEqual(await prChanges(), [["opened"], ["changes-requested", "unresolved-discussions"], ["approved"]]);
 });
 
 test("discussions: on an older GitLab whose schema lacks the discussion counts, the merge request is still read, its CI gates the verdict and its merge makes the issue Done, with no review feedback and nothing unavailable", async () => {
@@ -329,4 +329,18 @@ test("discussions: a merge request that already has an unresolved discussion gai
   await minute();
   assert.deepEqual(await prChanges(), [["opened", "unresolved-discussions"], ["new-unresolved-discussion"]], "the same count again, then one resolved: no new entry");
   assert.equal(kit.doorbellsSent(threadId).length, doorbells + 1);
+});
+
+test("discussions: lifting requested changes as a discussion is resolved wakes no one for the one left, and a new merge request on the branch is first seen with its own discussions, never as gaining one", async () => {
+  const { kit, threadId, mr, minute, prChanges } = await agentOnGitLab();
+  mr({ detailedMergeStatus: "REQUESTED_CHANGES", resolvableDiscussionsCount: 2, resolvedDiscussionsCount: 0 });
+  await minute();
+  const doorbells = kit.doorbellsSent(threadId).length;
+  mr({ draft: true, detailedMergeStatus: "DRAFT_STATUS", resolvableDiscussionsCount: 2, resolvedDiscussionsCount: 1 });
+  await minute();
+  assert.equal(kit.doorbellsSent(threadId).length, doorbells, "2 → 1 unresolved, now shown as the review: no doorbell");
+  mr({ iid: 42, resolvableDiscussionsCount: 2, resolvedDiscussionsCount: 0 });
+  await minute();
+  assert.equal(kit.doorbellsSent(threadId).at(-1), doorbellOf('WEB-1 "Add retries" (a1) MR !42: opened, unresolved discussions'));
+  assert.deepEqual(await prChanges(), [["opened", "changes-requested"], ["opened", "unresolved-discussions"]]);
 });
