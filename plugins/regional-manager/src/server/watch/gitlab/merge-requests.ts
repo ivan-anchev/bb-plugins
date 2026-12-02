@@ -129,6 +129,7 @@ const mrNodeSchema = mrFieldsSchema.transform((mr): PrSnapshot => {
     state: STATE[mr.state],
     draft: mr.draft,
     review: reviewOf(mr),
+    unresolvedDiscussions: unresolvedOf(mr),
     ci,
     headSha: mr.diffHeadSha,
     // why allowFailure jobs left out: they fail inside pipelines that pass (review.md: integration-tests, pages).
@@ -143,9 +144,13 @@ const mrNodeSchema = mrFieldsSchema.transform((mr): PrSnapshot => {
  */
 function reviewOf(mr: MrNode): PrSnapshot["review"] {
   if (mr.detailedMergeStatus === "REQUESTED_CHANGES") return "changes-requested";
-  if ((mr.resolvableDiscussionsCount ?? 0) > (mr.resolvedDiscussionsCount ?? 0)) return "unresolved-discussions";
+  if ((unresolvedOf(mr) ?? 0) > 0) return "unresolved-discussions";
   return mr.approved && mr.approvedBy.nodes.length > 0 ? "approved" : "none";
 }
+
+/** How many of a merge request's discussions are unresolved; null when the read left the counts out. */
+const unresolvedOf = ({ resolvableDiscussionsCount: resolvable, resolvedDiscussionsCount: resolved }: MrNode): number | null =>
+  resolvable === null ? null : Math.max(resolvable - (resolved ?? 0), 0);
 
 const responseSchema = z.object({ data: z.object({ project: z.record(z.string(), z.object({ nodes: z.array(mrNodeSchema).max(1) })).nullable() }) });
 

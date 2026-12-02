@@ -949,8 +949,13 @@ reads them itself on the same once-a-minute tick, from the project's forge:
   the merge request has more resolvable discussions than resolved ones
   (draft or not), else approved once someone approved it. Requested changes
   on a draft merge request aren't seen (GitLab reports the draft first);
-  its unresolved discussions are. Feedback already there when a merge
-  request is first read is reported with its opening. A GitLab whose schema
+  its unresolved discussions are. After its first read, a merge request's
+  discussions are reported only when its count of unresolved ones rises,
+  whatever its review state: from none as unresolved discussions, else as a
+  new unresolved discussion. One resolved, or old ones shown once requested
+  changes are lifted, is not reported. Feedback already there when a merge
+  request is first read is reported with its opening, and a new merge
+  request on the same branch is first read as opened. A GitLab whose schema
   lacks one of those fields is read without them from then on: its merge
   requests, CI and merges still are, with no review feedback but approval.
 - **How often**: one `gh api graphql` call per GitHub repository for all its
