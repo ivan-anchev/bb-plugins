@@ -3,7 +3,7 @@ import { afterEach, test } from "node:test";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { cleanup, fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../contract.ts";
-import { jiraKeySchema } from "../../../../model/issue/jira/jira-ticket.ts";
+import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
 import { agent, assignee, FEED, issue, opened, SHA } from "../test-tab.ts";
@@ -160,7 +160,7 @@ test("with Reduce motion the ring asks for no animation frame and rests on eight
 });
 
 test("an issue started from a Jira ticket has a Jira row between Pull request and Assignee, its ticket's link opening in a new tab; one without has none", async () => {
-  const jira = { key: jiraKeySchema.parse("ABC-1234"), url: "https://acme.atlassian.net/browse/ABC-1234" };
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
   const { tab } = await opened("BBP-76", [{ ...BBP_76, jira }], { feedOf: feedWith(BBP_76_AGENTS) });
   assert.deepEqual(rows(tab()), ["Status", "Pull request", "Jira", "Assignee"]);
   const label = [...tab().getByRole("banner").querySelectorAll("dt")].find((dt) => dt.textContent === "Jira") ?? assert.fail("no Jira row");

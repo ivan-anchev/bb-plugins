@@ -7,7 +7,7 @@ import { createElement } from "react";
 import type { IssueRow } from "../../../../contract.ts";
 import { agentIdSchema } from "../../../../model/agent/agent.ts";
 import { issueIdSchema } from "../../../../model/issue/issue.ts";
-import { jiraKeySchema } from "../../../../model/issue/jira/jira-ticket.ts";
+import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 
 // A row's hover card on the board, driven as the user drives it: keyboard focus opens it at once and
@@ -274,7 +274,7 @@ test("a card that fits has no tab stop, and stays hidden from a screen reader", 
 });
 
 test("the card of an issue started from a Jira ticket ends its status line with the key, as plain text, with no link in the card", () => {
-  const jira = { key: jiraKeySchema.parse("ABC-1234"), url: "https://acme.atlassian.net/browse/ABC-1234" };
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
   const { view, row, card } = mount(ISSUES.map((shown) => (shown.id === "WEB-4" ? { ...shown, jira } : shown)));
   act(() => row("WEB-4", /^In review/).focus());
   assert.equal(card()?.lines[1], "In review · a14 · ABC-1234");

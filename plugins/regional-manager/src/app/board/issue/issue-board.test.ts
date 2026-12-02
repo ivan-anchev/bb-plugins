@@ -9,7 +9,7 @@ import { coordinatorContract, type IssueRow } from "../../../contract.ts";
 import { agentIdSchema } from "../../../model/agent/agent.ts";
 import { decisionIdSchema, type Decision, type OpenDecision } from "../../../model/decision.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
-import { jiraKeySchema } from "../../../model/issue/jira/jira-ticket.ts";
+import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
 
@@ -522,7 +522,7 @@ test("a question on no issue shows the manager's avatar beside it and opens the 
   assert.equal(view.queryByRole("region", { name: /^Needs you/ }), null);
 });
 
-const TICKET = { key: jiraKeySchema.parse("ABC-1234"), url: "https://acme.atlassian.net/browse/ABC-1234" };
+const TICKET = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
 
 test("a row started from a Jira ticket shows one Jira link after its pills and before its pull request, opening the ticket in a new tab; a row without one shows none", () => {
   const { view } = mount([{ ...SPLIT[0], jira: TICKET, pr: ISSUES[1]?.pr ?? null }, ...SPLIT.slice(1)], []);

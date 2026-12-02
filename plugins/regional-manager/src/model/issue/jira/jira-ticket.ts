@@ -9,7 +9,7 @@ const KEY = /^[A-Z][A-Z0-9_]{1,9}-[1-9][0-9]{0,8}$/;
 
 const EXAMPLE = "ABC-1234";
 
-export const jiraKeySchema = z
+const jiraKeySchema = z
   .string()
   // why not continuable: the link is judged against a valid key only.
   .superRefine((key, ctx) => {
@@ -17,7 +17,7 @@ export const jiraKeySchema = z
     if (problem !== null) ctx.addIssue({ code: "custom", message: problem, continue: false });
   })
   .brand<"jiraKey">();
-export type JiraKey = z.infer<typeof jiraKeySchema>;
+type JiraKey = z.infer<typeof jiraKeySchema>;
 
 /**
  * A Jira ticket: its key, and its https link, `<site>/browse/<key>`, with no sign-in, query or
