@@ -682,7 +682,7 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
   assert.deepEqual(check.verdict.state === "returned" && check.verdict.settlement, { kind: "checked", refused: null, ci: { ...ci, forge: "github" } });
 });
 
-test("answers stored before a question kept how it was settled read as answered in its card, or in chat on a question naming no issue; open ones stay open", () => {
+test("answers stored before a question kept how it was settled read as answered in its card, a question naming no issue included; open ones stay open", () => {
   const { db, storage } = memoryStorage();
   storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
@@ -698,7 +698,8 @@ test("answers stored before a question kept how it was settled read as answered 
 
   assert.deepEqual(store.decisions(MANAGER).map(({ question, outcome }) => [question, outcome]), [
     ["Ship on Friday?", { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 3_000 }],
-    ["Use MIT?", { kind: "answered", text: "MIT, and a NOTICE file", source: { kind: "chat" }, at: 3_100 }],
+    // why the card even on no issue: before its row opened the manager's thread, the Board answered it as a card does.
+    ["Use MIT?", { kind: "answered", text: "MIT, and a NOTICE file", source: { kind: "feed" }, at: 3_100 }],
     ["Tag it?", null],
   ]);
   const columns = db.prepare("SELECT name FROM pragma_table_info('decisions')").all().map((row) => z.object({ name: z.string() }).parse(row).name);

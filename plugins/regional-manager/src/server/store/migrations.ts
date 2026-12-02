@@ -317,10 +317,11 @@ export const MIGRATIONS: readonly string[] = [
 
   // How a question was settled (decision.ts Outcome), as JSON; null while it is open. why one
   // column: an answer with where it was given and when, or a withdrawal with its reason, is one
-  // fact, never half written. An answer stored before was given in its card, or, on a question
-  // naming no issue, which no card holds, in the manager's thread (crew_record_answer).
+  // fact, never half written. An answer stored before reads as given in its card. why even on a
+  // question naming no issue: before its row opened the manager's thread, the Board answered it as
+  // a card does, and the stored row can't tell the two apart.
   `ALTER TABLE decisions ADD COLUMN outcome TEXT`,
-  `UPDATE decisions SET outcome = json_object('kind', 'answered', 'text', answer, 'source', json_object('kind', CASE WHEN issue_id IS NULL THEN 'chat' ELSE 'feed' END), 'at', answered_at)
+  `UPDATE decisions SET outcome = json_object('kind', 'answered', 'text', answer, 'source', json_object('kind', 'feed'), 'at', answered_at)
      WHERE answer IS NOT NULL`,
   `ALTER TABLE decisions DROP COLUMN answer`,
   `ALTER TABLE decisions DROP COLUMN answered_at`,
