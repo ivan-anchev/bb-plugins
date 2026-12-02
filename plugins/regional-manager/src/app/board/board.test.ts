@@ -38,6 +38,7 @@ const issue = (id: string, fields: Partial<IssueRow>): IssueRow => ({
   headline: "Not started",
   agent: null,
   pr: null,
+  jira: null,
   ...fields,
 });
 const agent = (id: string) => ({ id: agentIdSchema.parse(id), threadId: `thr_${id}` });

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Execution } from "../agent/execution.ts";
 import { ONE_LINE } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
+import type { JiraTicket } from "./jira/jira-ticket.ts";
 import type { IssueKey } from "./key/issue-key.ts";
 import { isVerified, minCriteria, PIPELINES, type Kind } from "./kind.ts";
 
@@ -65,6 +66,8 @@ export type Issue = {
   verifier: Execution | null;
   /** What reviews its done handoffs' diffs, as the manager named it, whatever model that is; null: the plugin picks one independent of its agent and verifier. */
   reviewer: Execution | null;
+  /** The Jira ticket the work was started from, which the Board links to (jira-ticket.ts); null: none. */
+  jira: JiraTicket | null;
   rest: Rest;
   /** The issue it is a sub-issue of, one level deep (plan.ts); null: none. A parent has no agent, and its status rolls up from its sub-issues (status.ts). */
   parentId: IssueId | null;
@@ -75,7 +78,7 @@ export type Issue = {
 };
 
 /** An issue as it is filed: what the manager gives it, or a follow-up the plugin files (rounds/follow-up.ts). */
-export type NewIssue = Pick<Issue, "kind" | "title" | "description" | "brief" | "doneCriteria" | "verifier" | "reviewer" | "rest" | "parentId" | "dependsOn">;
+export type NewIssue = Pick<Issue, "kind" | "title" | "description" | "brief" | "doneCriteria" | "verifier" | "reviewer" | "jira" | "rest" | "parentId" | "dependsOn">;
 
 /** The brief an agent starts from, or why none can start on the issue as it is planned. */
 export function briefToStart(issue: Pick<Issue, "id" | "kind" | "brief" | "doneCriteria">): { brief: string } | { refused: string } {

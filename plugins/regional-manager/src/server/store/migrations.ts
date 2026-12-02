@@ -310,6 +310,10 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE handoffs ADD COLUMN stands_through INTEGER`,
   `UPDATE handoffs SET stands_through = turn_seq
      WHERE rowid = (SELECT MAX(later.rowid) FROM handoffs later WHERE later.coordinator_id = handoffs.coordinator_id AND later.agent_id = handoffs.agent_id)`,
+
+  // The Jira ticket an issue was started from (jira-ticket.ts); null: none, as for every issue filed
+  // before. why one JSON column: its key and link are one fact, never half written.
+  `ALTER TABLE issues ADD COLUMN jira TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

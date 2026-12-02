@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
+import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
+import { memoryStorage } from "../../memory-storage.ts";
+import { MIGRATIONS } from "../migrations.ts";
+import { openStore } from "../store.ts";
 import { knownCloses, rememberCloses, type IssueEdit } from "./issues-store.ts";
 import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../test-store.ts";
 
@@ -205,4 +209,34 @@ test("an accept that leaves nothing open to file, a failure on its checkout with
   assert.equal(store.recordedDecisions(MANAGER, filed.id).length, 1);
   assert.deepEqual(store.logOf(MANAGER, filed.id), [{ at: 3_000, event: { kind: "accepted" } }]);
   assert.deepEqual(store.issues(MANAGER).map(({ id }) => id), [filed.id], "no follow-up filed");
+});
+
+const TICKET = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+
+test("an issue filed before the Jira column reads no ticket once it is added; a ticket filed or set survives a re-read, and null clears it", () => {
+  const { db, storage } = memoryStorage();
+  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE issues ADD COLUMN jira TEXT")));
+  db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
+  db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
+
+  const store = openStore(storage);
+  const existing = store.issue(MANAGER, issueIdSchema.parse("WEB-1")) ?? assert.fail("no WEB-1");
+  assert.equal(existing.jira, null, "an existing issue has no ticket");
+
+  const filed = filedIssue(store, MANAGER, newIssue({ jira: TICKET }), 2_000);
+  assert.deepEqual(openStore(storage).issue(MANAGER, filed.id)?.jira, TICKET, "a filed ticket survives a re-read");
+  store.updateIssue(MANAGER, existing.id, { jira: TICKET }, { requireUnheld: false, closes: new Map(), at: 3_000 });
+  assert.deepEqual(openStore(storage).issue(MANAGER, existing.id)?.jira, TICKET, "a ticket set later survives a re-read");
+  store.updateIssue(MANAGER, existing.id, { jira: null }, { requireUnheld: false, closes: new Map(), at: 3_100 });
+  assert.equal(openStore(storage).issue(MANAGER, existing.id)?.jira, null, "null clears it");
+});
+
+test("a stored Jira ticket that doesn't parse reads as none, and the issue still reads", () => {
+  const { db, store } = freshStore();
+  const filed = filedIssue(store, MANAGER, newIssue({ jira: TICKET }), 2_000);
+  for (const malformed of ["{not json", JSON.stringify({ key: "abc-1", url: "https://acme.atlassian.net/browse/abc-1" }), JSON.stringify({ key: "ABC-1234", url: "http://acme.atlassian.net/browse/ABC-1234" }), JSON.stringify({ key: "ABC-1234", url: "https:acme.atlassian.net/browse/ABC-1234" }), "42"]) {
+    db.prepare("UPDATE issues SET jira = ? WHERE id = ?").run(malformed, filed.id);
+    assert.deepEqual(store.issue(MANAGER, filed.id), { ...filed, jira: null }, malformed);
+  }
 });

@@ -44,6 +44,7 @@ export const newIssue = (over: Partial<NewIssue> = {}): NewIssue => ({
   doneCriteria: ["npm test passes"],
   verifier: null,
   reviewer: null,
+  jira: null,
   rest: "todo",
   parentId: null,
   dependsOn: [],

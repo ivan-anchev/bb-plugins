@@ -5,8 +5,19 @@ import { z } from "zod";
 /** The plugin's database. why a function: the host closes the handle on reload and reopens it on the next call, so it is never kept. */
 export type Db = () => Database.Database;
 
-/** A JSON column, parsed with `schema`. */
-export const json = <T>(schema: z.ZodType<T>) => z.string().transform((text) => schema.parse(JSON.parse(text)));
+/** A JSON column, parsed with `schema`. why an issue, not a throw, for text that isn't JSON: a decode failure is invalid data, as a value the schema refuses is (REVIEW.md). */
+export const json = <T>(schema: z.ZodType<T>) =>
+  z
+    .string()
+    .transform((text, ctx): unknown => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        ctx.addIssue({ code: "custom", message: "Not JSON" });
+        return z.NEVER;
+      }
+    })
+    .pipe(schema);
 
 /** A nullable JSON column, parsed with `schema`. */
 export const nullableJson = <T>(schema: z.ZodType<T>) => json(schema).nullable();

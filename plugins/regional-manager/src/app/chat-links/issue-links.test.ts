@@ -38,7 +38,7 @@ const COORDINATOR: Coordinator = { id: COORDINATOR_ID, threadId: MANAGER_THREAD,
 const HREF = (id: string) => `/plugins/regional-manager/regional-managers/issue/${COORDINATOR_ID}/${id}`;
 
 function issue(raw: string, fields: Partial<IssueRow>): IssueRow {
-  return { id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, ...fields };
+  return { id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, jira: null, ...fields };
 }
 
 type Chat = { panes: readonly string[]; linkKey?: string; label?: string; href?: string };

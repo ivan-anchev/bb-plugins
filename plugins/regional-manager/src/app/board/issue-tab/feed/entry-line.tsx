@@ -8,7 +8,7 @@ import type { Entry } from "../../../../model/feed/entry.ts";
 import { STATUS_LABELS } from "../../../../model/issue/status.ts";
 import { PR_CHANGE_WORDS } from "../../../../model/verdict/pr.ts";
 import type { FiledWhen } from "../../../../model/verdict/rounds/follow-up.ts";
-import { PrBadge } from "../../issue/pr-badge.tsx";
+import { PrBadge } from "../../issue/badges/pr-badge.tsx";
 import { AgentName, When, type FeedAgents } from "./byline.tsx";
 import { Clamp } from "./clamp.tsx";
 

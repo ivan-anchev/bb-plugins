@@ -1,9 +1,10 @@
 // An issue's properties in its head, as a labelled sheet: its status, its pull request with CI when
-// it has one, and its assignees, every agent that held it (assignees.tsx). why no Assignee on a
+// it has one, the Jira ticket it was started from when it has one, and its assignees, every agent that held it (assignees.tsx). why no Assignee on a
 // parent: a parent never holds an agent, and its sub-issues' agents are theirs, in their own tabs.
 import type { IssueFeed, IssueRow } from "../../../../contract.ts";
 import { STATUS_LABELS } from "../../../../model/issue/status.ts";
-import { PrBadge } from "../../issue/pr-badge.tsx";
+import { JiraBadge } from "../../issue/badges/jira-badge.tsx";
+import { PrBadge } from "../../issue/badges/pr-badge.tsx";
 import { StatusGlyph } from "../../issue/status-glyph.tsx";
 import { Assignees } from "./assignees.tsx";
 
@@ -30,6 +31,14 @@ export function Properties({ issue, agents }: PropertiesProps) {
           <dt>Pull request</dt>
           <dd>
             <PrBadge pr={issue.pr} />
+          </dd>
+        </>
+      )}
+      {issue.jira !== null && (
+        <>
+          <dt>Jira</dt>
+          <dd>
+            <JiraBadge ticket={issue.jira} />
           </dd>
         </>
       )}

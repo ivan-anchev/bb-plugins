@@ -13,6 +13,7 @@ import { commentIdSchema, commentTextSchema, submissionIdSchema } from "./model/
 import { entrySchema } from "./model/feed/entry.ts";
 import { roundBodySchema, roundKeySchema, type RoundKey } from "./model/feed/round.ts";
 import { descriptionSchema, doneCriteriaSchema, issueIdSchema, type IssueId } from "./model/issue/issue.ts";
+import { jiraTicketSchema } from "./model/issue/jira/jira-ticket.ts";
 import { kindSchema } from "./model/issue/kind.ts";
 import { issueStatusSchema } from "./model/issue/status.ts";
 import { memoryContentSchema, memoryFileSchema, memorySnapshotSchema, memoryVersionSchema, writeOutcomeSchema } from "./model/memory-file.ts";
@@ -96,8 +97,8 @@ export const parseRoundBodyKey = (key: string) => roundBodyKeySchema.safeParse(k
  * (none: nothing blocks it), the open issues that depend on it while it is open itself (none: it
  * blocks nothing), its status, why it waits on the user (null: it doesn't; the board then shows
  * it under Needs you, with this reason under its title), its latest agent
- * (null: none started) with that agent's thread while bb runs it (null: archived or deleted), and
- * its pull request as last read (null: none seen). Its rounds are in its feed (`issueFeed`).
+ * (null: none started) with that agent's thread while bb runs it (null: archived or deleted), its
+ * pull request as last read (null: none seen), and the Jira ticket it was started from (null: none). Its rounds are in its feed (`issueFeed`).
  */
 const issueRowSchema = z.object({
   id: issueIdSchema,
@@ -112,6 +113,7 @@ const issueRowSchema = z.object({
   headline: z.string().nullable(),
   agent: shownAgentSchema.nullable(),
   pr: prSnapshotSchema.nullable(),
+  jira: jiraTicketSchema.nullable(),
 });
 export type IssueRow = z.infer<typeof issueRowSchema>;
 

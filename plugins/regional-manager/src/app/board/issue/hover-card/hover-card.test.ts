@@ -7,6 +7,7 @@ import { createElement } from "react";
 import type { IssueRow } from "../../../../contract.ts";
 import { agentIdSchema } from "../../../../model/agent/agent.ts";
 import { issueIdSchema } from "../../../../model/issue/issue.ts";
+import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 
 // A row's hover card on the board, driven as the user drives it: keyboard focus opens it at once and
@@ -32,7 +33,7 @@ const id = (raw: string) => issueIdSchema.parse(raw);
 const COORDINATOR = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 
 function issue(raw: string, fields: Partial<IssueRow>): IssueRow {
-  return { id: id(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: "Not started", agent: null, pr: null, ...fields };
+  return { id: id(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: "Not started", agent: null, pr: null, jira: null, ...fields };
 }
 
 const ASK = "Blocked: Slack or email for the daily digest? I need one before I wire the sender.";
@@ -46,8 +47,8 @@ const ISSUES: IssueRow[] = [
   issue("WEB-5", { title: "Draw the blocking badges", blockedBy: [id("WEB-4")] }),
 ];
 
-function mount() {
-  const view = renderSlot({ component: IssueBoard }, { decisions: [], issues: ISSUES, coordinatorId: COORDINATOR }, { experimental_panel: { openTab: () => true } });
+function mount(issues: readonly IssueRow[] = ISSUES) {
+  const view = renderSlot({ component: IssueBoard }, { decisions: [], issues, coordinatorId: COORDINATOR }, { experimental_panel: { openTab: () => true } });
   const row = (raw: string, lane: RegExp) => within(view.getByRole("region", { name: lane })).getByRole("button", { name: new RegExp(`^${raw}:`) });
   /** The card shown, as its lines read; null: none. */
   const card = () => {
@@ -270,4 +271,15 @@ test("a card that fits has no tab stop, and stays hidden from a screen reader", 
   } finally {
     restore();
   }
+});
+
+test("the card of an issue started from a Jira ticket ends its status line with the key, as plain text, with no link in the card", () => {
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+  const { view, row, card } = mount(ISSUES.map((shown) => (shown.id === "WEB-4" ? { ...shown, jira } : shown)));
+  act(() => row("WEB-4", /^In review/).focus());
+  assert.equal(card()?.lines[1], "In review · a14 · ABC-1234");
+  assert.equal(view.container.querySelector(".rmi-card a"), null, "the card is hidden from a screen reader, so it holds no link");
+
+  act(() => row("WEB-5", /^Todo/).focus());
+  assert.equal(card()?.lines[1], "Todo", "no ticket, no key");
 });

@@ -53,6 +53,7 @@ export const issue = (raw: string, fields: Partial<IssueRow>): IssueRow => ({
   headline: "Not started",
   agent: null,
   pr: null,
+  jira: null,
   ...fields,
 });
 

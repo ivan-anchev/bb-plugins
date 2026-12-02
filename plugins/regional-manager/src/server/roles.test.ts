@@ -207,3 +207,12 @@ test("a verifier reads in its rules, both kinds of first message, issue_verdict'
   for (const [where, text] of Object.entries(read)) assert.ok(text?.includes(rule), `${where} lacks the rule`);
 });
 
+
+test("a regional manager's rules tell it to set jira on an issue started from a Jira ticket, with a link it composes from the site RULES.md records, asking the user once when there is none", async () => {
+  const { kit, threadId } = await coordinating();
+  const rules = kit.configurationFor(threadId, {}).instructions ?? "";
+  assert.match(rules, /When the user starts work from a Jira ticket \("let's work on ABC-1234"\), set jira on its issue with issue_create or issue_update/);
+  assert.match(rules, /its link, which you compose as <site>\/browse\/<KEY>/);
+  assert.match(rules, /The Jira site is in RULES\.md; when it names none, ask the user once for it with crew_ask_user and record their answer there as a dated line\./);
+  assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
+});
