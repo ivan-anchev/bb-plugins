@@ -235,7 +235,7 @@ test("an issue filed before the Jira column reads no ticket once it is added; a 
 test("a stored Jira ticket that doesn't parse reads as none, and the issue still reads", () => {
   const { db, store } = freshStore();
   const filed = filedIssue(store, MANAGER, newIssue({ jira: TICKET }), 2_000);
-  for (const malformed of ["{not json", JSON.stringify({ key: "abc-1", url: "https://acme.atlassian.net/browse/abc-1" }), JSON.stringify({ key: "ABC-1234", url: "http://acme.atlassian.net/browse/ABC-1234" }), "42"]) {
+  for (const malformed of ["{not json", JSON.stringify({ key: "abc-1", url: "https://acme.atlassian.net/browse/abc-1" }), JSON.stringify({ key: "ABC-1234", url: "http://acme.atlassian.net/browse/ABC-1234" }), JSON.stringify({ key: "ABC-1234", url: "https:acme.atlassian.net/browse/ABC-1234" }), "42"]) {
     db.prepare("UPDATE issues SET jira = ? WHERE id = ?").run(malformed, filed.id);
     assert.deepEqual(store.issue(MANAGER, filed.id), { ...filed, jira: null }, malformed);
   }

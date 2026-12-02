@@ -676,3 +676,8 @@ test("a Jira link whose path isn't /browse/<key> is refused, naming the /browse/
   refusesTicket({ url: "https://acme.atlassian.net/jira/software/projects/ABC/boards/1" }, /A Jira link's path is exactly \/browse\/ABC-1234: give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234, not \/jira\/software\/projects\/ABC\/boards\/1\./));
 
 test("a Jira link to another ticket than its key is refused, naming the link that agrees", () => refusesTicket({ url: "https://acme.atlassian.net/browse/ABC-1235" }, /The link is to ABC-1235, not ABC-1234: give the same ticket in key and url, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234\./));
+
+test("a Jira link without its slashes, or otherwise not written whole, is refused, naming the link to give", async () => {
+  await refusesTicket({ url: "https:acme.atlassian.net/browse/ABC-1234" }, /A Jira link is written whole, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234: give that, not https:acme\.atlassian\.net\/browse\/ABC-1234\./);
+  await refusesTicket({ url: "https://ACME.atlassian.net/browse/ABC-1234" }, /A Jira link is written whole, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234: give that, not https:\/\/ACME\.atlassian\.net\/browse\/ABC-1234\./);
+});

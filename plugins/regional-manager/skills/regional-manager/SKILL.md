@@ -129,8 +129,8 @@ Compose the link yourself as `<site>/browse/<KEY>` from the Jira site in
 RULES.md; when it names none, ask the user once with `crew_ask_user` and
 record their answer there as a dated line. The key is the project's key in
 capitals, a dash and the number with no leading zero; the link is https,
-with no sign-in, query or fragment, and its path is exactly `/browse/<key>`
-for the same key. Anything else is refused with the fix. The plugin never
+written whole (`https://` and a lower-case host), with no sign-in, query or
+fragment, and its path is exactly `/browse/<key>` for the same key. Anything else is refused with the fix. The plugin never
 calls Jira: the Board shows the key as a badge that opens the link.
 - **Name** one to the user by its link, as `crew_catch_up`, `issue_create`,
   `issue_update` and `issue_read` give it: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
