@@ -677,7 +677,17 @@ test("a Jira link whose path isn't /browse/<key> is refused, naming the /browse/
 
 test("a Jira link to another ticket than its key is refused, naming the link that agrees", () => refusesTicket({ url: "https://acme.atlassian.net/browse/ABC-1235" }, /The link is to ABC-1235, not ABC-1234: give the same ticket in key and url, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234\./));
 
-test("a Jira link without its slashes, or otherwise not written whole, is refused, naming the link to give", async () => {
-  await refusesTicket({ url: "https:acme.atlassian.net/browse/ABC-1234" }, /A Jira link is written whole, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234: give that, not https:acme\.atlassian\.net\/browse\/ABC-1234\./);
-  await refusesTicket({ url: "https://ACME.atlassian.net/browse/ABC-1234" }, /A Jira link is written whole, as https:\/\/acme\.atlassian\.net\/browse\/ABC-1234: give that, not https:\/\/ACME\.atlassian\.net\/browse\/ABC-1234\./);
+test("a Jira link without its slashes is refused, naming the link to give", async () => {
+  await refusesTicket({ url: "https:acme.atlassian.net/browse/ABC-1234" }, /A Jira link starts with https and two slashes: give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234, not https:acme\.atlassian\.net\/browse\/ABC-1234\./);
+  await refusesTicket({ url: "https:/acme.atlassian.net/browse/ABC-1234" }, /A Jira link starts with https and two slashes: give https:\/\/acme\.atlassian\.net\/browse\/ABC-1234, not https:\/acme\.atlassian\.net\/browse\/ABC-1234\./);
+});
+
+test("a Jira link spelled another way, with an explicit :443 or a capitalised host, is taken and kept as a URL writes it back", async () => {
+  const { call, update } = await managing();
+  const read = async () => textOf(await call("issue_read", { id: "WEB-1" }));
+  assert.ok(withoutLinks(textOf(await call("issue_create", { ...ISSUE, jira: { key: "ABC-1234", url: "https://jira.example.com:443/browse/ABC-1234" } }))).includes("Its Jira ticket is ABC-1234, https://jira.example.com/browse/ABC-1234:"));
+  assert.ok((await read()).includes("\n### Jira ticket\n\nABC-1234: https://jira.example.com/browse/ABC-1234\n"), await read());
+
+  assert.deepEqual(await update({ jira: { key: "ABC-1234", url: "HTTPS://JIRA.Example.COM/browse/ABC-1234" } }), { refused: false, text: "Updated WEB-1. Its Jira ticket is ABC-1234, https://jira.example.com/browse/ABC-1234: the Board shows it as a badge that opens the link." });
+  assert.ok((await read()).includes("\n### Jira ticket\n\nABC-1234: https://jira.example.com/browse/ABC-1234\n"), await read());
 });

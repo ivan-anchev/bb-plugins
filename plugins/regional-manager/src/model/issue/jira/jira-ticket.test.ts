@@ -14,6 +14,13 @@ test("a Jira ticket is a key and its https /browse/ link, on any site and port",
   assert.deepEqual(refusals({ key: "PLATFORM_2-9", url: "https://jira.example.com:8443/browse/PLATFORM_2-9" }), []);
 });
 
+test("a link spelled another way is kept as a URL writes it back: no default port, a lower-case host and scheme", () => {
+  for (const url of ["https://acme.atlassian.net:443/browse/ABC-1234", "https://ACME.Atlassian.NET/browse/ABC-1234", "HTTPS://acme.atlassian.net/browse/ABC-1234"]) {
+    assert.deepEqual(jiraTicketSchema.parse({ ...TICKET, url }), TICKET, url);
+  }
+  assert.deepEqual(jiraTicketSchema.parse(jiraTicketSchema.parse({ ...TICKET, url: "https://ACME.atlassian.net:443/browse/ABC-1234" })), TICKET, "a kept link parses back unchanged");
+});
+
 test("a bad key is refused alone, never also for a link that names it", () => {
   assert.deepEqual(refusals({ key: "abc-1234", url: "https://acme.atlassian.net/browse/abc-1234" }), ["A Jira key is in capitals: write ABC-1234, not abc-1234."]);
   assert.match(refusals({ ...TICKET, key: "ABC" }).join("\n"), /^A Jira key is its project's key .+, as ABC-1234; "ABC" isn't one\.$/);

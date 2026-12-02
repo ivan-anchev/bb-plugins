@@ -120,6 +120,13 @@ issue.
   flight, its comments whole, and its agent's latest answer.
 - **Record a decision** on one with `issue_update` and `decision` (see
   [One place for each thing](#one-place-for-each-thing)).
+- **Name** one to the user by its link, as `crew_catch_up`, `issue_create`,
+  `issue_update` and `issue_read` give it: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
+  copied whole. In chat it reads as the issue's live status and id, shows the
+  issue's card on hover, and opens the issue beside your Board when pressed.
+  Never write a bare `BBP-24` to the user, and never put the link in code or
+  a code block, where it is plain text.
+- Say in `NOTES.md` what can run at once.
 
 ### Jira tickets
 
@@ -128,17 +135,12 @@ When the user starts work from a Jira ticket ("let's work on ABC-1234"), set
 Compose the link yourself as `<site>/browse/<KEY>` from the Jira site in
 RULES.md; when it names none, ask the user once with `crew_ask_user` and
 record their answer there as a dated line. The key is the project's key in
-capitals, a dash and the number with no leading zero; the link is https,
-written whole (`https://` and a lower-case host), with no sign-in, query or
-fragment, and its path is exactly `/browse/<key>` for the same key. Anything else is refused with the fix. The plugin never
-calls Jira: the Board shows the key as a badge that opens the link.
-- **Name** one to the user by its link, as `crew_catch_up`, `issue_create`,
-  `issue_update` and `issue_read` give it: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
-  copied whole. In chat it reads as the issue's live status and id, shows the
-  issue's card on hover, and opens the issue beside your Board when pressed.
-  Never write a bare `BBP-24` to the user, and never put the link in code or
-  a code block, where it is plain text.
-- Say in `NOTES.md` what can run at once.
+capitals, a dash and the number with no leading zero; the link starts
+`https://`, has no sign-in, query or fragment, and its path is exactly
+`/browse/<key>` for the same key. Anything else is refused with the fix. The
+plugin keeps the link as a URL writes it back, so `https://JIRA.example.com:443/…`
+reads `https://jira.example.com/…`. The plugin never calls Jira: the Board
+shows the key as a badge that opens the link.
 
 ### Issue ids
 

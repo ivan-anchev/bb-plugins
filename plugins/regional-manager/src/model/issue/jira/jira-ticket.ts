@@ -20,16 +20,20 @@ const jiraKeySchema = z
 type JiraKey = z.infer<typeof jiraKeySchema>;
 
 /**
- * A Jira ticket: its key, and its https link, `<site>/browse/<key>`, written whole, as a URL
- * writes it back, with no sign-in, query or fragment. why the key read from the link too: the two are one fact, so a link to another ticket is
- * refused rather than shown under the wrong key.
+ * A Jira ticket: its key, and its https link, `<site>/browse/<key>`, with no sign-in, query or
+ * fragment, kept as URL writes it back (`https://JIRA.example.com:443/…` is kept as
+ * `https://jira.example.com/…`). why the key read from the link too: the two are one fact, so a link
+ * to another ticket is refused rather than shown under the wrong key.
  */
 export const jiraTicketSchema = z
   .strictObject({ key: jiraKeySchema, url: z.string().max(2_000) })
   .superRefine(({ key, url }, ctx) => {
     const problem = urlProblem(key, url);
-    if (problem !== null) ctx.addIssue({ code: "custom", path: ["url"], message: problem });
-  });
+    // why not continuable: only a link judged good is rewritten.
+    if (problem !== null) ctx.addIssue({ code: "custom", path: ["url"], message: problem, continue: false });
+  })
+  // why the link as URL writes it back: one ticket keeps one spelling, whatever case or default port it came in.
+  .overwrite(({ key, url }) => ({ key, url: new URL(url).href }));
 export type JiraTicket = z.infer<typeof jiraTicketSchema>;
 
 // ------------------------------------------------------------------ layer 2
@@ -53,11 +57,10 @@ function urlProblem(key: JiraKey, url: string): string | null {
   if (link.username !== "" || link.password !== "") return `A Jira link carries no sign-in: drop the part before "@" and give ${wanted}.`;
   // why the raw text: URL drops an empty "?" or "#".
   if (url.includes("?") || url.includes("#")) return `A Jira link has no query or fragment: drop what follows "?" or "#" and give ${wanted}.`;
+  // why the raw text: URL reads `https:acme…` as if it had its "//"; such a link is refused, not guessed at.
+  if (!/^https:\/\//i.test(url)) return `A Jira link starts with https and two slashes: give ${wanted}, not ${url}.`;
   const browsed = /^\/browse\/([^/]+)$/.exec(link.pathname)?.[1] ?? null;
   if (browsed === null) return `A Jira link's path is exactly /browse/${key}: give ${wanted}, not ${link.pathname}.`;
   if (browsed !== key) return `The link is to ${browsed}, not ${key}: give the same ticket in key and url, as ${wanted}.`;
-  // why the text as URL writes it back: a browser resolves a link the parser forgave (`https:acme…`, a
-  // backslash) against the page it sits on, so the badge would open a page on bb instead of the ticket.
-  if (link.href !== url) return `A Jira link is written whole, as ${wanted}: give that, not ${url}.`;
   return null;
 }
