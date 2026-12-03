@@ -95,7 +95,7 @@ its role.
   a started one's opens its thread. `src/app/thread/`: the manager's avatar
   and name above its thread's composer, which open the profile's editor.
   `src/app/board/`: the Board and its thread tab, with Memory at its bottom;
-  `issue/` its lanes and issue rows, `issue/detail/` an issue opened in
+  `top-bar/` its verification chip and Settings menu, `issue/` its lanes and issue rows, `issue/detail/` an issue opened in
   place. `src/app/memory/`: the board's Memory section, its editor
   and the drafts it keeps.
 - `skills/regional-manager/`: the regional manager's playbook, selected only
