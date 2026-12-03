@@ -1,0 +1,62 @@
+// When a regional manager's context is compacted: its own threshold, as a share of its model's
+// context window or as a token count, and the token count that threshold comes to.
+import { z } from "zod";
+
+/** The threshold the user set for one regional manager; null where one is taken means the default (DEFAULT). */
+export const compactAtSchema = z.discriminatedUnion("kind", [
+  // why any number: the menu's presets are whole, but a share like 22.5% is as valid; the bounds are compactAtRefusal's, in the plugin's words.
+  z.object({ kind: z.literal("percent"), percent: z.number() }),
+  z.object({ kind: z.literal("tokens"), tokens: z.number().int() }),
+]);
+export type CompactAt = z.infer<typeof compactAtSchema>;
+
+const DEFAULT: CompactAt = { kind: "percent", percent: 40 };
+
+/** A percent's token count while the window is unknown. why rare: bb reports usage and its window together, so this only shows before a manager's first turn. */
+const UNKNOWN_WINDOW_TOKENS = 400_000;
+
+const PERCENT = { min: 10, max: 90 };
+const MIN_TOKENS = 50_000;
+
+/**
+ * The token count the threshold comes to on a model whose window is `window` (null: unknown). A
+ * token count is kept as it is, even past the window: the reader compares the two and warns.
+ */
+export function compactAtTokens(compactAt: CompactAt | null, window: number | null): number {
+  const threshold = compactAt ?? DEFAULT;
+  switch (threshold.kind) {
+    case "percent":
+      return window === null ? UNKNOWN_WINDOW_TOKENS : Math.round((window * threshold.percent) / 100);
+    case "tokens":
+      return threshold.tokens;
+    default:
+      return threshold satisfies never;
+  }
+}
+
+/** The threshold in words, for the manager told of a change: "30% of your context window", or "the default, 40% of your context window". */
+export function compactAtText(compactAt: CompactAt | null): string {
+  if (compactAt === null) return `the default, ${compactAtText(DEFAULT)}`;
+  switch (compactAt.kind) {
+    case "percent":
+      return `${compactAt.percent}% of your context window`;
+    case "tokens":
+      return `${tokensText(compactAt.tokens)} tokens`;
+    default:
+      return compactAt satisfies never;
+  }
+}
+
+/** Why the user can't set this threshold, or null when they can: a percent from 10 to 90, or at least 50,000 tokens. */
+export function compactAtRefusal(compactAt: CompactAt): string | null {
+  switch (compactAt.kind) {
+    case "percent":
+      return compactAt.percent < PERCENT.min || compactAt.percent > PERCENT.max ? `${compactAt.percent}% can't be set: compact at ${PERCENT.min}% to ${PERCENT.max}% of the context window.` : null;
+    case "tokens":
+      return compactAt.tokens < MIN_TOKENS ? `${tokensText(compactAt.tokens)} tokens can't be set: compact at ${tokensText(MIN_TOKENS)} tokens or more.` : null;
+    default:
+      return compactAt satisfies never;
+  }
+}
+
+const tokensText = (tokens: number): string => tokens.toLocaleString("en-US");

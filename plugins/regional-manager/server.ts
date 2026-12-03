@@ -1,7 +1,7 @@
 // Composition root. Owns no logic: opens the store and the memory folder, and wires each module
 // to bb, through the SDK and the store bound to this instance of the plugin (lifetime.ts).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { boardTag, COORDINATORS_TAG, issueTag, memoryTag, privateContract, publishedContract } from "./src/contract.ts";
+import { boardTag, compactionTag, COORDINATORS_TAG, issueTag, memoryTag, privateContract, publishedContract } from "./src/contract.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
@@ -10,6 +10,7 @@ import { forwardThreadEvents } from "./src/server/agents/events/thread-events.ts
 import { watchTurnEnds } from "./src/server/agents/events/turn-end.ts";
 import { answerer } from "./src/server/board/answer.ts";
 import { boardHandlers, openIssuesHandler } from "./src/server/board/board-rpc.ts";
+import { compactionHandlers } from "./src/server/manager/compaction-rpc.ts";
 import { createBoard } from "./src/server/board/board.ts";
 import { createFeedReader } from "./src/server/feed/feed-reader.ts";
 import { feedHandlers } from "./src/server/feed/feed-rpc.ts";
@@ -144,6 +145,7 @@ export default function plugin(host: BbPluginApi): void {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
     ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
     ...boardHandlers({ store, board, inbox, answer }),
+    ...compactionHandlers({ bb, store, onChange: (id) => bb.rpc.experimental_invalidate([compactionTag(id)]) }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),
     ...memoryHandlers(store, memory, inbox),
     ...attachmentHandlers(bb, store),

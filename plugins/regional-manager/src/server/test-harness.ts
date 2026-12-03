@@ -9,7 +9,7 @@ import { createFakePluginHost, type FakePluginHarness } from "@get-bb/plugin-sdk
 import { z } from "zod";
 import type { EnvironmentProvider } from "../model/agent/agent.ts";
 import type { HolderThread } from "../model/issue/status.ts";
-import { issueTag, roundBodyKey, type ComposerRequest } from "../contract.ts";
+import { compactionTag, issueTag, roundBodyKey, type ComposerRequest } from "../contract.ts";
 import type { Profile } from "../model/profile/profile.ts";
 import { roundKeySchema } from "../model/feed/round.ts";
 import type { IssueId } from "../model/issue/issue.ts";
@@ -24,6 +24,7 @@ import { forwardThreadEvents } from "./agents/events/thread-events.ts";
 import type { TurnsBb } from "./agents/threads.ts";
 import { answerer } from "./board/answer.ts";
 import { boardHandlers, openIssuesHandler } from "./board/board-rpc.ts";
+import { compactionHandlers } from "./manager/compaction-rpc.ts";
 import { createFeedReader } from "./feed/feed-reader.ts";
 import { feedHandlers } from "./feed/feed-rpc.ts";
 import { issueTagPublisher } from "./feed/issue-tags.ts";
@@ -87,6 +88,9 @@ type InboxBb = Parameters<typeof createInbox>[0]["bb"];
 type VerifyBb = Parameters<typeof createVerify>[0]["bb"];
 type PrWatchBb = Parameters<typeof createPrWatch>[0]["bb"];
 type ManagerBb = Parameters<typeof managerHandlers>[0]["bb"];
+type CompactionBb = Parameters<typeof compactionHandlers>[0]["bb"];
+/** A thread's context use as bb measures it, as far as the plugin reads it. */
+type ContextUsage = NonNullable<Awaited<ReturnType<CompactionBb["sdk"]["threads"]["context"]>>["usage"]>;
 type HeldBb = Parameters<typeof upgradeFrom030>[0];
 type SendArgs = Parameters<AgentsBb["sdk"]["threads"]["send"]>[0];
 type Delivery = Awaited<ReturnType<InboxBb["sdk"]["threads"]["send"]>>;
@@ -152,6 +156,8 @@ type FakeThread = HolderThread & {
   activityAt: number;
   /** Every interaction its provider raised, oldest first, as bb keeps them: pending until settled. */
   asks: FakeAsk[];
+  /** Its context use as bb last measured it, after a turn (null: not measured yet, as before its first turn). A test sets it. */
+  usage: ContextUsage | null;
 };
 
 /** What bb runs a spawn on when it names no provider or model that bb counts. */
@@ -722,6 +728,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         createdAt: clock.now,
         activityAt: clock.now,
         asks: [],
+        usage: null,
       };
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
@@ -889,9 +896,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
       if (title !== undefined) thread.title = title;
     },
+    // As bb does, a deleted thread refuses to be read.
+    async context({ threadId }: { threadId: string }) {
+      const thread = fakeThread(threadId);
+      if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+      return { usage: thread.usage === null ? null : { ...thread.usage } };
+    },
     // As bb does, every thread has its storage folder on the machine bb runs on.
     storageLocation: async ({ threadId }: { threadId: string }) => ({ hostId: LOCAL_HOST, storageRootPath: `/storage/${threadId}` }),
-  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"];
+  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & CompactionBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"];
   const agents: ToolsBb["agents"] & Parameters<typeof registerRoles>[0]["agents"] = {
     registerTool(tool) {
       tools.set(tool.name, { parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
@@ -1057,7 +1070,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     watchAgentThreads({ bb, store, inbox });
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
-    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...compactionHandlers({ bb, store, onChange: (id) => invalidated.push(compactionTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {

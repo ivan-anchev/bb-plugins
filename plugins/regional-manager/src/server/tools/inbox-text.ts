@@ -4,6 +4,7 @@
 import { sameModel } from "../../model/agent/execution.ts";
 import { issueBranch, type Agent } from "../../model/agent/agent.ts";
 import { answerOf, type Decision, type DecisionId } from "../../model/decision.ts";
+import { compactAtText } from "../../model/compaction/compact-at.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../model/feed/comment.ts";
 import type { Handoff, HandoffId, Handed } from "../../model/agent/handoff.ts";
@@ -64,6 +65,7 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       ? `### The user turned verification on\n\n${when} Build issues' done handoffs made from now on get an independent verifier, and reach you with its verdict. A research issue's is never verified.`
       : `### The user turned verification off\n\n${when} Done handoffs made from now on reach you unverified: read their evidence before you call the work done.`;
   }
+  if (event.kind === "compact-at-changed") return `### The user set your context to be compacted at ${compactAtText(event.compactAt)}\n\n${when}`;
   if (event.kind === "reminder") {
     const repeats = event.everyMs === null ? "It was a one-off, so it is gone." : `It repeats every ${intervalText(event.everyMs)}; Reminders below says when it is next due.`;
     return `### Your reminder ${event.reminderId}: ${event.note}\n\n${when} It was due at ${new Date(event.dueAt).toISOString()}. ${repeats}`;

@@ -274,6 +274,7 @@ function eventEntries(at: number, event: InboxEvent): Entry[] {
     case "sent-back":
     case "returned-to-todo":
     case "verification-toggled":
+    case "compact-at-changed":
     case "memory-edited":
     case "reminder":
     case "decision-answered":
