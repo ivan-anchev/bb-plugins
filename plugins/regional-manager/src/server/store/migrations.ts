@@ -330,6 +330,12 @@ export const MIGRATIONS: readonly string[] = [
   // the default, so a manager set to nothing follows it if it changes. why beside verify: both are
   // the user's settings for one manager.
   `ALTER TABLE coordinators ADD COLUMN compact_at TEXT`,
+
+  // The lowest context use measured since the plugin last compacted the manager, starting at the
+  // use it compacted at; null: it never has. why the lowest: a measurement taken as the compaction
+  // ends can still count the context it replaced, and only a later one shows what it left
+  // (compact-at.ts compactionDue).
+  `ALTER TABLE coordinators ADD COLUMN after_compaction INTEGER`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

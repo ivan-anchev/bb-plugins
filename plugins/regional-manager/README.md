@@ -16,7 +16,8 @@ its role.
   `memoryList`, `memoryRead`, `memoryWrite`;
   tags `coordinators`, `board:<regional manager id>`, `compaction:<regional manager id>` and `memory:<regional manager id>`).
   `src/model/compaction/compact-at.ts`: a regional manager's compaction threshold,
-  the token count it comes to on a model's context window, and its bounds.
+  the token count it comes to on a model's context window, its bounds, and
+  whether a wake compacts the manager's context first.
 - `src/model/role.ts`: the role a thread holds (coordinator, agent or
   verifier), and the ticket its metadata carries until it is bound.
   `src/model/memory-file.ts`: a memory file's name, version, revision and
@@ -46,7 +47,9 @@ its role.
 - `src/server/`: `store/` holds every SQL statement, one file per cluster
   (issues, agents, checks, inbox, pull requests) composed by `store.ts`, and
   `migrations.ts`, the one list of statements, which only grows; `inbox/` is
-  the only writer of events and the only sender of doorbells, with the
+  the only writer of events and the only sender of doorbells, each of
+  which compacts the manager's context first once it is past its threshold
+  (`compactFirst`, falling back to a plain doorbell when bb refuses), with the
   thread watch that turns an agent's idle, failure or question into an
   event, and the own-tree watch that reads the regional manager's working
   tree through `bb--git` when its turn ends; `spawn.ts` mints a ticket and

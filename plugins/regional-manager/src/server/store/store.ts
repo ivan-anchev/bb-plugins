@@ -121,6 +121,19 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       })();
     },
 
+    /** The lowest context use measured since the plugin last compacted the manager (null: it never has), which the next compaction waits to grow away from (compactionDue). */
+    afterCompaction: (id: CoordinatorId): number | null => afterCompactionRowSchema.parse(db().prepare("SELECT after_compaction AS tokens FROM coordinators WHERE id = ?").get(id)).tokens,
+
+    /** The plugin compacted the manager's context at `usedTokens`: what it leaves is measured from there down (measuredContext). */
+    compacted(id: CoordinatorId, usedTokens: number): void {
+      db().prepare("UPDATE coordinators SET after_compaction = ? WHERE id = ?").run(usedTokens, id);
+    },
+
+    /** bb measured the manager's context at `usedTokens`: the lowest use since the plugin's last compaction of it, if lower. Nothing for one never compacted. */
+    measuredContext(id: CoordinatorId, usedTokens: number): void {
+      db().prepare("UPDATE coordinators SET after_compaction = MIN(after_compaction, ?) WHERE id = ? AND after_compaction IS NOT NULL").run(usedTokens, id);
+    },
+
     /** Renames a regional manager not started yet; once started, its thread's title is its name. */
     rename(id: CoordinatorId, name: string): void {
       db().prepare("UPDATE coordinators SET name = ? WHERE id = ?").run(name, id);
@@ -276,6 +289,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
 
 const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchema.extend({ avatar: z.string() }).parse(row));
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
+const afterCompactionRowSchema = z.object({ tokens: z.number().int().nullable() });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

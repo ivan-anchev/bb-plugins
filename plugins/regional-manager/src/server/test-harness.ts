@@ -158,6 +158,8 @@ type FakeThread = HolderThread & {
   asks: FakeAsk[];
   /** Its context use as bb last measured it, after a turn (null: not measured yet, as before its first turn). A test sets it. */
   usage: ContextUsage | null;
+  /** Whether its provider compacts its context by hand, as bb asks it to for compactFirst. A test sets it. */
+  compacts: boolean;
 };
 
 /** What bb runs a spawn on when it names no provider or model that bb counts. */
@@ -623,6 +625,19 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     return turn === undefined ? null : (finalAnswers.get(threadId)?.get(turn) ?? null);
   };
 
+  /**
+   * As bb does for a send with compactFirst: it refuses one its provider can't compact, or one not
+   * idle or errored, before taking anything, and otherwise starts the /compact turn, behind which
+   * the message queues (bb-app 0.50.1 compactThreadContext).
+   */
+  function compactFirst(thread: FakeThread): void {
+    if (!thread.compacts) throw bbHttpError(409, "invalid_request", `Provider "${thread.providerId}" does not support manual context compaction`);
+    if (thread.status !== "idle" && thread.status !== "error") throw bbHttpError(409, "invalid_request", "Context can only be compacted while the thread is idle or errored");
+    requestTurn(thread.id, "/compact", null);
+    startTurn(thread);
+    delivered.push({ threadId: thread.id, text: "/compact" });
+  }
+
   /** A new turn starts in the thread, as when someone sends it a message. */
   function startTurn(thread: FakeThread): void {
     thread.status = "active";
@@ -729,6 +744,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         activityAt: clock.now,
         asks: [],
         usage: null,
+        compacts: true,
       };
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
@@ -775,6 +791,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (thread.archivedAt !== null) throw bbHttpError(409, "thread_not_writable", "Thread is archived");
       const failure = sends.failure?.threadId === args.threadId ? sends.failure : null;
       if (failure?.taken === false) throw failure.error;
+      if (args.compactFirst === true) compactFirst(thread);
       sent.push(args);
       const answer = async (delivery: Delivery): Promise<Delivery> => {
         if (failure !== null) throw failure.error;

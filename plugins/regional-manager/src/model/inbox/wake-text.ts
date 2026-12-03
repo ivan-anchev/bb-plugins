@@ -31,6 +31,9 @@ export function doorbellText(events: readonly StoredEvent[], lookups: Lookups): 
   return [`[${DISPLAY_NAME}] ${count}. Call crew_catch_up to read ${events.length === 1 ? "it" : "them"} in full.`, ...lines].join("\n");
 }
 
+/** The doorbell of a wake the plugin compacted the manager's context before: it lost what it had read, so it reads it again before acting. */
+export const compactedDoorbellText = (doorbell: string): string => `[${DISPLAY_NAME}] Your context was compacted before this wake: catch up first.\n${doorbell}`;
+
 function line(event: InboxEvent, lookups: Lookups): string {
   const { titles, check, decision } = lookups;
   if (event.kind === "memory-edited") return `The user edited ${event.file}`;

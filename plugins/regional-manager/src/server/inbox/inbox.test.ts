@@ -249,3 +249,89 @@ test("a regional manager not started yet is never woken or polled: its memory ta
   assert.deepEqual([kit.spawned(), kit.sendAttempts(), kit.warnings()], [0, [], []]);
   assert.deepEqual(kit.store.notStarted().map(({ id }) => id), [coordinatorId]);
 });
+
+// Compacting a regional manager's context as it is woken. bb measures a codex manager's window at
+// 258,400 tokens, so the default threshold, 40%, is 103,360 tokens, and 10% of the window is 25,840.
+const CODEX_WINDOW = 258_400;
+const used = (usedTokens: number) => ({ usedTokens, modelContextWindow: CODEX_WINDOW });
+const COMPACTED = "[Regional Manager] Your context was compacted before this wake: catch up first.";
+
+/** Whether each send to the regional manager asked bb to compact its context first, in order. */
+async function compactFirsts(kit: Awaited<ReturnType<typeof withAgents>>["kit"], threadId: string): Promise<boolean[]> {
+  await settled();
+  return kit.sent().filter((args) => args.threadId === threadId).map((args) => args.compactFirst === true);
+}
+
+test("an idle regional manager past its threshold is woken by one send that compacts first: its /compact turn runs, then the doorbell, told it was compacted", async () => {
+  const { kit, threadId, agentThreads, doorbells } = await withAgents("Add retries");
+  kit.thread(threadId).usage = used(103_360);
+  await kit.call("agent_handoff", DONE, agentThreads[0]);
+
+  assert.deepEqual(await compactFirsts(kit, threadId), [true]);
+  assert.deepEqual(doorbells(), [`${COMPACTED}\n${doorbellOf(`WEB-1 "Add retries" (a1) handed off: done, unverified`)}`]);
+  assert.deepEqual(kit.delivered(threadId).slice(-1), ["/compact"], "the doorbell waits behind the compaction's turn");
+
+  await kit.dispatch(kit.queued(threadId)[0] ?? "");
+  assert.deepEqual(kit.delivered(threadId).slice(-2), ["/compact", doorbells()[0]]);
+  assert.deepEqual(await compactFirsts(kit, threadId), [true], "the dispatch rings nothing more");
+});
+
+test("an errored regional manager past its threshold is compacted as it is woken; one under it, or one bb still runs a turn of, is woken as it is", async () => {
+  const { kit, threadId, agentThreads } = await withAgents("Add retries", "Dead letters", "Docs");
+  const [retries = "", deadLetters = "", docs = ""] = agentThreads;
+  kit.thread(threadId).usage = used(103_359);
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, retries);
+  assert.deepEqual(await compactFirsts(kit, threadId), [false], "under the threshold");
+
+  kit.endsUnheard(threadId, null);
+  kit.thread(threadId).usage = used(150_000);
+  kit.thread(threadId).status = "active";
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, deadLetters);
+  assert.deepEqual(await compactFirsts(kit, threadId), [false, false], "past it, but busy: queued behind the turn");
+
+  await kit.dispatch(kit.queued(threadId)[0] ?? "");
+  kit.thread(threadId).status = "error";
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, docs);
+  assert.deepEqual(await compactFirsts(kit, threadId), [false, false, true]);
+});
+
+test("bb refusing to compact (409) has the doorbell sent again as it is, recorded once; the next wake tries to compact again", async () => {
+  const { kit, threadId, coordinatorId, agentThreads, doorbells } = await withAgents("Add retries", "Dead letters");
+  kit.thread(threadId).usage = used(150_000);
+  kit.thread(threadId).compacts = false;
+  await kit.call("agent_handoff", DONE, agentThreads[0]);
+
+  assert.deepEqual(await compactFirsts(kit, threadId), [false], "bb took only the plain send");
+  assert.deepEqual(kit.sendAttempts().filter((id) => id === threadId).length, 2);
+  assert.deepEqual(doorbells(), [doorbellOf(`WEB-1 "Add retries" (a1) handed off: done, unverified`)]);
+  assert.match(kit.warnings().join("\n"), /bb didn't compact .* so it wakes as it is: HTTP 409: Provider "[^"]+" does not support manual context compaction/);
+  assert.deepEqual(kit.store.unannounced(coordinatorId), []);
+  await kit.tick();
+  assert.equal(doorbells().length, 1, "the tick finds nothing left to announce");
+
+  kit.endsUnheard(threadId, null);
+  kit.thread(threadId).compacts = true;
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[1]);
+  assert.deepEqual(await compactFirsts(kit, threadId), [false, true]);
+});
+
+test("after a compaction, a wake compacts again only once use has grown 10% of the window past the lowest measured since, even past the threshold", async () => {
+  const { kit, threadId, coordinatorId, agentThreads } = await withAgents("Add retries", "Dead letters", "Docs", "Deploy", "Alerts");
+  await kit.rpc.setCompactAt({ coordinatorId, compactAt: { kind: "percent", percent: 10 } });
+  /** A wake with the manager's use at `usedTokens`, once its last turn ended; says whether it compacted. */
+  const wakeAt = async (usedTokens: number, agentThreadId: string): Promise<boolean | undefined> => {
+    for (const queued of kit.queued(threadId)) await kit.dispatch(queued);
+    kit.endsUnheard(threadId, null);
+    kit.thread(threadId).usage = used(usedTokens);
+    await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreadId);
+    return (await compactFirsts(kit, threadId)).at(-1);
+  };
+  const [retries = "", deadLetters = "", docs = "", deploy = "", alerts = ""] = agentThreads;
+
+  assert.equal(await wakeAt(120_000, retries), true);
+  // what the compaction's own turn measured counts the context it replaced; the wake after it shows what it left
+  assert.equal(await wakeAt(118_000, deadLetters), false);
+  assert.equal(await wakeAt(30_000, docs), false, "past the 25,840-token threshold, but this is what the compaction left");
+  assert.equal(await wakeAt(55_839, deploy), false, "one token short of 30,000 + 25,840");
+  assert.equal(await wakeAt(55_840, alerts), true);
+});

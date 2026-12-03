@@ -1,5 +1,6 @@
 // When a regional manager's context is compacted: its own threshold, as a share of its model's
-// context window or as a token count, and the token count that threshold comes to.
+// context window or as a token count, the token count that threshold comes to, and whether a wake
+// compacts it.
 import { z } from "zod";
 
 /** The threshold the user set for one regional manager; null where one is taken means the default (DEFAULT). */
@@ -32,6 +33,26 @@ export function compactAtTokens(compactAt: CompactAt | null, window: number | nu
     default:
       return threshold satisfies never;
   }
+}
+
+/** A manager's context use as bb last measured it: the tokens it holds, of its model's window. */
+type Usage = { usedTokens: number; modelContextWindow: number };
+
+/**
+ * How far, as a share of the window, a manager's context must grow past the lowest use measured
+ * since the plugin last compacted it before the plugin compacts it again. why: a threshold below
+ * what a compaction leaves, the context's fixed overhead, would otherwise compact on every wake.
+ */
+const REGROWTH = 0.1;
+
+/**
+ * Whether the plugin compacts a manager's context before waking it: its use is at its threshold or
+ * past it, and has grown by REGROWTH of the window since `afterCompaction`, the lowest use measured
+ * since the plugin last compacted it (null: it never has).
+ */
+export function compactionDue({ usedTokens, modelContextWindow }: Usage, compactAt: CompactAt | null, afterCompaction: number | null): boolean {
+  const regrown = afterCompaction === null || usedTokens >= afterCompaction + REGROWTH * modelContextWindow;
+  return usedTokens >= compactAtTokens(compactAt, modelContextWindow) && regrown;
 }
 
 /** The threshold in words, for the manager told of a change: "30% of your context window", or "the default, 40% of your context window". */
