@@ -6,23 +6,27 @@ import { PIPELINES } from "../../../model/issue/kind.ts";
 import { headlineText, STATUS_LABELS } from "../../../model/issue/status.ts";
 import type { Found } from "./issue-search.ts";
 
+/** The most issues issue_search lists. */
+const MAX_LISTED = 12;
+
 /** The most earlier issues issue_create names. */
 const MAX_RELATED = 3;
 
-/** issue_search's result: the issues found, best first, and how many more matched; or that none did. */
-export function searchText(query: string, { found, total }: { found: readonly Found[]; total: number }): string {
-  if (total === 0) return `No issue of yours matches "${query}". Try other words, or an issue id such as BBP-4.`;
-  const head = `${total === 1 ? "1 issue matches" : `${total} issues match`} "${query}", best first. Read one whole with issue_read.`;
-  const more = total > found.length ? [`${total - found.length} more match: add words to narrow it.`] : [];
-  return [head, found.map(foundLines).join("\n"), ...more].join("\n\n");
+/** issue_search's result: the best MAX_LISTED of the issues found, and how many more matched; or that none did. */
+export function searchText(query: string, found: readonly Found[]): string {
+  if (found.length === 0) return `No issue of yours matches "${query}". Try other words, or an issue id such as BBP-4.`;
+  const head = `${found.length === 1 ? "1 issue matches" : `${found.length} issues match`} "${query}", best first. Read one whole with issue_read.`;
+  const more = found.length > MAX_LISTED ? [`${found.length - MAX_LISTED} more match: add words to narrow it.`] : [];
+  return [head, found.slice(0, MAX_LISTED).map(foundLines).join("\n"), ...more].join("\n\n");
 }
 
 /**
- * What issue_create adds: up to MAX_RELATED earlier issues that match two or more words of the new
- * title, or null when none does. why two: one shared word ("board", "retries") matches half the board.
+ * What issue_create adds: the best MAX_RELATED of the earlier issues found (every match, best
+ * first) that share two or more distinct words with the new title, or null when none does. why
+ * two: one shared word ("board", "retries") matches half the board.
  */
 export function relatedText(found: readonly Found[]): string | null {
-  const related = found.filter(({ terms }) => terms >= 2).slice(0, MAX_RELATED);
+  const related = found.filter(({ shared }) => shared >= 2).slice(0, MAX_RELATED);
   if (related.length === 0) return null;
   return `Earlier issues that may bear on it:\n${related.map(foundLines).join("\n")}\nRead those that matter with issue_read, and put what its agent needs from them, such as a report's file, in its brief.`;
 }

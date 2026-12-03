@@ -39,6 +39,24 @@ test("issue_search finds an issue by a word only in a decision, and its matched 
   );
 });
 
+test("a matched line quotes a long decision around the word, not only its opening", async () => {
+  const { call, file, search } = await managing();
+  const id = await file("Pick icons for the rail");
+  const opening = `We compared every icon set the team suggested for the rail, ${"weighing contrast, size and how each reads at a glance, ".repeat(3)}and settled it in review.`;
+  await call("issue_update", { id, decision: `${opening} Rejected zeppelin icons: too busy at 16 pixels.` });
+  const matched = /\n {2}matched: (.*)$/.exec(await search("zeppelin"))?.[1] ?? assert.fail("no matched line");
+  assert.ok(opening.length > 200);
+  assert.match(matched, /^….* Rejected zeppelin icons: too busy at 16 pixels\.$/);
+  assert.ok(matched.length <= 200, `${matched.length} characters`);
+});
+
+test("a word in the description, which the line doesn't show, still quotes the decision holding it", async () => {
+  const { call, file, search } = await managing();
+  const id = await file("Pick icons for the rail", "Consider zeppelin icons.");
+  await call("issue_update", { id, decision: "Rejected zeppelin icons." });
+  assert.match(await search("zeppelin"), new RegExp(`^- ${id} "Pick icons for the rail" \\(Build, Todo\\): Not started; 1 decision\n {2}matched: Rejected zeppelin icons\\.$`, "m"));
+});
+
 test("issue_search finds a merged build issue by a word only in its final handoff summary", async () => {
   const { kit, call, file, search } = await managing({ verify: false });
   const id = await file("Add retries");
@@ -81,8 +99,10 @@ test("a term of four letters or more finds the words it begins; a shorter one on
   const verification = await file("Verification report is late");
   const ci = await file("CI flakes on main");
   await file("Circle config drifts");
+  assert.deepEqual(new Set(await idsFound("veri")), new Set([verifier, verification]), "a four-letter term");
   assert.deepEqual(new Set(await idsFound("verif")), new Set([verifier, verification]));
-  assert.deepEqual(await idsFound("ci"), [ci]);
+  assert.deepEqual(await idsFound("ci"), [ci], "a two-letter term");
+  assert.deepEqual(await idsFound("cir"), [], "a three-letter term begins no word");
 });
 
 test("issue_search ranks an issue matching a rare word above issues matching a common one", async () => {
@@ -148,6 +168,22 @@ test("issue_create names an earlier issue sharing two words of its title, never 
 
   const lone = await call("issue_create", { kind: "build", title: "Webhook for the dashboard", description: "Plain words." });
   assert.doesNotMatch(lone, /Earlier issues/, "words such as for and the are no shared words");
+});
+
+test("issue_create counts one earlier word once, though two terms of the new title begin it", async () => {
+  const { call, file } = await managing();
+  await file("Builder overhaul");
+  assert.doesNotMatch(await call("issue_create", { kind: "build", title: "Build builder dashboard", description: "Plain words." }), /Earlier issues/);
+});
+
+test("issue_create names an earlier issue sharing two words though more than a search's worth of issues share one", async () => {
+  const { call, file } = await managing();
+  const earlier = await file("Retry webhooks");
+  for (let i = 1; i <= 40; i++) await file(`Retry operation ${i}`);
+  for (let i = 1; i <= 40; i++) await file(`Webhooks endpoint ${i}`);
+  for (let i = 1; i <= 12; i++) await file(`HMAC signing ${i}`);
+  const filed = await call("issue_create", { kind: "build", title: "Retry webhooks HMAC", description: "Plain words." });
+  assert.match(filed, new RegExp(`\n\nEarlier issues that may bear on it:\n- ${earlier} "Retry webhooks" `));
 });
 
 test("issue_create names at most three earlier issues", async () => {

@@ -222,11 +222,11 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
     },
 
     /**
-     * The regional manager's issues, open or closed, matching `query`, best first, with how many
-     * matched. why the board's read: it is the one home of an issue's status and headline, so a
-     * search line says what the Board and issue_read say.
+     * Every issue of the regional manager, open or closed, matching `query`, best first. why the
+     * board's read: it is the one home of an issue's status and headline, so a search line says what
+     * the Board and issue_read say.
      */
-    async search(coordinatorId: CoordinatorId, query: string): Promise<{ found: Found[]; total: number }> {
+    async search(coordinatorId: CoordinatorId, query: string): Promise<Found[]> {
       const reads = await readIssues(bb, store, coordinatorId);
       return searchIssues(
         reads.map((read) => ({ read, decisions: store.issueDecisions(coordinatorId, read.view.issue.id) })),

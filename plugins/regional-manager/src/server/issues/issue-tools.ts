@@ -108,7 +108,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
    */
   async function relatedNote(id: CoordinatorId, issue: Issue): Promise<string | null> {
     try {
-      const { found } = await issues.search(id, issue.title);
+      const found = await issues.search(id, issue.title);
       return relatedText(found.filter(({ searchable }) => searchable.read.view.issue.id !== issue.id));
     } catch (error) {
       return `Earlier issues that may bear on it weren't looked up: reading your issues from bb failed (${error instanceof Error ? error.message : String(error)}). Look for them with issue_search.`;
