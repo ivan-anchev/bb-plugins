@@ -304,6 +304,37 @@ test("a head square's popover gives its round, its verdict in sum and how many o
   assert.equal(section.getByRole("dialog", { name: "Round 2" }).textContent, "FailedRound 22 of 3 criteria passed.");
 });
 
+test("a pinned popover is placed again as the panel scrolls: it flips above its strip once the strip moves to where the room is above, and back", async () => {
+  const { section, squares, unfold } = await doneWhenOf();
+  unfold();
+  const strip = section.getByRole("group", { name: "Criterion 1 by round" });
+  const square = squares("Criterion 1 by round")[0] ?? assert.fail("no square");
+  let top = 20;
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+  // why by hand: jsdom lays nothing out; the strip sits `top` px down a 768px window, and the popover is 150px tall.
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    return this === strip ? DOMRect.fromRect({ x: 300, y: top, width: 40, height: 18 }) : DOMRect.fromRect({ x: 0, y: 0, width: 1024, height: 768 });
+  };
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 150 });
+  try {
+    fireEvent.focus(square);
+    fireEvent.click(square);
+    fireEvent.blur(square);
+    const side = () => section.getByRole("dialog").parentElement?.dataset.side;
+    const scrolled = (to: number) => {
+      top = to;
+      // why the list: the panel scrolls some element around the strip, and a scroll doesn't bubble.
+      fireEvent.scroll(section.getAllByRole("list")[0] ?? assert.fail("no list"));
+      return side();
+    };
+    assert.deepEqual([side(), scrolled(700), scrolled(40)], ["below", "above", "below"]);
+  } finally {
+    HTMLElement.prototype.getBoundingClientRect = rect;
+    if (height !== undefined) Object.defineProperty(Element.prototype, "scrollHeight", height);
+  }
+});
+
 test("a research issue's questions fold the same way and show no squares: nothing judges them", async () => {
   const { tab } = await opened("WEB-2", [issue("WEB-2", { kind: "research", status: "in-progress", headline: "Working" })], { feedOf: () => ({ ...FEED, doneCriteria: ["Which vault?"], entries: FEED.entries.filter((entry) => entry.kind !== "round") }) });
   const toggle = within(tab().getByRole("heading", { name: "Questions" })).getByRole("button");

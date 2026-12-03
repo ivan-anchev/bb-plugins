@@ -31,10 +31,11 @@ export function Square({ name, look, popover, label, children }: SquareOptions) 
 
 /**
  * A square's popover, at its strip's end, on the side of the strip with room for it, as a board row's
- * card is (hover-card/placement.ts), capped and scrolling inside when it fits on neither.
+ * card is (hover-card/placement.ts), capped and scrolling inside when it fits on neither, and placed
+ * again as the panel scrolls, so a pinned one flips to stay in view.
  */
 function Popover({ id, label, children }: { id: string; label: string; children: ReactNode }) {
-  const { ref, placement } = useRowPlacement(stripOf);
+  const { ref, placement } = useRowPlacement({ anchorOf: stripOf, followsScroll: true });
   return (
     <div ref={ref} className="rmi-dw-pop" data-side={placement.side}>
       <div id={id} role="dialog" aria-label={label} className="rmi-dw-pop-card" style={placement.cap === null ? undefined : { maxHeight: placement.cap, overflowY: "auto" }}>
