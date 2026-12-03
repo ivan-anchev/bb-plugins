@@ -1,8 +1,8 @@
 // What a regional manager does to its issues: file one, change its plan, its dependencies or where it
-// rests, close it, and read it whole. A status the manager writes is checked against the one derived
-// from the facts (issue-facts.ts): it may rest an issue no agent holds, cancel one, accept one In
-// review as Done, or accept a failure as it is into In review, and nothing else;
-// every other status is evidence.
+// rests, close it, read it whole, and find them by words. A status the manager writes is checked
+// against the one derived from the facts (issue-facts.ts): it may rest an issue no agent holds,
+// cancel one, accept one In review as Done, or accept a failure as it is into In review, and nothing
+// else; every other status is evidence.
 import type { z } from "zod";
 import type { Agent, AgentId } from "../../model/agent/agent.ts";
 import { sameModel, type CatalogRouting, type Execution, type RequestedExecution } from "../../model/agent/execution.ts";
@@ -23,6 +23,7 @@ import type { Store } from "../store/store.ts";
 import type { CurrentViews } from "./views/current-views.ts";
 import { readIssues, type FactsBb, type FactsStore, type IssueRead } from "./views/issue-facts.ts";
 import { checkersNote, issueText, jiraNote } from "./issue-text.ts";
+import { searchIssues, type Found } from "./search/issue-search.ts";
 
 /** The parts of bb the issues read: their agents' threads, environments and turns, bb's catalog, and an agent's latest answer. */
 type IssuesBb = FactsBb & ListBb<EnvironmentThread> & CatalogBb & { pluginId: string; sdk: { threads: { output(args: { threadId: string }): Promise<{ output: string | null }> } } };
@@ -218,6 +219,19 @@ export function createIssues({ bb, store, views: current, onChange }: Deps) {
       const views = reads.map(({ view }) => view);
       const record = { handed: read.record, finalChecks: store.finalChecks(coordinatorId, id) };
       return issueText(read, relationsOf(views, read.view.issue), agents, record, store.issueDecisions(coordinatorId, id), store.commentsOf(coordinatorId, id), output, { agents: () => store.agents(coordinatorId) }, bb.pluginId);
+    },
+
+    /**
+     * Every issue of the regional manager, open or closed, matching `query`, best first. why the
+     * board's read: it is the one home of an issue's status and headline, so a search line says what
+     * the Board and issue_read say.
+     */
+    async search(coordinatorId: CoordinatorId, query: string): Promise<Found[]> {
+      const reads = await readIssues(bb, store, coordinatorId);
+      return searchIssues(
+        reads.map((read) => ({ read, decisions: store.issueDecisions(coordinatorId, read.view.issue.id) })),
+        query,
+      );
     },
   };
 }

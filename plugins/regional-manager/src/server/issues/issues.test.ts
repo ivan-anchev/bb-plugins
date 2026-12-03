@@ -34,7 +34,7 @@ test("issue_create files a build issue in Todo, or in Backlog, numbered per regi
   ]);
 
   assert.equal(textOf(await call("issue_update", { id: "WEB-2", status: "canceled" })), `Updated WEB-2. Link: ${link("WEB-2")}`);
-  assert.equal(textOf(await call("issue_create", ISSUE)), `Filed WEB-3 (build) in Todo. Link: ${link("WEB-3")}`);
+  assert.equal(textOf(await call("issue_create", ISSUE)).split("\n\n")[0], `Filed WEB-3 (build) in Todo. Link: ${link("WEB-3")}`, "the same title again names WEB-1 as an earlier issue after it");
   const other = await kit.startManager("Retire the cron box");
   assert.equal(textOf(await kit.call("issue_create", ISSUE, other.threadId)), `Filed WEB-1 (build) in Todo. Link: ${link("WEB-1", other.coordinatorId)}`, "the same id, another manager's link");
 });

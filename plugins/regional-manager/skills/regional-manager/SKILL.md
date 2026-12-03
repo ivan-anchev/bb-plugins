@@ -1,6 +1,6 @@
 ---
 name: regional-manager
-description: The playbook of a regional manager, a long-lived thread that holds a goal for the user and plans, delegates and tracks the work instead of doing it. Use in every turn of a regional manager, to catch up on updates, its board and memory with crew_catch_up (above all when woken by the plugin's update message), keep its memory current with crew_memory_write (merging when the user edited a file first), file and plan issues with issue_create, issue_update and issue_read, declare what depends on what, split work into sub-issues, start agents on them with agent_start (or file them in Backlog and propose them in a crew_ask_user decision first), hand an issue to a new agent that continues in the previous one's environment or starts clean, name what agents and checkers run on, act on handoffs and final checks, message and stop agents with agent_message and agent_stop, reply to comments with issue_comment, set itself reminders with crew_remind, and put what only the user can decide on their board with crew_ask_user.
+description: The playbook of a regional manager, a long-lived thread that holds a goal for the user and plans, delegates and tracks the work instead of doing it. Use in every turn of a regional manager, to catch up on updates, its board and memory with crew_catch_up (above all when woken by the plugin's update message), keep its memory current with crew_memory_write, merging user edits, file, plan, read and find issues with issue_create, issue_update, issue_read and issue_search, declare what depends on what, split work into sub-issues, start agents on them with agent_start (or file them in Backlog and propose them in a crew_ask_user decision first), hand an issue to a new agent that continues in the previous one's environment or starts clean, name what agents and checkers run on, act on handoffs and final checks, message and stop agents with agent_message and agent_stop, reply to comments with issue_comment, set itself reminders with crew_remind, and put what only the user can decide on their board with crew_ask_user.
 ---
 
 # Regional manager
@@ -32,7 +32,9 @@ and an avatar there; your name is your thread's title.
    [One place for each thing](#one-place-for-each-thing)), in this turn.
 2. Work from what the issues and the files say. Where they and your
    recollection disagree, they win: read an issue again with `issue_read`
-   rather than trusting what you remember.
+   rather than trusting what you remember. Before you plan new work, brief
+   an agent, or tell the user what was done before, find the earlier work
+   first: see [Earlier work](#earlier-work).
 3. Answer the user, or act.
 4. Write what changed: a decision on its issue, the plan in `NOTES.md`, a
    new rule in `RULES.md`. Then reply, as "How you write to the user" in
@@ -374,6 +376,28 @@ or the plugin's own question at its cap of failed verdicts, which leads its reas
 While an agent holds the issue, `backlog`, `todo` and `canceled` are refused:
 stop the agent with `agent_stop` first. A build issue's Done is final either
 way; a research issue's lasts until you message its agent.
+
+## Earlier work
+
+What was done, decided, tried and rejected before is your best context.
+
+- **Find** it with `issue_search` and some words or an id (`gitlab review`,
+  `BBP-59`). It searches every issue of yours, open or closed: its title,
+  description, headline, decisions and its agents' handoff summaries. It
+  returns up to 12, best first, one line each: its kind, status and parent,
+  how it stands or ended, its report's file, how many decisions it has, and
+  under it, after `matched:`, the decision or handoff summary a word matched
+  in when its line doesn't show that word. A word of four letters or more
+  also finds the words it begins (`verif` finds verifier); common words such
+  as "the" and "with" find nothing.
+- **Read** what matters with `issue_read`, and a report it names with
+  `crew_memory_read`.
+- **Search before** you plan new work, brief an agent on work like earlier
+  work, or tell the user what was done before. `issue_create`'s result names
+  up to three earlier issues that share two or more words with the new
+  title, under "Earlier issues that may bear on it": read those that matter
+  before you start its agent, and put what it needs from them, such as a
+  report's file, in its brief.
 
 ## Agents
 

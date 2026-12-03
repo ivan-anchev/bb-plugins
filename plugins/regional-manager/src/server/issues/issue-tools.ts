@@ -1,6 +1,6 @@
-// The regional manager's issue tools: issue_create, issue_update and issue_read. An issue is the
-// unit of work; its status is derived from what its agents did, and the manager writes only its plan,
-// where it rests, its two closing acts, and the accept of a failure as it is.
+// The regional manager's issue tools: issue_create, issue_update, issue_read and issue_search. An
+// issue is the unit of work; its status is derived from what its agents did, and the manager writes
+// only its plan, where it rests, its two closing acts, and the accept of a failure as it is.
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { decisionTextSchema } from "../../model/decision.ts";
@@ -8,20 +8,32 @@ import { requestedExecutionSchema } from "../../model/agent/execution.ts";
 import { briefSchema, descriptionSchema, doneCriteriaSchema, issueIdSchema, managerStatusSchema, restSchema, titleSchema, type Issue, type IssueId } from "../../model/issue/issue.ts";
 import { jiraTicketSchema } from "../../model/issue/jira/jira-ticket.ts";
 import { kindSchema } from "../../model/issue/kind.ts";
+import { ONE_LINE } from "../../model/one-line.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Store } from "../store/store.ts";
 import { failed, forManager, type ToolsBb } from "../tools/tool-kit.ts";
 import { filedText, updatedText } from "./issue-text.ts";
 import type { Issues } from "./issues.ts";
+import { relatedText, searchText } from "./search/search-text.ts";
 
 const CREATE = "issue_create";
 const UPDATE = "issue_update";
 const READ = "issue_read";
+const SEARCH = "issue_search";
 
 /** What configure offers a regional manager of these tools. */
-export const ISSUE_TOOLS = [CREATE, UPDATE, READ];
+export const ISSUE_TOOLS = [CREATE, UPDATE, READ, SEARCH];
 
-type Deps = { store: Pick<Store, "roleOfThread" | "issue">; issues: Pick<Issues, "create" | "update" | "read"> };
+type Deps = { store: Pick<Store, "roleOfThread" | "issue">; issues: Pick<Issues, "create" | "update" | "read" | "search"> };
+
+/** A search's words: one line, short enough to be words, not a pasted brief. */
+const QUERY = z
+  .string()
+  .trim()
+  .min(2)
+  .max(200)
+  .regex(ONE_LINE, "A query is one line")
+  .describe('Words or an issue id, such as "gitlab review comments" or "BBP-59".');
 
 const VERIFIER = requestedExecutionSchema.describe(
   "What checks this issue's done handoffs: a provider and a model bb can run, and optionally a reasoning level. Left out, the plugin picks one independent of the agent.",
@@ -61,7 +73,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
   bb.agents.registerTool({
     name: CREATE,
     description:
-      "File an issue: one piece of the work, done by an agent you start on it with agent_start. Its id is your project's key and its number, as BBP-1, BBP-2…, and it rests in Todo, or in Backlog when you are proposing it and waiting for the user. kind decides what its agent hands off and how it is checked: build is code on a branch, reviewed by a reviewer and verified by an independent verifier, either of which you may name (reviewer, verifier); research is a report (a probe, spike, investigation or design) that nothing verifies, Done as its agent hands it off. A brief, and a build issue's doneCriteria, may wait until you start its agent. To split work, file sub-issues under it with parent.",
+      "File an issue: one piece of the work, done by an agent you start on it with agent_start. Its id is your project's key and its number, as BBP-1, BBP-2…, and it rests in Todo, or in Backlog when you are proposing it and waiting for the user. kind decides what its agent hands off and how it is checked: build is code on a branch, reviewed by a reviewer and verified by an independent verifier, either of which you may name (reviewer, verifier); research is a report (a probe, spike, investigation or design) that nothing verifies, Done as its agent hands it off. A brief, and a build issue's doneCriteria, may wait until you start its agent. To split work, file sub-issues under it with parent. Its result names up to three earlier issues that may bear on it.",
     presentation: { label: { pending: "Filing an issue", completed: "Filed an issue" }, icon: { glyph: "Workflow" } },
     parameters: z.strictObject({
       kind: kindSchema.describe(
@@ -84,9 +96,24 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
     }),
     execute: forManager(store, CREATE, async (id, { brief, doneCriteria, status, jira, parent, dependsOn, ...plan }) => {
       const filed = await issues.create(id, { ...plan, brief: brief ?? null, doneCriteria: doneCriteria ?? [], jira: jira ?? null, rest: status ?? "todo", parentId: parent ?? null, dependsOn: dependsOn ?? [] });
-      return "refused" in filed ? failed(filed.refused) : filedText(filed.issue, filed.blockedBy, bb.pluginId);
+      if ("refused" in filed) return failed(filed.refused);
+      const related = await relatedNote(id, filed.issue);
+      return [filedText(filed.issue, filed.blockedBy, bb.pluginId), ...(related === null ? [] : [related])].join("\n\n");
     }),
   });
+
+  /**
+   * The earlier issues sharing words with a new issue's title, or null when none does. why caught:
+   * the issue is filed whatever this read does, so a failed read must not read as a failed filing.
+   */
+  async function relatedNote(id: CoordinatorId, issue: Issue): Promise<string | null> {
+    try {
+      const found = await issues.search(id, issue.title);
+      return relatedText(found.filter(({ searchable }) => searchable.read.view.issue.id !== issue.id));
+    } catch (error) {
+      return `Earlier issues that may bear on it weren't looked up: reading your issues from bb failed (${error instanceof Error ? error.message : String(error)}). Look for them with issue_search.`;
+    }
+  }
 
   bb.agents.registerTool({
     name: UPDATE,
@@ -127,5 +154,14 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
     presentation: { label: { pending: "Reading an issue", completed: "Read an issue" }, icon: { glyph: "FileText" } },
     parameters: z.object({ id: issueIdSchema }),
     execute: forIssue(READ, (issue) => issues.read(issue)),
+  });
+
+  bb.agents.registerTool({
+    name: SEARCH,
+    description:
+      "Find your issues, open or closed, by words or an id: what was done, decided, tried or rejected before. It searches each issue's title, description, headline, decisions and its agents' handoff summaries, and returns up to 12, best first, one line each: its kind, status and parent, how it stands or ended, its report's file, how many decisions it has, and the decision or handoff summary a word matched in when its line doesn't show that word. A word of four letters or more also finds the words it begins. Read one whole with issue_read. Search before you plan new work, brief an agent on work like earlier work, or tell the user what was done before.",
+    presentation: { label: { pending: "Searching issues", completed: "Searched issues" }, icon: { glyph: "Search" } },
+    parameters: z.object({ query: QUERY }),
+    execute: forManager(store, SEARCH, async (id, { query }) => searchText(query, await issues.search(id, query))),
   });
 }
