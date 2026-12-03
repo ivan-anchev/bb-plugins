@@ -1,8 +1,8 @@
-// The board of one regional manager: whether its done handoffs are verified (verify-chip/), a warning
-// while its own working tree has changed files and why PR status is unavailable when it is, then its
-// issues in lanes (issue/issue-board.tsx), with any question on no issue under Needs you, each issue
-// opening in its own tab beside the Board (issue-tab/issue-tab.tsx). Its thread's Board tab draws it,
-// in the scrolling root the tab gives it (board-tab.tsx).
+// The board of one regional manager: whether its done handoffs are verified and its Settings
+// (top-bar/), a warning while its own working tree has changed files and why PR status is
+// unavailable when it is, then its issues in lanes (issue/issue-board.tsx), with any question on no
+// issue under Needs you, each issue opening in its own tab beside the Board (issue-tab/issue-tab.tsx).
+// Its thread's Board tab draws it, in the scrolling root the tab gives it (board-tab.tsx).
 import { experimental_Icon as Icon, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type Board as BoardData } from "../../contract.ts";
 import type { Decision } from "../../model/decision.ts";
@@ -13,7 +13,7 @@ import { ReadFailure } from "../ui/read-failure.tsx";
 import { shortTime } from "../ui/time.ts";
 import { useAnsweredDraftsDropped } from "./answer-draft.ts";
 import { IssueBoard } from "./issue/issue-board.tsx";
-import { VerifyChip } from "./verify-chip/verify-chip.tsx";
+import { TopBar } from "./top-bar/top-bar.tsx";
 
 export function Board({ coordinatorId }: { coordinatorId: CoordinatorId }) {
   const read = experimental_useRpcQuery({ contract, method: "board", input: { coordinatorId } });
@@ -26,7 +26,7 @@ export function Board({ coordinatorId }: { coordinatorId: CoordinatorId }) {
       {data === undefined && read.error === null && <p className="px-2 text-sm text-muted-foreground">Loading the board…</p>}
       {data !== undefined && (
         <>
-          <VerifyChip coordinatorId={coordinatorId} verify={data.verify} />
+          <TopBar coordinatorId={coordinatorId} verify={data.verify} />
           {data.ownEdits !== null && <OwnEdits {...data.ownEdits} />}
           {data.prUnavailable !== null && <PrUnavailable {...data.prUnavailable} />}
           <IssueBoard coordinatorId={coordinatorId} decisions={data.decisions} issues={data.issues} />

@@ -1,0 +1,34 @@
+/* The Board's top bar (top-bar.tsx): its controls at the end of one row, and the line a failed save
+   leaves under it (save-failure.tsx). Every colour is a bb theme token, and every class carries the
+   `rmi-` prefix, since bb does not scope a plugin's stylesheet. */
+.rmi-top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  column-gap: 2px;
+}
+/* Why a change didn't save: the board's warning line (board.tsx OwnEdits) in the destructive text token. */
+.rmi-save-failure {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--destructive-text);
+  text-wrap: pretty;
+}
+/* why order and a whole row: under both controls, whichever one's save failed. */
+.rmi-save-failure[data-place="bar"] {
+  order: 1;
+  flex: 1 0 100%;
+  padding: 6px 8px 0;
+}
+.rmi-save-failure-glyph {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}

@@ -3,7 +3,7 @@
 // compacts it.
 import { z } from "zod";
 
-/** The threshold the user set for one regional manager; null where one is taken means the default (DEFAULT). */
+/** The threshold the user set for one regional manager; null where one is taken means the default (DEFAULT_COMPACT_AT). */
 export const compactAtSchema = z.discriminatedUnion("kind", [
   // why any number: the menu's presets are whole, but a share like 22.5% is as valid; the bounds are compactAtRefusal's, in the plugin's words.
   z.object({ kind: z.literal("percent"), percent: z.number() }),
@@ -11,7 +11,8 @@ export const compactAtSchema = z.discriminatedUnion("kind", [
 ]);
 export type CompactAt = z.infer<typeof compactAtSchema>;
 
-const DEFAULT: CompactAt = { kind: "percent", percent: 40 };
+/** The threshold of a manager the user set none for. */
+export const DEFAULT_COMPACT_AT = { kind: "percent", percent: 40 } as const satisfies CompactAt;
 
 /** A percent's token count while the window is unknown. why rare: bb reports usage and its window together, so this only shows before a manager's first turn. */
 const UNKNOWN_WINDOW_TOKENS = 400_000;
@@ -24,7 +25,7 @@ const MIN_TOKENS = 50_000;
  * token count is kept as it is, even past the window: the reader compares the two and warns.
  */
 export function compactAtTokens(compactAt: CompactAt | null, window: number | null): number {
-  const threshold = compactAt ?? DEFAULT;
+  const threshold = compactAt ?? DEFAULT_COMPACT_AT;
   switch (threshold.kind) {
     case "percent":
       return window === null ? UNKNOWN_WINDOW_TOKENS : Math.round((window * threshold.percent) / 100);
@@ -83,7 +84,7 @@ function regrown(usedTokens: number, window: number, after: AfterCompaction | nu
 
 /** The threshold in words, for the manager told of a change: "30% of your context window", or "the default, 40% of your context window". */
 export function compactAtText(compactAt: CompactAt | null): string {
-  if (compactAt === null) return `the default, ${compactAtText(DEFAULT)}`;
+  if (compactAt === null) return `the default, ${compactAtText(DEFAULT_COMPACT_AT)}`;
   switch (compactAt.kind) {
     case "percent":
       return `${compactAt.percent}% of your context window`;
