@@ -5,6 +5,7 @@ import type { NewThreadRequest } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 import { agentIdSchema } from "./model/agent/agent.ts";
 import { attachmentIdSchema } from "./model/attachment.ts";
+import { compactAtSchema } from "./model/compaction/compact-at.ts";
 import { needsYouSchema } from "./model/board/board-groups.ts";
 import { openIssuesSchema } from "./model/board/open-issues.ts";
 import { answerSchema, decisionIdSchema, decisionSchema } from "./model/decision.ts";
@@ -51,6 +52,9 @@ const memoryTags = ({ coordinatorId }: { coordinatorId: CoordinatorId }) => [mem
 
 /** Every read of one regional manager's board carries it; an issue filed or changed, an agent started or ended, or an agent's thread changing status, invalidates it. */
 export const boardTag = (id: CoordinatorId): string => `board:${id}`;
+
+/** Every read of one regional manager's compaction threshold carries it; setting the threshold invalidates it. */
+export const compactionTag = (id: CoordinatorId): string => `compaction:${id}`;
 
 /** An agent as the board names it, with the thread it opens (null: none to open). */
 const shownAgentSchema = z.object({ id: agentIdSchema, threadId: z.string().nullable() });
@@ -265,6 +269,22 @@ export const privateContract = defineRpcContract({
    */
   setVerify: {
     input: z.object({ coordinatorId: coordinatorIdSchema, verify: z.boolean() }),
+    output: z.object({}),
+  },
+  /**
+   * When the regional manager's context is compacted: the threshold set (null: the default), its
+   * model's context window and how much of it is used now, as bb last measured them (null: not
+   * measured yet), and the token count the threshold comes to (compact-at.ts). why not on the board:
+   * the use changes every turn, and the board reads again only when the plugin's facts change.
+   */
+  compaction: {
+    input: z.object({ coordinatorId: coordinatorIdSchema }),
+    output: z.object({ compactAt: compactAtSchema.nullable(), modelContextWindow: z.number().nullable(), compactAtTokens: z.number(), usedTokens: z.number().nullable() }),
+    tags: ({ coordinatorId }) => [compactionTag(coordinatorId)],
+  },
+  /** Sets when the regional manager's context is compacted (null: back to the default). A percent outside 10 to 90, or fewer than 50,000 tokens, is refused. */
+  setCompactAt: {
+    input: z.object({ coordinatorId: coordinatorIdSchema, compactAt: compactAtSchema.nullable() }),
     output: z.object({}),
   },
   /** Stores the user's answer to a decision and wakes its regional manager. A decision is answered once: a second answer is refused, as is one to the plugin's question at an issue's cap once the issue closed. */

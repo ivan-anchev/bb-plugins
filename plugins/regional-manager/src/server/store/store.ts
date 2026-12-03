@@ -2,9 +2,11 @@
 // under store/, and rows are parsed into model types there and nowhere else. This file opens the
 // database, keeps the regional managers themselves, and composes the parts: issues, agents,
 // checks, pull requests and the inbox.
+import { isDeepStrictEqual } from "node:util";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { coordinatorSchema, notStartedSchema, type Coordinator, type NotStarted } from "../../contract.ts";
+import { compactAtSchema, type CompactAt } from "../../model/compaction/compact-at.ts";
 import type { NewProfile, Profile } from "../../model/profile/profile.ts";
 import { memoryRevisionSchema, type MemoryFile, type MemoryRevision, type MemoryVersion } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId, type Role } from "../../model/role.ts";
@@ -24,6 +26,7 @@ import { logStore } from "./feed/log-store.ts";
 import { prStore } from "./issue/pr-store.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { lookFor, upgradeOldLooks, withAvatar } from "./avatars.ts";
+import { jsonOrNull, nullableJson } from "./rows.ts";
 
 export type Store = ReturnType<typeof openStore>;
 
@@ -43,6 +46,10 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       )
       .all(id, id)
       .map(toCoordinator);
+  }
+
+  function compactAt(id: CoordinatorId): CompactAt | null {
+    return compactAtRowSchema.parse(db().prepare("SELECT compact_at AS compactAt FROM coordinators WHERE id = ?").get(id)).compactAt;
   }
 
   const inbox = inboxStore(db);
@@ -100,6 +107,18 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     /** Replaces what the plugin keeps of the regional manager's profile but its name. */
     setProfile(id: CoordinatorId, { description, avatar }: Omit<Profile, "name">): void {
       db().prepare("UPDATE coordinators SET description = ?, avatar = ? WHERE id = ?").run(description, JSON.stringify(avatar), id);
+    },
+
+    /** When the regional manager's context is compacted (null: the default). why throw: callers check the id first. */
+    compactAt,
+
+    /** Sets when the regional manager's context is compacted (null: back to the default), and records the change for it, together. Setting what is already set records nothing. */
+    setCompactAt(id: CoordinatorId, next: CompactAt | null, at: number): void {
+      db().transaction(() => {
+        if (isDeepStrictEqual(compactAt(id), next)) return;
+        db().prepare("UPDATE coordinators SET compact_at = ? WHERE id = ?").run(jsonOrNull(next), id);
+        inbox.insertEvent(id, { kind: "compact-at-changed", compactAt: next }, at);
+      })();
     },
 
     /** Renames a regional manager not started yet; once started, its thread's title is its name. */
@@ -256,6 +275,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
 }
 
 const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchema.extend({ avatar: z.string() }).parse(row));
+const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

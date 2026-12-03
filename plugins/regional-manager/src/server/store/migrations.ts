@@ -325,6 +325,11 @@ export const MIGRATIONS: readonly string[] = [
      WHERE answer IS NOT NULL`,
   `ALTER TABLE decisions DROP COLUMN answer`,
   `ALTER TABLE decisions DROP COLUMN answered_at`,
+
+  // The regional manager's own threshold for compacting its context (compact-at.ts), as JSON; null:
+  // the default, so a manager set to nothing follows it if it changes. why beside verify: both are
+  // the user's settings for one manager.
+  `ALTER TABLE coordinators ADD COLUMN compact_at TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

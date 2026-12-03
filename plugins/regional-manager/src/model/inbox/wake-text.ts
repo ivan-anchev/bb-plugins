@@ -6,6 +6,7 @@
 // or a verifier wrote, and the user's answers, are read through crew_catch_up, as a tool result,
 // never here; but for an answer at an issue's cap, the choice it makes, in the plugin's own words.
 import type { AgentId } from "../agent/agent.ts";
+import { compactAtText } from "../compaction/compact-at.ts";
 import type { Decision, DecisionId } from "../decision.ts";
 import type { IssueId } from "../issue/issue.ts";
 import type { Check, CheckId } from "../verdict/check.ts";
@@ -34,6 +35,7 @@ function line(event: InboxEvent, lookups: Lookups): string {
   const { titles, check, decision } = lookups;
   if (event.kind === "memory-edited") return `The user edited ${event.file}`;
   if (event.kind === "verification-toggled") return `The user turned verification of done handoffs ${event.verify ? "on" : "off"}`;
+  if (event.kind === "compact-at-changed") return `The user set your context to be compacted at ${compactAtText(event.compactAt)}`;
   if (event.kind === "reminder") return `Your reminder ${event.reminderId}: ${event.note}`;
   if (event.kind === "decision-answered") return answeredLine(askedOf(decision(event.decisionId)));
   if (event.kind === "coordinator-edited-files") return `Your own environment has ${filesText(event.fileCount)} changed after your turn: hand the change to an agent`;

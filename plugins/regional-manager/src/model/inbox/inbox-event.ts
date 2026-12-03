@@ -12,12 +12,15 @@ import { issueStatusSchema } from "../issue/status.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import { reminderIdSchema, reminderNoteSchema } from "../reminder.ts";
 import { checkIdSchema } from "../verdict/check.ts";
+import { compactAtSchema } from "../compaction/compact-at.ts";
 import { prChangeSchema, prSnapshotSchema } from "../verdict/pr.ts";
 
 /** What the plugin tells a regional manager about itself, its memory, its reminders and its decisions: no issue or agent in them. */
 const managerEvents = [
   /** The user turned verification of done handoffs on or off on the board. */
   z.object({ kind: z.literal("verification-toggled"), verify: z.boolean() }),
+  /** The user set when the manager's context is compacted (null: back to the default). */
+  z.object({ kind: z.literal("compact-at-changed"), compactAt: compactAtSchema.nullable() }),
   /** The user saved a memory file in the Memory editor. */
   z.object({ kind: z.literal("memory-edited"), file: memoryFileSchema }),
   /** A reminder the coordinating thread set came due at `dueAt`; `everyMs` is how often it repeats (null: it was a one-off, and is gone). */
@@ -107,6 +110,8 @@ const WAKES: Record<InboxEvent["kind"], boolean> = {
   // why not: an agent's comment answers someone on the issue, and asks nothing of the regional manager that its handoff won't.
   comment: false,
   "verification-toggled": true,
+  // why not: the plugin compacts, not the manager, so the change asks nothing of it; it reads it with its next wake.
+  "compact-at-changed": false,
   "memory-edited": true,
   reminder: true,
   "decision-answered": true,

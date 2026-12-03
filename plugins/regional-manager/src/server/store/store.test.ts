@@ -705,3 +705,41 @@ test("answers stored before a question kept how it was settled read as answered 
   const columns = db.prepare("SELECT name FROM pragma_table_info('decisions')").all().map((row) => z.object({ name: z.string() }).parse(row).name);
   assert.ok(!columns.includes("answer") && !columns.includes("answered_at"), "the old columns are gone");
 });
+
+test("a manager's compaction threshold survives a reopen, null sets it back to the default, and each change, not a repeat, is recorded for it", () => {
+  const { storage, store } = freshStore();
+  assert.equal(store.compactAt(MANAGER), null, "the default until set");
+
+  store.setCompactAt(MANAGER, { kind: "percent", percent: 30 }, 2_000);
+  store.setCompactAt(MANAGER, { kind: "percent", percent: 30 }, 2_100);
+  const reopened = openStore(storage);
+  assert.deepEqual(reopened.compactAt(MANAGER), { kind: "percent", percent: 30 });
+  assert.equal(reopened.compactAt(OTHER_MANAGER), null, "another manager keeps its own");
+
+  reopened.setCompactAt(MANAGER, { kind: "tokens", tokens: 120_000 }, 2_200);
+  assert.deepEqual(openStore(storage).compactAt(MANAGER), { kind: "tokens", tokens: 120_000 });
+  reopened.setCompactAt(MANAGER, null, 2_300);
+  assert.equal(openStore(storage).compactAt(MANAGER), null);
+
+  assert.deepEqual(
+    reopened.unannounced(MANAGER).map(({ at, event }) => [at, event]),
+    [
+      [2_000, { kind: "compact-at-changed", compactAt: { kind: "percent", percent: 30 } }],
+      [2_200, { kind: "compact-at-changed", compactAt: { kind: "tokens", tokens: 120_000 } }],
+      [2_300, { kind: "compact-at-changed", compactAt: null }],
+    ],
+  );
+});
+
+test("a threshold set whose event fails to write leaves the threshold as it was; the same set then takes, with its event", () => {
+  const { db, store } = freshStore();
+  const restore = failWrites(db, "INSERT", "events");
+
+  assert.throws(() => store.setCompactAt(MANAGER, { kind: "percent", percent: 30 }, 2_000), /forced failure/);
+  assert.equal(store.compactAt(MANAGER), null);
+
+  restore();
+  store.setCompactAt(MANAGER, { kind: "percent", percent: 30 }, 2_100);
+  assert.deepEqual(store.compactAt(MANAGER), { kind: "percent", percent: 30 });
+  assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "compact-at-changed", compactAt: { kind: "percent", percent: 30 } }]);
+});

@@ -12,9 +12,11 @@ its role.
 
 - `server.ts`, `app.tsx`: composition roots, registrations only.
 - `src/contract.ts`: the rpc contract (`coordinators`, `primaryHost`,
-  `createCoordinator`, `startCoordinator`, `setProfile`, `deleteCoordinator`, `board`, `issue`, `setVerify`, `answerDecision`, `needsYou`,
+  `createCoordinator`, `startCoordinator`, `setProfile`, `deleteCoordinator`, `board`, `issue`, `setVerify`, `compaction`, `setCompactAt`, `answerDecision`, `needsYou`,
   `memoryList`, `memoryRead`, `memoryWrite`;
-  tags `coordinators`, `board:<regional manager id>` and `memory:<regional manager id>`).
+  tags `coordinators`, `board:<regional manager id>`, `compaction:<regional manager id>` and `memory:<regional manager id>`).
+  `src/model/compaction/compact-at.ts`: a regional manager's compaction threshold,
+  the token count it comes to on a model's context window, and its bounds.
 - `src/model/role.ts`: the role a thread holds (coordinator, agent or
   verifier), and the ticket its metadata carries until it is bound.
   `src/model/memory-file.ts`: a memory file's name, version, revision and
