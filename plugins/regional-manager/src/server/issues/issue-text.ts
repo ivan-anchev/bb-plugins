@@ -31,7 +31,7 @@ const threadLink = (threadId: string | null): string => (threadId === null ? "no
  * The board section of a catch-up: the form of an issue's link once, then the open work, every
  * issue not Done or Canceled in its lane, each open sub-issue under its parent's row, then how many
  * issues are closed and the ready ones; or why it couldn't be read. A closed issue that still waits
- * on the user stays under Needs you, and a closed parent stays above an open sub-issue of its.
+ * on the user stays under Needs you, and an open sub-issue of a closed parent sits in its own lane.
  *
  * why open work only: a catch-up is read every turn, and closed work grew it by ~360 characters an
  * issue. Closed issues are found when they matter, with issue_search.
@@ -39,7 +39,10 @@ const threadLink = (threadId: string | null): string => (threadId === null ? "no
 export function boardText(reads: readonly IssueRead[] | { error: string }, pluginId: string): string {
   if ("error" in reads) return `## Board\n\nCould not read your agents' threads from bb: ${reads.error}. Call crew_catch_up again before relying on any issue's status.`;
   if (reads.length === 0) return "## Board\n\nNo issues yet. File one with issue_create.";
-  const placed = openWork(reads).map((read) => ({ ...read, id: read.view.issue.id, parentId: read.view.issue.parentId, status: read.view.status, needsYou: read.view.needsYou }));
+  const listed = reads.filter(({ view }) => !isClosed(view.status) || view.needsYou !== null);
+  const ids = new Set(listed.map(({ view }) => view.issue.id));
+  // why a sub-issue whose parent isn't listed is placed as top-level: its closed parent has no row to sit under, so it sits in its own lane, its row naming the parent.
+  const placed = listed.map((read) => ({ ...read, id: read.view.issue.id, parentId: listedParent(read, ids), status: read.view.status, needsYou: read.view.needsYou }));
   const lanes = boardGroups([], placed).flatMap(({ lane, rows }) => {
     // why no canceled sub-issue's own row: it is closed and counted; one a question waits on is under Needs you.
     const listed = rows.filter(({ kind }) => kind !== "canceled-sub-issue");
@@ -48,11 +51,8 @@ export function boardText(reads: readonly IssueRead[] | { error: string }, plugi
   return ["## Board", linkForm(reads[0].view.issue, pluginId), ...lanes, closedLine(reads), readyLine(reads.map(({ view }) => view))].join("\n\n");
 }
 
-/** The issues a catch-up lists: each open or waiting on the user, and the parent of an open one, even closed, so it has a row to sit under. */
-function openWork(reads: readonly IssueRead[]): IssueRead[] {
-  const parents = new Set(reads.filter(({ view }) => !isClosed(view.status)).map(({ view }) => view.issue.parentId));
-  return reads.filter(({ view }) => !isClosed(view.status) || view.needsYou !== null || parents.has(view.issue.id));
-}
+/** The issue's parent when the catch-up lists it (`listed`); null when it has none or the parent is closed and waits on nobody. */
+const listedParent = ({ view }: IssueRead, listed: ReadonlySet<IssueId>): IssueId | null => (view.issue.parentId !== null && listed.has(view.issue.parentId) ? view.issue.parentId : null);
 
 /** How to link any issue, shown once with a real one. why not a link per row: it was ~110 characters a row, the same path each time but for the id. */
 const linkForm = (issue: Issue, pluginId: string): string => `Name an issue to the user by its link: ${linksOf(pluginId, issue)(issue.id)} for ${issue.id}, the same with any other id.`;
@@ -63,7 +63,7 @@ function laneLines(item: BoardItem<IssueRead>): string[] {
     case "unfiled-question":
       return [];
     case "issue":
-      return [rowLine(item.issue, "top"), ...item.subIssues.map((sub) => `  ${rowLine(sub, "indented")}`)];
+      return [rowLine(item.issue, item.issue.view.issue.parentId === null ? "top" : "apart"), ...item.subIssues.map((sub) => `  ${rowLine(sub, "indented")}`)];
     case "flagged-sub-issue":
     case "canceled-sub-issue":
       return [rowLine(item.issue, "apart")];

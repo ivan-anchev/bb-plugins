@@ -25,7 +25,7 @@ export function registerAgentTools(bb: ToolsBb, { store, agents }: Deps): void {
   function forAgent<Input extends { agent: AgentId }>(tool: string, run: (agent: Agent, input: Input) => PluginAgentToolResult | Promise<PluginAgentToolResult>) {
     return forManager<Input>(store, tool, (id, input) => {
       const agent = store.agent(id, input.agent);
-      return agent === null ? failed(`You have no agent ${input.agent}. crew_catch_up lists your open issues with their agents, and issue_read names every agent an issue had.`) : run(agent, input);
+      return agent === null ? failed(`You have no agent ${input.agent}. crew_catch_up lists your open issues with their agents; find a closed one with issue_search, and issue_read names every agent an issue had.`) : run(agent, input);
     });
   }
 

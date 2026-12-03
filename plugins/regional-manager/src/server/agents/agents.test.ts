@@ -307,9 +307,20 @@ test("an agent id the regional manager has none by is refused, and an agent can'
     const agent = caller === threadId ? "a2" : "a1";
     const result = await kit.call("agent_message", { agent, text: "Hello" }, caller);
     assert.ok(isRefusal(result));
-    assert.match(textOf(result), new RegExp(`You have no agent ${agent}`));
+    assert.equal(textOf(result), `You have no agent ${agent}. crew_catch_up lists your open issues with their agents; find a closed one with issue_search, and issue_read names every agent an issue had.`);
   }
   assert.deepEqual(kit.sent(), []);
+});
+
+test("the unknown-agent refusal's way back works for a closed issue: issue_search finds it by title, and issue_read names its agent", async () => {
+  const { kit, threadId, start } = await filed();
+  await start();
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped/);
+  await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
+  assert.ok(isRefusal(await kit.call("agent_message", { agent: "a9", text: "Hello" }, threadId)));
+
+  assert.match(textOf(await kit.call("issue_search", { query: "Add retries" }, threadId)), /- WEB-1 "Add retries" \(Build, Canceled\)/);
+  assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /### Agents\n\n- a1, stopped, on /);
 });
 
 test("the board puts a running agent's issue In progress, one waiting on an approval under Needs you, and a stopped one back in Todo", async () => {

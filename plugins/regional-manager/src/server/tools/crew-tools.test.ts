@@ -228,7 +228,7 @@ test("a catch-up lists every open issue, each open sub-issue under its parent, a
   assert.match(await call("issue_read", { id: "WEB-99" }), /^You have no issue WEB-99\. crew_catch_up lists your open issues, and issue_search finds any, open or closed\./);
 });
 
-test("a sub-issue reopened under its canceled parent is listed under that parent, which keeps its row", async () => {
+test("a sub-issue reopened under its canceled parent sits in its own lane naming the parent, and the parent stays unlisted", async () => {
   const { call } = await openAndClosed();
   assert.match(await call("agent_stop", { agent: "a1" }), /^a1 is stopped/);
   await call("issue_update", { id: "WEB-2", status: "canceled" });
@@ -236,7 +236,9 @@ test("a sub-issue reopened under its canceled parent is listed under that parent
   assert.deepEqual(rowsIn(boardIn(await call("crew_catch_up", {}))), ['- WEB-5 "Dead letters" (Build)']);
   await call("issue_update", { id: "WEB-3", status: "todo" });
   const board = boardIn(await call("crew_catch_up", {}));
-  assert.ok(board.includes('### Canceled (1)\n- WEB-1 "Card vault" (Build; parent): 0/1 done. Canceled\n  - WEB-3 "Vault client" (Build; Todo)\n'), board);
+  assert.deepEqual(rowsIn(board), ['- WEB-3 "Vault client" (Build; Todo, under WEB-1)', '- WEB-5 "Dead letters" (Build)']);
+  assert.ok(board.includes('### Todo (1)\n- WEB-3 "Vault client" (Build; Todo, under WEB-1)\n'), board);
+  assert.doesNotMatch(board, /### Canceled|WEB-1 "/);
 });
 
 test("a catch-up gives the form of an issue's link once, as issueLinkMarkdown writes it, and its rows no link, branch or parent link", async () => {
