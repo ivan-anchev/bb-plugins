@@ -71,11 +71,14 @@ function round(number: number, agentId: typeof A1, at: number, results: Criterio
     handed: { at, moved: null },
     by: { kind: "agent", agentId, status: "done", summary: `Round ${number}: retries land with backoff` },
     review: { state: "reported", step: { at: at + 100, moved: null }, findings: 2, held: 1, downgraded: 0 },
-    verdict: { outcome: failed ? { kind: "fail", by: "criteria" } : { kind: "pass" }, results, fixRound: fixRound === null ? null : { round: fixRound, delivery: "sent" }, step: { at: at + 500, moved: null }, asked: null },
+    verdict: { outcome: failed ? { kind: "fail", by: "criteria" } : { kind: "pass" }, criteria: results.map((result, i) => ({ criterion: CRITERIA[i] ?? "", result, shows: SHOWS[result] })), fixRound: fixRound === null ? null : { round: fixRound, delivery: "sent" }, step: { at: at + 500, moved: null }, asked: null },
     outcome: { at: at + 600, moved: null },
     inFlight: false,
   };
 }
+
+/** What the run showed of a criterion in a line, by its result. */
+export const SHOWS: Record<CriterionResult, string> = { pass: "Ran it and saw it hold.", fail: "1 failing: caps the backoff", unverifiable: "Needs a live bb server, which this sandbox can't reach." };
 
 const roundEntry = (made: Round): Entry => ({ kind: "round", round: made });
 
@@ -122,7 +125,7 @@ function verdictOf(n: number, results: readonly CriterionResult[]): ShownVerdict
 
 /** What each round of FEED opens to. */
 export function bodyOf(n: number): RoundBody {
-  const results = FEED.entries.flatMap((entry) => (entry.kind === "round" && entry.round.number === n ? (entry.round.verdict?.results ?? []) : []));
+  const results = FEED.entries.flatMap((entry) => (entry.kind === "round" && entry.round.number === n ? (entry.round.verdict?.criteria.map(({ result }) => result) ?? []) : []));
   return {
     handoff: { did: ["Added exponential backoff"], evidence: ["$ npm test"], concerns: [], deviations: [], findings: [], attachments: [], report: null },
     verdict: verdictOf(n, results),

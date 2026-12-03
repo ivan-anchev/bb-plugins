@@ -1,4 +1,4 @@
-// An issue's feed in its tab: the criteria × rounds grid, then Activity, every entry in the order it
+// An issue's feed in its tab: its Done when (done-when/), then Activity, every entry in the order it
 // happened, each drawn by its kind, under a filter: All, Rounds or Discussion. The entries are the
 // issueFeed read's; the filter and which rounds are open are the reader's own choices, kept in state
 // across reads and never seeded from one. Asked from the issue's row under Needs you, it shows the
@@ -21,8 +21,8 @@ import { useQuestionReveal } from "../question-reveal.ts";
 import { CommentCard } from "./comment-card.tsx";
 import { CommentComposer } from "./comment-composer.tsx";
 import { DecisionCard } from "./decision/decision-card.tsx";
+import { DoneWhen } from "./done-when/done-when.tsx";
 import { EntryLine, MovedLine } from "./entry-line.tsx";
-import { CriteriaGrid } from "./round/criteria-grid.tsx";
 import { RoundCard } from "./round/round-card.tsx";
 import { CapCounts } from "./round/score.tsx";
 
@@ -61,7 +61,7 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   const comments = commentsIn(feed.entries);
   return (
     <CapCounts.Provider value={capCountsIn(feed.entries)}>
-      {feed.doneCriteria.length > 0 && <CriteriaGrid coordinatorId={coordinatorId} issueId={issue.id} verified={isVerified(issue.kind)} criteria={feed.doneCriteria} rounds={rounds} />}
+      {feed.doneCriteria.length > 0 && <DoneWhen coordinatorId={coordinatorId} issueId={issue.id} verified={isVerified(issue.kind)} criteria={feed.doneCriteria} rounds={rounds} />}
       <section className="rmi-part" aria-labelledby={titleId}>
         <div className="rmi-section-head">
           <h3 id={titleId} className="rmi-part-title">

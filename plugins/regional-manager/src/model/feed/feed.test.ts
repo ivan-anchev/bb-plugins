@@ -19,7 +19,7 @@ import { feedOf } from "./feed.ts";
 /** What feedOf is made of. */
 type FeedFacts = Parameters<typeof feedOf>[0];
 import type { Logged } from "./log-event.ts";
-import { criteriaGrid, roundOf, scoreOf, type Round, type Step } from "./round.ts";
+import { roundOf, scoreOf, type Round, type Step } from "./round.ts";
 
 const MANAGER = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 const BBP_19 = issueIdSchema.parse("BBP-19");
@@ -181,20 +181,6 @@ test("a build parent's final checks are rounds among its handoffs, numbered by w
     ],
   );
   assert.deepEqual(scoreOf(rounds[0] ?? assert.fail()), { kind: "unjudged", outcome: "unverified" });
-});
-
-test("the criteria grid has a row per criterion and a cell per round with a verdict, by position", () => {
-  const rounds = roundsIn(feedOf(bbp19()));
-  const grid = criteriaGrid([...CRITERIA, "A criterion added after round 4"], rounds);
-  assert.deepEqual(
-    grid.map(({ criterion, cells }) => [criterion, cells.map(({ result }) => result)]),
-    [
-      [CRITERIA[0], ["pass", "pass", "pass", "pass"]],
-      [CRITERIA[1], ["fail", "pass", "pass", "pass"]],
-      [CRITERIA[2], ["fail", "fail", "fail", "pass"]],
-      ["A criterion added after round 4", [null, null, null, null]],
-    ],
-  );
 });
 
 test("the filters: All shows everything, Rounds only rounds, Discussion only decisions and questions", () => {

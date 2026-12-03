@@ -5,7 +5,8 @@ import { coordinatorContract, roundBodyKey } from "../../contract.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
 import { handoffIdSchema, type NewHandoff } from "../../model/agent/handoff.ts";
 import { attachmentIdSchema, type Copied, type CopiedAttachment } from "../../model/attachment.ts";
-import { roundKeySchema } from "../../model/feed/round.ts";
+import { doneWhen, type Mark } from "../../model/feed/done-when.ts";
+import { roundKeySchema, roundSchema } from "../../model/feed/round.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { CheckoutRead } from "../../model/verdict/checkout.ts";
@@ -14,7 +15,7 @@ import type { Store } from "../store/store.ts";
 import { failOnMustFix, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../store/test-store.ts";
 import type { ListBb } from "../agents/threads.ts";
 import { createFeedReader } from "./feed-reader.ts";
-import { coordinating, doorbellOf, ISSUE, issueIn, settled, startedAgent, textOf, threadIn, newSubmission, toCap } from "../test-harness.ts";
+import { coordinating, doorbellOf, failsVerification, ISSUE, issueIn, settled, startedAgent, textOf, threadIn, newSubmission, toCap } from "../test-harness.ts";
 import { feedHandlers } from "./feed-rpc.ts";
 
 const SHA = "a".repeat(40);
@@ -164,7 +165,7 @@ test("an issue's feed sends exactly what its tab reads: its plan's text and rela
       by: { kind: "agent", agentId: "a1", status: "done", summary: "Retries land" },
       handed: { at: 3_000, moved: null },
       review: { state: "reported", step: { at: 3_200, moved: null }, findings: 3, held: 2, downgraded: 1 },
-      verdict: { outcome: { kind: "fail", by: "criteria" }, results: ["fail"], fixRound: { round: 1, delivery: "sent" }, step: { at: 3_500, moved: null }, asked: null },
+      verdict: { outcome: { kind: "fail", by: "criteria" }, criteria: [{ criterion: "npm test passes", result: "fail", shows: "Ran it." }], fixRound: { round: 1, delivery: "sent" }, step: { at: 3_500, moved: null }, asked: null },
       outcome: { at: 3_600, moved: "in-progress" },
       inFlight: false,
     },
@@ -348,7 +349,7 @@ test("through the feed RPC, only the round whose failure asked at the cap names 
   const rounds = feed.entries.flatMap((entry) => (entry.kind === "round" ? [entry.round] : []));
   assert.deepEqual(rounds.map(({ number, by }) => [number, by.kind === "agent" ? by.agentId : null]), [[1, "a1"], [2, "a1"], [3, "a2"]], "three rounds, the third by another agent");
   const verdicts = rounds.map(({ verdict }) => verdict ?? assert.fail("no verdict"));
-  for (const verdict of verdicts) assert.deepStrictEqual(keysOf(verdict), ["asked", "fixRound", "outcome", "results", "step"]);
+  for (const verdict of verdicts) assert.deepStrictEqual(keysOf(verdict), ["asked", "criteria", "fixRound", "outcome", "step"]);
   assert.deepStrictEqual(verdicts.map(({ asked }) => asked), [null, null, "d1"]);
   const decision = feed.entries.find((entry) => entry.kind === "decision");
   assert.ok(decision?.kind === "decision" && decision.decision.kind === "asked" && decision.decision.id === "d1", "the question shows as the issue's decision entry");
@@ -356,6 +357,45 @@ test("through the feed RPC, only the round whose failure asked at the cap names 
   assert.deepStrictEqual(keysOf(decision.decision), ["at", "cap", "id", "kind", "options", "outcome", "question", "recommended"]);
   assert.equal(decision.decision.cap, 3, "the count it was asked at, which tells it from a question the regional manager asked");
   assert.equal(decision.decision.recommended, null, "the plugin's own question recommends no option");
+});
+
+test("through the feed RPC, each round's verdict carries the words it judged, so a criterion reworded after round 1 shows round 1's verdict as one on its earlier words, and one inserted mid-list shows none from it, nor does the criterion below it take another's", async () => {
+  const backoff = "Retries back off from 1s, doubling each time";
+  const capped = "Retries back off from 1s, doubling each time up to 60s";
+  const deadLetter = "The dead-letter queue keeps every delivery that gave up";
+  const [tests, readme] = ["npm test passes", "The README documents the backoff"];
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const { issue, agentThreadId } = await startedAgent(kit, threadId, { doneCriteria: [backoff, tests, readme] });
+  await failsVerification(kit, coordinatorId, agentThreadId);
+  await kit.call("issue_update", { id: issue, doneCriteria: [capped, deadLetter, tests, readme] }, threadId);
+  await failsVerification(kit, coordinatorId, agentThreadId);
+  await failsVerification(kit, coordinatorId, threadIn(textOf(await kit.call("agent_start", { issue }, threadId))));
+
+  // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
+  const feed = await kit.rpc.issueFeed({ coordinatorId, issueId: issueIdSchema.parse(issue) });
+  const rounds = feed.entries.flatMap((entry) => (entry.kind === "round" ? [entry.round] : []));
+  const judged = rounds.map(({ verdict }) => (verdict ?? assert.fail("no verdict")).criteria);
+  assert.deepStrictEqual(judged[0], [
+    { criterion: backoff, result: "fail", shows: "Ran it." },
+    { criterion: tests, result: "pass", shows: "Ran it." },
+    { criterion: readme, result: "pass", shows: "Ran it." },
+  ], "round 1 carries the words it was given, each with its result and its one line, never its evidence");
+  assert.deepStrictEqual(judged.slice(1).map((criteria) => criteria.map(({ criterion }) => criterion)), [[capped, deadLetter, tests, readme], [capped, deadLetter, tests, readme]]);
+
+  // why parsed here: the tab reads the feed through the contract's schema, which brands each round's key.
+  const { columns, rows } = doneWhen(feed.doneCriteria, rounds.map((round) => roundSchema.parse(round)));
+  const said = (mark: Mark) => (mark.kind === "judged" ? [mark.words, mark.judged.criterion, mark.judged.result] : mark.kind);
+  assert.deepStrictEqual(columns.map(({ number }) => number), [1, 2, 3]);
+  assert.deepStrictEqual(
+    rows.map(({ criterion, marks }) => [criterion, marks.map(said)]),
+    [
+      [capped, [["earlier", backoff, "fail"], ["these", capped, "fail"], ["these", capped, "fail"]]],
+      [deadLetter, ["unjudged", ["these", deadLetter, "pass"], ["these", deadLetter, "pass"]]],
+      [tests, [["these", tests, "pass"], ["these", tests, "pass"], ["these", tests, "pass"]]],
+      [readme, [["these", readme, "pass"], ["these", readme, "pass"], ["these", readme, "pass"]]],
+    ],
+    "round 1 judged the backoff's earlier words, and nothing at the inserted criterion's place: by place, the dead-letter queue would show the tests' pass and the tests the README's",
+  );
 });
 
 test("the feed of an issue whose pass filed a follow-up sends one follow-up entry naming it, at when it was filed, with exactly its keys; the follow-up's own feed begins filed as its follow-up", async () => {

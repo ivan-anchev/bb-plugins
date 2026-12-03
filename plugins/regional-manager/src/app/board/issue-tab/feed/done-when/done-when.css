@@ -1,0 +1,236 @@
+/* An issue's Done when (done-when.tsx): folded as the Brief is, its head a square per round under
+   the round's number; opened, a row per criterion, its words as Markdown in one ink and a square per
+   round. Every colour is a bb theme token; the squares copy the Strip 2 prototype (BBP-206). why a
+   container: a popover is at most the section's width, wherever its square sits. */
+.rmi-dw {
+  container-type: inline-size;
+}
+.rmi-dw-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.rmi-dw-head > .rmi-part-title {
+  font: inherit;
+}
+/* The fold's toggle: the Brief's summary (feed.css .rmi-report-fold), as a button beside the round squares. */
+.rmi-dw-toggle {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.rmi-dw-toggle > .rmi-disclose {
+  align-self: center;
+  margin-top: 0;
+}
+.rmi-dw-toggle[aria-expanded="true"] > .rmi-disclose {
+  transform: rotate(90deg);
+}
+@media (hover: hover) {
+  .rmi-dw-toggle:hover {
+    background: var(--state-hover);
+    color: var(--foreground);
+  }
+}
+.rmi-dw-toggle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+
+/* --- The criteria ------------------------------------------------------------------------------- */
+.rmi-dw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rmi-dw-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-items: start;
+  padding: 3px 0;
+}
+.rmi-dw-n {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.rmi-dw-text {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--foreground);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.rmi-dw-text .rmi-markdown p {
+  margin: 0;
+}
+.rmi-dw-text .rmi-markdown > * + * {
+  margin-top: 4px;
+}
+.rmi-dw-text .rmi-markdown ul,
+.rmi-dw-text .rmi-markdown ol {
+  padding-left: 1.25em;
+}
+/* One ink (d117): inline code and list markers in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
+.rmi-dw-text [data-markdown-preview].rmi-markdown :not(pre) > code {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.rmi-dw-text [data-markdown-preview].rmi-markdown li::marker {
+  color: var(--foreground);
+}
+
+/* --- The squares: six to a line, so a long history never squeezes the words; the head's wrap as its rows' do. */
+.rmi-dw-strip {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 1px;
+  max-width: calc(6 * 12px + 5 * 1px);
+}
+.rmi-dw-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 12px;
+}
+.rmi-dw-number {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.rmi-dw-column[data-latest] > .rmi-dw-number {
+  color: var(--muted-foreground);
+}
+.rmi-dw-slot {
+  display: flex;
+}
+.rmi-dw-square {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 18px;
+  border-radius: 3px;
+}
+button.rmi-dw-square {
+  cursor: pointer;
+}
+.rmi-dw-square::before {
+  content: "";
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.rmi-dw-square[data-mark="pass"]::before { background: var(--success); }
+.rmi-dw-square[data-mark="fail"]::before { background: var(--destructive); }
+.rmi-dw-square[data-mark="unverifiable"]::before { background: var(--warning); }
+.rmi-dw-square[data-mark="none"]::before { box-shadow: inset 0 0 0 1px var(--subtle-foreground); }
+/* A verdict on the criterion's earlier words: a ring in its result's colour. */
+.rmi-dw-square[data-earlier][data-mark="pass"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--success); }
+.rmi-dw-square[data-earlier][data-mark="fail"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--destructive); }
+.rmi-dw-square[data-earlier][data-mark="unverifiable"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--warning); }
+.rmi-dw-square[data-mark="verifying"]::before {
+  background: var(--muted-foreground);
+  animation: rmi-dw-pulse 1.4s ease-in-out infinite alternate;
+}
+@keyframes rmi-dw-pulse {
+  from { opacity: 1; }
+  to { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rmi-dw-square[data-mark="verifying"]::before {
+    animation: none;
+  }
+}
+@media (hover: hover) {
+  button.rmi-dw-square:hover {
+    background: var(--state-hover);
+  }
+}
+button.rmi-dw-square[aria-expanded="true"] {
+  background: var(--state-active);
+}
+button.rmi-dw-square:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+
+/* --- A square's popover: above its strip's end, on the tab's tooltip surface. why padding below the
+   card: the pointer crosses it onto the card without leaving the square's slot. */
+.rmi-dw-pop {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  z-index: 3;
+  width: min(300px, 100cqi);
+  padding-bottom: 6px;
+}
+.rmi-dw-pop-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--popover);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-md);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--foreground);
+  text-align: left;
+}
+.rmi-dw-pop-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rmi-dw-pop-head > .rmi-dw-square {
+  width: 10px;
+  height: 17px;
+}
+.rmi-dw-pop-head > b {
+  font-weight: 500;
+}
+.rmi-dw-pop-round {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.rmi-dw-pop-why {
+  margin: 0;
+  text-wrap: pretty;
+}
+.rmi-dw-pop-was {
+  color: var(--muted-foreground);
+}
+.rmi-dw-pop-card .rmi-markdown p {
+  margin: 0;
+}
+.rmi-dw-pop-card .rmi-evidence.rmi-dw-pop-evidence {
+  max-height: none;
+  margin: 2px 0 0;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}

@@ -39,9 +39,9 @@ function shownPassing(stored: Verdict, settlement: object) {
 }
 
 /** What a round's verdict says it judged: its outcome, its criteria's results and its fix round (its step's time and status are the feed's, feed.test.ts). */
-const judged = ({ verdict }: { verdict: Pick<NonNullable<Round["verdict"]>, "outcome" | "results" | "fixRound"> | null }) => {
-  const { outcome, results, fixRound } = verdict ?? assert.fail("no verdict");
-  return { outcome, results, fixRound };
+const judged = ({ verdict }: { verdict: Pick<NonNullable<Round["verdict"]>, "outcome" | "criteria" | "fixRound"> | null }) => {
+  const { outcome, criteria, fixRound } = verdict ?? assert.fail("no verdict");
+  return { outcome, results: criteria.map(({ result }) => result), fixRound };
 };
 
 const CREW = "# Crew rules\n\n- Reviewers: run the house review against REVIEW.md and report what it finds.\n- Keep every folder at nine files or fewer.\n";

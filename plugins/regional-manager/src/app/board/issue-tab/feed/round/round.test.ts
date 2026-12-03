@@ -13,8 +13,8 @@ import type { RoundBody } from "../../../../../model/feed/round.ts";
 import { bodyOf, COORDINATOR, FEED, id, issue, opened, roundKey } from "../../test-tab.ts";
 
 // A round in an issue's feed: folded to a line, the latest open, its body read only while open and
-// listed a line at a time; and the criteria × rounds grid, each cell opening to that round's
-// evidence. A finding's line, its card and its detail are lines/lines.test.ts's.
+// listed a line at a time. A finding's line, its card and its detail are lines/lines.test.ts's; Done
+// when's squares are done-when/done-when.test.ts's.
 
 afterEach(cleanup);
 
@@ -93,7 +93,7 @@ test("an open round lists what was handed off, a line per finding, a line per cr
 test("before its verdict returns, a round's findings show with no triage, each marked by its severity; folded, its line counts the findings and none held", async () => {
   const verifying: Entry[] = FEED.entries.map((entry) =>
     entry.kind === "round" && entry.round.number === 3 && entry.round.review.state === "reported"
-      ? { ...entry, round: { ...entry.round, review: { ...entry.round.review, held: null, downgraded: null }, verdict: { outcome: { kind: "pending" }, results: [], fixRound: null, step: null, asked: null }, outcome: null, inFlight: true } }
+      ? { ...entry, round: { ...entry.round, review: { ...entry.round.review, held: null, downgraded: null }, verdict: { outcome: { kind: "pending" }, criteria: [], fixRound: null, step: null, asked: null }, outcome: null, inFlight: true } }
       : entry,
   );
   const running = { ...bodyOf(3), verdict: { state: "running", verifierThreadId: "thr_verifier_3" }, findings: bodyOf(3).findings.map((finding) => ({ ...finding, triage: null })) } satisfies ReturnType<typeof bodyOf>;
@@ -149,23 +149,6 @@ test("a round the reader is reading in stays open, with their focus, when a read
   assert.equal(document.activeElement, report, "focus stays where the reader put it");
 });
 
-test("a criterion's cell opens to that round's evidence for it, read with the round's body, and closes again", async () => {
-  const { tab } = await opened("WEB-1", WEB_1);
-  const grid = within(tab().getByRole("heading", { name: "Done when" }).closest("section") ?? assert.fail("no Done when"));
-  const cells = within(grid.getByRole("group", { name: "Criterion 3 by round" })).getAllByRole("button");
-  assert.deepEqual(cells.map((cell) => cell.getAttribute("aria-label")), ["Round 1: failed", "Round 2: failed", "Round 3: passed"]);
-
-  const cell = cells[1] ?? assert.fail("no round 2 cell");
-  fireEvent.click(cell);
-  assert.equal(cell.getAttribute("aria-expanded"), "true");
-  const evidence = await grid.findByLabelText("Evidence for criterion 3 in round 2");
-  const judged = bodyOf(2).verdict;
-  assert.equal(evidence.textContent, judged?.state === "returned" ? judged.criteria[2]?.evidence : assert.fail("round 2 returned no verdict"));
-  assert.equal(evidence.tabIndex, 0, "long evidence scrolls from the keyboard");
-  fireEvent.click(cell);
-  assert.equal(grid.queryByLabelText("Evidence for criterion 3 in round 2"), null);
-});
-
 test("a round whose body fails to read says so beside what the feed already shows of it, and Retry reads that round again", async () => {
   let fails = true;
   const { tab, bodyReads } = await opened("WEB-1", WEB_1, {
@@ -219,12 +202,12 @@ function cappedAtRound2(): Entry[] {
   });
 }
 
-test("the count of failed verifications is the asking round's head alone: the grid's head and the round's body carry none", async () => {
+test("the count of failed verifications is the asking round's head alone: Done when's head and the round's body carry none", async () => {
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: cappedAtRound2() }) });
   const { card, head } = rounds(tab());
   assert.equal(head(2).querySelector(".rmi-score-asked")?.textContent, "· 3rd failed verification: asked you");
-  const grid = tab().getByRole("heading", { name: "Done when" }).closest(".rmi-section-head") ?? assert.fail("no Done when head");
-  assert.doesNotMatch(grid.textContent ?? "", /asked you/);
+  const doneWhen = tab().getByRole("heading", { name: "Done when" }).closest("section") ?? assert.fail("no Done when");
+  assert.doesNotMatch(doneWhen.textContent ?? "", /asked you/);
   await card(2).findByText(/^Not sent back/);
   const body = tab().getByRole("article", { name: "Round 2" }).querySelector(".rmi-round-body") ?? assert.fail("no body");
   assert.doesNotMatch(body.textContent?.replace("the plugin asked you (d4)", "") ?? "", /failed verification/, "only its outcome says who decides");
@@ -277,28 +260,6 @@ test("a round whose findings may or may not have reached its agent says so, and 
   fireEvent.click(head(1));
   const outcome = (await card(1).findByText(/sent back to/)).closest("p");
   assert.match(outcome?.textContent ?? "", /^Maybe sent back to a1 as fix round 1: the regional manager decides/);
-});
-
-test("a cell shows its result by glyph, and its tooltip names it on focus and hover, until Escape, wherever focus is", async () => {
-  const { tab } = await opened("WEB-1", WEB_1);
-  const grid = within(tab().getByRole("heading", { name: "Done when" }).closest("section") ?? assert.fail("no Done when"));
-  const cells = within(grid.getByRole("group", { name: "Criterion 3 by round" })).getAllByRole("button");
-  assert.deepEqual(cells.map((cell) => cell.querySelector("svg")?.getAttribute("data-result")), ["fail", "fail", "pass"], "a cross or a check, not colour alone");
-
-  const cell = cells[1] ?? assert.fail("no round 2 cell");
-  fireEvent.focus(cell);
-  const tip = grid.getByRole("tooltip");
-  assert.equal(tip.textContent, "Round 2: failed. Press for its evidence.");
-  assert.equal(cell.getAttribute("aria-describedby"), tip.id);
-  fireEvent.keyDown(document.body, { key: "Escape" });
-  assert.equal(grid.queryByRole("tooltip"), null, "Escape closes it with focus anywhere");
-  fireEvent.blur(cell);
-
-  const slot = cells[0]?.parentElement ?? assert.fail("no slot");
-  fireEvent.mouseEnter(slot);
-  assert.equal(grid.getByRole("tooltip").textContent, "Round 1: failed. Press for its evidence.");
-  fireEvent.mouseLeave(slot);
-  assert.equal(grid.queryByRole("tooltip"), null);
 });
 
 test("a round whose passing verdict was replaced while it waited for CI says it was replaced before CI, not before its verdict", async () => {
@@ -360,45 +321,11 @@ test("a final check whose own worktree was dirty says so, never that a claimed c
   assert.equal(rounds(tab()).words(3), "Round 3Final check on mainNot a clean tree");
 });
 
-/** FEED with two criteria and two rounds: round 1 failed the second, and round 2, the latest, failed it again. */
-function twoCriteriaTwoRounds() {
-  const entries = FEED.entries.flatMap((entry): Entry[] => {
-    if (entry.kind !== "round") return [entry];
-    if (entry.round.number === 3 || entry.round.verdict === null) return [];
-    return [{ ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, outcome: { kind: "fail", by: "criteria" }, results: ["pass", "fail"] } } }];
-  });
-  return { ...FEED, doneCriteria: ["Retries land", "npm test passes"], entries };
-}
-
-test("Done when shows each criterion's mark per round, and beside its heading the latest round's marks counted, ✓ passed and ✗ failed, with nothing else", async () => {
-  const { tab } = await opened("WEB-1", WEB_1, { feedOf: twoCriteriaTwoRounds });
-  const section = tab().getByRole("heading", { name: "Done when" }).closest("section") ?? assert.fail("no Done when");
-  const marks = (n: number) => within(within(section).getByRole("group", { name: `Criterion ${n} by round` })).getAllByRole("button").map((cell) => [cell.getAttribute("aria-label"), cell.querySelector("svg")?.dataset.result]);
-  assert.deepEqual(marks(1), [["Round 1: passed", "pass"], ["Round 2: passed", "pass"]]);
-  assert.deepEqual(marks(2), [["Round 1: failed", "fail"], ["Round 2: failed", "fail"]]);
-  const head = section.querySelector(".rmi-section-head") ?? assert.fail("no head");
-  const tally = [...head.querySelectorAll<HTMLElement>(".rmi-tally > [data-result]")].map((count) => [count.querySelector("svg")?.dataset.result, count.textContent]);
-  assert.deepEqual(tally, [["pass", "1"], ["fail", "1"]], "✓ 1 ✗ 1");
-  assert.equal(head.textContent, "Done when11Round 2: 1 passed, 1 failed", "the heading and the count alone, named in words for screen readers");
-});
-
-test("before any verdict Done when shows its heading alone; a criterion the latest round couldn't check adds ⚠ to the count", async () => {
-  const unjudged = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: FEED.entries.filter((entry) => entry.kind !== "round") }) });
-  const head = () => unjudged.tab().getByRole("heading", { name: "Done when" }).closest(".rmi-section-head") ?? assert.fail("no head");
-  assert.equal(head().textContent, "Done when");
-  cleanup();
-  const unchecked: Entry[] = FEED.entries.map((entry) =>
-    entry.kind === "round" && entry.round.number === 3 && entry.round.verdict !== null ? { ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, results: ["pass", "unverifiable", "fail"] } } } : entry,
-  );
-  const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: unchecked }) });
-  const counted = tab().getByRole("heading", { name: "Done when" }).closest(".rmi-section-head") ?? assert.fail("no head");
-  assert.equal(within(counted as HTMLElement).getByText(/^Round 3:/).textContent, "Round 3: 1 passed, 1 failed, 1 couldn't check");
-});
 
 test("a round nothing verified, as with verification off, shows no findings, nothing failed and no outcome line; its score says it", async () => {
   // why this shape: with verification off a handoff gets no review and a waived verdict (server/review/review.test.ts).
   const waived: Entry[] = FEED.entries.map((entry) =>
-    entry.kind === "round" && entry.round.number === 3 ? { ...entry, round: { ...entry.round, review: { state: "none" }, verdict: { outcome: { kind: "unverified" }, results: [], fixRound: null, step: null, asked: null }, inFlight: false } } : entry,
+    entry.kind === "round" && entry.round.number === 3 ? { ...entry, round: { ...entry.round, review: { state: "none" }, verdict: { outcome: { kind: "unverified" }, criteria: [], fixRound: null, step: null, asked: null }, inFlight: false } } : entry,
   );
   const unverified = { ...bodyOf(3), verdict: { state: "waived" }, findings: [] } satisfies ReturnType<typeof bodyOf>;
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: waived }), bodies: () => unverified });
@@ -408,20 +335,6 @@ test("a round nothing verified, as with verification off, shows no findings, not
   assert.equal(three.queryAllByRole("list", { name: "Findings" }).length, 0);
   assert.equal(three.queryAllByRole("list", { name: "What failed" }).length, 0);
   assert.equal(tab().getByRole("article", { name: "Round 3" }).querySelectorAll(".rmi-outcome").length, 0, "no outcome line");
-});
-
-test("a long history keeps the criterion's words: its cells wrap, six to a line, rather than widen the row", async () => {
-  const third = FEED.entries.find((entry) => entry.kind === "round" && entry.round.number === 3);
-  const many: Entry[] = Array.from({ length: 16 }, (_, i) =>
-    third?.kind === "round" ? { ...third, round: { ...third.round, key: roundKey(10 + i), number: 4 + i, at: 9_000 + i } } : assert.fail("no round 3"),
-  );
-  await withFeedCss(async () => {
-    const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: [...FEED.entries, ...many] }) });
-    const cells = tab().getByRole("group", { name: "Criterion 1 by round" });
-    assert.equal(within(cells).getAllByRole("button").length, 19);
-    const { flexWrap, maxWidth } = getComputedStyle(cells);
-    assert.deepEqual([flexWrap, maxWidth], ["wrap", "113px"], "six 18px cells and their 1px gaps");
-  });
 });
 
 test("a missed review says it was missed, with why once the round's body is read", async () => {
@@ -457,14 +370,6 @@ test("a round that failed on its checkout leads with that reason, whole in its t
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: dirty }) });
   const reason = within(rounds(tab()).head(3)).getByText("Not the claimed commit on a clean tree");
   assert.equal(reason.getAttribute("title"), "Not the claimed commit on a clean tree");
-});
-
-test("a cell of a round no longer on record says so, not that it judged nothing there", async () => {
-  const { tab } = await opened("WEB-1", WEB_1, { bodies: () => null });
-  const grid = within(tab().getByRole("heading", { name: "Done when" }).closest("section") ?? assert.fail("no Done when"));
-  fireEvent.click(within(grid.getByRole("group", { name: "Criterion 2 by round" })).getAllByRole("button")[0] ?? assert.fail("no cell"));
-  assert.ok(await grid.findByText("Round 1 is no longer on record."));
-  assert.equal(grid.queryByText(/judged no criterion here/), null);
 });
 
 // ------------------------------------------------------------------ attachments
