@@ -79,7 +79,7 @@ test("an agent on another issue, a thread with no role, a reviewer, a verifier, 
   assert.equal(await refusal(verifierThreadId), `issue_comment is refused, and nothing was posted: this thread is a verifier of ${issueId}, and reports only through its own tool. Only an issue's regional manager, and the agent holding it now, comment on it.`);
 
   const second = await kit.startManager("Ship the billing service", { verify: true });
-  assert.equal(await refusal(second.threadId), `issue_comment is refused, and nothing was posted: you have no issue ${issueId}. crew_catch_up lists your issues.`);
+  assert.equal(await refusal(second.threadId), `issue_comment is refused, and nothing was posted: you have no issue ${issueId}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
 
   await kit.call("agent_stop", { agent: "a1" }, threadId);
   assert.equal(await refusal(agentThreadId), `issue_comment is refused, and nothing was posted: you no longer hold ${issueId} (you were stopped). Only an issue's regional manager, and the agent holding it now, comment on it.`);

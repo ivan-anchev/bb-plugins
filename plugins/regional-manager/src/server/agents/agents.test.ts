@@ -34,7 +34,7 @@ test("agent_start starts a child of the regional manager in a fresh worktree, un
   assert.equal(spawnedWith.title, "Add retries");
   assert.deepEqual(spawnedWith.environment, { type: "host", hostId: "host_1", workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } });
   assert.deepEqual(await rows(), [["WEB-1", "in-progress", "Working"]]);
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### In progress \(1\)\n- WEB-1 "Add retries" \(Build; a1, @thread:\w+, on branch `bb\/\w+`\): Working/);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### In progress \(1\)\n- WEB-1 "Add retries" \(Build; a1, @thread:\w+\): Working$/m);
 });
 
 test("an agent's first message holds the description above the brief, every done-criterion, and CREW.md and MEMORY.md whole", async () => {
@@ -115,7 +115,7 @@ test("agent_start is refused, starting nothing, on an issue with no brief or no 
   for (const [issue, reason] of [
     ["WEB-1", "WEB-1 has no brief yet. Write one with issue_update."],
     ["WEB-2", "WEB-2 needs done-criteria (at least 1) before an agent starts. Add doneCriteria with issue_update."],
-    ["WEB-9", "You have no issue WEB-9. crew_catch_up lists your issues."],
+    ["WEB-9", "You have no issue WEB-9. crew_catch_up lists your open issues, and issue_search finds any, open or closed."],
   ]) {
     const refused = await kit.call("agent_start", { issue }, threadId);
     assert.ok(isRefusal(refused));
@@ -307,9 +307,20 @@ test("an agent id the regional manager has none by is refused, and an agent can'
     const agent = caller === threadId ? "a2" : "a1";
     const result = await kit.call("agent_message", { agent, text: "Hello" }, caller);
     assert.ok(isRefusal(result));
-    assert.match(textOf(result), new RegExp(`You have no agent ${agent}`));
+    assert.equal(textOf(result), `You have no agent ${agent}. crew_catch_up lists your open issues with their agents; find a closed one with issue_search, and issue_read names every agent an issue had.`);
   }
   assert.deepEqual(kit.sent(), []);
+});
+
+test("the unknown-agent refusal's way back works for a closed issue: issue_search finds it by title, and issue_read names its agent", async () => {
+  const { kit, threadId, start } = await filed();
+  await start();
+  assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped/);
+  await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
+  assert.ok(isRefusal(await kit.call("agent_message", { agent: "a9", text: "Hello" }, threadId)));
+
+  assert.match(textOf(await kit.call("issue_search", { query: "Add retries" }, threadId)), /- WEB-1 "Add retries" \(Build, Canceled\)/);
+  assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /### Agents\n\n- a1, stopped, on /);
 });
 
 test("the board puts a running agent's issue In progress, one waiting on an approval under Needs you, and a stopped one back in Todo", async () => {
@@ -339,10 +350,10 @@ test("crew_catch_up shows the updates, then the board by lane with each issue's 
   assert.match(text, /^## Updates\n\nNothing new since your last catch-up\.\n\n## Board/);
   assert.ok(
     text.includes(
-      `## Board\n\n### In progress (1)\n- WEB-1 "Add retries" (Build; a1, @thread:${agentThreadId}, on branch \`bb/${agentThreadId}\`): Its turn ended without a handoff; link: ${link("WEB-1")}\n\n### Backlog (1)\n- WEB-2 "Dead letters" (Build; no agent): Not planned; link: ${link("WEB-2")}`,
+      `## Board\n\nName an issue to the user by its link: ${link("WEB-1")} for WEB-1, the same with any other id.\n\n### In progress (1)\n- WEB-1 "Add retries" (Build; a1, @thread:${agentThreadId}): Its turn ended without a handoff\n\n### Backlog (1)\n- WEB-2 "Dead letters" (Build)\n\nClosed: 0 Done, 0 Canceled.`,
     ),
   );
-  assert.ok(text.indexOf("## Board") < text.indexOf("## MEMORY.md"));
+  assert.ok(text.indexOf("## Board") < text.indexOf("## GOAL.md"));
 });
 
 test("agent_stop ends the agent only once bb no longer runs its thread", async () => {
@@ -627,10 +638,10 @@ test("an issue whose agent was stopped at its cap is not ready while its questio
 
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
   assert.match(caughtUp, /so WEB-1 rests in Todo with no agent\. Until the user answers d1, the plugin's question at its cap, agent_start on WEB-1 is refused\. Wait for their answer, which crew_catch_up brings you; or reply on WEB-1 with issue_comment, pointing them at d1 in WEB-1's feed; or cancel WEB-1 with issue_update\./);
-  assert.match(/^Ready: .*$/m.exec(caughtUp)?.[0] ?? "", /^Ready: none /);
+  assert.match(/^Ready: .*$/m.exec(caughtUp)?.[0] ?? "", /^Ready: none\.$/);
   assert.ok(isRefusal(await start()), "and agent_start agrees");
   await kit.rpc.answerDecision({ coordinatorId, decisionId: decisionIdSchema.parse("d1"), answer: "One more round" });
-  assert.match(await ready(), /^Ready: \[WEB-1\]/);
+  assert.match(await ready(), /^Ready: WEB-1\.$/);
   assert.match(textOf(await start()), /^Started a3 on WEB-1/);
 });
 

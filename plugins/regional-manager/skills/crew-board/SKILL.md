@@ -106,7 +106,7 @@ and no tool can turn verification on or off.
 
 | Tool | Thread | What it does |
 | --- | --- | --- |
-| `crew_catch_up` | regional manager | Returns every update since its last catch-up, whole, then the board with what blocks each issue and what each blocks, and the issues ready to start, the questions still waiting, its reminders, and its core memory files with their versions. |
+| `crew_catch_up` | regional manager | Returns every update since its last catch-up, whole, then its open work (every issue not Done or Canceled, with what blocks it and what it blocks, and the form of an issue's link once), how many issues are closed, the issues ready to start, the questions still waiting, its reminders, `GOAL.md` and `RULES.md` whole with their versions, a file the user edited whole once, and its other memory files by name and size. |
 | `crew_memory_read` | regional manager, agent, verifier | Reads one memory file, such as `NOTES.md` or `notes/api.md`, with its version. |
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |
@@ -224,9 +224,10 @@ A parent's status rolls up from its sub-issues, derived like any other:
 A flagged sub-issue flags itself, not its parent. A parent is canceled only
 once its sub-issues are closed, and a closed parent takes no new sub-issue.
 A parent's dependencies block each of its sub-issues. The manager's catch-up
-lists each sub-issue under its parent but a canceled one, which is under
-Canceled, and a flagged one under Needs you too, as the board shows them (see [The board](#the-board));
-`issue_read` names an issue's parent and sub-issues.
+lists each open sub-issue under its parent, and a flagged one under Needs you
+too, as the board shows them (see [The board](#the-board)); it counts closed
+ones with every closed issue. `issue_read` names an issue's parent and
+sub-issues.
 
 ### A build parent's final check
 
@@ -1234,8 +1235,8 @@ and ends with its [memory](#read-and-edit-memory):
   a row of its own under Canceled, its parent's id ahead of its own
   ("BBP-1›BBP-5"). The parent, which never has an agent or a pull request,
   says how many are Done, of those not canceled, in its pill. The catch-up
-  leads a parent's line with the same count ("1/3 done") and lists a
-  canceled sub-issue under Canceled too. A flagged sub-issue is also
+  leads a parent's line with the same count ("1/3 done") and lists only its
+  open sub-issues. A flagged sub-issue is also
   listed flat under Needs you, its parent's id ahead of its own
   ("BBP-1›BBP-3"). A lane's count is its rows: a parent counts once, its
   sub-issues by its own count, and each canceled sub-issue as a row of
@@ -1415,9 +1416,10 @@ replaced, and the handoff never fails over it.
 Experimental: this rests on bb's markup and slots that may change, so it is the
 likeliest part to break with a bb update. A regional manager names an issue to
 you as a link, `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
-which `crew_catch_up`, `issue_create`, `issue_update` and `issue_read` hand it ready-made,
-for each issue on the board, each ready one and each issue one relates to; the
-id of the manager is in it because two managers can both have a BBP-24.
+which `issue_create`, `issue_update` and `issue_read` hand it ready-made, for
+the issue and each issue it relates to, and `crew_catch_up` gives its form once,
+with one issue, for the manager to write any other's; the id of the manager is
+in it because two managers can both have a BBP-24.
 
 - **In a message**, from the manager or anyone, the link reads as the issue's
   status glyph and its id in mono, mid-sentence ("◕ BBP-24"), in the text's

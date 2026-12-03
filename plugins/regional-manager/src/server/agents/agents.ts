@@ -362,7 +362,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
   /** Step 1: where the agent starts and what it runs on, from what bb and the store have now; changes nothing. */
   async function decide(coordinatorId: CoordinatorId, { issueId, from, execution, placement }: StartRequest, prove: Prove): Promise<Decided | { refused: string }> {
     const filed = store.issue(coordinatorId, issueId);
-    if (filed === null) return { refused: `You have no issue ${issueId}. crew_catch_up lists your issues.` };
+    if (filed === null) return { refused: `You have no issue ${issueId}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.` };
     // why first, before where it would run is read: a closed issue takes no agent, one locked at its cap none until the user answers, which leads a parent's refusal too, and a parent never has one, so nothing its earlier agents left, their environments or pull requests, bears on it.
     const { view } = await readIssue(bb, store, filed);
     const refused = finalText(filed, view) ?? capRefusal(view) ?? parentText(filed, store.issues(coordinatorId)) ?? followUpRefusal(view, store.originOf(coordinatorId, issueId));

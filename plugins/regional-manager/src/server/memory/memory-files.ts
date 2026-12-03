@@ -20,6 +20,12 @@ import type { Store } from "../store/store.ts";
 /** The files every memory starts with, in the order a catch-up reads them and the editor lists them. */
 export const CORE_FILES = ["MEMORY.md", "GOAL.md", "NOTES.md", "RULES.md", "CREW.md"].map((name) => memoryFileSchema.parse(name));
 
+/** The goal the regional manager was started with, which every catch-up shows whole. */
+export const GOAL_FILE = memoryFileSchema.parse("GOAL.md");
+
+/** The user's standing rules for the regional manager, which every catch-up shows whole. */
+export const RULES_FILE = memoryFileSchema.parse("RULES.md");
+
 /** The rules every agent follows, which its first message carries whole, and a reviewer's too. */
 export const CREW_FILE = memoryFileSchema.parse("CREW.md");
 
@@ -123,8 +129,6 @@ function markdownUnder(dir: string): MemoryFile[] {
     return name.success ? [name.data] : [];
   });
 }
-
-const GOAL_FILE = memoryFileSchema.parse("GOAL.md");
 
 function seedFiles(): [MemoryFile, string][] {
   return Object.entries(SEEDS).map(([name, text]) => [memoryFileSchema.parse(name), text]);

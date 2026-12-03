@@ -44,6 +44,8 @@ export type Lookups = {
   capQuestions(id: IssueId): readonly CapQuestion[];
   /** A branch's pull request as the PR watch last read it (null: none read), which a check's eligibility to be accepted reads (verdict.ts checkedPr). */
   prOf: PrOfBranch;
+  /** Whether the same catch-up shows the memory file whole (memory-text.ts catchUpText). */
+  shown(file: MemoryFile): boolean;
 };
 
 /** The updates section of a catch-up: every event it returned, oldest first. */
@@ -56,7 +58,7 @@ export function updatesText(events: readonly StoredEvent[], lookups: Lookups): s
 function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
   const { titles, decision } = lookups;
   const when = `At ${new Date(at).toISOString()}.`;
-  if (event.kind === "memory-edited") return `### The user edited ${event.file}\n\n${when} Its current text is in the memory below, or read it with crew_memory_read.`;
+  if (event.kind === "memory-edited") return `### The user edited ${event.file}\n\n${when} ${lookups.shown(event.file) ? `Its text, as it is now, is under ${event.file} below.` : `This catch-up doesn't hold its text, to stay short: read it with crew_memory_read.`} Merge into it before you write that file again.`;
   if (event.kind === "verification-toggled") {
     return event.verify
       ? `### The user turned verification on\n\n${when} Build issues' done handoffs made from now on get an independent verifier, and reach you with its verdict. A research issue's is never verified.`

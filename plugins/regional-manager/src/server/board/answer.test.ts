@@ -190,7 +190,7 @@ test("a withdrawn question holds nothing: its issue is ready in catch-up, and ag
   const { kit, threadId } = await askedOnWeb1();
   await kit.call("issue_update", { id: "WEB-1", status: "todo" }, threadId);
   await kit.call("crew_withdraw_question", { decision: "d1", reason: "Decided otherwise" }, threadId);
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /\nReady: \[WEB-1\]/);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /\nReady: WEB-1\.\n/);
 
   const started = await kit.call("agent_start", { issue: "WEB-1" }, threadId);
   assert.ok(!isRefusal(started), textOf(started));

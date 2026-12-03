@@ -52,7 +52,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
-      "Catch up: returns every update since your last catch-up in full (agents' handoffs, a done one with its verifier's verdict, agents that failed, wait on the user, stopped without a handoff or ended before their work was done, issues unblocked, pull requests, your reminders that came due, the user's answers to your questions, the user's comments on issues and your agents' replies there, and the user's memory edits and verification switch), then the board (every issue you filed, under Needs you, In review, Verifying, Reviewing, In progress, Todo, Backlog, Done or Canceled, with its agent, thread and branch, what blocks it and what it blocks) and the issues ready to start (in Todo, not blocked), the questions still waiting for the user, your reminders with their ids, and your memory files (MEMORY.md, GOAL.md, NOTES.md, RULES.md, CREW.md) in full, each with its version, and names any other memory file. Each update is returned once. Call it first on every wake.",
+      "Catch up: returns every update since your last catch-up in full, each once (agents' handoffs, a done one with its verifier's verdict, agents that failed, wait on the user, stopped without a handoff or ended before their work was done, issues unblocked, pull requests, your reminders that came due, the user's answers to your questions, the user's comments on issues and your agents' replies there, and the user's memory edits and verification switch). Then your open work: the form of an issue's link, and every issue not Done or Canceled, in its lane (Needs you, In review, Verifying, Reviewing, In progress, Todo, Backlog), each sub-issue under its parent, with its agent and thread, what blocks it and what it blocks; how many issues are closed; the issues ready to start; the questions still waiting for the user; your reminders with their ids; GOAL.md and RULES.md whole, and any file the user edited since your last catch-up whole, each with its version; and your other memory files by name and size, without their text. issue_search finds any issue, open or closed, issue_read gives one whole, and crew_memory_read reads NOTES.md, CREW.md or any other file. Call it first on every wake.",
     presentation: { label: { pending: "Catching up", completed: "Caught up" }, icon: { glyph: "Workflow" } },
     parameters: z.object({}),
     execute: forManager(store, CATCH_UP, async (id, _, { signal }) => {
@@ -67,6 +67,8 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       // why the board's own read when there is one: its decisions and its issues are one snapshot. Without it, closed issues can't be told, so every unanswered decision is listed.
       const decisions = "error" in read ? store.decisions(id) : read.decisions;
       const waiting = "error" in read ? decisions.filter(isOpen) : waitingDecisions(decisions, read.reads.map(({ view }) => ({ id: view.issue.id, status: view.status })));
+      // why from this catch-up's updates: a file the user edited is shown whole when its update is returned, once, as every update is.
+      const memoryText = catchUpText(memory.of(id), unread.flatMap(({ event }) => (event.kind === "memory-edited" ? [event.file] : [])));
       const updates = updatesText(unread, {
         titles: new Map(store.issues(id).map((issue) => [issue.id, issue.title])),
         handoff: store.handoff,
@@ -79,8 +81,9 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
         view: (issueId) => readOf(issueId)?.view ?? null,
         capQuestions: (issueId) => capQuestionsOf(decisions, issueId),
         prOf: (branch) => store.prOfBranch(id, branch)?.snapshot ?? null,
+        shown: (file) => memoryText.shown.has(file),
       });
-      const text = `${updates}\n\n${boardText(issues, bb.pluginId)}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${catchUpText(memory.of(id))}`;
+      const text = `${updates}\n\n${boardText(issues, bb.pluginId)}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${memoryText.text}`;
       // why marked read only now, and not once the call was aborted: an answer nobody receives must leave its updates for the next catch-up.
       if (!signal.aborted) inbox.markRead(id, unread);
       return text;
@@ -105,7 +108,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: MEMORY_WRITE,
     description:
-      "Write one memory file whole, such as NOTES.md or notes/api.md. baseVersion is the version crew_catch_up or crew_memory_read last gave for that file, or null to create a new one. If the file changed since (the user edits these files too), nothing is written and you get its current text and version: merge your change into it and write again.",
+      "Write one memory file whole, such as NOTES.md or notes/api.md. baseVersion is the version crew_catch_up or crew_memory_read last gave with that file's text, or null to create a new one. If the file changed since (the user edits these files too), nothing is written and you get its current text and version: merge your change into it and write again.",
     presentation: { label: { pending: "Writing memory", completed: "Wrote memory" }, icon: { glyph: "FileText" } },
     parameters: z.object({ file: memoryFileSchema, content: memoryContentSchema, baseVersion: memoryVersionSchema }),
     execute: forManager(store, MEMORY_WRITE, (id, { file, content, baseVersion }) => {
@@ -154,7 +157,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       issue: issueIdSchema.describe("The issue the question is about, such as BBP-4: the question goes into its feed, flags it Needs you until the user answers, and is recorded among its decisions."),
     }),
     execute: forManager(store, ASK_USER, (id, { question, options, recommended, issue }) => {
-      if (store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your issues.`);
+      if (store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
       const decision = store.insertDecision(id, { question, options, recommended: recommended ?? null, issueId: issue }, Date.now());
