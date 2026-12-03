@@ -8,7 +8,7 @@ import { DISPLAY_NAME } from "../name.ts";
 import { coordinating, harness, HEAD, isRefusal, startedAgent, textOf } from "./test-harness.ts";
 import { finalCheckBrief } from "./verify/verifier-brief.ts";
 
-const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "issue_create", "issue_update", "issue_read", "agent_start", "agent_message", "agent_stop", "issue_comment"];
+const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "issue_create", "issue_update", "issue_read", "issue_search", "agent_start", "agent_message", "agent_stop", "issue_comment"];
 
 test("a regional manager is offered its tools, its skill and rules naming the product", async () => {
   const kit = harness();
@@ -48,6 +48,13 @@ test("only a regional manager's rules say how it writes to the user, every direc
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
 
   for (const thread of [agentThreadId, verifierThreadId]) assert.ok(!kit.configurationFor(thread, {}).instructions?.includes(WRITING_HEADING), thread);
+});
+
+test("a regional manager's rules send it to issue_search for earlier work, within bb's instructions cap", async () => {
+  const { kit, threadId } = await coordinating();
+  const rules = kit.configurationFor(threadId, {}).instructions ?? assert.fail("a manager with no rules");
+  assert.match(rules, /Before you plan new work, brief an agent on work like earlier work, or tell the user what was done before, find it with issue_search \(words or an id\), read what matters with issue_read, and read any report it names with crew_memory_read\./);
+  assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
 });
 
 test("an agent's rules and its agent-work skill say how it writes its handoff, and only the manager's rules make a decision's first sentence its headline", async () => {

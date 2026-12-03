@@ -106,11 +106,12 @@ export function issueDecisions(issueId: IssueId, asked: readonly Decision[], rec
 
 /** The issue's decisions as issue_read and an agent's first message show them: how to read them, then one list item each, oldest first. */
 export function decisionsText(decisions: readonly IssueDecision[]): string {
-  const items = decisions.map((decision) => `- ${timeOf(decision.at)}: ${indented(entryText(decision))}`);
+  const items = decisions.map((decision) => `- ${timeOf(decision.at)}: ${indented(decisionEntryText(decision))}`);
   return ["Oldest first; where two disagree, the later one wins.", items.join("\n")].join("\n\n");
 }
 
-function entryText(decision: IssueDecision): string {
+/** One decision in words, as issue_read's list gives it after its time: issue_search quotes a decision that matched in these words. */
+export function decisionEntryText(decision: IssueDecision): string {
   switch (decision.kind) {
     case "asked": {
       const { id, question, recommended, outcome } = decision;

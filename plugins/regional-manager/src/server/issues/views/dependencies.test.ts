@@ -432,7 +432,10 @@ test("a dependency that closes after its dependent is filed is announced once, t
   const filing = text("issue_create", { ...ISSUE, title: "Card vault schema", dependsOn: ["WEB-1"] });
   await settled();
   kit.threadLists.held.splice(0).forEach((release) => release());
-  assert.equal(await filing, "Filed WEB-2 (build) in Todo, blocked by WEB-1 (In progress).");
+  await settled();
+  // why the last: issue_create's lookup of earlier issues reads after the announcement's first read began.
+  kit.threadLists.held.pop()?.();
+  assert.equal((await filing).split("\n\n")[0], "Filed WEB-2 (build) in Todo, blocked by WEB-1 (In progress).");
   await settled();
   assert.equal(kit.threadLists.held.length, 1, "the announcement's first read is not held");
 
