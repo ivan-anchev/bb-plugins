@@ -49,9 +49,9 @@ its role.
   `migrations.ts`, the one list of statements, which only grows; `inbox/` is
   the only writer of events and the only sender of doorbells, each of
   which compacts the manager's context first once it is past its threshold
-  (`compactFirst`, falling back to a plain doorbell when bb refuses; once
-  compacted, `manager/compaction-watch.ts` reads its context as each of its
-  turns ends, for the loop guard), with the
+  (`compactFirst`, falling back to a plain doorbell when bb refuses;
+  `manager/compaction-watch.ts` reads what that compacted wake's own turn
+  ended at, the loop guard's figure), with the
   thread watch that turns an agent's idle, failure or question into an
   event, and the own-tree watch that reads the regional manager's working
   tree through `bb--git` when its turn ends; `spawn.ts` mints a ticket and

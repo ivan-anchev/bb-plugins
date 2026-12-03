@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { coordinatorSchema, notStartedSchema, type Coordinator, type NotStarted } from "../../contract.ts";
-import { compactAtSchema, type CompactAt } from "../../model/compaction/compact-at.ts";
+import { afterCompactionSchema, compactAtSchema, type AfterCompaction, type CompactAt } from "../../model/compaction/compact-at.ts";
 import type { NewProfile, Profile } from "../../model/profile/profile.ts";
 import { memoryRevisionSchema, type MemoryFile, type MemoryRevision, type MemoryVersion } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId, type Role } from "../../model/role.ts";
@@ -50,6 +50,10 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
 
   function compactAt(id: CoordinatorId): CompactAt | null {
     return compactAtRowSchema.parse(db().prepare("SELECT compact_at AS compactAt FROM coordinators WHERE id = ?").get(id)).compactAt;
+  }
+
+  function afterCompaction(id: CoordinatorId): AfterCompaction | null {
+    return afterCompactionRowSchema.parse(db().prepare("SELECT after_compaction AS afterCompaction FROM coordinators WHERE id = ?").get(id)).afterCompaction;
   }
 
   const inbox = inboxStore(db);
@@ -121,17 +125,25 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       })();
     },
 
-    /** The lowest context use measured since the plugin last compacted the manager (null: it never has), which the next compaction waits to grow away from (compactionDue). */
-    afterCompaction: (id: CoordinatorId): number | null => afterCompactionRowSchema.parse(db().prepare("SELECT after_compaction AS tokens FROM coordinators WHERE id = ?").get(id)).tokens,
+    /** What the plugin knows of its own last compaction of the manager (null: it never compacted it), which the loop guard reads (compactionDue). */
+    afterCompaction,
 
-    /** The plugin compacted the manager's context at `usedTokens`: what it leaves is measured from there down (measuredContext). */
-    compacted(id: CoordinatorId, usedTokens: number): void {
-      db().prepare("UPDATE coordinators SET after_compaction = ? WHERE id = ?").run(usedTokens, id);
+    /** The plugin compacted the manager's context before a wake, the latest turn then having started at `afterTurnSeq`: the guard waits for that wake's turn to be measured. */
+    compacted(id: CoordinatorId, afterTurnSeq: number): void {
+      db().prepare("UPDATE coordinators SET after_compaction = ? WHERE id = ?").run(JSON.stringify({ kind: "awaiting", afterTurnSeq } satisfies AfterCompaction), id);
     },
 
-    /** bb measured the manager's context at `usedTokens`: the lowest use since the plugin's last compaction of it, if lower. Nothing for one never compacted. */
-    measuredContext(id: CoordinatorId, usedTokens: number): void {
-      db().prepare("UPDATE coordinators SET after_compaction = MIN(after_compaction, ?) WHERE id = ? AND after_compaction IS NOT NULL").run(usedTokens, id);
+    /**
+     * Replaces what the plugin knows of its last compaction of the manager with `next`, if it is
+     * still `read`, what its caller decided on. why: a reading begun before the plugin compacted
+     * again, or before another reading landed, must not overwrite what came since. Says whether it did.
+     */
+    measuredAfterCompaction(id: CoordinatorId, read: AfterCompaction, next: AfterCompaction): boolean {
+      return db().transaction(() => {
+        if (!isDeepStrictEqual(afterCompaction(id), read)) return false;
+        db().prepare("UPDATE coordinators SET after_compaction = ? WHERE id = ?").run(JSON.stringify(next), id);
+        return true;
+      })();
     },
 
     /** Renames a regional manager not started yet; once started, its thread's title is its name. */
@@ -289,7 +301,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
 
 const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchema.extend({ avatar: z.string() }).parse(row));
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
-const afterCompactionRowSchema = z.object({ tokens: z.number().int().nullable() });
+const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

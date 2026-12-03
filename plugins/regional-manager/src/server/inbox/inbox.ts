@@ -18,7 +18,8 @@ import type { CoordinatorId } from "../../model/role.ts";
 import type { CheckId } from "../../model/verdict/check.ts";
 import type { CheckoutRead } from "../../model/verdict/checkout.ts";
 import type { PrSnapshot, PrUnavailable } from "../../model/verdict/pr.ts";
-import { isLive, threadsById } from "../agents/threads.ts";
+import { isLive, latestTurnSeq, threadsById, type TurnsBb } from "../agents/threads.ts";
+import type { CompactionReading } from "../manager/compaction-watch.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import { storeReport } from "../memory/report-file.ts";
 import { refusedCompaction } from "../verify/send-refusal.ts";
@@ -37,7 +38,7 @@ type ListedThread = { id: string; archivedAt: number | null; deletedAt: number |
 type QueuedMessage = Pick<Awaited<ReturnType<Threads["queuedMessages"]["list"]>>[number], "id" | "state" | "failureReason">;
 
 /** The parts of bb the inbox uses, down to the fields it reads. */
-type InboxBb = {
+type InboxBb = TurnsBb & {
   log: Pick<PluginLogger, "warn">;
   onDispose(hook: () => void): void;
   events: { on(event: "message.dispatched" | "message.cancelled", handler: (payload: { entry: { id: string } }) => void): void };
@@ -73,7 +74,6 @@ type InboxStore = Pick<
   | "compactAt"
   | "afterCompaction"
   | "compacted"
-  | "measuredContext"
   | "insertEvent"
   | "unannounced"
   | "coordinatorsToRing"
@@ -102,13 +102,15 @@ type Deps = {
   store: InboxStore;
   /** Where a research report is saved as its handoff is stored. */
   memory: Pick<MemoryRoot, "of">;
+  /** What the plugin's last compaction of a manager left, read again before a wake decides on it. */
+  reading: Pick<CompactionReading, "refresh">;
   /** Runs after every event, to refresh the coordinating thread's board. */
   onChange(id: CoordinatorId): void;
 };
 
 export type Inbox = ReturnType<typeof createInbox>;
 
-export function createInbox({ bb, store, memory, onChange }: Deps) {
+export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
   // why: two events at once must not race two sends, and a send in flight must finish before the next.
   const ringing = new Set<CoordinatorId>();
   let disposed = false;
@@ -155,14 +157,14 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
    * the next ring tries again.
    */
   async function sendDoorbell(id: CoordinatorId, threadId: string, text: string): Promise<Delivery> {
-    const compactingAt = await dueCompaction(id, threadId).catch((error: unknown) => {
+    const afterTurnSeq = await dueCompaction(id, threadId).catch((error: unknown) => {
       bb.log.warn(`Could not read the context of ${threadId} (${id}), so its wake doesn't compact it: ${messageOf(error)}`);
       return null;
     });
-    if (compactingAt === null) return send(threadId, text, false);
+    if (afterTurnSeq === null) return send(threadId, text, false);
     try {
       const sent = await send(threadId, compactedDoorbellText(text), true);
-      store.compacted(id, compactingAt);
+      store.compacted(id, afterTurnSeq);
       return sent;
     } catch (error) {
       if (!refusedCompaction(error)) throw error;
@@ -172,18 +174,20 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
   }
 
   /**
-   * The manager's context use when its wake compacts it, null when it doesn't: its use is past its
-   * threshold and has grown since the plugin last compacted it (compactionDue), and its thread is
-   * idle or errored, the only states bb compacts in. Each read lowers the use measured since that
-   * compaction (measuredContext).
+   * When the manager's wake compacts it, the sequence of the latest turn started before the
+   * compaction (0: none), which places the wake's turn (store.compacted); null when it doesn't. It
+   * compacts when its use is past its threshold and has grown since what the plugin's last
+   * compaction left, read again first (compactionDue), and its thread is idle or errored, the only
+   * states bb compacts in.
    */
   async function dueCompaction(id: CoordinatorId, threadId: string): Promise<number | null> {
     const { usage } = await bb.sdk.threads.context({ threadId });
     if (usage === null) return null;
-    store.measuredContext(id, usage.usedTokens);
+    await reading.refresh(id, threadId);
     if (!compactionDue(usage, store.compactAt(id), store.afterCompaction(id))) return null;
     const { status } = await bb.sdk.threads.get({ threadId });
-    return status === "idle" || status === "error" ? usage.usedTokens : null;
+    if (status !== "idle" && status !== "error") return null;
+    return (await latestTurnSeq(bb, threadId)) ?? 0;
   }
 
   // why agent-only: the model reads the doorbell, but bb draws no message for it, so the user sees only the turn it starts.

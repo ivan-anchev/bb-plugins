@@ -39,20 +39,46 @@ export function compactAtTokens(compactAt: CompactAt | null, window: number | nu
 type Usage = { usedTokens: number; modelContextWindow: number };
 
 /**
- * How far, as a share of the window, a manager's context must grow past the lowest use measured
- * since the plugin last compacted it before the plugin compacts it again. why: a threshold below
- * what a compaction leaves, the context's fixed overhead, would otherwise compact on every wake.
+ * What the plugin knows of its own last compaction of a manager, which the loop guard reads (null:
+ * it never compacted it). It compacts before a wake, and what that wake's turn ends at is what the
+ * compaction left: `awaiting` until that turn is measured, the compaction's own turn being the
+ * first to start after the turn `afterTurnSeq` started and the wake's the second. `measured`
+ * holds that turn's reading, which a later reading of the same turn refines (a provider can
+ * measure a turn after it ends) until a later turn starts and `settled` fixes it. Nothing else
+ * moves it, a compaction the plugin didn't make included, until the plugin compacts again.
+ */
+export const afterCompactionSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("awaiting"), afterTurnSeq: z.number().int() }),
+  z.object({ kind: z.literal("measured"), turnSeq: z.number().int(), turnId: z.string(), usedTokens: z.number().int(), settled: z.boolean() }),
+]);
+export type AfterCompaction = z.infer<typeof afterCompactionSchema>;
+
+/**
+ * How far, as a share of the window, a manager's context must grow past what the plugin's last
+ * compaction left before the plugin compacts it again. why: a threshold below what a compaction
+ * leaves, the context's fixed overhead, would otherwise compact on every wake.
  */
 const REGROWTH = 0.1;
 
 /**
  * Whether the plugin compacts a manager's context before waking it: its use is at its threshold or
- * past it, and has grown by REGROWTH of the window since `afterCompaction`, the lowest use measured
- * since the plugin last compacted it (null: it never has).
+ * past it, and, after a compaction of the plugin's (`after`), the wake it compacted before was
+ * measured and use has grown by REGROWTH of the window since.
  */
-export function compactionDue({ usedTokens, modelContextWindow }: Usage, compactAt: CompactAt | null, afterCompaction: number | null): boolean {
-  const regrown = afterCompaction === null || usedTokens >= afterCompaction + REGROWTH * modelContextWindow;
-  return usedTokens >= compactAtTokens(compactAt, modelContextWindow) && regrown;
+export function compactionDue({ usedTokens, modelContextWindow }: Usage, compactAt: CompactAt | null, after: AfterCompaction | null): boolean {
+  return usedTokens >= compactAtTokens(compactAt, modelContextWindow) && regrown(usedTokens, modelContextWindow, after);
+}
+
+function regrown(usedTokens: number, window: number, after: AfterCompaction | null): boolean {
+  if (after === null) return true;
+  switch (after.kind) {
+    case "awaiting":
+      return false;
+    case "measured":
+      return usedTokens >= after.usedTokens + REGROWTH * window;
+    default:
+      return after satisfies never;
+  }
 }
 
 /** The threshold in words, for the manager told of a change: "30% of your context window", or "the default, 40% of your context window". */
