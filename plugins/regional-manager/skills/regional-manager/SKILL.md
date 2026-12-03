@@ -121,7 +121,11 @@ issue.
   it), parent or dependencies (`dependsOn: { add, remove }`),
   whenever you like, and its `kind` until an agent has started on it. A brief or criteria change reaches an agent already
   running only if you tell it with `agent_message`; a check already running
-  keeps the criteria, verifier and reviewer it started with.
+  keeps the criteria, verifier and reviewer it started with. When you reword a
+  criterion, say so with `reworded: [{ was, now }]` (its place before and
+  after the change, from 1), so the issue's tab keeps the verdicts on its
+  earlier words as its own; a criterion you add, or one whose meaning changed,
+  starts with none.
 - **Read** one with `issue_read`: its status and why, what blocks it, its
   plan, its parent and sub-issues, what it depends on and what it blocks, its
   decisions, the reviewer and verifier named, its Jira ticket, each agent

@@ -18,6 +18,7 @@ import { executionText } from "../agents/agents.ts";
 import type { EnvironmentThread } from "../agents/environments.ts";
 import { listedThreads, type ListBb } from "../agents/threads.ts";
 import { resolvedExecution, type CatalogBb } from "../execution/catalog.ts";
+import type { Rewording } from "../../model/feed/log-event.ts";
 import type { DependencyChange, IssueEdit } from "../store/issue/issues-store.ts";
 import type { Store } from "../store/store.ts";
 import type { CurrentViews } from "./views/current-views.ts";
@@ -50,6 +51,7 @@ type IssueChange = Partial<Pick<Issue, "kind" | "title" | "description" | "doneC
   reviewer?: RequestedExecution | null;
   status?: z.infer<typeof managerStatusSchema>;
   dependsOn?: DependencyChange;
+  reworded?: readonly Rewording[];
 };
 
 type Refused = { refused: string };

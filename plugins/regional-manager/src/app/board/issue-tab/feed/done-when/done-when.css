@@ -89,13 +89,18 @@
 .rmi-dw-text .rmi-markdown ol {
   padding-left: 1.25em;
 }
-/* One ink (d117), in the criteria and their popovers: inline code and list markers in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
+/* One ink (d117), in the criteria and their popovers: inline code, list markers and links in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
 .rmi-dw [data-markdown-preview].rmi-markdown :not(pre) > code {
   color: inherit;
   background: var(--muted);
 }
 .rmi-dw [data-markdown-preview].rmi-markdown li::marker {
   color: inherit;
+}
+/* Links too: in the text's colour, underlined in it, so the underline alone says it is a link. */
+.rmi-dw [data-markdown-preview].rmi-markdown a[href] {
+  color: inherit;
+  text-decoration-color: currentColor;
 }
 
 /* --- The squares: six to a line, so a long history never squeezes the words; the head's wrap as its rows' do. */
@@ -181,14 +186,21 @@ button.rmi-dw-square:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
-/* --- A square's popover: above its strip's end, on the tab's tooltip surface. why padding below the
-   card: the pointer crosses it onto the card without leaving the square's slot. */
+/* --- A square's popover: at its strip's end, on the side of the strip with room for it (square.tsx),
+   on the tab's tooltip surface. why padding between it and its strip: the pointer crosses it onto the
+   card without leaving the square's slot. */
 .rmi-dw-pop {
   position: absolute;
   right: 0;
-  bottom: 100%;
   z-index: 3;
   width: min(300px, 100cqi);
+}
+.rmi-dw-pop[data-side="below"] {
+  top: 100%;
+  padding-top: 6px;
+}
+.rmi-dw-pop[data-side="above"] {
+  bottom: 100%;
   padding-bottom: 6px;
 }
 .rmi-dw-pop-card {

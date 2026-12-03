@@ -11,7 +11,7 @@ import { closedAsSchema, doneCriteriaSchema, issueIdOf, issueIdSchema, restSchem
 import { kindSchema } from "../../../model/issue/kind.ts";
 import { planProblem } from "../../../model/issue/plan.ts";
 import { knownClose, type CloseKey, type Closes, type KnownCloses } from "../../../model/issue/relations.ts";
-import { planChanges } from "../../../model/feed/log-event.ts";
+import { planChanges, rewordedEvents, type Rewording } from "../../../model/feed/log-event.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import type { CheckId } from "../../../model/verdict/check.ts";
 import { appendLog } from "../feed/log-store.ts";
@@ -28,6 +28,8 @@ export type IssueEdit = Partial<Pick<Issue, "kind" | "title" | "description" | "
   dependsOn?: DependencyChange;
   decision?: Omit<RecordedDecision, "kind">;
   accept?: CheckId;
+  /** Criteria the edit rewords, each by its place before and after it (log-event.ts rewordedEvents). */
+  reworded?: readonly Rewording[];
 };
 
 /**
@@ -108,12 +110,14 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
         if (edit.kind !== undefined && edit.kind !== now.kind && db().prepare("SELECT 1 FROM agents WHERE coordinator_id = ? AND issue_id = ?").get(coordinatorId, id) !== undefined) {
           return { refused: `An agent has started on ${id}, so its kind stays ${now.kind}. File a new issue of the other kind instead.` };
         }
-        const { dependsOn, decision, accept, ...fields } = edit;
+        const { dependsOn, decision, accept, reworded = [], ...fields } = edit;
         const next: Issue = { ...now, ...fields, dependsOn: dependsOn === undefined ? now.dependsOn : changedDependencies(now.dependsOn, dependsOn) };
         const problem = verifierProblem(next.kind, next.verifier !== null);
         if (problem !== null) return { refused: `${id} can't be changed so: ${problem}. Give verifier: null with the change to drop the one named.` };
         const plan = planProblem(issues(coordinatorId, null), next, closes) ?? splitProblem(db, next, now);
         if (plan !== null) return { refused: `${plan}.` };
+        const rewordings = rewordedEvents(now.doneCriteria, next.doneCriteria, reworded);
+        if ("refused" in rewordings) return { refused: `${id} can't be changed so: ${rewordings.refused}.` };
         const stale = accept === undefined ? null : acceptance.refusal(coordinatorId, id, accept);
         if (stale !== null) return { refused: stale };
         db()
@@ -123,7 +127,7 @@ export function issuesStore(db: Db, acceptance: Acceptance) {
         if (decision !== undefined) db().prepare("INSERT INTO issue_decisions (coordinator_id, issue_id, text, at) VALUES (?, ?, ?, ?)").run(coordinatorId, id, decision.text, decision.at);
         // why here: a canceled issue's questions are moot, and none may wait under Needs you after it.
         if (next.closed?.as === "canceled") withdrawOpenOf(db, coordinatorId, id, CANCELED_REASON, at);
-        appendLog(db, coordinatorId, id, at, [...planChanges(now, next), ...(accept === undefined ? [] : [{ kind: "accepted" } as const])]);
+        appendLog(db, coordinatorId, id, at, [...planChanges(now, next), ...rewordings, ...(accept === undefined ? [] : [{ kind: "accepted" } as const])]);
         return { issue: next, accepted: accept === undefined ? null : { followUpId: acceptance.accept(coordinatorId, id, accept, at) } };
       })();
     },

@@ -127,6 +127,13 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
       description: descriptionSchema.optional(),
       brief: briefSchema.optional(),
       doneCriteria: doneCriteriaSchema.optional(),
+      reworded: z
+        .array(z.strictObject({ was: z.number().int().min(1).describe("Its place among the criteria before this change, from 1."), now: z.number().int().min(1).describe("Its place among doneCriteria as given here, from 1.") }))
+        .max(12)
+        .optional()
+        .describe(
+          "With doneCriteria: each criterion you reworded, so the issue's tab shows the verdicts on its earlier words as its own. Name only rewordings of one criterion: a criterion you add, or one whose meaning changed, starts with no verdicts. Leave it out when you reword none.",
+        ),
       status: managerStatusSchema.optional(),
       verifier: VERIFIER.nullable().optional(),
       reviewer: REVIEWER.nullable().optional(),

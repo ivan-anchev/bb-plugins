@@ -191,19 +191,23 @@ test("a popover shows the criterion's evidence from the round's body when it is 
   assert.equal(section.getByRole("dialog").querySelector("pre"), null, "nine lines stay in the round");
 });
 
-test("a criterion reworded since round 1 shows round 1's verdict as a ring on its earlier words, and one inserted since shows an empty outline, as does nothing land on the criterion below it", async () => {
-  const reworded = "Retries land within 60s";
-  const inserted = "Dead letters are kept";
+/** FEED with its first criterion reworded after round 1 into `reworded` (named so, as a rewording, when `named`) and `inserted` added below it. */
+function editedAfterRound1(reworded: string, inserted: string, named: boolean): IssueFeed {
   const [first, tests, escape] = CRITERIA as [string, string, string];
   const feed = judging([first, tests, escape], [reworded, inserted, tests, escape]);
   // why round 1 alone on the old words: rounds 2 and 3 judged the criteria as they read now.
-  const now = feed.entries.map((entry): Entry => {
-    if (entry.kind !== "round" || entry.round.number === 1 || entry.round.verdict === null) return entry;
+  const entries = feed.entries.flatMap((entry): Entry[] => {
+    if (entry.kind !== "round" || entry.round.verdict === null) return [entry];
+    if (entry.round.number === 1) return named ? [entry, { kind: "logged", at: 3_900, event: { kind: "reworded", was: first, now: reworded } }] : [entry];
     const [a, b, c] = entry.round.verdict.criteria;
     if (a === undefined || b === undefined || c === undefined) return assert.fail("three criteria");
-    return { ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, criteria: [{ ...a, criterion: reworded }, { criterion: inserted, result: "pass", shows: SHOWS.pass }, b, c] } } };
+    return [{ ...entry, round: { ...entry.round, verdict: { ...entry.round.verdict, criteria: [{ ...a, criterion: reworded }, { criterion: inserted, result: "pass", shows: SHOWS.pass }, b, c] } } }];
   });
-  const { section, squares, names, unfold } = await doneWhenOf({ ...feed, entries: now });
+  return { ...feed, entries };
+}
+
+test("a criterion the manager reworded since round 1 shows round 1's verdict as a ring on its earlier words; one inserted since shows an empty outline, however alike its words, and nothing lands on the criterion below it", async () => {
+  const { section, squares, names, unfold } = await doneWhenOf(editedAfterRound1("Retries land within 60s", "Retries land with a log line each", true));
   unfold();
   assert.deepEqual(names("Criterion 1 by round"), ["Round 1: passed, on its earlier words", "Round 2: passed", "Round 3: passed"]);
   assert.deepEqual(squares("Criterion 1 by round").map((square) => [square.dataset.mark, square.dataset.earlier ?? null]), [["pass", "true"], ["pass", null], ["pass", null]]);
@@ -216,6 +220,70 @@ test("a criterion reworded since round 1 shows round 1's verdict as a ring on it
   fireEvent.keyDown(document.body, { key: "Escape" });
   fireEvent.focus(squares("Criterion 2 by round")[0] ?? assert.fail("no square"));
   assert.match(section.getByRole("dialog").textContent ?? "", /Round 1 judged no criterion with these words\./);
+});
+
+test("criteria edited with no rewording named show round 1's verdict on neither the new words nor the inserted ones", async () => {
+  const { names, unfold } = await doneWhenOf(editedAfterRound1("Retries land within 60s", "Retries land with a log line each", false));
+  unfold();
+  assert.deepEqual([1, 2].map((n) => names(`Criterion ${n} by round`)[0]), ["Round 1: not checked against these words", "Round 1: not checked against these words"]);
+});
+
+test("a round whose check couldn't run keeps its column: couldn't check in the head, no verdict on each criterion, each popover saying why", async () => {
+  const third = FEED.entries.find((entry) => entry.kind === "round" && entry.round.number === 3);
+  if (third?.kind !== "round" || third.round.verdict === null) return assert.fail("no round 3");
+  // why this shape: a verifier that stopped without a verdict leaves its round so (model/feed/round.ts verdictOf).
+  const stopped: Entry = { ...third, round: { ...third.round, key: roundKey(4), number: 4, verdict: { ...third.round.verdict, outcome: { kind: "could-not-run" }, criteria: [] }, inFlight: false } };
+  const { section, squares, names, unfold } = await doneWhenOf({ ...FEED, entries: [...FEED.entries, stopped] });
+  assert.equal(names("Rounds")[3], "Round 4: couldn't check, no verdict");
+  assert.equal(squares("Rounds")[3]?.dataset.mark, "unverifiable");
+  fireEvent.focus(squares("Rounds")[3] ?? assert.fail("no square"));
+  assert.equal(section.getByRole("dialog", { name: "Round 4" }).textContent, "Couldn't checkRound 4Its check couldn't run, so no verdict came.");
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  unfold();
+  assert.equal(names("Criterion 1 by round")[3], "Round 4: no verdict");
+  assert.equal(squares("Criterion 1 by round")[3]?.dataset.mark, "none");
+});
+
+test("focus that moves to another square shows that square's popover, though a press pinned the last one and the pointer rests on it; the pin shows again once focus leaves the squares", async () => {
+  const { section, squares, unfold } = await doneWhenOf();
+  unfold();
+  const [first, second] = squares("Criterion 2 by round");
+  if (first === undefined || second === undefined) return assert.fail("no squares");
+  fireEvent.mouseEnter(first.parentElement ?? assert.fail("no slot"));
+  fireEvent.focus(first);
+  fireEvent.click(first);
+  fireEvent.blur(first);
+  fireEvent.focus(second);
+  assert.equal(section.getByRole("dialog").getAttribute("aria-label"), "Criterion 2, round 2");
+  assert.deepEqual([first, second].map((square) => square.getAttribute("aria-expanded")), ["false", "true"]);
+  fireEvent.blur(second);
+  fireEvent.mouseLeave(first.parentElement ?? assert.fail("no slot"));
+  assert.equal(section.getByRole("dialog").getAttribute("aria-label"), "Criterion 2, round 1", "the pin, once nothing else holds a square");
+});
+
+test("a popover opens below its strip when it fits there, and above it when the room is above, as a board row's card does", async () => {
+  const { section, squares, unfold } = await doneWhenOf();
+  unfold();
+  const strip = section.getByRole("group", { name: "Criterion 1 by round" });
+  const placed = (top: number) => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+    // why by hand: jsdom lays nothing out; the strip sits `top` px down a 768px window, and the popover is 150px tall.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      return this === strip ? DOMRect.fromRect({ x: 300, y: top, width: 40, height: 18 }) : DOMRect.fromRect({ x: 0, y: 0, width: 1024, height: 768 });
+    };
+    Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get: () => 150 });
+    try {
+      fireEvent.focus(squares("Criterion 1 by round")[0] ?? assert.fail("no square"));
+      return section.getByRole("dialog").parentElement?.dataset.side;
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+      if (height !== undefined) Object.defineProperty(Element.prototype, "scrollHeight", height);
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      fireEvent.blur(squares("Criterion 1 by round")[0] ?? assert.fail("no square"));
+    }
+  };
+  assert.deepEqual([placed(20), placed(700)], ["below", "above"]);
 });
 
 test("a round being verified now is a pulsing grey square in the head and on every criterion, its popover saying its verdict is still to come", async () => {

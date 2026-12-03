@@ -22,6 +22,12 @@ const LINE_EVENTS = [
   z.object({ kind: z.literal("parent-set"), parentId: issueIdSchema.nullable() }),
   z.object({ kind: z.literal("dependency-added"), on: issueIdSchema }),
   z.object({ kind: z.literal("dependency-removed"), on: issueIdSchema }),
+  /**
+   * The manager said a criterion's words `was` now read `now`: one criterion reworded, so a verdict
+   * on the earlier words is still its own (done-when.ts). why named, never guessed: an inserted
+   * criterion can share most of a reworded one's words, and only the manager knows which is which.
+   */
+  z.object({ kind: z.literal("reworded"), was: z.string(), now: z.string() }),
   /** The log began here: an issue filed before it has nothing earlier. */
   z.object({ kind: z.literal("log-began") }),
 ] as const;
@@ -54,6 +60,29 @@ export function planChanges(was: Issue, now: Issue): LogEvent[] {
     ...now.dependsOn.filter((id) => !was.dependsOn.includes(id)).map((on) => ({ kind: "dependency-added", on }) as const),
     ...was.dependsOn.filter((id) => !now.dependsOn.includes(id)).map((on) => ({ kind: "dependency-removed", on }) as const),
   ];
+}
+
+/** A rewording an edit names: criterion `was` of the criteria before it reads now as criterion `now` of those after, each counted from 1. */
+export type Rewording = { was: number; now: number };
+
+/**
+ * The log's account of an edit's `rewordings` of the criteria `was` into `now`, or why one isn't a
+ * rewording: a place that names no criterion, a place named twice, or words that didn't change, are
+ * still a criterion after it, or were one before it.
+ */
+export function rewordedEvents(was: readonly string[], now: readonly string[], rewordings: readonly Rewording[]): LogEvent[] | { refused: string } {
+  const named = (places: number[]) => new Set(places).size < places.length;
+  if (named(rewordings.map((one) => one.was)) || named(rewordings.map((one) => one.now))) return { refused: "Name each criterion in one rewording at most" };
+  const events: LogEvent[] = [];
+  for (const { was: from, now: to } of rewordings) {
+    const [before, after] = [was[from - 1], now[to - 1]];
+    if (before === undefined) return { refused: `Criterion ${from} isn't among the criteria before this edit (${was.length})` };
+    if (after === undefined) return { refused: `Criterion ${to} isn't among the criteria after this edit (${now.length})` };
+    if (now.includes(before)) return { refused: `Criterion ${from}'s words are still a criterion, so it wasn't reworded` };
+    if (was.includes(after)) return { refused: `Criterion ${to}'s words were already a criterion, so they reword none` };
+    events.push({ kind: "reworded", was: before, now: after });
+  }
+  return events;
 }
 
 /** Each issue whose status in `views` is not the last one logged for it (`last`; absent: none logged yet), with that status. */

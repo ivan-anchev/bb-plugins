@@ -61,7 +61,7 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   const comments = commentsIn(feed.entries);
   return (
     <CapCounts.Provider value={capCountsIn(feed.entries)}>
-      {feed.doneCriteria.length > 0 && <DoneWhen coordinatorId={coordinatorId} issueId={issue.id} verified={isVerified(issue.kind)} criteria={feed.doneCriteria} rounds={rounds} />}
+      {feed.doneCriteria.length > 0 && <DoneWhen coordinatorId={coordinatorId} issueId={issue.id} verified={isVerified(issue.kind)} criteria={feed.doneCriteria} entries={feed.entries} />}
       <section className="rmi-part" aria-labelledby={titleId}>
         <div className="rmi-section-head">
           <h3 id={titleId} className="rmi-part-title">

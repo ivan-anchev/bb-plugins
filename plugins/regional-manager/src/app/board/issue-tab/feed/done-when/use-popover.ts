@@ -1,7 +1,8 @@
-// Which square's popover shows in Done when, one at a time: the one the pointer is on, else the one
-// a press pinned, else the one with keyboard focus. A press pins its square's popover, so it stays
-// once the pointer and focus leave, as on a touch screen, which has no hover; pressing it again, a
-// press anywhere outside it, or Escape wherever focus is puts it away. The popover sits inside its
+// Which square's popover shows in Done when, one at a time: the one the pointer or keyboard focus came
+// to last, while it is still there; else the other of the two; else the one a press pinned. A press
+// pins its square's popover, so it stays once the pointer and focus leave, as on a touch screen,
+// which has no hover; pressing it again, a press anywhere outside it, or Escape wherever focus is
+// puts it away. The popover sits inside its
 // square's slot (square.tsx), so the pointer moving onto it stays on the square.
 import { useEffect, useState } from "react";
 import { useEscapeToClose } from "../../../../ui/hold-escape.ts";
@@ -21,9 +22,12 @@ export function useSquarePopover(): (key: SquareKey) => SquareProps {
   const [pointer, setPointer] = useState<SquareKey | null>(null);
   const [focused, setFocused] = useState<SquareKey | null>(null);
   const [pinned, setPinned] = useState<SquareKey | null>(null);
+  // why: Tab to another square while the pointer rests on one, or a press pinned one, must show the square focus came to.
+  const [latest, setLatest] = useState<"pointer" | "focus">("focus");
   // why a flag: Escape puts away what shows, though the pointer or focus stays; moving either on shows again.
   const [dismissed, setDismissed] = useState(false);
-  const shown = dismissed ? null : (pointer ?? pinned ?? focused);
+  const [first, second] = latest === "focus" ? [focused, pointer] : [pointer, focused];
+  const shown = dismissed ? null : (first ?? second ?? pinned);
   const putAway = () => {
     setPinned(null);
     setDismissed(true);
@@ -37,6 +41,7 @@ export function useSquarePopover(): (key: SquareKey) => SquareProps {
       "data-square": key,
       onMouseEnter: () => {
         setPointer(key);
+        setLatest("pointer");
         setDismissed(false);
       },
       onMouseLeave: () => setPointer((now) => (now === key ? null : now)),
@@ -44,6 +49,7 @@ export function useSquarePopover(): (key: SquareKey) => SquareProps {
     button: {
       onFocus: () => {
         setFocused(key);
+        setLatest("focus");
         setDismissed(false);
       },
       onBlur: () => setFocused((now) => (now === key ? null : now)),

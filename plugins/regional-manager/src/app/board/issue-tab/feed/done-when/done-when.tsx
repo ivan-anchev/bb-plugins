@@ -1,13 +1,14 @@
 // An issue's Done when, folded as its Brief is until the reader opens it. Its head keeps a square per
 // round, its verdict on its criteria in sum, under the round's number; opened, each criterion shows
 // whole, as Markdown, in one ink, with a square per round: that round's verdict on these words, on
-// the criterion's earlier words as a ring, or none (model/feed/done-when.ts matches them by words).
+// the criterion's earlier words as a ring, or none (model/feed/done-when.ts matches them by words and
+// the rewordings the manager named).
 // A square's popover says the rest (popovers.tsx). A research issue's questions list the same way,
 // with no squares: nothing judges them.
 import "./done-when.css";
 import { useId, useState } from "react";
 import { doneWhen, type Column, type DoneWhenRow } from "../../../../../model/feed/done-when.ts";
-import type { Round } from "../../../../../model/feed/round.ts";
+import type { Entry } from "../../../../../model/feed/entry.ts";
 import type { IssueId } from "../../../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../../../model/role.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
@@ -17,13 +18,13 @@ import { Square } from "./square.tsx";
 import { useSquarePopover, type SquareProps } from "./use-popover.ts";
 
 /** `verified`: the issue is of a kind a verifier judges; else its criteria are questions its report answers. */
-type DoneWhenProps = { coordinatorId: CoordinatorId; issueId: IssueId; verified: boolean; criteria: readonly string[]; rounds: readonly Round[] };
+type DoneWhenProps = { coordinatorId: CoordinatorId; issueId: IssueId; verified: boolean; criteria: readonly string[]; entries: readonly Entry[] };
 
-export function DoneWhen({ coordinatorId, issueId, verified, criteria, rounds }: DoneWhenProps) {
+export function DoneWhen({ coordinatorId, issueId, verified, criteria, entries }: DoneWhenProps) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const popover = useSquarePopover();
-  const { columns, rows } = doneWhen(criteria, rounds);
+  const { columns, rows } = doneWhen(criteria, entries);
   const where = { coordinatorId, issueId };
   return (
     <section className="rmi-part rmi-dw">

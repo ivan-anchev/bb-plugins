@@ -1274,15 +1274,18 @@ another issue's write.
 **Done when** folds the way the Brief does, and starts folded. Its head keeps
 a square per round with a verdict, under the round's number: green when every
 criterion passed, red when any failed, amber when none failed but one couldn't
-be checked, and a pulsing grey square while a round is being verified.
+be checked (as for a round whose check couldn't run, which judged none), and
+a pulsing grey square while a round is being verified.
 Opened, each criterion shows whole, as Markdown, in the text's own colour
-(inline code and list markers too, never the theme's accent), with a square
-per round: that round's verdict on these very words, a ring in its colour
-when the round judged the criterion's earlier words (it was reworded since),
-and an empty outline when the round judged no criterion with these words, as
-for one added since. Rounds are matched to criteria by the words they judged,
-never by place, so a reworded or inserted criterion never shows a result that
-belonged to other words. No failure reason sits beside a criterion: resting
+(inline code, list markers and links too, never the theme's accent), with a
+square per round: that round's verdict on these very words, a ring in its
+colour when the round judged the criterion's earlier words (the manager named
+it reworded since, with `issue_update`'s `reworded`), and an empty outline
+when the round judged no criterion with these words, as for one added since,
+however alike its words. Rounds are matched to criteria by the words they
+judged and the rewordings the manager named, never by place or likeness, so
+a reworded or inserted criterion never shows a result that belonged to other
+words. A popover opens on the side of its squares with room for it. No failure reason sits beside a criterion: resting
 the pointer on a square, or moving keyboard focus to it, opens its popover,
 with the result, the round, the verifier's one line ("what the run showed"),
 the earlier words it judged, and the evidence when it is four lines or fewer;
