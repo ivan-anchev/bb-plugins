@@ -54,7 +54,7 @@ test("crew_ask_user returns at once, and the question waits on its issue and on 
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 1 });
   const work = (await kit.rpc.openIssues({ keys: [coordinatorId] }))[coordinatorId];
   assert.deepEqual([work?.needsYou.map(({ id, reason }) => [id, reason]), work?.decisions], [[["WEB-1", QUESTION]], []], "another plugin reads the question as the issue's reason, not as a decision apart");
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### Needs you \(1\)\n- WEB-1 "[^"]+" \([^)]+\): Not planned; needs you: Target main or release\/2\?; link: /, "catch-up's board says it too");
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### Needs you \(1\)\n- WEB-1 "[^"]+" \([^)]+\): Not planned; needs you: Target main or release\/2\?$/m, "catch-up's board says it too");
   assert.deepEqual(kit.doorbellsDelivered(threadId), [], "asking wakes nobody");
   assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /- \S+: asked the user \(d1\): Target main or release\/2\? The recommended option was "release\/2"\. Not answered yet\.$/m);
 });
@@ -166,7 +166,7 @@ test("a question about an issue flags it Needs you until the user answers, its l
 
   const unknown = await kit.call("crew_ask_user", { question: "Start WEB-9?", issue: "WEB-9" }, threadId);
   assert.ok(isRefusal(unknown));
-  assert.equal(textOf(unknown), "You have no issue WEB-9. crew_catch_up lists your issues.");
+  assert.equal(textOf(unknown), "You have no issue WEB-9. crew_catch_up lists your open issues, and issue_search finds any, open or closed.");
 });
 
 test("the badge names one waiting issue in the singular, and shows nothing when nothing waits", () => {
@@ -435,7 +435,7 @@ test("an issue whose agent is blocked and that a question waits on gives the que
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(board.issues.map(({ needsYou, headline }) => [needsYou, headline]), [[QUESTION, "Blocked: Needs a staging key"]]);
   assert.deepEqual((await kit.rpc.openIssues({ keys: [coordinatorId] }))[coordinatorId]?.needsYou.map(({ reason }) => reason), [QUESTION]);
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /- WEB-1 "Add retries" \([^)]+\): Blocked: Needs a staging key; needs you: Target main or release\/2\?;/);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /- WEB-1 "Add retries" \([^)]+\): Blocked: Needs a staging key; needs you: Target main or release\/2\?$/m);
 });
 
 test("a question on no issue is answered in the manager's thread: catch-up says so, crew_record_answer records the user's words, and it leaves Needs you", async () => {

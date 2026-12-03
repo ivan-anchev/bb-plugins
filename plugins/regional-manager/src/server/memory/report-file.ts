@@ -13,8 +13,14 @@ import type { IssueId } from "../../model/issue/issue.ts";
 import { memoryFileSchema, type MemoryFile, type MemoryText } from "../../model/memory-file.ts";
 import type { Memory } from "./memory-files.ts";
 
+/** The folder every research report is saved in. */
+const REPORTS_DIR = "reports/";
+
 /** Where an issue's report is saved while nobody edits it: `reports/BBP-2.md`. */
-export const reportFileOf = (issueId: IssueId): MemoryFile => memoryFileSchema.parse(`reports/${issueId}.md`);
+export const reportFileOf = (issueId: IssueId): MemoryFile => memoryFileSchema.parse(`${REPORTS_DIR}${issueId}.md`);
+
+/** Whether a memory file is a report: one in the reports folder, as the plugin saves them. */
+export const isReportFile = (file: MemoryFile): boolean => file.startsWith(REPORTS_DIR);
 
 /**
  * Saves the report of `issueId` to its file and stores the handoff that names it with `commit`, as
@@ -48,7 +54,7 @@ function placeOf(files: Pick<Memory, "read">, issueId: IssueId, earlier: readonl
   const now = files.read(home).text;
   if (now === null || now.content === lastSaved(home, earlier)) return { file: home, before: now };
   for (let n = 2; ; n++) {
-    const aside = memoryFileSchema.parse(`reports/${issueId}-${n}.md`);
+    const aside = memoryFileSchema.parse(`${REPORTS_DIR}${issueId}-${n}.md`);
     if (files.read(aside).text === null) return { file: aside, before: null };
   }
 }

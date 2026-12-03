@@ -23,7 +23,7 @@ export function registerCommentTool(bb: ToolsBb, { store, inbox, turns }: Deps):
     if (role === null) return { refused: NO_ROLE };
     switch (role.kind) {
       case "coordinator":
-        return store.issue(role.coordinatorId, issueId) === null ? { refused: `you have no issue ${issueId}. crew_catch_up lists your issues.` } : { coordinatorId: role.coordinatorId, author: { kind: "manager" } };
+        return store.issue(role.coordinatorId, issueId) === null ? { refused: `you have no issue ${issueId}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.` } : { coordinatorId: role.coordinatorId, author: { kind: "manager" } };
       case "agent": {
         if (holderOf(store.agents(role.coordinatorId), issueId)?.id === role.agentId) return { coordinatorId: role.coordinatorId, author: { kind: "agent", agentId: role.agentId } };
         // why the caller's own row: it says why it doesn't hold the issue.

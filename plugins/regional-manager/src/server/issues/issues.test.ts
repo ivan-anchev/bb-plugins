@@ -39,16 +39,17 @@ test("issue_create files a build issue in Todo, or in Backlog, numbered per regi
   assert.equal(textOf(await kit.call("issue_create", ISSUE, other.threadId)), `Filed WEB-1 (build) in Todo. Link: ${link("WEB-1", other.coordinatorId)}`, "the same id, another manager's link");
 });
 
-test("each issue's link, and each related issue's, is in the catch-up's row, issue_create, issue_read and issue_update, and the rules tell the manager to name issues to the user by it, never bare or in code", async () => {
+test("each issue's link, and each related issue's, is in issue_create, issue_read and issue_update, the catch-up gives its form once and rows by id, and the rules tell the manager to name issues to the user by it, never bare or in code", async () => {
   const { kit, threadId, coordinatorId, call } = await managing();
   const link = (id: string) => `[${id}](/plugins/regional-manager/regional-managers/issue/${coordinatorId}/${id})`;
   assert.ok(textOf(await call("issue_create", ISSUE)).endsWith(` Link: ${link("WEB-1")}`));
   await call("issue_create", { ...ISSUE, title: "Dead letters", dependsOn: ["WEB-1"] });
 
   const caughtUp = textOf(await call("crew_catch_up", {}));
-  assert.ok(caughtUp.includes(`\n- WEB-1 "Add retries" (Build; no agent): Not started; blocks ${link("WEB-2")} (Todo); link: ${link("WEB-1")}\n`), caughtUp);
-  assert.ok(caughtUp.includes(`\n- WEB-2 "Dead letters" (Build; no agent): Not started; blocked by ${link("WEB-1")} (Todo); link: ${link("WEB-2")}\n`), caughtUp);
-  assert.ok(caughtUp.includes(`\nReady: ${link("WEB-1")} (in Todo,`), "the ready issues by their links");
+  assert.ok(caughtUp.includes(`\n\nName an issue to the user by its link: ${link("WEB-1")} for WEB-1, the same with any other id.\n\n`), caughtUp);
+  assert.ok(caughtUp.includes(`\n- WEB-1 "Add retries" (Build); blocks WEB-2 (Todo)\n`), caughtUp);
+  assert.ok(caughtUp.includes(`\n- WEB-2 "Dead letters" (Build); blocked by WEB-1 (Todo)\n`), caughtUp);
+  assert.ok(caughtUp.includes(`\nReady: WEB-1.`), "the ready issues by their ids");
   const read = textOf(await call("issue_read", { id: "WEB-2" }));
   assert.ok(read.startsWith(`## WEB-2: Dead letters\n\nBuild. Todo: Not started. Blocked by ${link("WEB-1")} (Todo). Thread: no thread. Link: ${link("WEB-2")}\n`), read);
   assert.ok(read.includes(`\nDepends on: ${link("WEB-1")} (Todo).\nBlocks: nothing.\n`), read);
@@ -58,10 +59,10 @@ test("each issue's link, and each related issue's, is in the catch-up's row, iss
 
   const sub = textOf(await call("issue_create", { ...ISSUE, title: "Retry budget", parent: "WEB-2" }));
   assert.ok(sub.startsWith(`Filed WEB-3 (build) as a sub-issue of ${link("WEB-2")} in Todo`), sub);
-  assert.ok(textOf(await call("crew_catch_up", {})).includes(`- WEB-3 "Retry budget" (Build; no agent, under ${link("WEB-2")})`), "its parent by its link");
+  assert.ok(textOf(await call("crew_catch_up", {})).includes(`\n- WEB-2 "Dead letters" (Build; parent): 0/1 done\n  - WEB-3 "Retry budget" (Build; Todo)\n`), "under its parent's row");
 
   const rules = kit.configurationFor(threadId, {}).instructions ?? "";
-  assert.match(rules, /Name an issue to the user by its link, exactly as crew_catch_up, issue_create, issue_update and issue_read give it, .*: never by its bare id, and never inside code or a code block\./);
+  assert.match(rules, /Name an issue to the user by its link, in the form crew_catch_up's Board gives with one issue, and issue_create, issue_update and issue_read give whole: .*, the same with any other id\. Never name it by its bare id, and never inside code or a code block\./);
 });
 
 test("issue_create rejects a missing or unknown kind, a blank or a thirteenth criterion, or a field it doesn't take, and files nothing", async () => {
@@ -82,7 +83,7 @@ test("issue_update changes the plan it names, and only a status the manager may 
   assert.deepEqual(await update({ status: "backlog" }), { refused: false, text: "Updated WEB-1." });
   const unknown = await call("issue_update", { id: "WEB-9", title: "Nothing" });
   assert.ok(isRefusal(unknown));
-  assert.equal(textOf(unknown), "You have no issue WEB-9. crew_catch_up lists your issues.");
+  assert.equal(textOf(unknown), "You have no issue WEB-9. crew_catch_up lists your open issues, and issue_search finds any, open or closed.");
 });
 
 test("issue_update with only a decision records it on the issue, changing nothing else; issue_read, the board's detail and the next agent started on it show it, the latest last", async () => {

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { agentIdSchema } from "../model/agent/agent.ts";
 import { issueIdSchema } from "../model/issue/issue.ts";
 import { DISPLAY_NAME } from "../name.ts";
+import { SEEDS } from "./memory/memory-files.ts";
 import { coordinating, harness, HEAD, isRefusal, startedAgent, textOf } from "./test-harness.ts";
 import { finalCheckBrief } from "./verify/verifier-brief.ts";
 
@@ -53,7 +54,15 @@ test("only a regional manager's rules say how it writes to the user, every direc
 test("a regional manager's rules send it to issue_search for earlier work, within bb's instructions cap", async () => {
   const { kit, threadId } = await coordinating();
   const rules = kit.configurationFor(threadId, {}).instructions ?? assert.fail("a manager with no rules");
-  assert.match(rules, /Before you plan new work, brief an agent on work like earlier work, or tell the user what was done before, find it with issue_search \(words or an id\), read what matters with issue_read, and read any report it names with crew_memory_read\./);
+  assert.match(rules, /Before you plan new work, brief an agent on work like earlier work, or tell the user what was done before, find it with issue_search \(words or an id\), read what matters with issue_read, read any report it names with crew_memory_read, and read NOTES\.md unless this conversation holds its latest text\./);
+  assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
+});
+
+test("a regional manager's rules say its catch-up gives open work, the goal and the rules, and send it to issue_search for closed issues, within bb's instructions cap", async () => {
+  const { kit, threadId } = await coordinating();
+  const rules = kit.configurationFor(threadId, {}).instructions ?? assert.fail("a manager with no rules");
+  assert.match(rules, /- Call crew_catch_up first, at the start of every turn\. It gives each update once, in full, then your open work, your goal and the user's rules, and any file the user edited; it counts your closed issues, which issue_search finds, and names NOTES\.md, CREW\.md and your other files without their text\./);
+  assert.match(rules, /issue_search for earlier or closed work, crew_memory_read for a file this conversation doesn't hold the latest text of/);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
 });
 
@@ -125,13 +134,14 @@ test("a bound ticket copied into another thread grants it nothing", async () => 
   assert.ok(isRefusal(await kit.call("crew_memory_read", { file: "GOAL.md" }, "thr_fork")));
 });
 
-test("crew_catch_up returns the seeded memory with the goal the user typed", async () => {
+test("crew_catch_up returns the goal the user typed and the seeded rules whole, and names the other seeded files", async () => {
   const kit = harness();
   const { threadId } = await kit.startManager("Migrate the webhook service");
 
   const text = textOf(await kit.call("crew_catch_up", {}, threadId));
-  for (const file of ["MEMORY.md", "GOAL.md", "NOTES.md", "RULES.md", "CREW.md"]) assert.match(text, new RegExp(`^## ${file} \\(version \\w+\\)$`, "m"));
   assert.match(text, /## GOAL\.md \(version \w+\)\n\nMigrate the webhook service/);
+  assert.ok(text.includes(`## RULES.md (version ${/^## RULES\.md \(version (\w+)\)$/m.exec(text)?.[1]})\n\n${SEEDS["RULES.md"].trim()}`), text);
+  assert.match(text, /\nNot shown: MEMORY\.md \([\d,]+ characters\), NOTES\.md \([\d,]+ characters\), CREW\.md \([\d,]+ characters\)\./);
 });
 
 test("crew_memory_read reads one file, and says so when there is none", async () => {

@@ -62,8 +62,8 @@ test("an issue filed depending on another is blocked by it as filed, in issue_re
   assert.match(dependent, /^Build\. Todo: Not started\. Blocked by WEB-1 \(Todo\)\. Thread: no thread\.$/m);
   assert.match(dependent, /### Relations\n\nParent: none\.\nSub-issues: none\.\nDepends on: WEB-1 \(Todo\)\.\nBlocks: nothing\./);
   assert.match(await text("issue_read", { id: "WEB-1" }), /### Relations\n\nParent: none\.\nSub-issues: none\.\nDepends on: nothing\.\nBlocks: WEB-2 \(Todo\)\./);
-  assert.equal(await row("WEB-2"), '- WEB-2 "Add retries" (Build; no agent): Not started; blocked by WEB-1 (Todo)');
-  assert.equal(await row("WEB-1"), '- WEB-1 "Retry budget" (Build; no agent): Not started; blocks WEB-2 (Todo)', "catch-up says what it blocks, as the board's row does");
+  assert.equal(await row("WEB-2"), '- WEB-2 "Add retries" (Build); blocked by WEB-1 (Todo)');
+  assert.equal(await row("WEB-1"), '- WEB-1 "Retry budget" (Build); blocks WEB-2 (Todo)', "catch-up says what it blocks, as the board's row does");
 });
 
 test("a dependency on no issue, on itself, or closing a cycle is refused naming it, and nothing of the change is written", async () => {
@@ -95,21 +95,21 @@ test("a research dependency's report unblocks its dependent with a wake; a messa
   const { report } = await research();
   await text("issue_create", { ...ISSUE, title: "Card vault schema", dependsOn: ["WEB-1"] });
   assert.match(await row("WEB-2"), /; blocked by WEB-1 \(In progress\)$/);
-  assert.equal(await readyLine(), "Ready: none (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await readyLine(), "Ready: none.");
 
   managerIdle();
   await report();
   assert.match(doorbells().at(-1) ?? assert.fail("no doorbell"), /\n- WEB-2 "Card vault schema" is unblocked: WEB-1 done$/);
   assert.match(await catchUp(), /### WEB-2 "Card vault schema" is unblocked: WEB-1 done\n\nAt [^\n]* WEB-1 was the last open issue blocking WEB-2, as its own dependency or its parent's\. Nothing of WEB-1 reaches WEB-2 on its own:/);
-  assert.equal(await row("WEB-2"), '- WEB-2 "Card vault schema" (Build; no agent): Not started');
-  assert.equal(await readyLine(), "Ready: WEB-2 (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await row("WEB-2"), '- WEB-2 "Card vault schema" (Build)');
+  assert.equal(await readyLine(), "Ready: WEB-2.");
 
   await call("agent_message", { agent: "a1", text: "Add what KMS would cost." });
   assert.match(await row("WEB-2"), /; blocked by WEB-1 \(In progress\)$/);
-  assert.equal(await readyLine(), "Ready: none (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await readyLine(), "Ready: none.");
   await report({ ...RESEARCH_DONE, summary: "Vault fits; KMS costs more" });
   assert.deepEqual(await unblocked(), ["WEB-2 by WEB-1 done", "WEB-2 by WEB-1 done"]);
-  assert.equal(await readyLine(), "Ready: WEB-2 (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await readyLine(), "Ready: WEB-2.");
 });
 
 test("a handoff that closes nothing, or closes an issue nothing waits on, announces nothing", async () => {
@@ -146,7 +146,7 @@ test("a build dependency whose pull request merges unblocks its dependent once; 
   await kit.tick();
   await settled();
   assert.deepEqual(await unblocked(), ["WEB-3 by WEB-1 done"]);
-  assert.equal(await readyLine(), "Ready: WEB-2, WEB-3 (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await readyLine(), "Ready: WEB-2, WEB-3.");
 });
 
 test("an issue depending on one accepted In review stays blocked until that one's pull request merges, which unblocks it", async () => {
@@ -159,7 +159,7 @@ test("an issue depending on one accepted In review stays blocked until that one'
   managerIdle();
   await kit.tick();
   await settled();
-  assert.match(await row("WEB-2"), /: Not started; blocked by WEB-1 \(In review\)$/);
+  assert.match(await row("WEB-2"), /\(Build\); blocked by WEB-1 \(In review\)$/);
   assert.deepEqual(await unblocked(), [], "the accept unblocks nothing");
 
   const branch = kit.thread(builder).environmentBranchName ?? assert.fail("no branch");
@@ -168,7 +168,7 @@ test("an issue depending on one accepted In review stays blocked until that one'
   await kit.tick();
   await settled();
   assert.deepEqual(await unblocked(), ["WEB-2 by WEB-1 done", "WEB-3 by WEB-1 done"], "WEB-3, the accept's follow-up, with it");
-  assert.equal(await row("WEB-2"), '- WEB-2 "Dead letters" (Build; no agent): Not started');
+  assert.equal(await row("WEB-2"), '- WEB-2 "Dead letters" (Build)');
 });
 
 test("two dependencies closing at once announce their dependent once, and its status is right", async () => {
@@ -186,7 +186,7 @@ test("two dependencies closing at once announce their dependent once, and its st
   const announced = await unblocked();
   assert.equal(announced.length, 1, announced.join("; "));
   assert.ok(announced[0] === "WEB-3 by WEB-1 done" || announced[0] === "WEB-3 by WEB-2 done", announced.join("; "));
-  assert.equal(await row("WEB-3"), '- WEB-3 "Replay" (Build; no agent): Not started');
+  assert.equal(await row("WEB-3"), '- WEB-3 "Replay" (Build)');
 });
 
 test("an agent on an issue depending on a research issue gets nothing of its report: its first message is a twin's with no dependency", async () => {
@@ -208,7 +208,7 @@ test("the manager's cancel or a removed dependency names what became ready in it
   await text("issue_create", { ...ISSUE, title: "Dead letters", dependsOn: ["WEB-1"] });
   await text("issue_create", { ...ISSUE, title: "Replay", dependsOn: ["WEB-1"], status: "backlog" });
   assert.equal(await text("issue_update", { id: "WEB-1", status: "canceled" }), "Updated WEB-1. Now ready: WEB-2.");
-  assert.equal(await row("WEB-2"), '- WEB-2 "Dead letters" (Build; no agent): Not started');
+  assert.equal(await row("WEB-2"), '- WEB-2 "Dead letters" (Build)');
 
   await text("issue_create", { ...ISSUE, title: "Metrics" });
   await text("issue_create", { ...ISSUE, title: "Alerts", dependsOn: ["WEB-4"] });
@@ -227,7 +227,7 @@ test("catch-up's ready line lists the Todo issues nothing blocks: not a blocked 
   await text("issue_create", { ...ISSUE, title: "Alerts" });
   await text("agent_start", { issue: "WEB-4" });
   await text("issue_update", { id: "WEB-5", status: "canceled" });
-  assert.equal(await readyLine(), "Ready: WEB-1 (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).");
+  assert.equal(await readyLine(), "Ready: WEB-1.");
 });
 
 /** Releases every bb answer held, until none is: a release can lead to another held read. */
@@ -346,7 +346,7 @@ for (const how of ["deleted", "archived", "deleted unseen"] as const) {
   test(`a research agent whose thread is ${how} after its report, before its turn ends, unblocks its dependent once`, async () => {
     const { kit, row, unblocked } = await reportThenEnd(how);
     assert.deepEqual(await unblocked(), ["WEB-2 by WEB-1 done"]);
-    assert.equal(await row("WEB-2"), '- WEB-2 "Card vault schema" (Build; no agent): Not started');
+    assert.equal(await row("WEB-2"), '- WEB-2 "Card vault schema" (Build)');
     kit.clock.now += 10 * 60_000;
     await kit.tick();
     await settled();

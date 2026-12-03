@@ -51,12 +51,15 @@ its role.
   spawns a regional manager, agent or verifier thread, and binds it on the
   spawn answer and on `thread.created`; `roles.ts` is the one `configure`
   callback, with each role's tools, skills and rule text; `issues/` the
-  issue tools, their texts and the one read of an issue's facts; `agents/`
+  issue tools, their texts (the catch-up's Board among them: open issues in
+  compact rows, the link's form once, a count of closed ones) and the one
+  read of an issue's facts; `agents/`
   the agent tools, starting, messaging, stopping and ending agents, an
   agent's brief, and the thread events that end an agent or refresh the
   board; `execution/` reads bb's provider catalog and what a thread runs on;
   `tools/` the fleet-wide `crew_` tools, `agent_handoff`, and the catch-up
-  texts; `verify/` the verify step (a verifier per done handoff, its brief,
+  texts (its updates, and its memory: `GOAL.md` and `RULES.md` whole, a file
+  the user edited whole once, the rest by name); `verify/` the verify step (a verifier per done handoff, its brief,
   model and `issue_verdict`, and the one automatic fix round that sends a
   first failed verdict's findings back to the agent); `watch/` the PR watch
   through `gh`; `board/` the board's read and its rpc handlers (the

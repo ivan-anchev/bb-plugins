@@ -7,6 +7,7 @@ import plugin from "../../../server.ts";
 import { coordinatorContract } from "../../contract.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
+import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import { upgradeMemoryFrom040 } from "../memory/memory-upgrade.ts";
@@ -26,17 +27,18 @@ async function started() {
 /** The version a catch-up shows for a file, as the agent would read it off. */
 const versionIn = (text: string, file: string): string | undefined => new RegExp(`^## ${file.replace(".", "\\.")} \\(version (\\w+)\\)$`, "m").exec(text)?.[1];
 
-test("a file written with crew_memory_write is in the next catch-up and in the board Memory's reads", async () => {
+test("a file written with crew_memory_write is named in the next catch-up, read whole with crew_memory_read, and in the board Memory's reads", async () => {
   const { kit, threadId, coordinatorId } = await started();
-  const before = textOf(await kit.call("crew_catch_up", {}, threadId));
+  const before = textOf(await kit.call("crew_memory_read", { file: "NOTES.md" }, threadId));
 
   const plan = "# Notes\n\n1. Inventory the endpoints\n";
   assert.match(textOf(await kit.call("crew_memory_write", { file: "NOTES.md", content: plan, baseVersion: versionIn(before, "NOTES.md") }, threadId)), /^Saved NOTES\.md, now version \w+\.$/);
   assert.equal(textOf(await kit.call("crew_memory_write", { file: "notes/api.md", content: "# API\n", baseVersion: null }, threadId)), `Saved notes/api.md, now version ${kit.memory.of(coordinatorId).read(memoryFileSchema.parse("notes/api.md")).text?.version}.`);
 
   const after = textOf(await kit.call("crew_catch_up", {}, threadId));
-  assert.match(after, /## NOTES\.md \(version \w+\)\n\n# Notes\n\n1\. Inventory the endpoints/);
-  assert.match(after, /Other memory files, read each with crew_memory_read: notes\/api\.md\./);
+  assert.match(after, new RegExp(`\\nNot shown: MEMORY\\.md \\([\\d,]+ characters\\), NOTES\\.md \\(${plan.length} characters\\), CREW\\.md \\([\\d,]+ characters\\)\\.`), "its own write named by size, not shown again");
+  assert.match(after, /\nOther files: notes\/api\.md\./);
+  assert.match(textOf(await kit.call("crew_memory_read", { file: "NOTES.md" }, threadId)), /## NOTES\.md \(version \w+\)\n\n# Notes\n\n1\. Inventory the endpoints/);
 
   const long = `# Log\n\n${"Delivered once. ".repeat(400)}`;
   await kit.call("crew_memory_write", { file: "notes/log.md", content: long, baseVersion: null }, threadId);
@@ -52,7 +54,7 @@ test("a file written with crew_memory_write is in the next catch-up and in the b
 
 test("a Coordinator write from before the user's save is refused with the user's text, and its merge then saves", async () => {
   const { kit, threadId, coordinatorId, dir } = await started();
-  const read = versionIn(textOf(await kit.call("crew_catch_up", {}, threadId)), "NOTES.md");
+  const read = versionIn(textOf(await kit.call("crew_memory_read", { file: "NOTES.md" }, threadId)), "NOTES.md");
   const userRead = (await kit.rpc.memoryRead({ coordinatorId, file: NOTES })).text;
   assert.equal(userRead?.version, read);
   const saved = await kit.rpc.memoryWrite({ coordinatorId, file: NOTES, content: "# Notes\n\n1. The user's step\n", baseVersion: read ?? null });
@@ -160,14 +162,163 @@ test("the Memory editor's reads and writes refuse a coordinating thread that was
   assert.throws(() => kit.rpc.memoryWrite({ ...unknown, file: NOTES, content: "x", baseVersion: null }), /no started regional manager/);
 });
 
-test("a catch-up past its budget names the files it left out", async () => {
-  const { kit, threadId, dir } = await started();
-  writeFileSync(join(dir, "NOTES.md"), "x".repeat(45_000));
+test("a catch-up past its budget names the file the user edited, and its update says to read it", async () => {
+  const { kit, threadId, coordinatorId } = await started();
+  const notes = (await kit.rpc.memoryRead({ coordinatorId, file: NOTES })).text;
+  assert.equal((await kit.rpc.memoryWrite({ coordinatorId, file: NOTES, content: "x".repeat(45_000), baseVersion: notes?.version ?? null })).outcome, "saved");
 
   const text = textOf(await kit.call("crew_catch_up", {}, threadId));
-  assert.match(text, /## GOAL\.md/);
+  assert.match(text, /## GOAL\.md \(version \w+\)/);
   assert.doesNotMatch(text, /## NOTES\.md/);
-  assert.match(text, /Not shown, to keep this short: NOTES\.md\./);
+  assert.match(text, /### The user edited NOTES\.md\n\nAt [^\n]+ This catch-up doesn't hold its text, to stay short: read it with crew_memory_read\./);
+  assert.match(text, /\nNot shown: MEMORY\.md \([\d,]+ characters\), NOTES\.md \(45,000 characters\), CREW\.md/);
+});
+
+/** The sections of a catch-up's text: its Board, and everything from its GOAL.md on. */
+const boardIn = (text: string): string => text.split("\n\n## Board\n\n")[1]?.split("\n\n## Decisions\n\n")[0] ?? assert.fail(`no board in: ${text}`);
+const rowsIn = (board: string): string[] => board.split("\n").filter((line) => /^ *- /.test(line));
+const RESEARCH = { kind: "research", title: "Pick a card vault", description: "Which vault fits our PCI scope.", brief: "Compare Vault and KMS.", doneCriteria: [] };
+const REPORTED = { status: "done", summary: "Vault fits", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], report: "## Recommendation\n\nVault." };
+
+/**
+ * A manager with WEB-1 a parent of WEB-2 (open, an agent on it) and WEB-3 (canceled), WEB-4 a research
+ * issue its agent reported on (Done), WEB-5 in Backlog and WEB-6 canceled; caught up once since.
+ */
+async function openAndClosed() {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const call = async (tool: string, input: object) => textOf(await kit.call(tool, input, threadId));
+  await call("issue_create", { ...ISSUE, title: "Card vault" });
+  const { agentThreadId } = await startedAgent(kit, threadId, { title: "Vault schema", parent: "WEB-1" });
+  await call("issue_create", { ...ISSUE, title: "Vault client", parent: "WEB-1" });
+  await call("issue_update", { id: "WEB-3", status: "canceled" });
+  const researcher = await startedAgent(kit, threadId, RESEARCH);
+  await kit.call("agent_handoff", REPORTED, researcher.agentThreadId);
+  await kit.idle(researcher.agentThreadId, "Handed off.");
+  await settled();
+  await call("issue_create", { ...ISSUE, title: "Dead letters", status: "backlog" });
+  await call("issue_create", { ...ISSUE, title: "Replay" });
+  await call("issue_update", { id: "WEB-6", status: "canceled" });
+  await call("crew_catch_up", {});
+  return { kit, threadId, coordinatorId, call, agentThreadId };
+}
+
+test("a catch-up lists every open issue, each open sub-issue under its parent, and no closed one; 20 more filed and canceled change only its Closed line", async () => {
+  const { call, agentThreadId } = await openAndClosed();
+  const before = await call("crew_catch_up", {});
+  const board = boardIn(before);
+  assert.deepEqual(rowsIn(board), [
+    '- WEB-1 "Card vault" (Build; parent): 0/1 done',
+    `  - WEB-2 "Vault schema" (Build; In progress; a1, @thread:${agentThreadId}): Working`,
+    '- WEB-5 "Dead letters" (Build)',
+  ]);
+  assert.ok(board.includes("### In progress (1)\n- WEB-1 ") && board.includes("### Backlog (1)\n- WEB-5 "), board);
+  assert.ok(board.includes("\n\nClosed: 1 Done, 2 Canceled. Find any issue, open or closed, with issue_search.\n\nReady: none."), board);
+  assert.doesNotMatch(board, /WEB-[346]\b|### (Done|Canceled)/);
+
+  for (let i = 0; i < 20; i++) {
+    const filed = await call("issue_create", { ...ISSUE, title: `Spike ${i}` });
+    await call("issue_update", { id: issueIn(filed), status: "canceled" });
+  }
+  const after = await call("crew_catch_up", {});
+  assert.equal(after.replace("Closed: 1 Done, 22 Canceled.", "Closed: 1 Done, 2 Canceled."), before);
+  assert.match(after, /\nClosed: 1 Done, 22 Canceled\. /);
+
+  // why each found by issue_search: the line sends the manager there for any closed issue, and the refusals of an unknown id too.
+  assert.match(await call("issue_search", { query: "WEB-6" }), /- WEB-6 "Replay" \(Build, Canceled\)/);
+  assert.match(await call("issue_read", { id: "WEB-99" }), /^You have no issue WEB-99\. crew_catch_up lists your open issues, and issue_search finds any, open or closed\./);
+});
+
+test("a sub-issue reopened under its canceled parent is listed under that parent, which keeps its row", async () => {
+  const { call } = await openAndClosed();
+  assert.match(await call("agent_stop", { agent: "a1" }), /^a1 is stopped/);
+  await call("issue_update", { id: "WEB-2", status: "canceled" });
+  await call("issue_update", { id: "WEB-1", status: "canceled" });
+  assert.deepEqual(rowsIn(boardIn(await call("crew_catch_up", {}))), ['- WEB-5 "Dead letters" (Build)']);
+  await call("issue_update", { id: "WEB-3", status: "todo" });
+  const board = boardIn(await call("crew_catch_up", {}));
+  assert.ok(board.includes('### Canceled (1)\n- WEB-1 "Card vault" (Build; parent): 0/1 done. Canceled\n  - WEB-3 "Vault client" (Build; Todo)\n'), board);
+});
+
+test("a catch-up gives the form of an issue's link once, as issueLinkMarkdown writes it, and its rows no link, branch or parent link", async () => {
+  const { coordinatorId, call } = await openAndClosed();
+  const board = boardIn(await call("crew_catch_up", {}));
+  const links = [...board.matchAll(/\[[^\]]+\]\([^)]+\)/g)].map(([link]) => link);
+  assert.deepEqual(links, [issueLinkMarkdown("regional-manager", { coordinatorId, issueId: issueIdSchema.parse("WEB-1") })]);
+  assert.ok(board.startsWith(`Name an issue to the user by its link: ${links[0]} for WEB-1, the same with any other id.\n\n`), board);
+  for (const row of rowsIn(board)) assert.doesNotMatch(row, /; link:|on branch|under \[/);
+});
+
+test("a closed issue a question still waits on stays under Needs you, a sub-issue too, and counts as closed", async () => {
+  const { call } = await openAndClosed();
+  assert.match(await call("crew_ask_user", { question: "Keep the replay log?", options: ["Keep", "Drop"], issue: "WEB-6" }), /^Asked the user d1/);
+  const board = boardIn(await call("crew_catch_up", {}));
+  assert.ok(board.includes('### Needs you (1)\n- WEB-6 "Replay" (Build): Canceled; needs you: Keep the replay log?\n'), board);
+  assert.match(board, /\nClosed: 1 Done, 2 Canceled\. /);
+
+  await call("crew_ask_user", { question: "Revive the vault client?", options: ["Yes", "No"], issue: "WEB-3" });
+  const both = boardIn(await call("crew_catch_up", {}));
+  assert.ok(both.includes('### Needs you (2)\n- WEB-3 "Vault client" (Build; Canceled, under WEB-1): Canceled; needs you: Revive the vault client?\n- WEB-6 '), both);
+  assert.doesNotMatch(both, /### Canceled/, "a canceled sub-issue a question waits on is under Needs you alone");
+  assert.equal(rowsIn(both).filter((row) => row.includes("WEB-3 ")).length, 1);
+});
+
+test("a catch-up shows GOAL.md and RULES.md whole with their versions, and names the other files by size without one, and counts reports", async () => {
+  const { kit, coordinatorId, call } = await openAndClosed();
+  await call("crew_memory_write", { file: "notes/api.md", content: "# API\n", baseVersion: null });
+  await call("crew_memory_write", { file: "reports/WEB-0.md", content: "# Old report\n", baseVersion: null });
+  const files = kit.memory.of(coordinatorId);
+  const read = (name: string) => files.read(memoryFileSchema.parse(name)).text ?? assert.fail(`no ${name}`);
+
+  const text = await call("crew_catch_up", {});
+  const memory = text.slice(text.indexOf("\n## GOAL.md"));
+  for (const name of ["GOAL.md", "RULES.md"]) assert.ok(memory.includes(`\n## ${name} (version ${read(name).version})\n\n${read(name).content.trim()}\n`), name);
+  const size = (name: string) => `${name} (${read(name).content.length.toLocaleString("en")} characters)`;
+  assert.ok(memory.includes(`\n## Your other memory files\n\nNot shown: ${size("MEMORY.md")}, ${size("NOTES.md")}, ${size("CREW.md")}. Read one with crew_memory_read before you rely on it or write it`), memory);
+  assert.doesNotMatch(text, /(MEMORY|NOTES|CREW)\.md \(version/);
+  for (const name of ["MEMORY.md", "NOTES.md", "CREW.md"]) assert.ok(!text.includes(read(name).version), `${name}'s version`);
+  assert.ok(memory.includes("\n\nOther files: notes/api.md.\n\nreports/ holds 2 research reports: issue_search and issue_read name each issue's."), memory);
+});
+
+test("a file the user saves in the Memory editor is whole in the next catch-up, with its update, and only named in the one after", async () => {
+  const { kit, threadId, coordinatorId } = await started();
+  await kit.call("crew_catch_up", {}, threadId);
+  const notes = (await kit.rpc.memoryRead({ coordinatorId, file: NOTES })).text;
+  const content = "# Notes\n\n1. The user's step\n";
+  const saved = await kit.rpc.memoryWrite({ coordinatorId, file: NOTES, content, baseVersion: notes?.version ?? null });
+  const version = saved.outcome === "saved" ? saved.version : assert.fail("not saved");
+
+  const next = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.match(next, /### The user edited NOTES\.md\n\nAt [^\n]+ Its text, as it is now, is under NOTES\.md below\. Merge into it before you write that file again\./);
+  assert.ok(next.includes(`\n## NOTES.md (version ${version})\n\n# Notes\n\n1. The user's step\n`), next);
+  assert.match(next, /\nNot shown: MEMORY\.md \([\d,]+ characters\), CREW\.md \([\d,]+ characters\)\./);
+
+  const after = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.doesNotMatch(after, /## NOTES\.md|The user edited/);
+  assert.ok(!after.includes(version), "no version without its text");
+  assert.match(after, new RegExp(`\\nNot shown: MEMORY\\.md \\([\\d,]+ characters\\), NOTES\\.md \\(${content.length} characters\\), CREW\\.md`));
+});
+
+test("a quiet catch-up shaped like a long-running manager's (a parent of 10, 25 in Backlog, 150 closed, long rules and notes) is 8,000 characters or fewer", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const call = async (tool: string, input: object) => textOf(await kit.call(tool, input, threadId));
+  const titled = (words: string) => `${words}: ${"follow-ups from an earlier round of review findings and fixes".repeat(2)}`.slice(0, 80);
+  await call("issue_create", { ...ISSUE, title: titled("The issue tab as an activity feed") });
+  for (let i = 0; i < 10; i++) await call("issue_create", { ...ISSUE, title: titled(`Feed ${i}`), parent: "WEB-1", status: "backlog" });
+  for (let i = 2; i < 9; i++) await call("issue_update", { id: `WEB-${i}`, status: "canceled" });
+  for (let i = 0; i < 25; i++) await call("issue_create", { ...ISSUE, title: titled(`Backlog ${i}`), status: "backlog" });
+  for (let i = 0; i < 150; i++) await call("issue_update", { id: issueIn(await call("issue_create", { ...ISSUE, title: titled(`Closed ${i}`) })), status: "canceled" });
+  const files = kit.memory.of(coordinatorId);
+  for (const [name, length] of [["RULES.md", 3_200], ["NOTES.md", 17_000], ["CREW.md", 6_000]] as const) {
+    const file = memoryFileSchema.parse(name);
+    files.write(file, `# ${name}\n\n${"2026-11-22 a standing rule in the user's words.\n".repeat(length)}`.slice(0, length), files.read(file).text?.version ?? null);
+  }
+  await call("crew_catch_up", {});
+
+  const quiet = await call("crew_catch_up", {});
+  assert.match(quiet, /^## Updates\n\nNothing new since your last catch-up\./);
+  assert.match(quiet, /\nClosed: 0 Done, 157 Canceled\. /);
+  assert.equal(rowsIn(boardIn(quiet)).length, 1 + 3 + 25);
+  assert.ok(quiet.length <= 8_000, `${quiet.length} characters`);
 });
 
 test("crew_end_turn repeats the manager's reason and says its turn is over, and leaves the thread running, unstopped and unmessaged", async () => {

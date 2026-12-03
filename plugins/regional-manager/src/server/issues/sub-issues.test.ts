@@ -10,6 +10,7 @@ import { coordinating, HEAD, isRefusal, ISSUE, settled, textOf, threadIn, withou
 const RESEARCH = { kind: "research", title: "Pick a card vault", description: "Which vault fits our PCI scope.", brief: "Compare Vault and KMS.", doneCriteria: [] };
 const FIELDS = { summary: "Vault fits our PCI scope", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 const RESEARCH_DONE = { status: "done", ...FIELDS, report: "## Recommendation\n\nVault." };
+const CLOSED_NONE = "Closed: 0 Done, 0 Canceled. Find any issue, open or closed, with issue_search.";
 const BUILD_DONE = { status: "done", ...FIELDS, summary: "Retries land", headSha: HEAD };
 
 async function managing(options: Parameters<typeof coordinating>[0] = {}) {
@@ -26,8 +27,8 @@ async function managing(options: Parameters<typeof coordinating>[0] = {}) {
     for (const [, issue, by, as] of caughtUp.matchAll(/^### (WEB-\d+) "[^"]*" is unblocked: (WEB-\d+) (\w+)$/gm)) announced.push(`${issue} by ${by} ${as}`);
     return caughtUp;
   };
-  /** The board section of a catch-up: the lanes and the ready line. */
-  const board = async () => (await catchUp()).split("## Board\n\n")[1]?.split("\n\n## Decisions")[0] ?? assert.fail("no board");
+  /** The board section of a catch-up after the link's form: the lanes, the closed count and the ready line. */
+  const board = async () => (await catchUp()).split("## Board\n\n")[1]?.split("\n\n## Decisions")[0]?.split("\n\n").slice(1).join("\n\n") ?? assert.fail("no board");
   const statuses = async () => Object.fromEntries((await kit.rpc.board({ coordinatorId })).issues.map(({ id, status }) => [id, status]));
   /** Starts an agent on the issue; returns its thread. */
   const started = async (issue: string) => threadIn(await text("agent_start", { issue }));
@@ -51,7 +52,7 @@ test("1: issue_create with a parent files a sub-issue, listed under its parent i
   assert.match(await text("issue_read", { id: "WEB-2" }), /### Relations\n\nParent: WEB-1 \(Todo\)\.\nSub-issues: none\./);
   assert.equal(
     await board(),
-    ['### Todo (1)\n- WEB-1 "Add retries" (Build; parent): 0/1 done\n  - WEB-2 "Pick a card vault" (Research; no agent, under WEB-1): Not started', "Ready: WEB-2 (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user)."].join("\n\n"),
+    ['### Todo (1)\n- WEB-1 "Add retries" (Build; parent): 0/1 done\n  - WEB-2 "Pick a card vault" (Research; Todo)', CLOSED_NONE, "Ready: WEB-2."].join("\n\n"),
   );
 });
 
@@ -140,8 +141,8 @@ test("4: a parent's dependency blocks its sub-issue, which isn't ready; when it 
   await text("issue_create", { ...ISSUE, title: "Card vault", dependsOn: ["WEB-1"] });
   assert.equal(await text("issue_create", { ...ISSUE, title: "Vault schema", parent: "WEB-2" }), "Filed WEB-3 (build) as a sub-issue of WEB-2 in Todo, blocked by WEB-1 (In progress).");
   await text("issue_create", { ...ISSUE, title: "Vault client", parent: "WEB-2", status: "backlog" });
-  assert.match(await board(), /\n {2}- WEB-3 "Vault schema" \(Build; no agent, under WEB-2\): Not started; blocked by WEB-1 \(In progress\)\n/);
-  assert.match(await board(), /Ready: none /);
+  assert.match(await board(), /\n {2}- WEB-3 "Vault schema" \(Build; Todo\); blocked by WEB-1 \(In progress\)\n/);
+  assert.match(await board(), /Ready: none\.$/);
   assert.match(await text("issue_read", { id: "WEB-3" }), /Blocked by WEB-1 \(In progress\)\./);
 
   await kit.call("agent_handoff", RESEARCH_DONE, researcher);
@@ -151,7 +152,7 @@ test("4: a parent's dependency blocks its sub-issue, which isn't ready; when it 
   await kit.tick();
   await settled();
   assert.deepEqual(await unblocked(), ["WEB-3 by WEB-1 done", "WEB-4 by WEB-1 done"]);
-  assert.match(await board(), /Ready: WEB-3 /);
+  assert.match(await board(), /Ready: WEB-3\.$/);
 });
 
 test("5: a parent rolls up: Todo while its sub-issues are, In progress once one is; a flagged sub-issue is listed under its parent and under Needs you", async () => {
@@ -165,9 +166,9 @@ test("5: a parent rolls up: Todo while its sub-issues are, In progress once one 
 
   await kit.call("agent_handoff", { status: "blocked", ...FIELDS, summary: "Needs a staging key" }, agentThreadId);
   await kit.idle(agentThreadId, "Handed off.");
-  const blockedRow = `- WEB-2 "Dead letters" (Build; a1, @thread:${agentThreadId}, under WEB-1, on branch \`bb/${agentThreadId}\`): Blocked: Needs a staging key`;
+  const row = `"Dead letters" (Build; In progress; a1, @thread:${agentThreadId}`;
   const lanes = await board();
-  assert.ok(lanes.startsWith(`### Needs you (1)\n${blockedRow}\n\n### In progress (1)\n- WEB-1 "Add retries" (Build; parent): 0/2 done\n  ${blockedRow}\n  - WEB-3 `), lanes);
+  assert.ok(lanes.startsWith(`### Needs you (1)\n- WEB-2 ${row}, under WEB-1): Blocked: Needs a staging key\n\n### In progress (1)\n- WEB-1 "Add retries" (Build; parent): 0/2 done\n  - WEB-2 ${row}): Blocked: Needs a staging key\n  - WEB-3 `), lanes);
 });
 
 test("6: a research parent is Done when its last sub-issue closes; a build parent waits In review once all are merged and is accepted; one accepted unmerged is flagged", async () => {

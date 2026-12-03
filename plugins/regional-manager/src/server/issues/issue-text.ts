@@ -1,7 +1,7 @@
 // What the issue and agent tools say to the regional manager. An issue is always named by its id
 // and an agent by its id, with a link to its thread, so the manager can both act on them and point
-// the user at them; the catch-up's rows, issue_create, issue_update and issue_read also give each issue's link,
-// which the manager names it to the user by (model/issue/link).
+// the user at them; issue_create, issue_update and issue_read also give each issue's link, which the
+// manager names it to the user by (model/issue/link), and the catch-up gives the link's form once.
 import type { Handed } from "../../model/agent/handoff.ts";
 import { boardGroups, LANE_LABELS, type BoardItem } from "../../model/board/board-groups.ts";
 import { decisionsText, type IssueDecision } from "../../model/decision.ts";
@@ -9,8 +9,8 @@ import type { Issue, IssueId } from "../../model/issue/issue.ts";
 import type { JiraTicket } from "../../model/issue/jira/jira-ticket.ts";
 import { isVerified, PIPELINES } from "../../model/issue/kind.ts";
 import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
-import { isReady, type Related, type Relations } from "../../model/issue/relations.ts";
-import { headlineText, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
+import { isClosed, isReady, type Related, type Relations } from "../../model/issue/relations.ts";
+import { headlineText, STATUS_LABELS, type IssueStatus, type IssueView } from "../../model/issue/status.ts";
 import { placementName, refOf, type Agent } from "../../model/agent/agent.ts";
 import { executionText, type Carried, type StartOutcome, type StopOutcome } from "../agents/agents.ts";
 import type { Comment } from "../../model/feed/comment.ts";
@@ -28,49 +28,82 @@ const OUTPUT_BUDGET_CHARS = 12_000;
 const threadLink = (threadId: string | null): string => (threadId === null ? "no thread" : `@thread:${threadId}`);
 
 /**
- * The board section of a catch-up: every issue in its lane, each sub-issue under its parent's row,
- * with its agent, what blocks it and what it blocks, as the board's row says them, then the ready
- * ones; or why it couldn't be read. A flagged sub-issue is also listed under Needs you, and a
- * canceled one under Canceled, not under its parent, as the board shows them.
+ * The board section of a catch-up: the form of an issue's link once, then the open work, every
+ * issue not Done or Canceled in its lane, each open sub-issue under its parent's row, then how many
+ * issues are closed and the ready ones; or why it couldn't be read. A closed issue that still waits
+ * on the user stays under Needs you, and a closed parent stays above an open sub-issue of its.
+ *
+ * why open work only: a catch-up is read every turn, and closed work grew it by ~360 characters an
+ * issue. Closed issues are found when they matter, with issue_search.
  */
 export function boardText(reads: readonly IssueRead[] | { error: string }, pluginId: string): string {
   if ("error" in reads) return `## Board\n\nCould not read your agents' threads from bb: ${reads.error}. Call crew_catch_up again before relying on any issue's status.`;
   if (reads.length === 0) return "## Board\n\nNo issues yet. File one with issue_create.";
-  const placed = reads.map((read) => ({ ...read, id: read.view.issue.id, parentId: read.view.issue.parentId, status: read.view.status, needsYou: read.view.needsYou }));
-  const lanes = boardGroups([], placed).map(({ lane, rows }) => [`### ${LANE_LABELS[lane]} (${rows.length})`, ...rows.flatMap((item) => laneLines(item, pluginId))].join("\n"));
-  return ["## Board", ...lanes, readyLine(reads.map(({ view }) => view), pluginId)].join("\n\n");
+  const placed = openWork(reads).map((read) => ({ ...read, id: read.view.issue.id, parentId: read.view.issue.parentId, status: read.view.status, needsYou: read.view.needsYou }));
+  const lanes = boardGroups([], placed).flatMap(({ lane, rows }) => {
+    // why no canceled sub-issue's own row: it is closed and counted; one a question waits on is under Needs you.
+    const listed = rows.filter(({ kind }) => kind !== "canceled-sub-issue");
+    return listed.length === 0 ? [] : [[`### ${LANE_LABELS[lane]} (${listed.length})`, ...listed.flatMap(laneLines)].join("\n")];
+  });
+  return ["## Board", linkForm(reads[0].view.issue, pluginId), ...lanes, closedLine(reads), readyLine(reads.map(({ view }) => view))].join("\n\n");
 }
 
+/** The issues a catch-up lists: each open or waiting on the user, and the parent of an open one, even closed, so it has a row to sit under. */
+function openWork(reads: readonly IssueRead[]): IssueRead[] {
+  const parents = new Set(reads.filter(({ view }) => !isClosed(view.status)).map(({ view }) => view.issue.parentId));
+  return reads.filter(({ view }) => !isClosed(view.status) || view.needsYou !== null || parents.has(view.issue.id));
+}
+
+/** How to link any issue, shown once with a real one. why not a link per row: it was ~110 characters a row, the same path each time but for the id. */
+const linkForm = (issue: Issue, pluginId: string): string => `Name an issue to the user by its link: ${linksOf(pluginId, issue)(issue.id)} for ${issue.id}, the same with any other id.`;
+
 /** A row's lines in its lane: an issue's, each of its sub-issues indented under it; a sub-issue apart from its parent names it. why no question on no issue: catch-up lists every waiting question in its own section. */
-function laneLines(item: BoardItem<IssueRead>, pluginId: string): string[] {
+function laneLines(item: BoardItem<IssueRead>): string[] {
   switch (item.kind) {
     case "unfiled-question":
       return [];
     case "issue":
-      return [rowLine(item.issue, pluginId), ...item.subIssues.map((sub) => `  ${rowLine(sub, pluginId)}`)];
+      return [rowLine(item.issue, "top"), ...item.subIssues.map((sub) => `  ${rowLine(sub, "indented")}`)];
     case "flagged-sub-issue":
     case "canceled-sub-issue":
-      return [rowLine(item.issue, pluginId)];
+      return [rowLine(item.issue, "apart")];
     default:
       return item satisfies never;
   }
 }
 
-function rowLine({ view, agent, threadId, branch }: IssueRead, pluginId: string): string {
+/**
+ * One issue on one line: id, title, kind, who holds it (a live agent with its thread, an ended one
+ * with how it ended), its headline, what it waits on the user for, and what blocks it and what it
+ * blocks, by id. A sub-issue's row names its status, since it sits in its parent's lane, and, apart
+ * from its parent, its parent's id.
+ *
+ * why no link and no branch: the link's form is given once above the lanes, and issue_read gives
+ * the branch. why no headline on an issue no agent ever held, outside Needs you: it only repeats its
+ * lane ("Not planned", "Not started").
+ */
+function rowLine({ view, agent, threadId }: IssueRead, at: "top" | "indented" | "apart"): string {
   const { issue } = view;
-  const held = view.subIssues !== null ? "parent" : agent === null ? "no agent" : `${agent.id}${agent.ended === null ? "" : ` (${agent.ended.how})`}, ${threadLink(threadId)}`;
-  const link = linksOf(pluginId, issue);
-  const under = issue.parentId === null ? "" : `, under ${link(issue.parentId)}`;
-  return `- ${issue.id} "${issue.title}" (${PIPELINES[issue.kind].label}; ${held}${under}${branch === null ? "" : `, on branch \`${branch}\``}): ${headlineText(view)}${askText(view)}${blockedText(view.blockedBy, "; blocked by ", link)}${blockedText(view.blocks, "; blocks ", link)}; link: ${link(issue.id)}`;
+  const status = at === "top" ? "" : `; ${STATUS_LABELS[view.status]}`;
+  const under = at === "apart" ? `, under ${issue.parentId}` : "";
+  const held = view.subIssues !== null ? "; parent" : agent === null ? "" : `; ${agent.id}${agent.ended === null ? `, ${threadLink(threadId)}` : ` (${agent.ended.how})`}`;
+  const headline = view.subIssues === null && agent === null && view.needsYou === null ? "" : `: ${headlineText(view)}`;
+  return `- ${issue.id} "${issue.title}" (${PIPELINES[issue.kind].label}${status}${held}${under})${headline}${askText(view)}${blockedText(view.blockedBy, "; blocked by ", byId)}${blockedText(view.blocks, "; blocks ", byId)}`;
 }
 
 /** What the issue waits on the user for, as its Needs you line on the board says it, when its headline doesn't already: its question, or its cap leading its reason. */
 const askText = ({ needsYou, headline }: Pick<IssueView, "needsYou" | "headline">): string => (needsYou === null || needsYou === headline ? "" : `; needs you: ${needsYou}`);
 
-/** The ready issues (relations.ts isReady), by their links: those an agent can start on without waiting. */
-function readyLine(views: readonly IssueView[], pluginId: string): string {
-  const ready = views.filter(isReady).map(({ issue }) => linksOf(pluginId, issue)(issue.id));
-  return `Ready: ${ready.length === 0 ? "none" : ready.join(", ")} (in Todo, no sub-issues, nothing they or their parent depend on is open, and no question at their cap of failed verifications waits for the user).`;
+/** How many issues are closed, sub-issues included, and where to find them. */
+function closedLine(reads: readonly IssueRead[]): string {
+  const count = (status: IssueStatus): number => reads.filter(({ view }) => view.status === status).length;
+  return `Closed: ${count("done")} Done, ${count("canceled")} Canceled. Find any issue, open or closed, with issue_search.`;
+}
+
+/** The ready issues (relations.ts isReady), by id. why no explanation: the rules say what ready means. */
+function readyLine(views: readonly IssueView[]): string {
+  const ready = views.filter(isReady).map(({ issue }) => issue.id);
+  return `Ready: ${ready.length === 0 ? "none" : ready.join(", ")}.`;
 }
 
 /** The issues as `BBP-2 (Todo), BBP-4 (In progress)`, each named by `name`, after `lead`; nothing when there are none. */

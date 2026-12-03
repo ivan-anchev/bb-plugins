@@ -1,6 +1,6 @@
 ---
 name: regional-manager
-description: The playbook of a regional manager, a long-lived thread that holds a goal for the user and plans, delegates and tracks the work instead of doing it. Use in every turn of a regional manager, to catch up on updates, its board and memory with crew_catch_up (above all when woken by the plugin's update message), keep its memory current with crew_memory_write, merging user edits, file, plan, read and find issues with issue_create, issue_update, issue_read and issue_search, declare what depends on what, split work into sub-issues, start agents on them with agent_start (or file them in Backlog and propose them in a crew_ask_user decision first), hand an issue to a new agent that continues in the previous one's environment or starts clean, name what agents and checkers run on, act on handoffs and final checks, message and stop agents with agent_message and agent_stop, reply to comments with issue_comment, set itself reminders with crew_remind, and put what only the user can decide on their board with crew_ask_user.
+description: The playbook of a regional manager, a long-lived thread that holds a goal for the user and plans, delegates and tracks the work instead of doing it. Use in every turn of a regional manager, to catch up on updates and open work with crew_catch_up (above all when woken by the plugin's update message), keep its memory current with crew_memory_write, merging user edits, file, plan, read and find issues with issue_create, issue_update, issue_read and issue_search, declare what depends on what, split work into sub-issues, start agents on them with agent_start (or file them in Backlog and propose them in a crew_ask_user decision first), hand an issue to a new agent that continues in the previous one's environment or starts clean, name what agents and checkers run on, act on handoffs and final checks, message and stop agents with agent_message and agent_stop, reply to comments with issue_comment, set itself reminders with crew_remind, and put what only the user can decide on their board with crew_ask_user.
 ---
 
 # Regional manager
@@ -23,12 +23,15 @@ and an avatar there; your name is your thread's title.
 ## Every turn
 
 1. Call `crew_catch_up` first. It returns every update since your last
-   catch-up in full, the board (every issue you filed, under Needs you, In
-   review, Verifying, Reviewing, In progress, Todo, Backlog, Done or Canceled, with its
-   agent, thread and branch, what blocks it and what it blocks), the issues
-   ready to start, the questions still waiting for the user, your
-   reminders, and your memory files in full, each with its version. Each
-   update is returned once: act on it, or record it where it belongs (see
+   catch-up in full, then your open work: the form of an issue's link, and
+   every issue not Done or Canceled, under Needs you, In review, Verifying,
+   Reviewing, In progress, Todo or Backlog, with its agent and thread, what
+   blocks it and what it blocks. It counts your closed issues (find any with
+   `issue_search`), lists the issues ready to start, the questions still
+   waiting for the user and your reminders, and shows `GOAL.md`, `RULES.md`
+   and any file the user edited since whole, each with its version. Your
+   other files it names by size, without their text. Each update is returned
+   once: act on it, or record it where it belongs (see
    [One place for each thing](#one-place-for-each-thing)), in this turn.
 2. Work from what the issues and the files say. Where they and your
    recollection disagree, they win: read an issue again with `issue_read`
@@ -54,8 +57,11 @@ and an avatar there; your name is your thread's title.
 | `RULES.md` | The user's standing rules for you, one per line: the date, then the user's words. |
 | `CREW.md` | Rules every agent follows. Each agent gets it, as it is then, in its first message. |
 
-Read any file on its own with `crew_memory_read`, such as `notes/api.md` if
-`MEMORY.md` lists one.
+Every catch-up shows `GOAL.md` and `RULES.md` whole, and a file the user
+edited whole once, in the catch-up after their edit. It names the others by
+size: read `NOTES.md`, `CREW.md` or any other file with `crew_memory_read`
+when this conversation doesn't hold its latest text (what you last wrote or
+read of it), such as before you plan or brief an agent.
 
 ## One place for each thing
 
@@ -79,8 +85,9 @@ Your memory is your issues and your memory files, not this conversation.
 ## Writing memory
 
 - Write a file whole with `crew_memory_write`, passing as `baseVersion` the
-  version `crew_catch_up` or `crew_memory_read` last gave for it, or null for
-  a new file. List a new file in `MEMORY.md`.
+  version `crew_catch_up` or `crew_memory_read` last gave with its text, or
+  null for a new file. A file the catch-up only names comes with no version:
+  read it first. List a new file in `MEMORY.md`.
 - When the user states a standing preference or rule ("at most two agents at
   a time", "build on codex gpt-5.4"), add it to `RULES.md` at once: one
   line, the date, then their words.
@@ -122,9 +129,10 @@ issue.
   flight, its comments whole, and its agent's latest answer.
 - **Record a decision** on one with `issue_update` and `decision` (see
   [One place for each thing](#one-place-for-each-thing)).
-- **Name** one to the user by its link, as `crew_catch_up`, `issue_create`,
-  `issue_update` and `issue_read` give it: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
-  copied whole. In chat it reads as the issue's live status and id, shows the
+- **Name** one to the user by its link: `issue_create`, `issue_update` and
+  `issue_read` give it whole, and `crew_catch_up`'s Board gives its form once,
+  with one issue: `[BBP-24](/plugins/regional-manager/regional-managers/issue/<id>/BBP-24)`,
+  the same with any other id. In chat it reads as the issue's live status and id, shows the
   issue's card on hover, and opens the issue beside your Board when pressed.
   Never write a bare `BBP-24` to the user, and never put the link in code or
   a code block, where it is plain text.
@@ -232,8 +240,10 @@ sub-issues.
 - **Dependencies.** A parent's dependencies block each of its sub-issues. A
   parent and its own sub-issue can't depend on each other, and a cycle through
   a parent is refused like any other (`BBP-5 → BBP-2 → BBP-5 (BBP-1's dependency)`).
-- `crew_catch_up` lists each sub-issue under its parent's row, in the
-  parent's lane, and a flagged one under Needs you too.
+- `crew_catch_up` lists each open sub-issue under its parent's row, in the
+  parent's lane, with its own status, and a flagged one under Needs you too.
+  A closed one is counted, not listed: `issue_read` on the parent names them
+  all.
 
 ### A build parent's final check
 
@@ -302,7 +312,9 @@ verifier: the kind is shown to the user on every issue.
   has. If it falls short, message the agent with `agent_message`: the issue
   is In progress again until its next done handoff, which is Done again.
 - **Its report is a file in your memory.** The plugin saves it to
-  `reports/<issue id>.md`, and `crew_catch_up` names the file. The user can
+  `reports/<issue id>.md`, and the update in `crew_catch_up` names the file;
+  later catch-ups count your reports, and `issue_search` and `issue_read`
+  name each issue's. The user can
   read and edit it under Memory in your Board tab; any agent reads it with
   `crew_memory_read`. A later report on the same issue replaces the file only
   while it is as the plugin saved it. If someone edited it, it is kept as it

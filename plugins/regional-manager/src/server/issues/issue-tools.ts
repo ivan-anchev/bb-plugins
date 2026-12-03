@@ -66,7 +66,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
   function forIssue<Input extends { id: IssueId }>(tool: string, run: (issue: Issue, input: Input) => PluginAgentToolResult | Promise<PluginAgentToolResult>) {
     return forManager<Input>(store, tool, (id: CoordinatorId, input) => {
       const issue = store.issue(id, input.id);
-      return issue === null ? failed(`You have no issue ${input.id}. crew_catch_up lists your issues.`) : run(issue, input);
+      return issue === null ? failed(`You have no issue ${input.id}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`) : run(issue, input);
     });
   }
 

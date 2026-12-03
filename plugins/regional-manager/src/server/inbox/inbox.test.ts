@@ -219,7 +219,7 @@ test("saving a file in the Memory editor wakes the Coordinator with the file's n
   await kit.rpc.memoryWrite({ coordinatorId, file: NOTES, content: "# Notes\n\n1. Its step\n2. My step\n", baseVersion: version });
   await settled();
   assert.deepEqual(doorbells(), [doorbellOf(`The user edited NOTES.md`)]);
-  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### The user edited NOTES\.md\n\nAt [^\n]+ Its current text is in the memory below/);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### The user edited NOTES\.md\n\nAt [^\n]+ Its text, as it is now, is under NOTES\.md below\./);
 });
 
 test("a refused save in the Memory editor wakes nobody", async () => {

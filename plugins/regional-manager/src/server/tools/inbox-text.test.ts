@@ -182,6 +182,7 @@ const lookupsOf = (record: readonly Handed[]): Lookups => ({
   view: () => null,
   capQuestions: () => [],
   prOf: () => null,
+  shown: () => true,
 });
 
 const FOLLOW_UP = issueIdSchema.parse("WEB-2");
