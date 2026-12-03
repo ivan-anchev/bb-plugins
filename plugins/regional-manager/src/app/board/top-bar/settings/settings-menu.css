@@ -1,0 +1,238 @@
+/* The Board's Settings (settings-menu.tsx): a gear the size of the verification chip, as Activity
+   Sidebar's header buttons are, and a menu that is Activity's .as-menu, bb's popover surface, its
+   submenus the same surface beside it. Every colour is a bb theme token, and every class carries the
+   `rmi-` prefix, since bb does not scope a plugin's stylesheet. */
+.rmi-settings-gear {
+  all: unset;
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--subtle-foreground);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+/* why: a 44 tall target over the 24 gear. */
+.rmi-settings-gear::after {
+  content: "";
+  position: absolute;
+  inset: -10px -4px;
+}
+.rmi-settings-gear > svg {
+  width: 15px;
+  height: 15px;
+}
+@media (hover: hover) {
+  .rmi-settings-gear:hover {
+    color: var(--foreground);
+    background: var(--state-hover);
+  }
+}
+.rmi-settings-gear[data-state="open"] {
+  color: var(--foreground);
+  background: var(--state-hover);
+}
+.rmi-settings-gear:active {
+  background: var(--state-active);
+}
+.rmi-settings-gear:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+
+/* The menu and each submenu: Activity's .as-menu, scaling from the corner it opens from. */
+.rmi-settings-menu {
+  z-index: 50;
+  box-sizing: border-box;
+  min-width: 200px;
+  max-width: min(260px, var(--radix-dropdown-menu-content-available-width));
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-md);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+  outline: none;
+}
+.rmi-settings-menu[data-state="open"] {
+  animation: rmi-settings-menu-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rmi-settings-menu[data-state="closed"] {
+  animation: rmi-settings-menu-out 100ms ease-in forwards;
+  pointer-events: none;
+}
+@keyframes rmi-settings-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes rmi-settings-menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+/* A row: Activity's .as-menu-item; its name, then its value or tokens in quiet type, then a slot for the check or the chevron. */
+.rmi-settings-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  outline: none;
+  cursor: default;
+  user-select: none;
+}
+.rmi-settings-item[data-highlighted],
+.rmi-settings-item[data-field] {
+  background: var(--state-hover);
+  color: var(--foreground);
+}
+/* An entry whose submenu is open: bb's own submenu trigger, in the pressed wash. */
+.rmi-settings-item[data-state="open"] {
+  background: var(--state-active);
+  color: var(--foreground);
+}
+.rmi-settings-item[data-state="checked"] {
+  color: var(--foreground);
+}
+.rmi-settings-item[data-disabled] {
+  opacity: 0.7;
+}
+.rmi-settings-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rmi-settings-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A value that can't work: the board's warning text token, as the verification chip has it off. */
+.rmi-settings-value[data-warn] {
+  color: var(--warning-text);
+}
+.rmi-settings-glyph {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+}
+.rmi-settings-check,
+.rmi-settings-chevron {
+  flex: 0 0 14px;
+  display: flex;
+  width: 14px;
+  height: 14px;
+}
+.rmi-settings-check svg {
+  width: 14px;
+  height: 14px;
+}
+.rmi-settings-chevron {
+  margin-right: -2px;
+  color: var(--subtle-foreground);
+}
+
+/* The submenu's title: what its rows set, and "window unknown" at its end. */
+.rmi-settings-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px 4px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  color: var(--subtle-foreground);
+}
+.rmi-settings-title > :last-child:not(:first-child) {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+/* Custom as a field in its row: bb's field (profile-fields.tsx), its edge in --input, the ring on focus. */
+.rmi-settings-item[data-field] {
+  cursor: text;
+}
+.rmi-settings-field {
+  box-sizing: border-box;
+  width: 72px;
+  height: 22px;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid var(--input);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.rmi-settings-field::placeholder {
+  color: var(--subtle-foreground);
+}
+.rmi-settings-field:focus {
+  box-shadow: 0 0 0 1px var(--ring);
+}
+.rmi-settings-field[aria-invalid] {
+  border-color: var(--warning-text);
+}
+@media (pointer: coarse) {
+  .rmi-settings-field {
+    font-size: 16px;
+  }
+}
+
+/* A line under the rows: a warning, why a typed value can't be set, or why the read failed. */
+.rmi-settings-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 240px;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.rmi-settings-note[data-warn] {
+  color: var(--warning-text);
+}
+.rmi-settings-note[data-error] {
+  color: var(--destructive-text);
+}
+.rmi-settings-note > .rmi-settings-glyph {
+  margin-top: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rmi-settings-gear {
+    transition: none;
+  }
+  .rmi-settings-menu[data-state] {
+    animation: none;
+  }
+}

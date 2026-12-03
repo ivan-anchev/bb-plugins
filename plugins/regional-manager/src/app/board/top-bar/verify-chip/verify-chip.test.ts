@@ -1,11 +1,11 @@
-import "../../test-browser.ts";
+import "../../../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { boardTag, coordinatorContract } from "../../../contract.ts";
-import { coordinatorIdSchema } from "../../../model/role.ts";
-import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
+import { boardTag, coordinatorContract } from "../../../../contract.ts";
+import { coordinatorIdSchema } from "../../../../model/role.ts";
+import { PROJECT, sidebarThread } from "../../../test-sidebar.ts";
 
 // The Board's verification chip as bb mounts the Board: the state it reads from the board, the menu
 // the chip opens, and the switch in it saving through setVerify, which the server answers by marking
@@ -20,7 +20,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { Board } = await import("../board.tsx");
+const { Board } = await import("../../board.tsx");
 
 const COORDINATOR = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 const MANAGER = { id: COORDINATOR, threadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;

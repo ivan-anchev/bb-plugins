@@ -1,16 +1,16 @@
 // A regional manager's compaction threshold, as its Settings menu reads and sets it: the threshold
-// beside its model's context window and how full that is, which bb measures once per turn and the
-// plugin reads from bb each time. Nothing compacts here.
+// beside its model's context window, which bb measures once per turn and the plugin reads from bb
+// each time. Nothing compacts here.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { Coordinator, coordinatorContract } from "../../contract.ts";
-import { compactAtRefusal, compactAtTokens } from "../../model/compaction/compact-at.ts";
+import { compactAtRefusal } from "../../model/compaction/compact-at.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Store } from "../store/store.ts";
 
 type Usage = NonNullable<Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["context"]>>["usage"]>;
 
-// The part of bb the threshold uses, as narrow as the code reads it: the manager thread's last measured use (null: none yet).
-type CompactionBb = { sdk: { threads: { context(args: { threadId: string }): Promise<{ usage: Pick<Usage, "usedTokens" | "modelContextWindow"> | null }> } } };
+// The part of bb the threshold uses, as narrow as the code reads it: the manager thread's model window, as last measured (null: none yet).
+type CompactionBb = { sdk: { threads: { context(args: { threadId: string }): Promise<{ usage: Pick<Usage, "modelContextWindow"> | null }> } } };
 
 type Deps = {
   bb: CompactionBb;
@@ -34,8 +34,7 @@ export function compactionHandlers({ bb, store, onChange }: Deps): PluginRpcHand
       const { usage } = await bb.sdk.threads.context({ threadId: known(coordinatorId).threadId });
       // why read after bb answers: a set made meanwhile is the one the menu must show.
       const compactAt = store.compactAt(coordinatorId);
-      const modelContextWindow = usage === null ? null : usage.modelContextWindow;
-      return { compactAt, modelContextWindow, compactAtTokens: compactAtTokens(compactAt, modelContextWindow), usedTokens: usage === null ? null : usage.usedTokens };
+      return { compactAt, modelContextWindow: usage === null ? null : usage.modelContextWindow };
     },
 
     setCompactAt: ({ coordinatorId, compactAt }) => {

@@ -139,6 +139,15 @@ const boardSchema = z.object({
 });
 export type Board = z.infer<typeof boardSchema>;
 
+/**
+ * When the regional manager's context is compacted: the threshold set (null: the default) and its
+ * model's context window, as bb last measured it (null: not measured yet); the Settings menu works
+ * out the tokens each choice comes to (compact-at.ts). why not on the board: the window is bb's, and
+ * the board reads again only when the plugin's facts change.
+ */
+const compactionSchema = z.object({ compactAt: compactAtSchema.nullable(), modelContextWindow: z.number().nullable() });
+export type Compaction = z.infer<typeof compactionSchema>;
+
 type ComposedPart = NewThreadRequest["input"][number];
 // why only a part's type, and a text part's text, checked: bb validates the rest at the spawn, and the plugin reads nothing else of it.
 const composedPartSchema = z.custom<ComposedPart>(
@@ -271,15 +280,10 @@ export const privateContract = defineRpcContract({
     input: z.object({ coordinatorId: coordinatorIdSchema, verify: z.boolean() }),
     output: z.object({}),
   },
-  /**
-   * When the regional manager's context is compacted: the threshold set (null: the default), its
-   * model's context window and how much of it is used now, as bb last measured them (null: not
-   * measured yet), and the token count the threshold comes to (compact-at.ts). why not on the board:
-   * the use changes every turn, and the board reads again only when the plugin's facts change.
-   */
+  /** When the regional manager's context is compacted (compactionSchema). */
   compaction: {
     input: z.object({ coordinatorId: coordinatorIdSchema }),
-    output: z.object({ compactAt: compactAtSchema.nullable(), modelContextWindow: z.number().nullable(), compactAtTokens: z.number(), usedTokens: z.number().nullable() }),
+    output: compactionSchema,
     tags: ({ coordinatorId }) => [compactionTag(coordinatorId)],
   },
   /** Sets when the regional manager's context is compacted (null: back to the default). A percent outside 10 to 90, or fewer than 50,000 tokens, is refused. */

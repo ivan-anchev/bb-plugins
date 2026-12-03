@@ -9,9 +9,10 @@ This plugin turns one ordinary bb thread into a long-lived **regional
 manager**: it holds a goal, keeps its memory in files, and plans the work as
 **issues**. It starts an **agent**, a child thread, on each issue to do the
 work; all of one manager's agents are its **crew**. It has no CLI commands
-and no plugin settings. Its one setting belongs to each regional manager: the
+and no plugin settings. Its settings belong to each regional manager: the
 **Verify done handoffs** switch, in the menu of the chip at the top right of
-its board (see [Verification](#verification)).
+its board (see [Verification](#verification)), and **Compaction**, in the
+Settings menu of the gear beside it (see [The board](#the-board)).
 
 ## Start one
 
@@ -1169,6 +1170,18 @@ and ends with its [memory](#read-and-edit-memory):
   menu holds the **Verify done handoffs** switch for this regional manager and
   what the state means; a failed change says why in the menu, or under the chip
   while the menu is closed.
+- **Settings**: a gear beside the chip, whose menu lists setting groups, each
+  with its value, opening a submenu of its choices. **Compaction** ("Default
+  (40%)", "55%") sets when this regional manager's context is compacted, read
+  again each time the menu opens: 20%, 30%, Default (40%), 50%, 60% or 75% of
+  its model's context window, each beside the tokens it comes to, or
+  **Custom…**, a field in its row that takes a percent (`55`) or tokens
+  (`300k`, `1.2m`), at 10% to 90% or 50,000 tokens or more: Enter sets it, Esc
+  backs out. Until bb has measured the manager's window (before its first
+  turn), the rows are tokens, 200k to 750k, and the submenu's title says
+  "window unknown". A token count at or past the window reads in the warning
+  tone, with why. Each change tells the manager; a failed one says why in the
+  menu, or under the chip while the menu is closed.
 - **Files changed in its own environment**: a warning with how many, and
   when its turn ended, while the latest read of its working tree found
   changed files (see [Edits it makes itself](#edits-it-makes-itself)).
