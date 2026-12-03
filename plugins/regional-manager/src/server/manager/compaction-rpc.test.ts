@@ -10,7 +10,7 @@ import { coordinating, doorbellOf, newThreadRequest, settled, textOf } from "../
 
 const CODEX_WINDOW = 258_400;
 
-test("server.ts registers both: the menu reads the default against a codex manager's window and use, and a set within bounds reads back", async () => {
+test("server.ts registers both: the menu reads the default against a codex manager's window and use, a set within bounds reads back, a fractional percent included, and one outside them is refused in the plugin's words", async () => {
   const { kit } = await coordinating();
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
@@ -22,6 +22,10 @@ test("server.ts registers both: the menu reads the default against a codex manag
   await loaded.callRpc("setCompactAt", { coordinatorId, compactAt: { kind: "percent", percent: 30 } });
   assert.deepEqual(await loaded.callRpc("compaction", { coordinatorId }), { compactAt: { kind: "percent", percent: 30 }, modelContextWindow: CODEX_WINDOW, compactAtTokens: 77_520, usedTokens: 61_250 });
   await assert.rejects(loaded.callRpc("setCompactAt", { coordinatorId, compactAt: { kind: "percent", percent: 95 } }), { code: "invalid", message: "95% can't be set: compact at 10% to 90% of the context window." });
+  await assert.rejects(loaded.callRpc("setCompactAt", { coordinatorId, compactAt: { kind: "percent", percent: 9.5 } }), { code: "invalid", message: "9.5% can't be set: compact at 10% to 90% of the context window." });
+
+  await loaded.callRpc("setCompactAt", { coordinatorId, compactAt: { kind: "percent", percent: 22.5 } });
+  assert.deepEqual(await loaded.callRpc("compaction", { coordinatorId }), { compactAt: { kind: "percent", percent: 22.5 }, modelContextWindow: CODEX_WINDOW, compactAtTokens: 58_140, usedTokens: 61_250 });
 });
 
 test("with nothing set, a manager bb has measured reads the default, 40% of its window, beside its use", async () => {

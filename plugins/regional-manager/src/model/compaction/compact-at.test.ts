@@ -5,6 +5,7 @@ import { compactAtTokens } from "./compact-at.ts";
 test("a percent is that share of the model's window, rounded to a whole token", () => {
   assert.equal(compactAtTokens({ kind: "percent", percent: 30 }, 1_000_000), 300_000);
   assert.equal(compactAtTokens({ kind: "percent", percent: 35 }, 258_401), 90_440);
+  assert.equal(compactAtTokens({ kind: "percent", percent: 22.5 }, 258_400), 58_140);
 });
 
 test("a percent with the window unknown is 400,000 tokens, whatever the percent", () => {

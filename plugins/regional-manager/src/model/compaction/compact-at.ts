@@ -4,7 +4,8 @@ import { z } from "zod";
 
 /** The threshold the user set for one regional manager; null where one is taken means the default (DEFAULT). */
 export const compactAtSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("percent"), percent: z.number().int() }),
+  // why any number: the menu's presets are whole, but a share like 22.5% is as valid; the bounds are compactAtRefusal's, in the plugin's words.
+  z.object({ kind: z.literal("percent"), percent: z.number() }),
   z.object({ kind: z.literal("tokens"), tokens: z.number().int() }),
 ]);
 export type CompactAt = z.infer<typeof compactAtSchema>;
