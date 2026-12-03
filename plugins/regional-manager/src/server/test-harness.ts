@@ -91,7 +91,7 @@ type PrWatchBb = Parameters<typeof createPrWatch>[0]["bb"];
 type ManagerBb = Parameters<typeof managerHandlers>[0]["bb"];
 type CompactionBb = Parameters<typeof compactionHandlers>[0]["bb"];
 /** A thread's context use as bb measures it, as far as the plugin reads it. */
-type ContextUsage = NonNullable<Awaited<ReturnType<CompactionBb["sdk"]["threads"]["context"]>>["usage"]>;
+type ContextUsage = NonNullable<Awaited<ReturnType<InboxBb["sdk"]["threads"]["context"]>>["usage"]>;
 type HeldBb = Parameters<typeof upgradeFrom030>[0];
 type SendArgs = Parameters<AgentsBb["sdk"]["threads"]["send"]>[0];
 type Delivery = Awaited<ReturnType<InboxBb["sdk"]["threads"]["send"]>>;
