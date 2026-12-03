@@ -34,6 +34,7 @@ import type { CatalogBb } from "./execution/catalog.ts";
 import { createInbox } from "./inbox/inbox.ts";
 import { PLACEHOLDER, upgradeFrom030 } from "./manager/held-managers.ts";
 import { watchOwnTree } from "./inbox/own-tree-watch.ts";
+import { watchCompactedContext } from "./manager/compaction-watch.ts";
 import { watchAgentThreads } from "./inbox/thread-watch.ts";
 import { watchTurnEnds } from "./agents/events/turn-end.ts";
 import { registerIssueTools } from "./issues/issue-tools.ts";
@@ -1087,6 +1088,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     watchAgentThreads({ bb, store, inbox });
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
+    watchCompactedContext({ bb, store });
     return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...compactionHandlers({ bb, store, onChange: (id) => invalidated.push(compactionTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */

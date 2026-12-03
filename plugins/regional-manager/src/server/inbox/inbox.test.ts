@@ -335,3 +335,23 @@ test("after a compaction, a wake compacts again only once use has grown 10% of t
   assert.equal(await wakeAt(55_839, deploy), false, "one token short of 30,000 + 25,840");
   assert.equal(await wakeAt(55_840, alerts), true);
 });
+
+test("a turn the user starts after a compacted wake can't hide what the compaction left: the next wake compacts once use is 10% of the window past it", async () => {
+  const { kit, threadId, coordinatorId, agentThreads } = await withAgents("Add retries", "Dead letters");
+  const [retries = "", deadLetters = ""] = agentThreads;
+  await kit.rpc.setCompactAt({ coordinatorId, compactAt: { kind: "percent", percent: 10 } });
+  kit.thread(threadId).usage = used(120_000);
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, retries);
+  assert.deepEqual(await compactFirsts(kit, threadId), [true]);
+
+  await kit.idle(threadId, null); // the /compact turn ends; codex measures nothing new in it
+  await kit.dispatch(kit.queued(threadId)[0] ?? "");
+  kit.thread(threadId).usage = used(30_000);
+  await kit.idle(threadId, null); // the compacted wake's turn ends, measured at what the compaction left
+  await kit.startTurn(threadId);
+  kit.thread(threadId).usage = used(55_840);
+  await kit.idle(threadId, "Done."); // the user's own turn grows it, and no wake reads it
+
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, deadLetters);
+  assert.deepEqual(await compactFirsts(kit, threadId), [true, true], "30,000 + 25,840 reached");
+});

@@ -332,9 +332,10 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE coordinators ADD COLUMN compact_at TEXT`,
 
   // The lowest context use measured since the plugin last compacted the manager, starting at the
-  // use it compacted at; null: it never has. why the lowest: a measurement taken as the compaction
-  // ends can still count the context it replaced, and only a later one shows what it left
-  // (compact-at.ts compactionDue).
+  // use it compacted at, lowered by every reading after it: each of the manager's turns' ends and
+  // each wake (compaction-watch.ts). why the lowest: a measurement taken as the compaction ends can
+  // still count the context it replaced, and only a later one shows what it left (compact-at.ts
+  // compactionDue).
   `ALTER TABLE coordinators ADD COLUMN after_compaction INTEGER`,
 ];
 
