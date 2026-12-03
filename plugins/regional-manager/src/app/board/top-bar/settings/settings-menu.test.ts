@@ -169,6 +169,18 @@ test("Custom… turns into a field: a value out of bounds says why and saves not
   assert.deepEqual(rows(custom).at(-1), { row: "Custom (55%)", tokens: "142k", checked: true });
 });
 
+test("confirming Custom unedited sets the exact value it holds: 258,400 tokens stay 258,400 and keep their warning", async () => {
+  const { gear, saves } = await mount({ compactAt: { kind: "tokens", tokens: CODEX_WINDOW }, modelContextWindow: CODEX_WINDOW });
+  const submenu = await openCompaction(await openSettings(gear, "258k"));
+  await act(async () => fireEvent.click(row(submenu, "Custom (258k)")));
+  const input = await waitFor(() => submenu.querySelector<HTMLInputElement>("input") ?? assert.fail("the field"));
+  assert.equal(input.value, "258.4k");
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  assert.deepEqual(saves, [{ kind: "tokens", tokens: CODEX_WINDOW }]);
+  const entry = await openSettings(gear, "258k");
+  assert.ok(entry.querySelector(".rmi-settings-value[data-warn]"), "still past the window");
+});
+
 test("tokens at or past the window warn on the Compaction entry and in its submenu; below the window nothing does", async () => {
   const { gear } = await mount({ compactAt: { kind: "tokens", tokens: 300_000 }, modelContextWindow: CODEX_WINDOW });
   const entry = await openSettings(gear, "300k");

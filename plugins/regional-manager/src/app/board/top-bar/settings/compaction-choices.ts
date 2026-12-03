@@ -18,8 +18,11 @@ export type Choices = {
   presets: Preset[];
   /** The preset the threshold is, or null when it is a custom value. */
   chosen: Preset | null;
-  /** The Custom row once a custom value is set ("Custom (55%)", beside its tokens), or null while a preset is chosen. */
-  custom: { label: string; aside: string } | null;
+  /**
+   * The Custom row once a custom value is set ("Custom (55%)", beside its tokens), and the value
+   * exactly as its field starts ("258.4k" where the label rounds to 258k); null while a preset is chosen.
+   */
+  custom: { label: string; aside: string; draft: string } | null;
   /** The threshold in the Settings menu's words: "Default (40%)", "55%", "300k". */
   value: string;
   /** Why the threshold can't work, when it comes to the model's whole window or more. */
@@ -37,7 +40,7 @@ export function compactionChoices(compactAt: CompactAt | null, window: number | 
   return {
     presets,
     chosen,
-    custom: chosen === null ? { label: `Custom (${valueText(threshold)})`, aside: otherUnit(threshold, tokens, window) } : null,
+    custom: chosen === null ? { label: `Custom (${valueText(threshold)})`, aside: otherUnit(threshold, tokens, window), draft: exactText(threshold) } : null,
     value: chosen?.label ?? valueText(threshold),
     pastWindow: window !== null && tokens >= window ? `${shortTokens(tokens)} is at or past this model's ${shortTokens(window)} context window, so the manager would never compact.` : null,
   };
@@ -98,6 +101,9 @@ type Row = Preset & { reads: CompactAt };
 const defaultRow = (window: number | null): CompactAt => (window === null ? { kind: "tokens", tokens: unknownWindowTokens(DEFAULT_COMPACT_AT.percent) } : DEFAULT_COMPACT_AT);
 
 const unknownWindowTokens = (percent: number): number => Math.round((compactAtTokens(null, null) * percent) / DEFAULT_COMPACT_AT.percent);
+
+/** A threshold as parseCustom reads it back unchanged: why, confirming a field nobody edited must save the same value. */
+const exactText = (compactAt: CompactAt): string => (compactAt.kind === "percent" ? `${compactAt.percent}%` : `${compactAt.tokens / 1_000}k`);
 
 const valueText = (compactAt: CompactAt): string => (compactAt.kind === "percent" ? `${compactAt.percent}%` : shortTokens(compactAt.tokens));
 

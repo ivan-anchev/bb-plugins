@@ -59,7 +59,7 @@ export function CompactionGroup({ setting, onSet }: { setting: CompactionSetting
             // why prevent: Custom turns into a field in place, with the menu still open.
             onSelect={(event) => {
               event.preventDefault();
-              setDraft(choices.custom === null ? "" : choices.value);
+              setDraft(choices.custom === null ? "" : choices.custom.draft);
             }}
           >
             <span className="rmi-settings-label">{choices.custom === null ? "Custom…" : choices.custom.label}</span>

@@ -46,12 +46,27 @@ test("a preset set is the one chosen, a stored 40% the default's row, and the Se
 test("any other value is Custom, named with it, beside the other unit; the Settings menu names the value alone", () => {
   const percent = compactionChoices({ kind: "percent", percent: 55 }, CODEX_WINDOW);
   assert.equal(percent.chosen, null);
-  assert.deepEqual(percent.custom, { label: "Custom (55%)", aside: "142k" });
+  assert.deepEqual(percent.custom, { label: "Custom (55%)", aside: "142k", draft: "55%" });
   assert.equal(percent.value, "55%");
 
-  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 120_000 }, CODEX_WINDOW).custom, { label: "Custom (120k)", aside: "46%" });
-  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 1_250_000 }, null).custom, { label: "Custom (1.25M)", aside: "" });
-  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 300_000 }, CODEX_WINDOW).custom, { label: "Custom (300k)", aside: "116%" });
+  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 120_000 }, CODEX_WINDOW).custom, { label: "Custom (120k)", aside: "46%", draft: "120k" });
+  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 1_250_000 }, null).custom, { label: "Custom (1.25M)", aside: "", draft: "1250k" });
+  assert.deepEqual(compactionChoices({ kind: "tokens", tokens: 300_000 }, CODEX_WINDOW).custom, { label: "Custom (300k)", aside: "116%", draft: "300k" });
+});
+
+test("Custom's field starts from the exact value, not the rounded label, so confirming it unedited sets the same value", () => {
+  const exact = compactionChoices({ kind: "tokens", tokens: CODEX_WINDOW }, CODEX_WINDOW).custom;
+  assert.equal(exact?.label, "Custom (258k)");
+  assert.equal(exact?.draft, "258.4k");
+  for (const [compactAt, window] of [
+    [{ kind: "tokens", tokens: CODEX_WINDOW }, CODEX_WINDOW],
+    [{ kind: "tokens", tokens: 123_456 }, CODEX_WINDOW],
+    [{ kind: "tokens", tokens: 258_401 }, null],
+    [{ kind: "percent", percent: 22.5 }, CODEX_WINDOW],
+  ] as const) {
+    const draft = compactionChoices(compactAt, window).custom?.draft ?? assert.fail("a custom value");
+    assert.deepEqual(parseCustom(draft, window), { compactAt }, draft);
+  }
 });
 
 test("tokens at or past the model's window warn; below it, or with the window unknown, nothing does", () => {
