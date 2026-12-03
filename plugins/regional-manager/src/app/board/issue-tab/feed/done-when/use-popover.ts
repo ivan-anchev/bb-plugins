@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { useEscapeToClose } from "../../../../ui/hold-escape.ts";
 
 /** A square: a criterion's, by its number and its round's, as `3:2`; or a round's own in the head, as `round:2`. */
-export type SquareKey = `${number}:${number}` | `round:${number}`;
+type SquareKey = `${number}:${number}` | `round:${number}`;
 
 /** What a square passes its slot and its button, and whether its popover shows. */
 export type SquareProps = {

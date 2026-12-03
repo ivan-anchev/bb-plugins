@@ -13,6 +13,10 @@
 .rmi-dw-head > .rmi-part-title {
   font: inherit;
 }
+/* The round squares at the head's end, over each criterion's. */
+.rmi-dw-head > .rmi-dw-strip {
+  margin-left: auto;
+}
 /* The fold's toggle: the Brief's summary (feed.css .rmi-report-fold), as a button beside the round squares. */
 .rmi-dw-toggle {
   all: unset;
@@ -85,13 +89,13 @@
 .rmi-dw-text .rmi-markdown ol {
   padding-left: 1.25em;
 }
-/* One ink (d117): inline code and list markers in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
-.rmi-dw-text [data-markdown-preview].rmi-markdown :not(pre) > code {
-  color: var(--foreground);
+/* One ink (d117), in the criteria and their popovers: inline code and list markers in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
+.rmi-dw [data-markdown-preview].rmi-markdown :not(pre) > code {
+  color: inherit;
   background: var(--muted);
 }
-.rmi-dw-text [data-markdown-preview].rmi-markdown li::marker {
-  color: var(--foreground);
+.rmi-dw [data-markdown-preview].rmi-markdown li::marker {
+  color: inherit;
 }
 
 /* --- The squares: six to a line, so a long history never squeezes the words; the head's wrap as its rows' do. */
