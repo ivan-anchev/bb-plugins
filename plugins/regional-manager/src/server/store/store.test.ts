@@ -743,3 +743,20 @@ test("a threshold set whose event fails to write leaves the threshold as it was;
   assert.deepEqual(store.compactAt(MANAGER), { kind: "percent", percent: 30 });
   assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "compact-at-changed", compactAt: { kind: "percent", percent: 30 } }]);
 });
+
+test("what the plugin's compaction left is written only over the reading it was decided on, survives a reopen, and starts over at each compaction", () => {
+  const { storage, store } = freshStore();
+  assert.equal(store.afterCompaction(MANAGER), null, "never compacted");
+
+  store.compacted(MANAGER, 7);
+  const awaiting = { kind: "awaiting", afterTurnSeq: 7 } as const;
+  const measured = { kind: "measured", turnSeq: 9, turnId: "t9", usedTokens: 30_000, settled: false } as const;
+  assert.equal(store.measuredAfterCompaction(MANAGER, awaiting, measured), true);
+  assert.equal(store.measuredAfterCompaction(MANAGER, awaiting, { ...measured, usedTokens: 40_000 }), false, "a reading decided on before the last landed is dropped");
+  assert.deepEqual(openStore(storage).afterCompaction(MANAGER), measured);
+  assert.equal(store.afterCompaction(OTHER_MANAGER), null, "another manager keeps its own");
+
+  store.compacted(MANAGER, 12);
+  assert.equal(store.measuredAfterCompaction(MANAGER, measured, { ...measured, settled: true }), false, "a reading of the wake before the plugin compacted again is dropped");
+  assert.deepEqual(store.afterCompaction(MANAGER), { kind: "awaiting", afterTurnSeq: 12 });
+});

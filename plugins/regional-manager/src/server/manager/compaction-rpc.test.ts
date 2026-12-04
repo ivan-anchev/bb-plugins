@@ -15,7 +15,7 @@ test("server.ts registers both: the menu reads the default against a codex manag
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
   const { threadId } = contract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Migrate the webhook service") }));
-  kit.thread(threadId).usage = { modelContextWindow: CODEX_WINDOW };
+  kit.thread(threadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
 
   assert.deepEqual(await loaded.callRpc("compaction", { coordinatorId }), { compactAt: null, modelContextWindow: CODEX_WINDOW });
 
@@ -30,7 +30,7 @@ test("server.ts registers both: the menu reads the default against a codex manag
 
 test("with nothing set, a manager bb has measured reads no threshold set, beside its window", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
-  kit.thread(threadId).usage = { modelContextWindow: CODEX_WINDOW };
+  kit.thread(threadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
 
   assert.deepEqual(await kit.rpc.compaction({ coordinatorId }), { compactAt: null, modelContextWindow: CODEX_WINDOW });
 });
@@ -43,7 +43,7 @@ test("before bb has measured a manager's context, its window reads null", async 
 
 test("a percent outside 10 to 90, or fewer than 50,000 tokens, is refused and changes nothing; the bounds themselves are taken", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
-  kit.thread(threadId).usage = { modelContextWindow: CODEX_WINDOW };
+  kit.thread(threadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
   const before = kit.invalidated().length;
 
   await assert.rejects(async () => kit.rpc.setCompactAt({ coordinatorId, compactAt: { kind: "percent", percent: 95 } }), { code: "invalid", message: "95% can't be set: compact at 10% to 90% of the context window." });
@@ -62,7 +62,7 @@ test("a percent outside 10 to 90, or fewer than 50,000 tokens, is refused and ch
 
 test("a token count is kept past the window, for the menu to warn of", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
-  kit.thread(threadId).usage = { modelContextWindow: CODEX_WINDOW };
+  kit.thread(threadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
 
   await kit.rpc.setCompactAt({ coordinatorId, compactAt: { kind: "tokens", tokens: 600_000 } });
 

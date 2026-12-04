@@ -20,6 +20,7 @@ import { upgradeFrom030 } from "./src/server/manager/held-managers.ts";
 import { keyIssuesOfEarlierManagers } from "./src/server/manager/issue-keys.ts";
 import { managerHandlers } from "./src/server/manager/manager-rpc.ts";
 import { watchOwnTree } from "./src/server/inbox/own-tree-watch.ts";
+import { compactionReading, watchCompactedContext } from "./src/server/manager/compaction-watch.ts";
 import { watchAgentThreads } from "./src/server/inbox/thread-watch.ts";
 import { registerIssueTools } from "./src/server/issues/issue-tools.ts";
 import { issueTurns } from "./src/server/issues/issue-turns.ts";
@@ -80,7 +81,8 @@ export default function plugin(host: BbPluginApi): void {
   const spawner = createSpawner(bb, store, memory, (role: Role) => (role.kind === "coordinator" ? refreshCoordinators() : onChange(role.coordinatorId)));
   const board = createBoard(bb, store);
   const issueTags = issueTagPublisher({ store, invalidate: (tags) => bb.rpc.experimental_invalidate(tags) });
-  const inbox = createInbox({ bb, store, memory, onChange });
+  const compacted = compactionReading({ bb, store });
+  const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
   written.tell((id) => viewWatch.changed(id));
@@ -112,6 +114,7 @@ export default function plugin(host: BbPluginApi): void {
   watchAgentThreads({ bb, store, inbox });
   const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
   watchOwnTree({ bb, store, inbox });
+  watchCompactedContext({ bb, store, reading: compacted });
   bb.background.schedule("watch", "* * * * *", async () => {
     // why each caught: a pass that can't read bb or GitHub must not keep the next from running, nor the doorbells from ringing.
     // why the agents first: they remove a regional manager bb deleted before any later pass could ring it.

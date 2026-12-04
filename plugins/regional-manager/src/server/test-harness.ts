@@ -34,6 +34,7 @@ import type { CatalogBb } from "./execution/catalog.ts";
 import { createInbox } from "./inbox/inbox.ts";
 import { PLACEHOLDER, upgradeFrom030 } from "./manager/held-managers.ts";
 import { watchOwnTree } from "./inbox/own-tree-watch.ts";
+import { compactionReading, watchCompactedContext } from "./manager/compaction-watch.ts";
 import { watchAgentThreads } from "./inbox/thread-watch.ts";
 import { watchTurnEnds } from "./agents/events/turn-end.ts";
 import { registerIssueTools } from "./issues/issue-tools.ts";
@@ -90,7 +91,7 @@ type PrWatchBb = Parameters<typeof createPrWatch>[0]["bb"];
 type ManagerBb = Parameters<typeof managerHandlers>[0]["bb"];
 type CompactionBb = Parameters<typeof compactionHandlers>[0]["bb"];
 /** A thread's context use as bb measures it, as far as the plugin reads it. */
-type ContextUsage = NonNullable<Awaited<ReturnType<CompactionBb["sdk"]["threads"]["context"]>>["usage"]>;
+type ContextUsage = NonNullable<Awaited<ReturnType<InboxBb["sdk"]["threads"]["context"]>>["usage"]>;
 type HeldBb = Parameters<typeof upgradeFrom030>[0];
 type SendArgs = Parameters<AgentsBb["sdk"]["threads"]["send"]>[0];
 type Delivery = Awaited<ReturnType<InboxBb["sdk"]["threads"]["send"]>>;
@@ -158,6 +159,10 @@ type FakeThread = HolderThread & {
   asks: FakeAsk[];
   /** Its context use as bb last measured it, after a turn (null: not measured yet, as before its first turn). A test sets it. */
   usage: ContextUsage | null;
+  /** Whether its provider compacts its context by hand, as bb asks it to for compactFirst. A test sets it. */
+  compacts: boolean;
+  /** bb's latest measurement of its context, scoped to the turn it measured; as bb does, only the latest is kept. A turn's end writes one from `usage`. */
+  measurement: { seq: number; turnSeq: number; usedTokens: number } | null;
 };
 
 /** What bb runs a spawn on when it names no provider or model that bb counts. */
@@ -613,6 +618,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     thread.status = "idle";
     const turn = thread.turns.at(-1);
     if (turn === undefined) return;
+    // As codex does, a turn is measured as it ends, before bb writes its turn/completed.
+    if (thread.usage !== null && (thread.ends.at(-1) ?? 0) < turn) thread.measurement = { seq: ++sequence, turnSeq: turn, usedTokens: thread.usage.usedTokens };
     finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
     if ((thread.ends.at(-1) ?? 0) < turn) thread.ends.push(++sequence);
   }
@@ -622,6 +629,22 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turn = fakeThread(threadId).turns.at(-1);
     return turn === undefined ? null : (finalAnswers.get(threadId)?.get(turn) ?? null);
   };
+
+  /**
+   * As bb does for a send with compactFirst: it refuses one its provider can't compact, or one not
+   * idle or errored, before taking anything, and otherwise starts the /compact turn, behind which
+   * the message queues (bb-app 0.50.1 compactThreadContext).
+   */
+  function compactFirst(thread: FakeThread): void {
+    if (!thread.compacts) throw bbHttpError(409, "invalid_request", `Provider "${thread.providerId}" does not support manual context compaction`);
+    if (thread.status !== "idle" && thread.status !== "error") throw bbHttpError(409, "invalid_request", "Context can only be compacted while the thread is idle or errored");
+    requestTurn(thread.id, "/compact", null);
+    startTurn(thread);
+    delivered.push({ threadId: thread.id, text: "/compact" });
+  }
+
+  /** A turn's id, as bb gives it in the scope of each of the turn's events. */
+  const turnIdOf = (threadId: string, turnSeq: number): string => `${threadId}-t${turnSeq}`;
 
   /** A new turn starts in the thread, as when someone sends it a message. */
   function startTurn(thread: FakeThread): void {
@@ -729,6 +752,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         activityAt: clock.now,
         asks: [],
         usage: null,
+        compacts: true,
+        measurement: null,
       };
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
@@ -775,6 +800,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (thread.archivedAt !== null) throw bbHttpError(409, "thread_not_writable", "Thread is archived");
       const failure = sends.failure?.threadId === args.threadId ? sends.failure : null;
       if (failure?.taken === false) throw failure.error;
+      if (args.compactFirst === true) compactFirst(thread);
       sent.push(args);
       const answer = async (delivery: Delivery): Promise<Delivery> => {
         if (failure !== null) throw failure.error;
@@ -815,25 +841,33 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the types the plugin reads:
     // the latest turn started (the plugin asks for one, newest first), every turn requested, or the turns ended, oldest first.
     events: {
-      list: async ({ threadId, types, afterSeq, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string; limit?: string }) => {
+      list: async ({ threadId, types, afterSeq, order, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string; order?: "asc" | "desc"; limit?: string }) => {
         await turnEvents.pending;
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const thread = fakeThread(threadId);
         if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+        const after = afterSeq === undefined ? 0 : Number(afterSeq);
+        const upTo = <T>(events: T[]): T[] => (limit === undefined ? events : events.slice(0, Number(limit)));
+        // As bb does, every event is scoped: a turn's events to that turn, by its id, a request to the thread.
+        const ofTurn = (turnSeq: number) => ({ kind: "turn" as const, turnId: turnIdOf(threadId, turnSeq) });
         if (types?.[0] === "client/turn/requested") {
-          const after = afterSeq === undefined ? 0 : Number(afterSeq);
-          return (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after).map(({ seq, data }) => ({ seq, data, createdAt: thread.activityAt }));
+          return (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
         }
         if (types?.[0] === "turn/completed") {
-          const after = afterSeq === undefined ? 0 : Number(afterSeq);
-          const ends = thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, data: null, createdAt: thread.activityAt }));
-          return limit === undefined ? ends : ends.slice(0, Number(limit));
+          return upTo(thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: null, createdAt: thread.activityAt })));
+        }
+        if (types?.[0] === "thread/contextWindowUsage/updated") {
+          const { measurement } = thread;
+          return measurement === null || measurement.seq <= after ? [] : [{ seq: measurement.seq, scope: ofTurn(measurement.turnSeq), data: { contextWindowUsage: { usedTokens: measurement.usedTokens } }, createdAt: thread.activityAt }];
+        }
+        if (types?.[0] === "turn/started" && order === "asc") {
+          return upTo(thread.turns.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(seq), data: null, createdAt: thread.activityAt })));
         }
         // As bb does for a read of any type: its newest event, of which the plugin reads when it came.
-        if (types === undefined) return [{ seq: thread.turns.at(-1) ?? 0, data: null, createdAt: thread.activityAt }];
+        if (types === undefined) return [{ seq: thread.turns.at(-1) ?? 0, scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }];
         const latest = thread.turns.at(-1);
         if (turnEvents.holding) await new Promise<void>((release) => turnEvents.held.push(release));
-        return latest === undefined ? [] : [{ seq: latest, data: null, createdAt: thread.activityAt }];
+        return latest === undefined ? [] : [{ seq: latest, scope: ofTurn(latest), data: null, createdAt: thread.activityAt }];
       },
     },
     // As bb does, a thread's interactions are listed whatever their state, and settling one that isn't
@@ -1046,7 +1080,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     });
     const board = createBoard(bb, store);
     const issueTags = issueTagPublisher({ store, invalidate: (tags) => invalidated.push(...tags) });
-    const inbox = createInbox({ bb, store, memory, onChange });
+    const compacted = compactionReading({ bb, store });
+    const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
     written.tell((id) => viewWatch.changed(id));
@@ -1070,6 +1105,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     watchAgentThreads({ bb, store, inbox });
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
+    watchCompactedContext({ bb, store, reading: compacted });
     return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...compactionHandlers({ bb, store, onChange: (id) => invalidated.push(compactionTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
@@ -1302,6 +1338,19 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     threadNow,
     /** The thread's turn ends, bb announces it with its last answer, and what the plugin started on hearing it, without waiting for it, has run. */
     idle,
+    /**
+     * bb measures the thread's latest turn again after it ended, at `usedTokens`, as claude-code's
+     * provider does about a second later, and sends the thread's event for it.
+     */
+    async measuredAfterTurn(threadId: string, usedTokens: number): Promise<void> {
+      const thread = fakeThread(threadId);
+      const turnSeq = thread.turns.at(-1);
+      if (turnSeq === undefined) throw new Error(`${threadId} has run no turn`);
+      thread.usage = { usedTokens, modelContextWindow: thread.usage?.modelContextWindow ?? 0 };
+      thread.measurement = { seq: ++sequence, turnSeq, usedTokens };
+      await threadNow(threadId);
+      await settled();
+    },
     /** The thread's turn ends with `answer` as its final answer, and bb's idle event for it never reaches the plugin, as during a reload. */
     endsUnheard(threadId: string, answer: string | null): void {
       endTurn(fakeThread(threadId), answer);

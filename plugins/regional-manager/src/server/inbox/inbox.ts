@@ -1,7 +1,8 @@
 // The only writer of events, and the only thing that wakes a regional manager. Each event is
 // stored first, then announced by a doorbell: one short message that lists what happened, while the
 // whole of it waits for crew_catch_up. Ringing derives everything from the database, so ringing
-// again (on every tick, after a reload) sends only what no doorbell has announced yet.
+// again (on every tick, after a reload) sends only what no doorbell has announced yet. A doorbell
+// compacts the manager's context before it wakes it once its use is past its threshold.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
 import type { Agent, AgentId, EndedHow } from "../../model/agent/agent.ts";
 import type { DecisionId, Outcome } from "../../model/decision.ts";
@@ -9,22 +10,26 @@ import type { CommentId } from "../../model/feed/comment-id.ts";
 import type { GivenHandoff, Handoff, HandoffId, NewHandoff } from "../../model/agent/handoff.ts";
 import type { Copied } from "../../model/attachment.ts";
 import { wakes, type InboxEvent, type StoredEvent } from "../../model/inbox/inbox-event.ts";
-import { doorbellText } from "../../model/inbox/wake-text.ts";
+import { compactionDue } from "../../model/compaction/compact-at.ts";
+import { compactedDoorbellText, doorbellText } from "../../model/inbox/wake-text.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { IssueView } from "../../model/issue/status.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { CheckId } from "../../model/verdict/check.ts";
 import type { CheckoutRead } from "../../model/verdict/checkout.ts";
 import type { PrSnapshot, PrUnavailable } from "../../model/verdict/pr.ts";
-import { isLive, threadsById } from "../agents/threads.ts";
+import { isLive, latestTurnSeq, threadsById, type TurnsBb } from "../agents/threads.ts";
+import type { CompactionReading } from "../manager/compaction-watch.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import { storeReport } from "../memory/report-file.ts";
+import { refusedCompaction } from "../verify/send-refusal.ts";
 import type { GivenUp, Settlement, VerdictFrom } from "../store/issue/checks-store.ts";
 import type { NewComment } from "../store/feed/comments-store.ts";
 import type { Store } from "../store/store.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
 type SendArgs = Parameters<Threads["send"]>[0];
+type Delivery = { delivery: "sent" } | { delivery: "queued"; queuedMessage: { id: string } };
 
 /** A regional manager's thread as the tick reads it, to fire its reminders. */
 type ListedThread = { id: string; archivedAt: number | null; deletedAt: number | null };
@@ -33,13 +38,16 @@ type ListedThread = { id: string; archivedAt: number | null; deletedAt: number |
 type QueuedMessage = Pick<Awaited<ReturnType<Threads["queuedMessages"]["list"]>>[number], "id" | "state" | "failureReason">;
 
 /** The parts of bb the inbox uses, down to the fields it reads. */
-type InboxBb = {
+type InboxBb = TurnsBb & {
   log: Pick<PluginLogger, "warn">;
   onDispose(hook: () => void): void;
   events: { on(event: "message.dispatched" | "message.cancelled", handler: (payload: { entry: { id: string } }) => void): void };
   sdk: {
     threads: {
-      send(args: SendArgs): Promise<{ delivery: "sent" } | { delivery: "queued"; queuedMessage: { id: string } }>;
+      send(args: SendArgs): Promise<Delivery>;
+      get(args: { threadId: string }): Promise<{ status: Awaited<ReturnType<Threads["get"]>>["status"] }>;
+      /** The thread's context use as bb last measured it, once per turn (null: not yet). */
+      context(args: { threadId: string }): Promise<{ usage: { usedTokens: number; modelContextWindow: number } | null }>;
       list(args: { threadIds: string[]; includeHidden: true; limit: number }): Promise<ListedThread[]>;
       queuedMessages: {
         list(args: { threadId: string }): Promise<QueuedMessage[]>;
@@ -63,6 +71,9 @@ type InboxStore = Pick<
   | "standThrough"
   | "voidHandoff"
   | "setVerify"
+  | "compactAt"
+  | "afterCompaction"
+  | "compacted"
   | "insertEvent"
   | "unannounced"
   | "coordinatorsToRing"
@@ -91,13 +102,15 @@ type Deps = {
   store: InboxStore;
   /** Where a research report is saved as its handoff is stored. */
   memory: Pick<MemoryRoot, "of">;
+  /** What the plugin's last compaction of a manager left, read again before a wake decides on it. */
+  reading: Pick<CompactionReading, "refresh">;
   /** Runs after every event, to refresh the coordinating thread's board. */
   onChange(id: CoordinatorId): void;
 };
 
 export type Inbox = ReturnType<typeof createInbox>;
 
-export function createInbox({ bb, store, memory, onChange }: Deps) {
+export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
   // why: two events at once must not race two sends, and a send in flight must finish before the next.
   const ringing = new Set<CoordinatorId>();
   let disposed = false;
@@ -123,8 +136,7 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
         check: store.check,
         decision: store.decision,
       });
-      // why agent-only: the model reads the doorbell, but bb draws no message for it, so the user sees only the turn it starts.
-      const sent = await bb.sdk.threads.send({ threadId: coordinator.threadId, input: [{ type: "text", text, visibility: "agent-only", mentions: [] }], mode: "queue-if-active" });
+      const sent = await sendDoorbell(id, coordinator.threadId, text);
       // why record a send that lands after a dispose: it happened, and announcing it again would ring twice.
       store.announce(id, events.map((event) => event.id), sent.delivery === "queued" ? sent.queuedMessage.id : null, Date.now());
       delivery = sent.delivery;
@@ -138,6 +150,49 @@ export function createInbox({ bb, store, memory, onChange }: Deps) {
     // holds them until it dispatches.
     if (delivery === "sent") await ring(id);
   }
+
+  /**
+   * Sends the doorbell, compacting the manager's context first when it is due (dueCompaction). bb
+   * refusing to compact, as when a turn started meanwhile or its provider can't, it goes as it is;
+   * the next ring tries again.
+   */
+  async function sendDoorbell(id: CoordinatorId, threadId: string, text: string): Promise<Delivery> {
+    const afterTurnSeq = await dueCompaction(id, threadId).catch((error: unknown) => {
+      bb.log.warn(`Could not read the context of ${threadId} (${id}), so its wake doesn't compact it: ${messageOf(error)}`);
+      return null;
+    });
+    if (afterTurnSeq === null) return send(threadId, text, false);
+    try {
+      const sent = await send(threadId, compactedDoorbellText(text), true);
+      store.compacted(id, afterTurnSeq);
+      return sent;
+    } catch (error) {
+      if (!refusedCompaction(error)) throw error;
+      bb.log.warn(`bb didn't compact ${threadId} (${id}) before its wake, so it wakes as it is: ${messageOf(error)}`);
+      return send(threadId, text, false);
+    }
+  }
+
+  /**
+   * When the manager's wake compacts it, the sequence of the latest turn started before the
+   * compaction (0: none), which places the wake's turn (store.compacted); null when it doesn't. It
+   * compacts when its use is past its threshold and has grown since what the plugin's last
+   * compaction left, read again first (compactionDue), and its thread is idle or errored, the only
+   * states bb compacts in.
+   */
+  async function dueCompaction(id: CoordinatorId, threadId: string): Promise<number | null> {
+    const { usage } = await bb.sdk.threads.context({ threadId });
+    if (usage === null) return null;
+    await reading.refresh(id, threadId);
+    if (!compactionDue(usage, store.compactAt(id), store.afterCompaction(id))) return null;
+    const { status } = await bb.sdk.threads.get({ threadId });
+    if (status !== "idle" && status !== "error") return null;
+    return (await latestTurnSeq(bb, threadId)) ?? 0;
+  }
+
+  // why agent-only: the model reads the doorbell, but bb draws no message for it, so the user sees only the turn it starts.
+  const send = (threadId: string, text: string, compactFirst: boolean): Promise<Delivery> =>
+    bb.sdk.threads.send({ threadId, input: [{ type: "text", text, visibility: "agent-only", mentions: [] }], mode: "queue-if-active", ...(compactFirst ? { compactFirst: true } : {}) });
 
   /** Rings without waiting; anything that goes wrong is logged, and the tick rings again. */
   function ringSoon(id: CoordinatorId): void {

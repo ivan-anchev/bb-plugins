@@ -330,6 +330,11 @@ export const MIGRATIONS: readonly string[] = [
   // the default, so a manager set to nothing follows it if it changes. why beside verify: both are
   // the user's settings for one manager.
   `ALTER TABLE coordinators ADD COLUMN compact_at TEXT`,
+
+  // What the plugin knows of its own last compaction of the manager (compact-at.ts
+  // AfterCompaction), as JSON; null: it never compacted it. why JSON: a reading is one fact, the
+  // turn it was taken of with its figure, never half written.
+  `ALTER TABLE coordinators ADD COLUMN after_compaction TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

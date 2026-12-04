@@ -40,3 +40,15 @@ export function refusalOf(error: unknown): string | null {
   const { status, code, message } = answer.data;
   return REFUSALS.some((refusal) => refusal.status === status && refusal.code === code) ? message : null;
 }
+
+/**
+ * Whether `error` is bb refusing a send made with `compactFirst` before it compacted or took
+ * anything, so the message can go again without it. bb answers 409 when the thread isn't idle or
+ * errored or its provider can't compact by hand (compactThreadContext, bb-app 0.50.1
+ * start-server.js :174213), and 400 when the send can't follow a compaction
+ * (throwInvalidCompactFirst, :213710); both are thrown before the message is queued.
+ */
+export function refusedCompaction(error: unknown): boolean {
+  const answer = bbHttpErrorSchema.safeParse(error);
+  return answer.success && (answer.data.status === 409 || answer.data.status === 400);
+}
