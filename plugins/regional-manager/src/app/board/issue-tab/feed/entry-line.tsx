@@ -107,6 +107,8 @@ function loggedText(event: Extract<Entry, { kind: "logged" }>["event"]): string 
       return `Now depends on ${event.on}`;
     case "dependency-removed":
       return `No longer depends on ${event.on}`;
+    case "reworded":
+      return "Reworded a criterion";
     case "log-began":
       return "Edits and status moves are kept from here; verdict times above are as announced or approximate";
     default:

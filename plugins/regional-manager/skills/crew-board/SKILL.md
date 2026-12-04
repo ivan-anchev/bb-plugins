@@ -1271,19 +1271,30 @@ one opens that issue's tab the same way. The rest is the issue's own read,
 which reads again only when something of that issue changes, never for
 another issue's write.
 
-**Done when** is a grid: a row per criterion, its number and words, then a
-cell per round that has a verdict, a green check for passed, a red cross for
-failed, an amber warning sign for couldn't check, lined up by the criterion's
-place. Resting the pointer on a cell, or moving keyboard focus to it, shows a
-tooltip naming it ("Round 2: failed"); Escape closes it. Beside the heading,
-the latest round's marks are counted the way a diff counts its lines: a green
-✓ and how many passed, a red ✗ and how many failed, and an amber ⚠ while any
-couldn't be checked ("✓5 ✗1"); nothing before a verdict. A round that failed
-on CI or its checkout says so on its own line, below.
-Pressing a cell, or Enter or Space on it, opens the row to that round's
-evidence for the criterion, with the words that round judged; pressing it
-again closes it. A research issue lists its **Questions** with no cells, and
-nothing when it has none.
+**Done when** folds the way the Brief does, and starts folded. Its head keeps
+a square per round with a verdict, under the round's number: green when every
+criterion passed, red when any failed, amber when none failed but one couldn't
+be checked (as for a round whose check couldn't run, which judged none), and
+a pulsing grey square while a round is being verified.
+Opened, each criterion shows whole, as Markdown, in the text's own colour
+(inline code, list markers and links too, never the theme's accent), with a
+square per round: that round's verdict on these very words, a ring in its
+colour when the round judged the criterion's earlier words (the manager named
+it reworded since, with `issue_update`'s `reworded`), and an empty outline
+when the round judged no criterion with these words, as for one added since,
+however alike its words. Rounds are matched to criteria by the words they
+judged and the rewordings the manager named, never by place or likeness, so
+a reworded or inserted criterion never shows a result that belonged to other
+words. A popover opens on the side of its squares with room for it. No failure reason sits beside a criterion: resting
+the pointer on a square, or moving keyboard focus to it, opens its popover,
+with the result, the round, the verifier's one line ("what the run showed"),
+the earlier words it judged, and the evidence when it is four lines or fewer;
+a head square's says how many of the round's criteria passed. Pressing a
+square, or Enter or Space on it, pins its popover so it stays when the pointer
+leaves, as on a touch screen; pressing it again, pressing elsewhere or Escape
+puts it away. Every square is named for a screen reader ("Round 1: failed, on
+its earlier words"). A research issue lists its **Questions** the same way,
+with no squares, and nothing when it has none.
 
 **Activity** lists every moment of the issue in the order it happened, with
 **All**, **Rounds** and **Discussion** to choose what shows: Rounds only the
@@ -1302,7 +1313,7 @@ press it, and stays as you left it while the tab is open, also when a new
 round arrives, which opens as the new latest; a round you are reading in,
 having pressed or focused something inside it, stays open too. Open, its
 head says its verdict in a word, with no count: "Passed", "Criteria failed",
-"Must-fix upheld"; the Done when grid counts the criteria. Open, a round
+"Must-fix upheld"; Done when's squares count the criteria. Open, a round
 is a short list. First what was handed off, whole. Then a line per finding,
 the reviewer's and then the verifier's own: a small mark, its severity
 (must-fix, should-fix or nit), its title and, muted, its file and line, which
@@ -1322,8 +1333,8 @@ that failed or couldn't be checked (its number and what the run showed,
 pressed open to the criterion and its evidence), each blocking defect the
 verifier found, and CI when it failed (opening to the failed checks), couldn't be checked or
 is still to come; a review missed or a verdict that never came says why, and a check run
-on the agent's own model says so. The passes aren't listed: the Done when
-grid marks them. Last comes what became of it: "Sent back to a2 as fix round
+on the agent's own model says so. The passes aren't listed: Done when's
+squares mark them. Last comes what became of it: "Sent back to a2 as fix round
 1", "Maybe sent back to a2 as fix round 1: the regional manager decides" when
 the plugin can't tell whether they reached it, "Not sent back: the regional
 manager decides", "Passed" and the like, with when; and the handoff's

@@ -12,16 +12,39 @@ export type Side = { side: "below" | "above"; cap: number | null };
 /** A floating card's side, and its place in the window: below its link by its top, above it by its foot, so the edge by the link stays there however tall the card grows or shrinks as the board changes. */
 export type FloatingPlacement = Side & { at: { left: number } & ({ top: number } | { bottom: number }) };
 
-/** A row's card: spread `ref` on the card, whose parent is its row's box. */
-export function useRowPlacement(): { ref: RefObject<HTMLDivElement | null>; placement: Side } {
+/**
+ * How a row's card is placed: `anchorOf`, the box it opens by (default: its parent, the row's box),
+ * as a square's popover opens by its strip (issue-tab/feed/done-when/square.tsx); `followsScroll`,
+ * placed again as anything around it scrolls, as a popover pinned open is while the panel scrolls.
+ */
+type RowPlacementOptions = { anchorOf?: (card: HTMLElement) => Element | null; followsScroll?: boolean };
+
+/** A row's card: spread `ref` on the card (RowPlacementOptions). */
+export function useRowPlacement({ anchorOf = (card) => card.parentElement, followsScroll = false }: RowPlacementOptions = {}): { ref: RefObject<HTMLDivElement | null>; placement: Side } {
   const ref = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<Side>(UNMEASURED);
+  const anchoring = useRef(anchorOf);
+  const following = useRef(followsScroll);
   // why a layout effect: the card's size and the room around its row are the browser's to measure, and the card must not paint where it doesn't fit.
+  // why again as it resizes: what it shows may arrive after it opens, as a popover's evidence does.
   useLayoutEffect(() => {
     const card = ref.current;
-    // why: the types only; the card, in its row's box, is mounted as this runs.
-    if (card === null || card.parentElement === null) return;
-    setPlacement(rowPlacement(card.parentElement, card));
+    const anchor = card === null ? null : anchoring.current(card);
+    // why: the types only; the card, in its anchor's box, is mounted as this runs.
+    if (card === null || anchor === null) return;
+    const place = () => {
+      const next = rowPlacement(anchor, card);
+      setPlacement((now) => (now.side === next.side && now.cap === next.cap ? now : next));
+    };
+    place();
+    const resizes = new ResizeObserver(place);
+    resizes.observe(card);
+    // why the document, capturing: a scroll doesn't bubble, and the panel the anchor moves in is any element.
+    if (following.current) document.addEventListener("scroll", place, true);
+    return () => {
+      resizes.disconnect();
+      document.removeEventListener("scroll", place, true);
+    };
   }, []);
   return { ref, placement };
 }

@@ -149,6 +149,23 @@ test("an edit whose log fails to be written takes the edit back with it, its rev
   ]);
 });
 
+test("a rewording whose log row fails to be written takes the criteria's edit back with it, and the same edit then applies, logging the edit and the rewording", () => {
+  const { db, store } = freshStore();
+  const filed = filedIssue(store, MANAGER, newIssue({ doneCriteria: ["Retries back off", "npm test passes"] }), 2_000);
+  const edit: IssueEdit = { doneCriteria: ["Retries back off, capped at 60s", "npm test passes"], reworded: [{ was: 1, now: 1 }] };
+  const restore = failWrites(db, "INSERT", "issue_log", "json_extract(NEW.event, '$.kind') = 'reworded'");
+  assert.throws(() => store.updateIssue(MANAGER, filed.id, edit, { requireUnheld: false, closes: new Map(), at: 3_000 }), /forced failure/);
+  assert.deepEqual(store.issue(MANAGER, filed.id)?.doneCriteria, ["Retries back off", "npm test passes"], "its criteria as they were");
+  assert.deepEqual(store.logOf(MANAGER, filed.id), [], "nor the edit's own row");
+
+  restore();
+  assert.ok(!("refused" in store.updateIssue(MANAGER, filed.id, edit, { requireUnheld: false, closes: new Map(), at: 3_100 })));
+  assert.deepEqual(store.logOf(MANAGER, filed.id), [
+    { at: 3_100, event: { kind: "edited", fields: ["criteria"] } },
+    { at: 3_100, event: { kind: "reworded", was: "Retries back off", now: "Retries back off, capped at 60s" } },
+  ]);
+});
+
 test("an accept whose follow-up fails to be filed takes its stamp, its decision and its log back with it, and the same accept then files one follow-up", () => {
   const { db, store } = freshStore();
   const filed = filedIssue(store, MANAGER, newIssue(), 2_000);

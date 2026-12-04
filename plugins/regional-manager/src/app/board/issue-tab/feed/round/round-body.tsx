@@ -105,7 +105,7 @@ const ownFindingsOf = ({ verdict }: Body) => (verdict?.state === "returned" ? ve
  */
 function Outcome({ round, agents }: { round: Round; agents: FeedAgents }) {
   const { verdict, by } = round;
-  if (verdict === null || verdict.results.length === 0 || round.inFlight) return null;
+  if (verdict === null || verdict.criteria.length === 0 || round.inFlight) return null;
   return (
     <p className="rmi-outcome" data-result={verdict.outcome.kind}>
       {/* why one span: a sentence long enough to wrap wraps within itself, not as whole flex items. */}
@@ -144,13 +144,13 @@ function SentBack({ agent, round, delivery, asked }: { agent: ReactNode; asked: 
 }
 
 /**
- * What became of a verdict nothing went back to an agent from. why the results: one superseded after
+ * What became of a verdict nothing went back to an agent from. why its criteria: one superseded after
  * it returned waited for CI, so it was replaced before CI, not before its verdict. why `asked` first:
  * a failure that asked the user at the issue's cap is theirs to decide, not the regional manager's.
  */
-function outcomeText({ outcome, results, asked }: NonNullable<Round["verdict"]>): string {
+function outcomeText({ outcome, criteria, asked }: NonNullable<Round["verdict"]>): string {
   if (asked !== null) return `Not sent back: at its cap, the plugin asked you (${asked})`;
-  return outcome.kind === "superseded" && results.length > 0 ? "Replaced before CI was judged" : OUTCOME[outcome.kind];
+  return outcome.kind === "superseded" && criteria.length > 0 ? "Replaced before CI was judged" : OUTCOME[outcome.kind];
 }
 
 const OUTCOME: Record<Outcome, string> = {

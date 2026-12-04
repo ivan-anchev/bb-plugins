@@ -10,7 +10,7 @@ import { issueStatusSchema } from "../issue/status.ts";
 import { checkIdSchema, type Check, type CheckId, type FinalCheck } from "../verdict/check.ts";
 import { holds, reviewFindingSchema, reviewPending, storedStepsSchema, triageVariants, type Review, type Severity, type Triaged } from "../verdict/review.ts";
 import { warrantsFollowUp } from "../verdict/rounds/follow-up.ts";
-import { checkInFlight, criterionResultSchema, failsVerdict, firstFailure, outcome, outcomeSchema, shownVerdict, shownVerdictSchema, type CriterionResult, type Verdict } from "../verdict/verdict.ts";
+import { checkInFlight, criterionResultSchema, failsVerdict, firstFailure, outcome, outcomeSchema, shownVerdict, shownVerdictSchema, type Verdict } from "../verdict/verdict.ts";
 
 /**
  * A round's address within its issue: `h-` and its handoff's id, or `f-` and its final check's. why
@@ -32,6 +32,14 @@ export function roundTarget(key: RoundKey): { kind: "handoff"; handoffId: Handof
 /** A moment of a round: when it happened, and the status the plugin observed the issue move to after it (feed.ts attachStatuses; null: none). */
 const stepSchema = z.object({ at: z.number(), moved: issueStatusSchema.nullable() });
 export type Step = z.infer<typeof stepSchema>;
+
+/**
+ * A criterion as a round's verifier judged it: the words it was given, which the issue's may have
+ * changed since (done-when.ts matches them), its result, and what the run showed in a line. why no
+ * evidence: it runs long, and the round's body has it.
+ */
+const judgedSchema = z.object({ criterion: z.string(), result: criterionResultSchema, shows: z.string() });
+export type Judged = z.infer<typeof judgedSchema>;
 
 export const roundSchema = z.object({
   key: roundKeySchema,
@@ -57,7 +65,7 @@ export const roundSchema = z.object({
   /**
    * Its verdict (null: nothing checks this round, as a blocked or research handoff): what it says,
    * and, when it failed, what failed it first (verdict.ts firstFailure): its checkout (not the
-   * claimed commit on a clean tree), a criterion, a must-fix finding the verifier anchored, or CI; each criterion's result in the check's order ([] until it returned), and the
+   * claimed commit on a clean tree), a criterion, a must-fix finding the verifier anchored, or CI; each criterion as it judged it, in the check's order ([] until it returned), and the
    * fix round its findings went back to its agent as once settled (null: none):
    * reached it, or may have (the plugin can't tell, so the verdict is its manager's); when it
    * returned or could not run (null: neither yet, or it never will); and, on the one round whose
@@ -67,7 +75,7 @@ export const roundSchema = z.object({
   verdict: z
     .object({
       outcome: z.discriminatedUnion("kind", [z.object({ kind: z.literal("fail"), by: z.enum(["checkout", "criteria", "must-fix", "defect", "ci"]) }), z.object({ kind: outcomeSchema.exclude(["fail"]) })]),
-      results: z.array(criterionResultSchema),
+      criteria: z.array(judgedSchema),
       fixRound: z.object({ round: z.number().int(), delivery: z.enum(["sent", "maybe"]) }).nullable(),
       step: stepSchema.nullable(),
       asked: decisionIdSchema.nullable(),
@@ -158,17 +166,17 @@ type Score =
 export function scoreOf({ review, verdict }: Pick<Round, "review" | "verdict">): Score {
   if (verdict === null) return null;
   if (review.state === "pending") return { kind: "pending", stage: "reviewing" };
-  const { outcome, results } = verdict;
-  const passed = results.filter((result) => result === "pass").length;
+  const { outcome, criteria } = verdict;
+  const passed = criteria.filter(({ result }) => result === "pass").length;
   // why its reason first: a checkout, an anchored must-fix finding, a blocking defect the verifier found or CI that failed it is why, however many criteria passed (verdict.ts firstFailure).
   if (outcome.kind === "fail" && outcome.by !== "criteria") return { kind: "failed", by: outcome.by };
   // why a failed criterion next: it has failed, however the verdict settles.
-  if (passed < results.length) return { kind: "failed", by: "criteria", passed, of: results.length };
+  if (passed < criteria.length) return { kind: "failed", by: "criteria", passed, of: criteria.length };
   switch (outcome.kind) {
     case "fail":
-      return { kind: "failed", by: "criteria", passed, of: results.length };
+      return { kind: "failed", by: "criteria", passed, of: criteria.length };
     case "pass":
-      return { kind: "judged", passed, of: results.length };
+      return { kind: "judged", passed, of: criteria.length };
     case "could-not-run":
     case "superseded":
     case "unverified":
@@ -183,19 +191,6 @@ export function scoreOf({ review, verdict }: Pick<Round, "review" | "verdict">):
       outcome satisfies never;
       return null;
   }
-}
-
-/** One criterion's row of the grid: its wording now, and each judged round's result on it (null: that round's check had no criterion at its place). */
-export type GridRow = { criterion: string; cells: { round: number; result: CriterionResult | null }[] };
-
-/**
- * The criteria × rounds grid: per criterion, by position, each round with a verdict's result. why
- * by position: a check copies its criteria, and a reworded one keeps its row; the round's body has
- * the wording that round judged.
- */
-export function criteriaGrid(criteria: readonly string[], rounds: readonly Round[]): GridRow[] {
-  const judged = rounds.flatMap(({ number, verdict }) => (verdict !== null && verdict.results.length > 0 ? [{ number, results: verdict.results }] : []));
-  return criteria.map((criterion, i) => ({ criterion, cells: judged.map(({ number, results }) => ({ round: number, result: results[i] ?? null })) }));
 }
 
 function reviewOf({ review, verdict }: Check): Round["review"] {
@@ -224,14 +219,14 @@ function heldOf(verdict: Verdict): Pick<Extract<Round["review"], { state: "repor
 function verdictOf(verdict: Verdict, asked: DecisionId | null): Round["verdict"] {
   switch (verdict.state) {
     case "returned":
-      return { outcome: outcomeOf(verdict), results: verdict.criteria.map(({ result }) => result), fixRound: fixRoundOf(verdict), step: stepAt(verdict.at), asked };
+      return { outcome: outcomeOf(verdict), criteria: verdict.criteria.map(({ criterion, result, shows }) => ({ criterion, result, shows })), fixRound: fixRoundOf(verdict), step: stepAt(verdict.at), asked };
     case "could-not-run":
-      return { outcome: outcomeOf(verdict), results: [], fixRound: null, step: stepAt(verdict.at), asked: null };
+      return { outcome: outcomeOf(verdict), criteria: [], fixRound: null, step: stepAt(verdict.at), asked: null };
     case "queued":
     case "running":
     case "superseded":
     case "waived":
-      return { outcome: outcomeOf(verdict), results: [], fixRound: null, step: null, asked: null };
+      return { outcome: outcomeOf(verdict), criteria: [], fixRound: null, step: null, asked: null };
     default:
       return verdict satisfies never;
   }
