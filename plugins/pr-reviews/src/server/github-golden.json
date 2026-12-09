@@ -1,0 +1,2116 @@
+{
+  "inbox": [
+    {
+      "case": "lists the PRs GitHub's search finds across the projects' repos, with their stacks",
+      "calls": [
+        {
+          "command": "git",
+          "args": [
+            "-C",
+            "/repos/atlas",
+            "remote",
+            "get-url",
+            "origin"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "git@github.com:octo-org/atlas.git\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=fragment InboxPr on PullRequest {\n  number title isDraft state updatedAt mergedAt baseRefName headRefName reviewDecision\n  repository { nameWithOwner } author { login }\n  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }\nfragment FoundPr on PullRequest { ...InboxPr closedAt }\nquery($authoredOpen: String!, $authoredClosed: String!, $review: String!, $mergedAuthored: String!, $mergedReviewed: String!) {\n  authoredOpen: search(query: $authoredOpen, type: ISSUE, first: 100) { nodes { ...FoundPr } }\n  authoredClosed: search(query: $authoredClosed, type: ISSUE, first: 100) { nodes { ...FoundPr } }\n  review: search(query: $review, type: ISSUE, first: 100) { nodes { ...FoundPr } }\n  mergedAuthored: search(query: $mergedAuthored, type: ISSUE, first: 100) { nodes { ...FoundPr } }\n  mergedReviewed: search(query: $mergedReviewed, type: ISSUE, first: 100) { nodes { ...FoundPr } }\n}",
+            "-f",
+            "authoredOpen=is:pr is:open author:@me sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas",
+            "-f",
+            "authoredClosed=is:pr is:closed is:unmerged author:@me updated:>=2026-08-14 sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas",
+            "-f",
+            "review=is:pr is:open draft:false review-requested:@me -author:@me sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas",
+            "-f",
+            "mergedAuthored=is:pr is:merged author:@me updated:>=2026-08-14 sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas",
+            "-f",
+            "mergedReviewed=is:pr is:merged reviewed-by:@me updated:>=2026-08-14 sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "inbox/search.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=fragment InboxPr on PullRequest {\n  number title isDraft state updatedAt mergedAt baseRefName headRefName reviewDecision\n  repository { nameWithOwner } author { login }\n  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }\nquery {\n  r0: repository(owner: \"octo-org\", name: \"atlas\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r1: repository(owner: \"ivan-anchev\", name: \"bb-plugins\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r2: repository(owner: \"Octo-Labs\", name: \"beacon\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r3: repository(owner: \"ivan-anchev\", name: \"ngx-zero\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n}"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "inbox/context.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "sections": [
+            {
+              "key": "authored",
+              "count": 8,
+              "items": [
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 83,
+                    "title": "Close the Changes-tab diff gap in pr-reviews and mark commented files in its tree",
+                    "author": "ivan-anchev",
+                    "state": "DRAFT",
+                    "updatedAt": "2026-11-12T10:41:09Z",
+                    "mergedAt": null,
+                    "baseRefName": "main",
+                    "headRefName": "pr-reviews-changes-gap-tree-marks",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "authored"
+                  },
+                  "stack": null
+                },
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 81,
+                    "title": "[throwaway test] pr-reviews Summary timeline QA (will be closed)",
+                    "author": "ivan-anchev",
+                    "state": "CLOSED",
+                    "updatedAt": "2026-11-10T17:52:15Z",
+                    "mergedAt": null,
+                    "baseRefName": "main",
+                    "headRefName": "throwaway/qa-summary-20261110-1954",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "authored"
+                  },
+                  "stack": null
+                },
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 79,
+                    "title": "[throwaway test] pr-reviews GitHub comments QA (will be closed)",
+                    "author": "ivan-anchev",
+                    "state": "CLOSED",
+                    "updatedAt": "2026-11-10T15:57:21Z",
+                    "mergedAt": null,
+                    "baseRefName": "main",
+                    "headRefName": "throwaway/qa-github-comments-20261110-1744",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "authored"
+                  },
+                  "stack": null
+                },
+                {
+                  "kind": "stack",
+                  "members": [
+                    {
+                      "projectId": "proj_atlas",
+                      "repo": "octo-org/atlas",
+                      "number": 63,
+                      "title": "Atlas change 63",
+                      "author": "ivan-anchev",
+                      "state": "OPEN",
+                      "updatedAt": "2026-08-21T03:52:00Z",
+                      "mergedAt": null,
+                      "baseRefName": "main",
+                      "headRefName": "topic-5",
+                      "ciFailing": false,
+                      "changesRequested": false,
+                      "section": "authored"
+                    },
+                    {
+                      "projectId": "proj_atlas",
+                      "repo": "octo-org/atlas",
+                      "number": 64,
+                      "title": "Atlas change 64",
+                      "author": "ivan-anchev",
+                      "state": "OPEN",
+                      "updatedAt": "2026-08-21T03:52:01Z",
+                      "mergedAt": null,
+                      "baseRefName": "topic-5",
+                      "headRefName": "topic-3",
+                      "ciFailing": false,
+                      "changesRequested": false,
+                      "section": "authored"
+                    },
+                    {
+                      "projectId": "proj_atlas",
+                      "repo": "octo-org/atlas",
+                      "number": 65,
+                      "title": "Atlas change 65",
+                      "author": "ivan-anchev",
+                      "state": "OPEN",
+                      "updatedAt": "2026-08-21T03:52:07Z",
+                      "mergedAt": null,
+                      "baseRefName": "topic-3",
+                      "headRefName": "topic-4",
+                      "ciFailing": false,
+                      "changesRequested": false,
+                      "section": "authored"
+                    },
+                    {
+                      "projectId": "proj_atlas",
+                      "repo": "octo-org/atlas",
+                      "number": 66,
+                      "title": "Atlas change 66",
+                      "author": "ivan-anchev",
+                      "state": "OPEN",
+                      "updatedAt": "2026-08-21T03:52:05Z",
+                      "mergedAt": null,
+                      "baseRefName": "topic-4",
+                      "headRefName": "topic-1",
+                      "ciFailing": false,
+                      "changesRequested": false,
+                      "section": "authored"
+                    },
+                    {
+                      "projectId": "proj_atlas",
+                      "repo": "octo-org/atlas",
+                      "number": 67,
+                      "title": "Atlas change 67",
+                      "author": "ivan-anchev",
+                      "state": "OPEN",
+                      "updatedAt": "2026-08-21T03:52:22Z",
+                      "mergedAt": null,
+                      "baseRefName": "topic-1",
+                      "headRefName": "topic-2",
+                      "ciFailing": false,
+                      "changesRequested": false,
+                      "section": "authored"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "key": "review",
+              "count": 0,
+              "items": []
+            },
+            {
+              "key": "merged",
+              "count": 3,
+              "items": [
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 82,
+                    "title": "Show the PR's GitHub activity as a timeline on the pr-reviews Summary tab",
+                    "author": "ivan-anchev",
+                    "state": "MERGED",
+                    "updatedAt": "2026-11-11T15:05:23Z",
+                    "mergedAt": "2026-11-11T15:05:22Z",
+                    "baseRefName": "main",
+                    "headRefName": "pr-reviews-summary-activity",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "merged"
+                  },
+                  "stack": null
+                },
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 80,
+                    "title": "Show GitHub's review threads in pr-reviews, and reply to them in place",
+                    "author": "ivan-anchev",
+                    "state": "MERGED",
+                    "updatedAt": "2026-11-11T15:02:25Z",
+                    "mergedAt": "2026-11-11T15:02:25Z",
+                    "baseRefName": "main",
+                    "headRefName": "pr-reviews-github-comments",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "merged"
+                  },
+                  "stack": null
+                },
+                {
+                  "kind": "pr",
+                  "pr": {
+                    "projectId": "proj_bb",
+                    "repo": "ivan-anchev/bb-plugins",
+                    "number": 78,
+                    "title": "Take Code Explorer off the marketplace and keep it installable from git",
+                    "author": "ivan-anchev",
+                    "state": "MERGED",
+                    "updatedAt": "2026-11-10T13:50:01Z",
+                    "mergedAt": "2026-11-10T13:49:58Z",
+                    "baseRefName": "main",
+                    "headRefName": "bb/unlist-code-explorer-thr_4giss63gs4",
+                    "ciFailing": false,
+                    "changesRequested": false,
+                    "section": "merged"
+                  },
+                  "stack": null
+                }
+              ]
+            }
+          ],
+          "unreadable": []
+        }
+      }
+    }
+  ],
+  "visits": [
+    {
+      "case": "lists the PR pages the reader opened",
+      "calls": [],
+      "env": [],
+      "outcome": {
+        "result": {
+          "visits": [
+            {
+              "projectId": "proj_bb",
+              "repo": "ivan-anchev/bb-plugins",
+              "number": 40,
+              "openedAt": 1787356799000
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "recordVisit": [
+    {
+      "case": "records the opening of a PR page",
+      "calls": [],
+      "env": [],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "pullRequests": [
+    {
+      "case": "lists the project's open PRs with their review state",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "list",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--state",
+            "open",
+            "--limit",
+            "200",
+            "--json",
+            "number,title,author,updatedAt,headRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-list-bb-plugins.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "repo": "ivan-anchev/bb-plugins",
+          "rows": [
+            {
+              "number": 40,
+              "title": "Block actions for generative UI",
+              "author": "ivan-anchev",
+              "updatedAt": "2026-11-10T10:04:24Z",
+              "headSha": "ff2bc97857da72054e99587086ddf022d0512df7",
+              "review": {
+                "kind": "ready",
+                "threadId": "thr_guide",
+                "guideHeadSha": "ff2bc97857da72054e99587086ddf022d0512df7"
+              }
+            },
+            {
+              "number": 41,
+              "title": "Document the block library",
+              "author": "octocat",
+              "updatedAt": "2026-11-09T16:20:00Z",
+              "headSha": "9b1e5c0a7d3f2e4b6a8c0d1e2f3a4b5c6d7e8f90",
+              "review": {
+                "kind": "none"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "pullRequest": [
+    {
+      "case": "reads the PR, its repo's merge methods and its review state",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "repo": "ivan-anchev/bb-plugins",
+          "pr": {
+            "number": 40,
+            "title": "Block actions for generative UI",
+            "author": "ivan-anchev",
+            "updatedAt": "2026-11-10T10:04:24Z",
+            "headSha": "ff2bc97857da72054e99587086ddf022d0512df7",
+            "createdAt": "2026-11-10T09:59:00Z",
+            "body": "Wires block actions into the library.",
+            "url": "https://github.com/ivan-anchev/bb-plugins/pull/40",
+            "headRefName": "generative-ui/block-actions",
+            "baseRefName": "main",
+            "state": "OPEN",
+            "commits": [
+              "68ab1f02d28042d22a4ac0995e4b9890bcd2ff00",
+              "ff2bc97857da72054e99587086ddf022d0512df7"
+            ],
+            "additions": 1,
+            "deletions": 1,
+            "checks": [
+              {
+                "name": "check",
+                "outcome": "passing",
+                "url": "https://github.com/ivan-anchev/bb-plugins/actions/runs/1/job/2"
+              }
+            ],
+            "reviewers": [
+              {
+                "kind": "user",
+                "login": "hubot",
+                "status": "awaiting"
+              },
+              {
+                "kind": "user",
+                "login": "octocat",
+                "status": "changes-requested"
+              }
+            ],
+            "labels": [
+              {
+                "name": "enhancement",
+                "color": "#a2eeef"
+              }
+            ],
+            "mergeMethods": [
+              "merge",
+              "squash"
+            ],
+            "conflicting": false
+          },
+          "review": {
+            "kind": "none"
+          }
+        }
+      }
+    }
+  ],
+  "guide": [
+    {
+      "case": "reads a stored guide and the diff it was written for",
+      "calls": [],
+      "env": [],
+      "outcome": {
+        "result": {
+          "record": {
+            "key": {
+              "repo": "ivan-anchev/bb-plugins",
+              "number": 40,
+              "headSha": "ff2bc97857da72054e99587086ddf022d0512df7"
+            },
+            "threadId": "thr_guide",
+            "model": "claude-opus-5-5",
+            "submittedAt": 1787356770000,
+            "guide": {
+              "overview": {
+                "problem": "Blocks had no actions.",
+                "approach": "Registers block actions in the library.",
+                "behaviour": null
+              },
+              "steps": [
+                {
+                  "title": "Register the actions",
+                  "explanation": "The library now lists blockActions.",
+                  "forYou": null,
+                  "hunks": [
+                    {
+                      "file": "plugins/generative-ui/src/library.ts",
+                      "hunk": "@@ -10,3 +10,3 @@",
+                      "collapsed": null
+                    }
+                  ]
+                }
+              ],
+              "hidden": [],
+              "findings": [
+                {
+                  "file": "plugins/generative-ui/src/library.ts",
+                  "line": 11,
+                  "side": "new",
+                  "hunk": "@@ -10,3 +10,3 @@",
+                  "priority": "p2",
+                  "title": "Unversioned actions",
+                  "body": "The version stays 1."
+                }
+              ]
+            }
+          },
+          "files": [
+            {
+              "path": "plugins/generative-ui/src/library.ts",
+              "previousPath": null,
+              "status": "modified",
+              "binary": false,
+              "hunks": [
+                {
+                  "oldStart": 10,
+                  "oldLines": 3,
+                  "newStart": 10,
+                  "newLines": 3,
+                  "lines": [
+                    "   blocks,",
+                    "-  actions: [],",
+                    "+  actions: blockActions,",
+                    "   version: 1,"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "changes": [
+    {
+      "case": "reads the PR's diff between two agreeing reads of its commits",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "diff",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--color",
+            "never"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-40.diff"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "headSha": "ff2bc97857da72054e99587086ddf022d0512df7",
+          "files": [
+            {
+              "path": "plugins/generative-ui/src/library.ts",
+              "previousPath": null,
+              "status": "modified",
+              "binary": false,
+              "hunks": [
+                {
+                  "oldStart": 10,
+                  "oldLines": 3,
+                  "newStart": 10,
+                  "newLines": 3,
+                  "lines": [
+                    "   blocks,",
+                    "-  actions: [],",
+                    "+  actions: blockActions,",
+                    "   version: 1,"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "fileContent": [
+    {
+      "case": "reads one file at one commit",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "repos/ivan-anchev/bb-plugins/contents/docs/block%20library.md?ref=ff2bc97857da72054e99587086ddf022d0512df7"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"encoding\":\"base64\",\"content\":\"IyBCbG9jayBsaWJyYXJ5Cg==\"}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "content": "# Block library\n"
+        }
+      }
+    }
+  ],
+  "startReview": [
+    {
+      "case": "fetches the PR's commits into the checkout, then spawns a review thread",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "diff",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--color",
+            "never"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-40.diff"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        },
+        {
+          "command": "git",
+          "args": [
+            "-C",
+            "/repos/bb-plugins",
+            "fetch",
+            "--no-tags",
+            "--quiet",
+            "origin",
+            "+ff2bc97857da72054e99587086ddf022d0512df7:refs/pr-reviews/40/head",
+            "+3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2:refs/pr-reviews/40/base"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": ""
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "threadId": "thr_review"
+        }
+      }
+    }
+  ],
+  "cancelReview": [
+    {
+      "case": "stops the running review thread",
+      "calls": [],
+      "env": [],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "nudgeReview": [
+    {
+      "case": "nudges a review thread that settled without a guide",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "updateGuide": [
+    {
+      "case": "asks the stale guide's open thread to update it for the new head",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "diff",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--color",
+            "never"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-40.diff"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "headRefOid,baseRefOid"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
+          }
+        },
+        {
+          "command": "git",
+          "args": [
+            "-C",
+            "/repos/bb-plugins",
+            "fetch",
+            "--no-tags",
+            "--quiet",
+            "origin",
+            "+ff2bc97857da72054e99587086ddf022d0512df7:refs/pr-reviews/40/head",
+            "+3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2:refs/pr-reviews/40/base"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": ""
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "threadId": "thr_stale"
+        }
+      }
+    }
+  ],
+  "askAboutFinding": [
+    {
+      "case": "sends a question about a finding to the guide's thread",
+      "calls": [],
+      "env": [],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "askAboutLines": [
+    {
+      "case": "sends a question about selected lines to the PR's review thread",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "askAboutGitHubThread": [
+    {
+      "case": "sends a question about a GitHub review thread to the PR's review thread",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "view",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/pr-view-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "repo",
+            "view",
+            "ivan-anchev/bb-plugins",
+            "--json",
+            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "comments": [
+    {
+      "case": "reads the review threads, timeline, changed paths and the reader's pending review",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {\n  id isResolved resolvedBy { login } isOutdated path subjectType line startLine diffSide startDiffSide originalLine originalStartLine\n  comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { databaseId url body createdAt author { __typename login } state pullRequestReview { id } commit { oid } originalCommit { oid } diffHunk } } } } } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "comments/threads-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { timelineItems(first: 100, after: $cursor, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW, PULL_REQUEST_COMMIT, LABELED_EVENT, UNLABELED_EVENT, RENAMED_TITLE_EVENT, REVIEW_REQUESTED_EVENT, REVIEW_REQUEST_REMOVED_EVENT, REVIEW_DISMISSED_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, MILESTONED_EVENT, DEMILESTONED_EVENT, MERGED_EVENT, HEAD_REF_FORCE_PUSHED_EVENT, BASE_REF_CHANGED_EVENT, CROSS_REFERENCED_EVENT, READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, CLOSED_EVENT, REOPENED_EVENT, HEAD_REF_DELETED_EVENT, HEAD_REF_RESTORED_EVENT, AUTO_MERGE_ENABLED_EVENT, AUTO_MERGE_DISABLED_EVENT]) {\n  pageInfo { hasNextPage endCursor } nodes { __typename ... on Node { id }\n  ... on IssueComment { databaseId url body createdAt author { __typename login } }\n  ... on PullRequestReview { databaseId url body createdAt author { __typename login } state submittedAt comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { databaseId } } }\n  ... on PullRequestCommit { url commit { oid messageHeadline committedDate } }\n  ... on LabeledEvent { createdAt actor { login } label { name color } }\n  ... on UnlabeledEvent { createdAt actor { login } label { name color } }\n  ... on RenamedTitleEvent { createdAt actor { login } previousTitle currentTitle }\n  ... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on Actor { login } ... on Team { name } } }\n  ... on ReviewRequestRemovedEvent { createdAt actor { login } requestedReviewer { ... on Actor { login } ... on Team { name } } }\n  ... on ReviewDismissedEvent { createdAt actor { login } review { author { login } } }\n  ... on AssignedEvent { createdAt actor { login } assignee { ... on Actor { login } } }\n  ... on UnassignedEvent { createdAt actor { login } assignee { ... on Actor { login } } }\n  ... on MilestonedEvent { createdAt actor { login } milestoneTitle }\n  ... on DemilestonedEvent { createdAt actor { login } milestoneTitle }\n  ... on MergedEvent { createdAt actor { login } mergeRefName }\n  ... on HeadRefForcePushedEvent { createdAt actor { login } beforeCommit { oid } afterCommit { oid } }\n  ... on BaseRefChangedEvent { createdAt actor { login } previousRefName currentRefName }\n  ... on CrossReferencedEvent { createdAt actor { login } isCrossRepository source { ... on Issue { number title url repository { nameWithOwner } } ... on PullRequest { number title url repository { nameWithOwner } } } }\n  ... on ReadyForReviewEvent { createdAt actor { login } } ... on ConvertToDraftEvent { createdAt actor { login } } ... on ClosedEvent { createdAt actor { login } } ... on ReopenedEvent { createdAt actor { login } }\n  ... on HeadRefDeletedEvent { createdAt actor { login } } ... on HeadRefRestoredEvent { createdAt actor { login } }\n  ... on AutoMergeEnabledEvent { createdAt actor { login } } ... on AutoMergeDisabledEvent { createdAt actor { login } } } } } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "comments/timeline-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { files(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { path } } } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "golden/files-40.json"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { viewerDidAuthor reviews(states: [PENDING], first: 1) { nodes { id } } } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "comments/sandbox-viewer-review-pending.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "threads": [
+            {
+              "id": "PRRT_kwDOVjmb-s61pTAP",
+              "path": "plugins/generative-ui/src/agent/instructions.ts",
+              "resolvedBy": null,
+              "outdated": false,
+              "subject": {
+                "kind": "lines",
+                "anchors": [
+                  {
+                    "commit": "ff2bc97857da72054e99587086ddf022d0512df7",
+                    "start": {
+                      "side": "new",
+                      "line": 5
+                    },
+                    "end": {
+                      "side": "new",
+                      "line": 12
+                    }
+                  }
+                ],
+                "excerpt": [
+                  {
+                    "text": "+",
+                    "old": null,
+                    "new": 5
+                  },
+                  {
+                    "text": "+export const UI_BLOCK_INSTRUCTIONS = `## Interactive UI in replies",
+                    "old": null,
+                    "new": 6
+                  },
+                  {
+                    "text": "+",
+                    "old": null,
+                    "new": 7
+                  },
+                  {
+                    "text": "+bb draws OpenUI Lang blocks in your reply as live UI, using OpenUI's stock components: charts, tables, forms, cards, tabs, steps and layouts.",
+                    "old": null,
+                    "new": 8
+                  },
+                  {
+                    "text": "+",
+                    "old": null,
+                    "new": 9
+                  },
+                  {
+                    "text": "+- Answer with a UI block when the answer is data or needs input: numbers to compare or follow over time (a chart), records with several fields (a table), a few items to summarize side by side (cards), or details you need from the user (a form, or buttons to pick from). Prefer a UI block to an inline-vis HTML page for these.",
+                    "old": null,
+                    "new": 10
+                  },
+                  {
+                    "text": "+- Load the \\`${SKILL_NAME}\\` skill before your first UI block in a thread. It has the syntax and the signature of every component. Never guess a component name or its argument order.",
+                    "old": null,
+                    "new": 11
+                  },
+                  {
+                    "text": "+- Write the block as a fenced code block with the language \\`openui\\`, and keep any prose outside it. Each block is a complete program that starts with \\`root = Stack(...)\\`.",
+                    "old": null,
+                    "new": 12
+                  }
+                ]
+              },
+              "comments": [
+                {
+                  "id": 4523511788,
+                  "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r4523511788",
+                  "author": {
+                    "login": "ivan-anchev",
+                    "bot": false
+                  },
+                  "body": "`test`\n\n```ts\nfunction test() {\n   const blabla = 1;\n}\n```",
+                  "createdAt": "2026-11-10T10:02:59Z",
+                  "pending": false
+                }
+              ]
+            },
+            {
+              "id": "PRRT_kwDOVjmb-s61pTsB",
+              "path": "plugins/generative-ui/src/library.ts",
+              "resolvedBy": null,
+              "outdated": false,
+              "subject": {
+                "kind": "lines",
+                "anchors": [
+                  {
+                    "commit": "ff2bc97857da72054e99587086ddf022d0512df7",
+                    "start": {
+                      "side": "new",
+                      "line": 9
+                    },
+                    "end": {
+                      "side": "new",
+                      "line": 13
+                    }
+                  }
+                ],
+                "excerpt": [
+                  {
+                    "text": "+",
+                    "old": null,
+                    "new": 9
+                  },
+                  {
+                    "text": "+/**",
+                    "old": null,
+                    "new": 10
+                  },
+                  {
+                    "text": "+ * The component spec agents read in the skill: OpenUI's stock prompt for this",
+                    "old": null,
+                    "new": 11
+                  },
+                  {
+                    "text": "+ * library, minus its preamble, which demands that the whole reply be OpenUI",
+                    "old": null,
+                    "new": 12
+                  },
+                  {
+                    "text": "+ * Lang. In bb a block is one fence inside an ordinary Markdown reply.",
+                    "old": null,
+                    "new": 13
+                  }
+                ]
+              },
+              "comments": [
+                {
+                  "id": 4523516358,
+                  "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r4523516358",
+                  "author": {
+                    "login": "ivan-anchev",
+                    "bot": false
+                  },
+                  "body": "test again",
+                  "createdAt": "2026-11-10T10:03:28Z",
+                  "pending": false
+                }
+              ]
+            },
+            {
+              "id": "PRRT_kwDOVjmb-s61pU-d",
+              "path": "plugins/generative-ui/src/app/use-block-actions.ts",
+              "resolvedBy": null,
+              "outdated": false,
+              "subject": {
+                "kind": "lines",
+                "anchors": [
+                  {
+                    "commit": "ff2bc97857da72054e99587086ddf022d0512df7",
+                    "start": null,
+                    "end": {
+                      "side": "new",
+                      "line": 19
+                    }
+                  }
+                ],
+                "excerpt": [
+                  {
+                    "text": "+  const sendAnswer = (event: ActionEvent) => {",
+                    "old": null,
+                    "new": 16
+                  },
+                  {
+                    "text": "+    const answer = { text: formatActionMessage(event), at: performance.now() };",
+                    "old": null,
+                    "new": 17
+                  },
+                  {
+                    "text": "+    if (isRepeatedAnswer(lastAnswer.current, answer)) return;",
+                    "old": null,
+                    "new": 18
+                  },
+                  {
+                    "text": "+    lastAnswer.current = answer;",
+                    "old": null,
+                    "new": 19
+                  }
+                ]
+              },
+              "comments": [
+                {
+                  "id": 4523525104,
+                  "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r4523525104",
+                  "author": {
+                    "login": "ivan-anchev",
+                    "bot": false
+                  },
+                  "body": "**Failed send still counts as sent**\n\n`lastAnswer` is set before `send` resolves. If the send fails and the user clicks again within 1s of that click, the retry is silently dropped. Set it only after the send succeeds, or clear it in `.catch`.",
+                  "createdAt": "2026-11-10T10:04:24Z",
+                  "pending": false
+                }
+              ]
+            }
+          ],
+          "timeline": [
+            {
+              "kind": "commit",
+              "id": "PURC_lADOVjmb-s8AAAABNhtOfdoAKDY4YWIxZjAyZDI4MDQyZDIyYTRhYzA5OTVlNGI5ODkwYmNkMmZmMDA",
+              "sha": "68ab1f02d28042d22a4ac0995e4b9890bcd2ff00",
+              "headline": "Add generative-ui: OpenUI components inline in chat",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/40/commits/68ab1f02d28042d22a4ac0995e4b9890bcd2ff00",
+              "createdAt": "2026-11-07T14:16:44Z"
+            },
+            {
+              "kind": "commit",
+              "id": "PURC_lADOVjmb-s8AAAABNhtOfdoAKGZmMmJjOTc4NTdkYTcyMDU0ZTk5NTg3MDg2ZGRmMDIyZDA1MTJkZjc",
+              "sha": "ff2bc97857da72054e99587086ddf022d0512df7",
+              "headline": "Send one answer per double-click in UI blocks",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/40/commits/ff2bc97857da72054e99587086ddf022d0512df7",
+              "createdAt": "2026-11-07T14:39:34Z"
+            },
+            {
+              "kind": "comment",
+              "id": "IC_kwDOVjmb-s8AAAABkIC71A",
+              "comment": {
+                "id": 6719323092,
+                "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#issuecomment-6719323092",
+                "author": {
+                  "login": "ivan-anchev",
+                  "bot": false
+                },
+                "body": "test",
+                "createdAt": "2026-11-08T08:34:16Z",
+                "pending": false
+              }
+            },
+            {
+              "kind": "review",
+              "id": "PRR_kwDOVjmb-s8AAAABWrukZw",
+              "verdict": "commented",
+              "comment": {
+                "id": 5817214055,
+                "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#pullrequestreview-5817214055",
+                "author": {
+                  "login": "ivan-anchev",
+                  "bot": false
+                },
+                "body": "testing",
+                "createdAt": "2026-11-08T08:34:46Z",
+                "pending": false
+              },
+              "threadIds": []
+            },
+            {
+              "kind": "labeled",
+              "id": "LE_lADOVjmb-s8AAAABdSYMo88AAAAIQvt8Ag",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-08T08:35:05Z",
+              "added": true,
+              "label": {
+                "name": "bug",
+                "color": "#d73a4a"
+              }
+            },
+            {
+              "kind": "labeled",
+              "id": "LE_lADOVjmb-s8AAAABdSYMo88AAAAIQvt8Fw",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-08T08:35:05Z",
+              "added": true,
+              "label": {
+                "name": "documentation",
+                "color": "#0075ca"
+              }
+            },
+            {
+              "kind": "labeled",
+              "id": "LE_lADOVjmb-s8AAAABdSYMo88AAAAIQvt8NQ",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-08T08:35:05Z",
+              "added": true,
+              "label": {
+                "name": "help wanted",
+                "color": "#008672"
+              }
+            },
+            {
+              "kind": "referenced",
+              "id": "CRE_kwDOVjmb-s8AAAAEzRiQzA",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-08T09:25:32Z",
+              "ref": "#43",
+              "title": "Show reviewers, checks and labels in the PR side panel",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/43"
+            },
+            {
+              "kind": "referenced",
+              "id": "CRE_kwDOVjmb-s8AAAAEzi-r8A",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-08T12:21:01Z",
+              "ref": "#44",
+              "title": "Add a Changes tab to the PR page",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/44"
+            },
+            {
+              "kind": "referenced",
+              "id": "CRE_kwDOVjmb-s8AAAAE34YLKg",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-09T20:48:48Z",
+              "ref": "#66",
+              "title": "Draw pr-reviews diffs with Pierre, findings under their lines",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/66"
+            },
+            {
+              "kind": "review",
+              "id": "PRR_kwDOVjmb-s8AAAABXBdIPg",
+              "verdict": "commented",
+              "comment": {
+                "id": 5839996990,
+                "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#pullrequestreview-5839996990",
+                "author": {
+                  "login": "ivan-anchev",
+                  "bot": false
+                },
+                "body": "",
+                "createdAt": "2026-11-10T10:02:59Z",
+                "pending": false
+              },
+              "threadIds": [
+                "PRRT_kwDOVjmb-s61pTAP"
+              ]
+            },
+            {
+              "kind": "review",
+              "id": "PRR_kwDOVjmb-s8AAAABXBde5A",
+              "verdict": "commented",
+              "comment": {
+                "id": 5840002788,
+                "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#pullrequestreview-5840002788",
+                "author": {
+                  "login": "ivan-anchev",
+                  "bot": false
+                },
+                "body": "",
+                "createdAt": "2026-11-10T10:03:28Z",
+                "pending": false
+              },
+              "threadIds": [
+                "PRRT_kwDOVjmb-s61pTsB"
+              ]
+            },
+            {
+              "kind": "review",
+              "id": "PRR_kwDOVjmb-s8AAAABXBeKuA",
+              "verdict": "commented",
+              "comment": {
+                "id": 5840014008,
+                "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#pullrequestreview-5840014008",
+                "author": {
+                  "login": "ivan-anchev",
+                  "bot": false
+                },
+                "body": "",
+                "createdAt": "2026-11-10T10:04:24Z",
+                "pending": false
+              },
+              "threadIds": [
+                "PRRT_kwDOVjmb-s61pU-d"
+              ]
+            },
+            {
+              "kind": "referenced",
+              "id": "CRE_kwDOVjmb-s8AAAAE6_QVbQ",
+              "actor": "ivan-anchev",
+              "createdAt": "2026-11-10T16:57:21Z",
+              "ref": "#80",
+              "title": "Show GitHub's review threads in pr-reviews, and reply to them in place",
+              "url": "https://github.com/ivan-anchev/bb-plugins/pull/80"
+            }
+          ],
+          "changedPaths": [
+            "plugins/generative-ui/src/agent/instructions.ts",
+            "plugins/generative-ui/src/app/use-block-actions.ts",
+            "plugins/generative-ui/src/library.ts"
+          ],
+          "viewer": {
+            "author": false,
+            "pendingReviewId": "PRR_kwDOVq1kJs8AAAABXWhFPA"
+          }
+        }
+      }
+    }
+  ],
+  "postComment": [
+    {
+      "case": "posts a line-range comment",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/pulls/40/comments",
+            "-f",
+            "body=@hubot why blockActions?",
+            "-f",
+            "commit_id=ff2bc97857da72054e99587086ddf022d0512df7",
+            "-f",
+            "path=plugins/generative-ui/src/library.ts",
+            "-F",
+            "start_line=10",
+            "-f",
+            "start_side=RIGHT",
+            "-F",
+            "line=11",
+            "-f",
+            "side=RIGHT"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500001\"}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500001"
+        }
+      }
+    },
+    {
+      "case": "refuses with GitHub's 422 while the reader has a pending review",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/pulls/40/comments",
+            "-f",
+            "body=@hubot why blockActions?",
+            "-f",
+            "commit_id=ff2bc97857da72054e99587086ddf022d0512df7",
+            "-f",
+            "path=plugins/generative-ui/src/library.ts",
+            "-F",
+            "start_line=10",
+            "-f",
+            "start_side=RIGHT",
+            "-F",
+            "line=11",
+            "-f",
+            "side=RIGHT"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/comment-while-review-pending-422.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "You have a pending review on this pull request, so GitHub takes comments only into it. Add this to your review instead."
+        }
+      }
+    }
+  ],
+  "replyToThread": [
+    {
+      "case": "posts a reply in a review thread",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/pulls/40/comments/2511447020/replies",
+            "-f",
+            "body=> Is this exported?\n\nYes."
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500002\"}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500002"
+        }
+      }
+    },
+    {
+      "case": "refuses with GitHub's 404",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/pulls/40/comments/2511447020/replies",
+            "-f",
+            "body=Yes."
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/not-found-404.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "not_found",
+          "message": "GitHub has no such pull request, or your account can't see it."
+        }
+      }
+    }
+  ],
+  "postConversationComment": [
+    {
+      "case": "posts a comment on the conversation",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/issues/40/comments",
+            "-f",
+            "body=Thanks!"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#issuecomment-3511500003\"}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {
+          "url": "https://github.com/ivan-anchev/bb-plugins/pull/40#issuecomment-3511500003"
+        }
+      }
+    },
+    {
+      "case": "refuses a timed-out post, which may have posted",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "--method",
+            "POST",
+            "repos/ivan-anchev/bb-plugins/issues/40/comments",
+            "-f",
+            "body=Thanks!"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/timed-out.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "GitHub didn't answer in time. The comment may have been posted: check the pull request before posting again."
+        }
+      }
+    }
+  ],
+  "changePrState": [
+    {
+      "case": "closes the PR",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "close",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": ""
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "mergePr": [
+    {
+      "case": "squash-merges the PR at the head the page shows",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "merge",
+            "40",
+            "--squash",
+            "--match-head-commit",
+            "ff2bc97857da72054e99587086ddf022d0512df7",
+            "-R",
+            "ivan-anchev/bb-plugins"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": ""
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    },
+    {
+      "case": "refuses once a push moved the head",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "merge",
+            "40",
+            "--squash",
+            "--match-head-commit",
+            "68ab1f02d28042d22a4ac0995e4b9890bcd2ff00",
+            "-R",
+            "ivan-anchev/bb-plugins"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/merge-head-moved.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "New commits were pushed to this pull request since the page loaded. Refresh to see them before you merge."
+        }
+      }
+    }
+  ],
+  "addToReview": [
+    {
+      "case": "adds a line comment to a pending review GitHub starts",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id headRefOid } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"id\":\"PR_kwDOVjmb-s6zZ1Jg\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}}}}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($pr: ID!, $review: ID, $path: String!, $body: String!, $line: Int, $side: DiffSide, $startLine: Int, $startSide: DiffSide, $subjectType: PullRequestReviewThreadSubjectType) {\n  addPullRequestReviewThread(input: { pullRequestId: $pr, pullRequestReviewId: $review, path: $path, body: $body, line: $line, side: $side, startLine: $startLine, startSide: $startSide, subjectType: $subjectType }) { thread { id } } }",
+            "-f",
+            "pr=PR_kwDOVjmb-s6zZ1Jg",
+            "-f",
+            "path=plugins/generative-ui/src/library.ts",
+            "-f",
+            "body=@hubot why blockActions?",
+            "-F",
+            "line=11",
+            "-f",
+            "side=RIGHT",
+            "-F",
+            "startLine=10",
+            "-f",
+            "startSide=RIGHT"
+          ],
+          "stdin": null,
+          "reply": {
+            "fixture": "comments/sandbox-added-thread.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "addReplyToReview": [
+    {
+      "case": "adds a reply to the pending review",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($thread: ID!, $review: ID!, $body: String!) {\n  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, pullRequestReviewId: $review, body: $body }) { comment { id } } }",
+            "-f",
+            "thread=PRRT_kwDOVjmb-s61pTAP",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA",
+            "-f",
+            "body=Yes."
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"addPullRequestReviewThreadReply\":{\"comment\":{\"id\":\"PRRC_kwDOVq1kJs6bR2xQ\"}}}}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ],
+  "submitReview": [
+    {
+      "case": "submits the pending review as a request for changes",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) {\n  submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) { pullRequestReview { id } } }",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA",
+            "-f",
+            "event=REQUEST_CHANGES",
+            "-f",
+            "body=See the comments."
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"submitPullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhFPA\"}}}}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    },
+    {
+      "case": "approves with no pending review",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id headRefOid } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"id\":\"PR_kwDOVjmb-s6zZ1Jg\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}}}}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($pr: ID!, $event: PullRequestReviewEvent!, $body: String) {\n  addPullRequestReview(input: { pullRequestId: $pr, event: $event, body: $body }) { pullRequestReview { id } } }",
+            "-f",
+            "pr=PR_kwDOVjmb-s6zZ1Jg",
+            "-f",
+            "event=APPROVE",
+            "-f",
+            "body="
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"addPullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhGQB\"}}}}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    },
+    {
+      "case": "refuses a timed-out submit, which may have submitted",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) {\n  submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) { pullRequestReview { id } } }",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA",
+            "-f",
+            "event=COMMENT",
+            "-f",
+            "body=Looks fine."
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/timed-out.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "GitHub didn't answer in time. The review may have been submitted: Refresh before submitting it again."
+        }
+      }
+    }
+  ],
+  "discardReview": [
+    {
+      "case": "discards the pending review",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($review: ID!) { deletePullRequestReview(input: { pullRequestReviewId: $review }) { pullRequestReview { id } } }",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"deletePullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhFPA\"}}}}\n"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "result": {}
+      }
+    }
+  ]
+}

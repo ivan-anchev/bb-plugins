@@ -1,0 +1,16 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "files": {
+          "pageInfo": { "hasNextPage": false, "endCursor": "Mw" },
+          "nodes": [
+            { "path": "plugins/generative-ui/src/agent/instructions.ts" },
+            { "path": "plugins/generative-ui/src/app/use-block-actions.ts" },
+            { "path": "plugins/generative-ui/src/library.ts" }
+          ]
+        }
+      }
+    }
+  }
+}

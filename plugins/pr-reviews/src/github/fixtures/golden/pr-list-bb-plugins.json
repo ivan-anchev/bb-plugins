@@ -1,0 +1,16 @@
+[
+  {
+    "author": { "id": "MDQ6VXNlcjQ2MDUwMjk3", "is_bot": false, "login": "ivan-anchev", "name": "Ivan Anchev" },
+    "headRefOid": "ff2bc97857da72054e99587086ddf022d0512df7",
+    "number": 40,
+    "title": "Block actions for generative UI",
+    "updatedAt": "2026-11-10T10:04:24Z"
+  },
+  {
+    "author": { "id": "MDQ6VXNlcjE=", "is_bot": false, "login": "octocat", "name": "The Octocat" },
+    "headRefOid": "9b1e5c0a7d3f2e4b6a8c0d1e2f3a4b5c6d7e8f90",
+    "number": 41,
+    "title": "Document the block library",
+    "updatedAt": "2026-11-09T16:20:00Z"
+  }
+]

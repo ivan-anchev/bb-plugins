@@ -1,0 +1,29 @@
+{
+  "additions": 1,
+  "author": { "id": "MDQ6VXNlcjQ2MDUwMjk3", "is_bot": false, "login": "ivan-anchev", "name": "Ivan Anchev" },
+  "baseRefName": "main",
+  "body": "Wires block actions into the library.",
+  "commits": [
+    { "authoredDate": "2026-11-10T09:58:00Z", "oid": "68ab1f02d28042d22a4ac0995e4b9890bcd2ff00" },
+    { "authoredDate": "2026-11-10T10:01:00Z", "oid": "ff2bc97857da72054e99587086ddf022d0512df7" }
+  ],
+  "createdAt": "2026-11-10T09:59:00Z",
+  "deletions": 1,
+  "headRefName": "generative-ui/block-actions",
+  "headRefOid": "ff2bc97857da72054e99587086ddf022d0512df7",
+  "isDraft": false,
+  "labels": [{ "id": "LA_kwDOVjmb-s8AAAACRwQb8w", "name": "enhancement", "description": "New feature or request", "color": "a2eeef" }],
+  "latestReviews": [
+    { "author": { "login": "octocat" }, "authorAssociation": "COLLABORATOR", "body": "", "commit": { "oid": "68ab1f02d28042d22a4ac0995e4b9890bcd2ff00" }, "id": "PRR_kwDOVjmb-s7Hc2Lw", "includesCreatedEdit": false, "reactionGroups": [], "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-10T10:02:59Z" }
+  ],
+  "mergeable": "MERGEABLE",
+  "number": 40,
+  "reviewRequests": [{ "__typename": "User", "login": "hubot" }],
+  "state": "OPEN",
+  "statusCheckRollup": [
+    { "__typename": "CheckRun", "completedAt": "2026-11-10T10:06:00Z", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/ivan-anchev/bb-plugins/actions/runs/1/job/2", "name": "check", "startedAt": "2026-11-10T10:04:30Z", "status": "COMPLETED", "workflowName": "CI" }
+  ],
+  "title": "Block actions for generative UI",
+  "updatedAt": "2026-11-10T10:04:24Z",
+  "url": "https://github.com/ivan-anchev/bb-plugins/pull/40"
+}

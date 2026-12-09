@@ -1,0 +1,9 @@
+diff --git a/plugins/generative-ui/src/library.ts b/plugins/generative-ui/src/library.ts
+index 1111111..2222222 100644
+--- a/plugins/generative-ui/src/library.ts
++++ b/plugins/generative-ui/src/library.ts
+@@ -10,3 +10,3 @@ export const library = {
+   blocks,
+-  actions: [],
++  actions: blockActions,
+   version: 1,
