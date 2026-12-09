@@ -341,7 +341,10 @@ function pluginIn({ seed, threads }: Scenario) {
 const REFUSAL_CODES = ["forbidden", "not_found", "conflict", "invalid"];
 
 // A refusal reaches the app as an Error with the refusal's code.
-const refusalOf = (error: unknown) => z.object({ code: z.string(), message: z.string() }).parse(error);
+const refusalOf = (error: unknown) => {
+  const { code, message } = z.object({ code: z.string(), message: z.string() }).parse(error);
+  return { code, message };
+};
 
 async function record(scenario: Scenario, recorded: Call[]): Promise<GoldenCase> {
   replayer = replayerFor(recorded);
@@ -350,14 +353,16 @@ async function record(scenario: Scenario, recorded: Call[]): Promise<GoldenCase>
   try {
     outcome = { result: await harness.behavior.callRpc(scenario.method, scenario.input) };
   } catch (error) {
-    const { code, message } = refusalOf(error);
-    assert.ok(REFUSAL_CODES.includes(code), `${scenario.method} failed with ${code}, not a refusal: ${message}`);
-    outcome = { refusal: { code, message } };
+    outcome = { refusal: refusalOf(error) };
   } finally {
     // Ends the sidebar's catch-up after a state change before it reads GitHub again.
     await harness.lifecycle.dispose();
   }
   assert.deepEqual(replayer.unknown, [], "gh or git was called with an argv the golden has no reply for");
+  if ("refusal" in outcome) {
+    const { code, message } = outcome.refusal;
+    assert.ok(REFUSAL_CODES.includes(code), `${scenario.method} failed with ${code}, not a refusal: ${message}`);
+  }
   const recordedCase = { case: scenario.case, calls: replayer.calls, env: replayer.env(), outcome };
   assert.ok(!TOKEN.test(JSON.stringify(recordedCase)), `the recorded case "${scenario.case}" of ${scenario.method} holds a token`);
   return recordedCase;
