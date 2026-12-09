@@ -1,13 +1,14 @@
 // A characterization test of PR Reviews against GitHub: for every RPC method, the gh and git calls
-// it makes, in order, the child environment the plugin sets for them, and what the method returns
-// or refuses, recorded in github-golden.json. runHostCommand is replaced by a strict replayer of
-// the replies the golden recorded; gh.ts, the argument builders and parsers, the handlers, reviews
-// and the review reader run for real, over a real store and bb's own fake plugin host. Each call
-// also runs the real runHostCommand over a stand-in for the SDK's execHostFile, which reports the
-// launch it was asked for, so the transcript records what the child would get.
+// it makes, in order, each with the variables the plugin sets in its child's environment and what
+// it writes to the child's stdin, and what the method returns or refuses, recorded in
+// github-golden.json. The only stand-in is the SDK's execHostFile, the process boundary: it records
+// each launch it is asked for and answers with the reply the golden recorded for that exact argv.
+// runHostCommand, gh.ts with its argument builders and parsers, the handlers, reviews and the
+// review reader run for real, over a real store and bb's own fake plugin host.
 //
-// UPDATE_GOLDEN=1 re-records the file from what the code does now: each call gets the reply
-// recorded for its argv, or for a changed argv the reply recorded at its position. Review that diff.
+// UPDATE_GOLDEN=1 re-records the file from what the code does now, still answering each launch
+// only by its exact argv. A launch the golden has no reply for fails the case: to record a new or
+// changed argv, first add a call with that argv and its reply to the case in github-golden.json.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { mock, test } from "node:test";
@@ -28,6 +29,11 @@ const GOLDEN_URL = new URL("github-golden.json", import.meta.url);
 const fixtureUrl = (path: string) => new URL(`../github/fixtures/${path}`, import.meta.url);
 const UPDATE = process.env.UPDATE_GOLDEN === "1";
 
+// GitHub's and GitLab's token prefixes, spelled with one-character classes so a grep for tokens in
+// the source doesn't find this line. Text is scanned before it is parsed or printed, and a match
+// is reported by the file or case it is in, never by its text.
+const TOKEN = /gh[pousr]_|github[_]pat_|glpat[-]|gloas[-]/;
+
 // ---- the golden's shape ----
 
 // What a recorded call answered: stdout given inline, stdout read from a fixture, or the failure a
@@ -39,66 +45,52 @@ const replySchema = z.union([
 ]);
 type Reply = z.infer<typeof replySchema>;
 
-// `stdin`: what the call writes to the child, null for nothing.
-const callSchema = z.strictObject({ command: z.enum(["gh", "git"]), args: z.array(z.string()), stdin: z.string().nullable(), reply: replySchema });
+// One launch: `env` names the variables the plugin sets in the child's environment, `stdin` is
+// what it writes to the child (null for nothing), `reply` what the child answered.
+const callSchema = z.strictObject({ command: z.string(), args: z.array(z.string()), env: z.array(z.string()), stdin: z.string().nullable(), reply: replySchema });
 type Call = z.infer<typeof callSchema>;
 
 const outcomeSchema = z.union([z.strictObject({ result: z.unknown() }), z.strictObject({ refusal: z.strictObject({ code: z.string(), message: z.string() }) })]);
 type Outcome = z.infer<typeof outcomeSchema>;
 
-// `env`: the names of the variables the plugin itself sets in its calls' child environment.
-const caseSchema = z.strictObject({ case: z.string(), calls: z.array(callSchema), env: z.array(z.string()), outcome: outcomeSchema });
+const caseSchema = z.strictObject({ case: z.string(), calls: z.array(callSchema), outcome: outcomeSchema });
 type GoldenCase = z.infer<typeof caseSchema>;
 
 const goldenSchema = z.record(z.string(), z.array(caseSchema));
+
+// ---- the golden and its fixtures, read only once their text holds no token ----
+
 const goldenText = readFileSync(GOLDEN_URL, "utf8");
-const golden = goldenSchema.parse(JSON.parse(goldenText));
-
-// ---- no token, before anything is replayed or written ----
-
-// GitHub's and GitLab's token prefixes, spelled with one-character classes so a grep for tokens in
-// the source doesn't find this line. A match is reported by where it is, never by its text.
-const TOKEN = /gh[pousr]_|github[_]pat_|glpat[-]|gloas[-]/;
+const GOLDEN_HOLDS_A_TOKEN = TOKEN.test(goldenText);
+const golden = GOLDEN_HOLDS_A_TOKEN ? {} : goldenSchema.parse(JSON.parse(goldenText));
 
 const fixturesReplayed = [
   ...new Set(Object.values(golden).flatMap((cases) => cases.flatMap((entry) => entry.calls.flatMap(({ reply }) => ("stdout" in reply ? [] : ["fixture" in reply ? reply.fixture : reply.failure]))))),
 ];
 const HOLDING_A_TOKEN = [
-  ...(TOKEN.test(goldenText) ? ["github-golden.json"] : []),
+  ...(GOLDEN_HOLDS_A_TOKEN ? ["github-golden.json"] : []),
   ...fixturesReplayed.filter((path) => TOKEN.test(readFileSync(fixtureUrl(path), "utf8"))).map((path) => `fixtures/${path}`),
 ];
 
-// ---- replies, as the golden recorded them ----
+// ---- the launch stand-in: the only one, at the process boundary ----
 
-type Argv = { command: Call["command"]; args: string[] };
-const argvKey = ({ command, args }: Argv) => JSON.stringify([command, ...args]);
+const argvKey = (command: string, args: readonly string[]) => JSON.stringify([command, ...args]);
 
-async function answer(reply: Reply): Promise<string> {
-  if ("stdout" in reply) return reply.stdout;
-  if ("fixture" in reply) return readFileSync(fixtureUrl(reply.fixture), "utf8");
-  // As Node's execFile rejects: an Error carrying the child's code, output and timeout flag.
-  throw Object.assign(new Error("Command failed"), JSON.parse(readFileSync(fixtureUrl(reply.failure), "utf8")));
-}
-
-// The reply the golden recorded for this exact argv.
+// The reply the golden recorded for each exact argv of a case.
 function repliesByArgv(recorded: Call[]): Map<string, Reply> {
   const replies = new Map<string, Reply>();
   for (const call of recorded) {
-    const known = replies.get(argvKey(call));
-    assert.ok(known === undefined || JSON.stringify(known) === JSON.stringify(call.reply), `one argv, two replies: ${argvKey(call)}`);
-    replies.set(argvKey(call), call.reply);
+    const key = argvKey(call.command, call.args);
+    const known = replies.get(key);
+    assert.ok(known === undefined || JSON.stringify(known) === JSON.stringify(call.reply), `one argv, two replies: ${key}`);
+    replies.set(key, call.reply);
   }
   return replies;
 }
 
-// ---- the launch: what runHostCommand asks the SDK to start ----
-
-// The environment the plugin's process inherits while a launch is made, fixed, so a variable the
-// reader happens to export never reads as one the plugin sets.
+// The environment the plugin's process has while a case runs, fixed, so a variable the reader
+// happens to export never reads as one the plugin sets.
 const INHERITED = { HOME: "/Users/reader", PATH: "/usr/bin:/bin" };
-
-const launchSchema = z.strictObject({ env: z.array(z.string()), stdin: z.string().nullable() });
-type Launch = z.infer<typeof launchSchema>;
 
 // The variables a launch's environment sets beyond what bb's toolchain gives the inherited one.
 function variablesSetIn(env: NodeJS.ProcessEnv | undefined): string[] {
@@ -109,65 +101,48 @@ function variablesSetIn(env: NodeJS.ProcessEnv | undefined): string[] {
     .sort();
 }
 
-// Stands in for the SDK's execHostFile: starts nothing, and answers with the launch it was asked
-// for, as JSON on stdout: the variables its environment sets and what was written to its stdin.
-function reportLaunch(_command: string, _args?: readonly string[], options?: { env?: NodeJS.ProcessEnv }) {
-  const written: string[] = [];
-  const stdin = new Writable({ write: (chunk: Buffer, _encoding, done) => void (written.push(chunk.toString("utf8")), done()) });
-  const launch = new Promise<{ stdout: string; stderr: string }>((resolve) =>
-    setImmediate(() => resolve({ stdout: JSON.stringify({ env: variablesSetIn(options?.env), stdin: written.length === 0 ? null : written.join("") } satisfies Launch), stderr: "" })),
-  );
-  return Object.assign(launch, { child: { stdin } });
-}
+// As Node's execFile rejects: an Error carrying the child's code, output and timeout flag.
+const failureOf = (fixture: string) => Object.assign(new Error("Command failed"), JSON.parse(readFileSync(fixtureUrl(fixture), "utf8")));
 
-mock.module("@get-bb/plugin-sdk/process", { namedExports: { ...sdkProcess, experimental_execHostFile: reportLaunch } });
-// The real runHostCommand, launching through reportLaunch.
-const hostCommand = await import("../github/host-command.ts");
+const answer = (reply: Reply): string => ("stdout" in reply ? reply.stdout : readFileSync(fixtureUrl("fixture" in reply ? reply.fixture : reply.failure), "utf8"));
 
-// The launch the real runHostCommand makes for this argv, with INHERITED as the process's
-// environment while it starts the child. The rest of the test keeps its own: the runner reads it.
-function launchOf(command: Argv["command"], args: string[]): Promise<string> {
-  const own = process.env;
-  process.env = { ...INHERITED };
-  try {
-    return hostCommand.runHostCommand(command, args);
-  } finally {
-    process.env = own;
-  }
-}
+type ExecHostFile = typeof sdkProcess.experimental_execHostFile;
 
-// ---- the replayer: the only stand-in below the RPC ----
-
-// Answers each call with the reply the golden recorded for its argv; re-recording, a changed argv
-// gets the reply recorded at its position. A call it has no reply for is kept, so the case fails
-// naming it, and throws, so the code never reads an empty answer.
+// Stands in for execHostFile in one case: records each launch, in the order they start, and
+// answers it with the reply recorded for its exact argv. A launch with no reply is kept by its
+// argv, so the case fails naming it, and rejects, so the code never reads an empty answer.
 function replayerFor(recorded: Call[]) {
   const replies = repliesByArgv(recorded);
   const calls: Call[] = [];
-  const env = new Set<string>();
   const unknown: string[] = [];
 
-  const runHostCommand: typeof hostCommand.runHostCommand = async (command, args) => {
-    const position = calls.length;
-    const reply = replies.get(argvKey({ command, args })) ?? (UPDATE ? recorded[position]?.reply : undefined);
-    if (reply === undefined) {
-      unknown.push(argvKey({ command, args }));
-      throw new Error(`The golden has no reply for ${argvKey({ command, args })}`);
-    }
-    // Kept in the order the calls start; the launch fills in its stdin.
-    const call: Call = { command, args, stdin: null, reply };
-    calls.push(call);
-    const launch = launchSchema.parse(JSON.parse(await launchOf(command, args)));
-    call.stdin = launch.stdin;
-    for (const name of launch.env) env.add(name);
-    return answer(reply);
-  };
-  return { runHostCommand, calls, env: () => [...env].sort(), unknown };
+  function execHostFile(...[command, args = [], options]: Parameters<ExecHostFile>) {
+    const reply = replies.get(argvKey(command, args));
+    const call: Call | undefined = reply === undefined ? undefined : { command, args: [...args], env: variablesSetIn(options?.env), stdin: null, reply };
+    if (call === undefined) unknown.push(argvKey(command, args));
+    else calls.push(call);
+    const stdin = new Writable({
+      write: (chunk: Buffer, _encoding, done) => {
+        if (call !== undefined) call.stdin = (call.stdin ?? "") + chunk.toString("utf8");
+        done();
+      },
+    });
+    // Settles after the caller has written its stdin, as a child answers once it has read it.
+    const exited = new Promise<{ stdout: string; stderr: string }>((resolve, reject) =>
+      setImmediate(() => {
+        if (reply === undefined) return reject(new Error("The golden has no reply for this launch"));
+        if ("failure" in reply) return reject(failureOf(reply.failure));
+        resolve({ stdout: answer(reply), stderr: "" });
+      }),
+    );
+    return Object.assign(exited, { child: { stdin } });
+  }
+  return { execHostFile, calls, unknown };
 }
 
 let replayer = replayerFor([]);
-mock.module("../github/host-command.ts", {
-  namedExports: { ...hostCommand, runHostCommand: (...argv: Parameters<typeof hostCommand.runHostCommand>) => replayer.runHostCommand(...argv) },
+mock.module("@get-bb/plugin-sdk/process", {
+  namedExports: { ...sdkProcess, experimental_execHostFile: (...launch: Parameters<ExecHostFile>) => replayer.execHostFile(...launch) },
 });
 const { createRpcHandlers } = await import("./rpc-handlers.ts");
 const { createReviewReader } = await import("./review-reader.ts");
@@ -346,25 +321,35 @@ const refusalOf = (error: unknown) => {
   return { code, message };
 };
 
-async function record(scenario: Scenario, recorded: Call[]): Promise<GoldenCase> {
+// Runs the scenario's RPC over the replies `recorded` holds, with INHERITED as the process's
+// environment until its plugin instance is gone.
+async function run(scenario: Scenario, recorded: Call[]) {
   replayer = replayerFor(recorded);
+  const own = process.env;
+  process.env = { ...INHERITED };
   const harness = pluginIn(scenario);
-  let outcome: Outcome;
   try {
-    outcome = { result: await harness.behavior.callRpc(scenario.method, scenario.input) };
+    return { result: await harness.behavior.callRpc(scenario.method, scenario.input) };
   } catch (error) {
-    outcome = { refusal: refusalOf(error) };
+    return { refusal: refusalOf(error) };
   } finally {
     // Ends the sidebar's catch-up after a state change before it reads GitHub again.
     await harness.lifecycle.dispose();
+    process.env = own;
   }
-  assert.deepEqual(replayer.unknown, [], "gh or git was called with an argv the golden has no reply for");
+}
+
+async function record(scenario: Scenario, recorded: Call[]): Promise<GoldenCase> {
+  const outcome: Outcome = await run(scenario, recorded);
+  const recordedCase = { case: scenario.case, calls: replayer.calls, outcome };
+  // What the case captured is scanned before any assertion can print it: an argv, a stdin or an
+  // outcome carries what the case was given and what the code made of it.
+  assert.ok(!TOKEN.test(JSON.stringify([recordedCase, replayer.unknown])), `the case "${scenario.case}" of ${scenario.method} captured a token`);
+  assert.deepEqual(replayer.unknown, [], "gh or git was launched with an argv the golden has no reply for");
   if ("refusal" in outcome) {
     const { code, message } = outcome.refusal;
     assert.ok(REFUSAL_CODES.includes(code), `${scenario.method} failed with ${code}, not a refusal: ${message}`);
   }
-  const recordedCase = { case: scenario.case, calls: replayer.calls, env: replayer.env(), outcome };
-  assert.ok(!TOKEN.test(JSON.stringify(recordedCase)), `the recorded case "${scenario.case}" of ${scenario.method} holds a token`);
   return recordedCase;
 }
 
@@ -393,6 +378,12 @@ test("UPDATE_GOLDEN=1 writes the re-recorded golden", { skip: !UPDATE }, () => {
 
 test("the golden records every method of the contract, and only those", { skip: UPDATE }, () => {
   assert.deepEqual(Object.keys(golden).sort(), Object.keys(prReviewsContract).sort());
+});
+
+// A case left in the golden after its scenario is gone would stand in for a case nothing runs.
+test("the golden records the cases this file runs, and only those", { skip: UPDATE }, () => {
+  const casesIn = (entries: { method: string; case: string }[]) => entries.map((entry) => `${entry.method}: ${entry.case}`).sort();
+  assert.deepEqual(casesIn(Object.entries(golden).flatMap(([method, cases]) => cases.map((entry) => ({ method, case: entry.case })))), casesIn(SCENARIOS));
 });
 
 test("the golden and the fixtures it replays hold no token", () => {

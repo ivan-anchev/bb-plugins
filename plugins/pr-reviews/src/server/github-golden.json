@@ -12,6 +12,13 @@
             "get-url",
             "origin"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "git@github.com:octo-org/atlas.git\n"
@@ -35,6 +42,13 @@
             "-f",
             "mergedReviewed=is:pr is:merged reviewed-by:@me updated:>=2026-08-14 sort:updated-desc repo:ivan-anchev/bb-plugins repo:octo-org/atlas"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "inbox/search.json"
@@ -48,18 +62,18 @@
             "-f",
             "query=fragment InboxPr on PullRequest {\n  number title isDraft state updatedAt mergedAt baseRefName headRefName reviewDecision\n  repository { nameWithOwner } author { login }\n  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } }\nquery {\n  r0: repository(owner: \"octo-org\", name: \"atlas\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r1: repository(owner: \"ivan-anchev\", name: \"bb-plugins\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r2: repository(owner: \"Octo-Labs\", name: \"beacon\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n  r3: repository(owner: \"ivan-anchev\", name: \"ngx-zero\") { open: pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } merged: pullRequests(states: MERGED, first: 20, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } } }\n}"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "inbox/context.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -285,7 +299,6 @@
     {
       "case": "lists the PR pages the reader opened",
       "calls": [],
-      "env": [],
       "outcome": {
         "result": {
           "visits": [
@@ -304,7 +317,6 @@
     {
       "case": "records the opening of a PR page",
       "calls": [],
-      "env": [],
       "outcome": {
         "result": {}
       }
@@ -328,18 +340,18 @@
             "--json",
             "number,title,author,updatedAt,headRefOid"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-list-bb-plugins.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -387,6 +399,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -401,18 +420,18 @@
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -477,7 +496,6 @@
     {
       "case": "reads a stored guide and the diff it was written for",
       "calls": [],
-      "env": [],
       "outcome": {
         "result": {
           "record": {
@@ -564,6 +582,13 @@
             "--json",
             "headRefOid,baseRefOid"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
@@ -579,6 +604,13 @@
             "ivan-anchev/bb-plugins",
             "--color",
             "never"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -596,18 +628,18 @@
             "--json",
             "headRefOid,baseRefOid"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -648,18 +680,18 @@
             "api",
             "repos/ivan-anchev/bb-plugins/contents/docs/block%20library.md?ref=ff2bc97857da72054e99587086ddf022d0512df7"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"encoding\":\"base64\",\"content\":\"IyBCbG9jayBsaWJyYXJ5Cg==\"}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -683,6 +715,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -696,6 +735,13 @@
             "ivan-anchev/bb-plugins",
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -713,6 +759,13 @@
             "--json",
             "headRefOid,baseRefOid"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
@@ -729,6 +782,13 @@
             "--color",
             "never"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-40.diff"
@@ -744,6 +804,13 @@
             "ivan-anchev/bb-plugins",
             "--json",
             "headRefOid,baseRefOid"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -762,18 +829,18 @@
             "+ff2bc97857da72054e99587086ddf022d0512df7:refs/pr-reviews/40/head",
             "+3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2:refs/pr-reviews/40/base"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": ""
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -786,7 +853,6 @@
     {
       "case": "stops the running review thread",
       "calls": [],
-      "env": [],
       "outcome": {
         "result": {}
       }
@@ -807,6 +873,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -821,18 +894,18 @@
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -854,6 +927,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -867,6 +947,13 @@
             "ivan-anchev/bb-plugins",
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -884,6 +971,13 @@
             "--json",
             "headRefOid,baseRefOid"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"baseRefOid\":\"3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}\n"
@@ -900,6 +994,13 @@
             "--color",
             "never"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-40.diff"
@@ -915,6 +1016,13 @@
             "ivan-anchev/bb-plugins",
             "--json",
             "headRefOid,baseRefOid"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -933,18 +1041,18 @@
             "+ff2bc97857da72054e99587086ddf022d0512df7:refs/pr-reviews/40/head",
             "+3c9d2e41b7a05f68c1d2e3f4a5b6c7d8e9f0a1b2:refs/pr-reviews/40/base"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": ""
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -957,7 +1065,6 @@
     {
       "case": "sends a question about a finding to the guide's thread",
       "calls": [],
-      "env": [],
       "outcome": {
         "result": {}
       }
@@ -978,6 +1085,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -992,18 +1106,18 @@
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -1025,6 +1139,13 @@
             "--json",
             "number,title,author,updatedAt,headRefOid,createdAt,body,url,headRefName,baseRefName,state,isDraft,commits,additions,deletions,statusCheckRollup,reviewRequests,latestReviews,labels,mergeable"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/pr-view-40.json"
@@ -1039,18 +1160,18 @@
             "--json",
             "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":false,\"squashMergeAllowed\":true}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -1075,6 +1196,13 @@
             "-F",
             "number=40"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "comments/threads-40.json"
@@ -1093,6 +1221,13 @@
             "name=bb-plugins",
             "-F",
             "number=40"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -1113,6 +1248,13 @@
             "-F",
             "number=40"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "golden/files-40.json"
@@ -1132,18 +1274,18 @@
             "-F",
             "number=40"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "comments/sandbox-viewer-review-pending.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -1557,18 +1699,18 @@
             "-f",
             "side=RIGHT"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500001\"}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -1601,18 +1743,18 @@
             "-f",
             "side=RIGHT"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/comment-while-review-pending-422.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -1636,18 +1778,18 @@
             "-f",
             "body=> Is this exported?\n\nYes."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#discussion_r2511500002\"}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -1668,18 +1810,18 @@
             "-f",
             "body=Yes."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/not-found-404.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -1703,18 +1845,18 @@
             "-f",
             "body=Thanks!"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"html_url\":\"https://github.com/ivan-anchev/bb-plugins/pull/40#issuecomment-3511500003\"}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {
@@ -1735,18 +1877,18 @@
             "-f",
             "body=Thanks!"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/timed-out.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -1769,18 +1911,18 @@
             "-R",
             "ivan-anchev/bb-plugins"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": ""
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -1798,18 +1940,18 @@
             "-R",
             "ivan-anchev/bb-plugins"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/close-merged.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -1835,18 +1977,18 @@
             "-R",
             "ivan-anchev/bb-plugins"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": ""
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -1867,18 +2009,18 @@
             "-R",
             "ivan-anchev/bb-plugins"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/merge-head-moved.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -1906,6 +2048,13 @@
             "-F",
             "number=40"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"id\":\"PR_kwDOVjmb-s6zZ1Jg\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}}}}\n"
@@ -1933,18 +2082,18 @@
             "-f",
             "startSide=RIGHT"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "fixture": "comments/sandbox-added-thread.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -1966,6 +2115,13 @@
             "name=bb-plugins",
             "-F",
             "number=40"
+          ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
           ],
           "stdin": null,
           "reply": {
@@ -1996,18 +2152,18 @@
             "-f",
             "startSide=RIGHT"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/timed-out.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -2035,18 +2191,18 @@
             "-f",
             "body=Yes."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"addPullRequestReviewThreadReply\":{\"comment\":{\"id\":\"PRRC_kwDOVq1kJs6bR2xQ\"}}}}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -2069,18 +2225,18 @@
             "-f",
             "body=Still yes."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/timed-out.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -2108,18 +2264,18 @@
             "-f",
             "body=See the comments."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"submitPullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhFPA\"}}}}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -2142,6 +2298,13 @@
             "-F",
             "number=40"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"id\":\"PR_kwDOVjmb-s6zZ1Jg\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}}}}\n"
@@ -2161,18 +2324,18 @@
             "-f",
             "body="
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"addPullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhGQB\"}}}}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -2195,18 +2358,18 @@
             "-f",
             "body=Looks fine."
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/timed-out.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
@@ -2230,18 +2393,18 @@
             "-f",
             "review=PRR_kwDOVq1kJs8AAAABXWhFPA"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "stdout": "{\"data\":{\"deletePullRequestReview\":{\"pullRequestReview\":{\"id\":\"PRR_kwDOVq1kJs8AAAABXWhFPA\"}}}}\n"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "result": {}
@@ -2260,18 +2423,18 @@
             "-f",
             "review=PRR_kwDOVq1kJs8AAAABXWhHRC"
           ],
+          "env": [
+            "GH_PAGER",
+            "GH_PROMPT_DISABLED",
+            "GIT_TERMINAL_PROMPT",
+            "LC_ALL",
+            "NO_COLOR"
+          ],
           "stdin": null,
           "reply": {
             "failure": "gh-failures/timed-out.json"
           }
         }
-      ],
-      "env": [
-        "GH_PAGER",
-        "GH_PROMPT_DISABLED",
-        "GIT_TERMINAL_PROMPT",
-        "LC_ALL",
-        "NO_COLOR"
       ],
       "outcome": {
         "refusal": {
