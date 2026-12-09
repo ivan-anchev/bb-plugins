@@ -1785,6 +1785,38 @@
       "outcome": {
         "result": {}
       }
+    },
+    {
+      "case": "refuses to close a PR that was merged",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "pr",
+            "close",
+            "40",
+            "-R",
+            "ivan-anchev/bb-plugins"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/close-merged.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "This pull request is already merged, so its state can't change. Refresh to see it."
+        }
+      }
     }
   ],
   "mergePr": [
@@ -1917,6 +1949,72 @@
       "outcome": {
         "result": {}
       }
+    },
+    {
+      "case": "refuses a timed-out add, which may have added the comment",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id headRefOid } } }",
+            "-f",
+            "owner=ivan-anchev",
+            "-f",
+            "name=bb-plugins",
+            "-F",
+            "number=40"
+          ],
+          "stdin": null,
+          "reply": {
+            "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"id\":\"PR_kwDOVjmb-s6zZ1Jg\",\"headRefOid\":\"ff2bc97857da72054e99587086ddf022d0512df7\"}}}}\n"
+          }
+        },
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($pr: ID!, $review: ID, $path: String!, $body: String!, $line: Int, $side: DiffSide, $startLine: Int, $startSide: DiffSide, $subjectType: PullRequestReviewThreadSubjectType) {\n  addPullRequestReviewThread(input: { pullRequestId: $pr, pullRequestReviewId: $review, path: $path, body: $body, line: $line, side: $side, startLine: $startLine, startSide: $startSide, subjectType: $subjectType }) { thread { id } } }",
+            "-f",
+            "pr=PR_kwDOVjmb-s6zZ1Jg",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA",
+            "-f",
+            "path=plugins/generative-ui/src/library.ts",
+            "-f",
+            "body=@hubot why blockActions?",
+            "-F",
+            "line=11",
+            "-f",
+            "side=RIGHT",
+            "-F",
+            "startLine=10",
+            "-f",
+            "startSide=RIGHT"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/timed-out.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "GitHub didn't answer in time. The comment may have been added to your review: Refresh before adding it again."
+        }
+      }
     }
   ],
   "addReplyToReview": [
@@ -1952,6 +2050,43 @@
       ],
       "outcome": {
         "result": {}
+      }
+    },
+    {
+      "case": "refuses a timed-out add, which may have added the reply",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($thread: ID!, $review: ID!, $body: String!) {\n  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, pullRequestReviewId: $review, body: $body }) { comment { id } } }",
+            "-f",
+            "thread=PRRT_kwDOVjmb-s61pTAP",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhFPA",
+            "-f",
+            "body=Still yes."
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/timed-out.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "GitHub didn't answer in time. The comment may have been added to your review: Refresh before adding it again."
+        }
       }
     }
   ],
@@ -2110,6 +2245,39 @@
       ],
       "outcome": {
         "result": {}
+      }
+    },
+    {
+      "case": "refuses a timed-out discard, which may have discarded",
+      "calls": [
+        {
+          "command": "gh",
+          "args": [
+            "api",
+            "graphql",
+            "-f",
+            "query=mutation($review: ID!) { deletePullRequestReview(input: { pullRequestReviewId: $review }) { pullRequestReview { id } } }",
+            "-f",
+            "review=PRR_kwDOVq1kJs8AAAABXWhHRC"
+          ],
+          "stdin": null,
+          "reply": {
+            "failure": "gh-failures/timed-out.json"
+          }
+        }
+      ],
+      "env": [
+        "GH_PAGER",
+        "GH_PROMPT_DISABLED",
+        "GIT_TERMINAL_PROMPT",
+        "LC_ALL",
+        "NO_COLOR"
+      ],
+      "outcome": {
+        "refusal": {
+          "code": "invalid",
+          "message": "GitHub didn't answer in time. The review may have been discarded: Refresh to see."
+        }
       }
     }
   ]

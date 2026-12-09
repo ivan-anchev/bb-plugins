@@ -1,22 +1,25 @@
 // A characterization test of PR Reviews against GitHub: for every RPC method, the gh and git calls
-// it makes, in order, and what it returns or refuses, recorded in github-golden.json. Only
-// runHostCommand is replaced, by a strict replayer of the replies the golden recorded; gh.ts, the
-// argument builders and parsers, the handlers, reviews and the review reader run for real, over a
-// real store and bb's own fake plugin host.
+// it makes, in order, the child environment the plugin sets for them, and what the method returns
+// or refuses, recorded in github-golden.json. runHostCommand is replaced by a strict replayer of
+// the replies the golden recorded; gh.ts, the argument builders and parsers, the handlers, reviews
+// and the review reader run for real, over a real store and bb's own fake plugin host. Each call
+// also runs the real runHostCommand over a stand-in for the SDK's execHostFile, which reports the
+// launch it was asked for, so the transcript records what the child would get.
 //
-// UPDATE_GOLDEN=1 re-records the file: each call gets the reply recorded at its position, and the
-// calls, environment and outcomes are rewritten from what the code does now. Review that diff.
+// UPDATE_GOLDEN=1 re-records the file from what the code does now: each call gets the reply
+// recorded for its argv, or for a changed argv the reply recorded at its position. Review that diff.
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { after, mock, test } from "node:test";
-import { experimental_hostToolchain as hostToolchain } from "@get-bb/plugin-sdk/process";
+import { mock, test } from "node:test";
+import { Writable } from "node:stream";
+import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import * as sdkProcess from "@get-bb/plugin-sdk/process";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import Database from "better-sqlite3";
 import { z } from "zod";
 import type { ReviewThread } from "../comments/thread-schema.ts";
 import { prReviewsContract } from "../contract.ts";
 import { guideSchema } from "../guide/guide-schema.ts";
-import * as hostCommand from "../github/host-command.ts";
 import { repoSchema } from "../github/repo.ts";
 import { defineReviewSettings } from "./settings.ts";
 import { openStore, type Store } from "./store.ts";
@@ -36,21 +39,36 @@ const replySchema = z.union([
 ]);
 type Reply = z.infer<typeof replySchema>;
 
-// stdin is null: runHostCommand passes the child no input today.
-const callSchema = z.strictObject({ command: z.enum(["gh", "git"]), args: z.array(z.string()), stdin: z.null(), reply: replySchema });
+// `stdin`: what the call writes to the child, null for nothing.
+const callSchema = z.strictObject({ command: z.enum(["gh", "git"]), args: z.array(z.string()), stdin: z.string().nullable(), reply: replySchema });
 type Call = z.infer<typeof callSchema>;
 
 const outcomeSchema = z.union([z.strictObject({ result: z.unknown() }), z.strictObject({ refusal: z.strictObject({ code: z.string(), message: z.string() }) })]);
 type Outcome = z.infer<typeof outcomeSchema>;
 
-// `env`: the names of the variables the plugin itself sets in the child's environment.
+// `env`: the names of the variables the plugin itself sets in its calls' child environment.
 const caseSchema = z.strictObject({ case: z.string(), calls: z.array(callSchema), env: z.array(z.string()), outcome: outcomeSchema });
 type GoldenCase = z.infer<typeof caseSchema>;
 
 const goldenSchema = z.record(z.string(), z.array(caseSchema));
-const golden = goldenSchema.parse(JSON.parse(readFileSync(GOLDEN_URL, "utf8")));
+const goldenText = readFileSync(GOLDEN_URL, "utf8");
+const golden = goldenSchema.parse(JSON.parse(goldenText));
 
-// ---- the replayer: the only stand-in below the RPC ----
+// ---- no token, before anything is replayed or written ----
+
+// GitHub's and GitLab's token prefixes, spelled with one-character classes so a grep for tokens in
+// the source doesn't find this line. A match is reported by where it is, never by its text.
+const TOKEN = /gh[pousr]_|github[_]pat_|glpat[-]|gloas[-]/;
+
+const fixturesReplayed = [
+  ...new Set(Object.values(golden).flatMap((cases) => cases.flatMap((entry) => entry.calls.flatMap(({ reply }) => ("stdout" in reply ? [] : ["fixture" in reply ? reply.fixture : reply.failure]))))),
+];
+const HOLDING_A_TOKEN = [
+  ...(TOKEN.test(goldenText) ? ["github-golden.json"] : []),
+  ...fixturesReplayed.filter((path) => TOKEN.test(readFileSync(fixtureUrl(path), "utf8"))).map((path) => `fixtures/${path}`),
+];
+
+// ---- replies, as the golden recorded them ----
 
 type Argv = { command: Call["command"]; args: string[] };
 const argvKey = ({ command, args }: Argv) => JSON.stringify([command, ...args]);
@@ -62,39 +80,89 @@ async function answer(reply: Reply): Promise<string> {
   throw Object.assign(new Error("Command failed"), JSON.parse(readFileSync(fixtureUrl(reply.failure), "utf8")));
 }
 
-type ReplyOf = (argv: Argv, position: number) => Reply | undefined;
-
 // The reply the golden recorded for this exact argv.
-function byArgv(recorded: Call[]): ReplyOf {
+function repliesByArgv(recorded: Call[]): Map<string, Reply> {
   const replies = new Map<string, Reply>();
   for (const call of recorded) {
     const known = replies.get(argvKey(call));
     assert.ok(known === undefined || JSON.stringify(known) === JSON.stringify(call.reply), `one argv, two replies: ${argvKey(call)}`);
     replies.set(argvKey(call), call.reply);
   }
-  return (argv) => replies.get(argvKey(argv));
+  return replies;
 }
 
-// The reply the golden recorded at this position: re-recording, so a changed argument can be recorded.
-const byPosition = (recorded: Call[]): ReplyOf => (_argv, position) => recorded[position]?.reply;
+// ---- the launch: what runHostCommand asks the SDK to start ----
 
-// Answers each call with the reply the golden recorded for it. A call it has no reply for is kept,
-// so the case fails naming it, and throws, so the code never reads an empty answer.
+// The environment the plugin's process inherits while a launch is made, fixed, so a variable the
+// reader happens to export never reads as one the plugin sets.
+const INHERITED = { HOME: "/Users/reader", PATH: "/usr/bin:/bin" };
+
+const launchSchema = z.strictObject({ env: z.array(z.string()), stdin: z.string().nullable() });
+type Launch = z.infer<typeof launchSchema>;
+
+// The variables a launch's environment sets beyond what bb's toolchain gives the inherited one.
+function variablesSetIn(env: NodeJS.ProcessEnv | undefined): string[] {
+  if (env === undefined) return [];
+  const inherited = sdkProcess.experimental_hostToolchain.environment({ ...INHERITED });
+  return Object.keys(env)
+    .filter((name) => env[name] !== inherited[name])
+    .sort();
+}
+
+// Stands in for the SDK's execHostFile: starts nothing, and answers with the launch it was asked
+// for, as JSON on stdout: the variables its environment sets and what was written to its stdin.
+function reportLaunch(_command: string, _args?: readonly string[], options?: { env?: NodeJS.ProcessEnv }) {
+  const written: string[] = [];
+  const stdin = new Writable({ write: (chunk: Buffer, _encoding, done) => void (written.push(chunk.toString("utf8")), done()) });
+  const launch = new Promise<{ stdout: string; stderr: string }>((resolve) =>
+    setImmediate(() => resolve({ stdout: JSON.stringify({ env: variablesSetIn(options?.env), stdin: written.length === 0 ? null : written.join("") } satisfies Launch), stderr: "" })),
+  );
+  return Object.assign(launch, { child: { stdin } });
+}
+
+mock.module("@get-bb/plugin-sdk/process", { namedExports: { ...sdkProcess, experimental_execHostFile: reportLaunch } });
+// The real runHostCommand, launching through reportLaunch.
+const hostCommand = await import("../github/host-command.ts");
+
+// The launch the real runHostCommand makes for this argv, with INHERITED as the process's
+// environment while it starts the child. The rest of the test keeps its own: the runner reads it.
+function launchOf(command: Argv["command"], args: string[]): Promise<string> {
+  const own = process.env;
+  process.env = { ...INHERITED };
+  try {
+    return hostCommand.runHostCommand(command, args);
+  } finally {
+    process.env = own;
+  }
+}
+
+// ---- the replayer: the only stand-in below the RPC ----
+
+// Answers each call with the reply the golden recorded for its argv; re-recording, a changed argv
+// gets the reply recorded at its position. A call it has no reply for is kept, so the case fails
+// naming it, and throws, so the code never reads an empty answer.
 function replayerFor(recorded: Call[]) {
-  const replyOf = UPDATE ? byPosition(recorded) : byArgv(recorded);
+  const replies = repliesByArgv(recorded);
   const calls: Call[] = [];
+  const env = new Set<string>();
   const unknown: string[] = [];
 
   const runHostCommand: typeof hostCommand.runHostCommand = async (command, args) => {
-    const reply = replyOf({ command, args }, calls.length);
+    const position = calls.length;
+    const reply = replies.get(argvKey({ command, args })) ?? (UPDATE ? recorded[position]?.reply : undefined);
     if (reply === undefined) {
       unknown.push(argvKey({ command, args }));
       throw new Error(`The golden has no reply for ${argvKey({ command, args })}`);
     }
-    calls.push({ command, args, stdin: null, reply });
+    // Kept in the order the calls start; the launch fills in its stdin.
+    const call: Call = { command, args, stdin: null, reply };
+    calls.push(call);
+    const launch = launchSchema.parse(JSON.parse(await launchOf(command, args)));
+    call.stdin = launch.stdin;
+    for (const name of launch.env) env.add(name);
     return answer(reply);
   };
-  return { runHostCommand, calls, unknown };
+  return { runHostCommand, calls, env: () => [...env].sort(), unknown };
 }
 
 let replayer = replayerFor([]);
@@ -106,24 +174,6 @@ const { createReviewReader } = await import("./review-reader.ts");
 const { createReviews } = await import("./reviews.ts");
 const { snapshotPrDiff } = await import("../github/gh.ts");
 const { fetchPrCommits } = await import("../github/pr-commits.ts");
-
-// The variables hostCommandEnvironment sets itself: what it adds to an empty environment beyond
-// what bb's toolchain adds (PATH, proxies). Read with nothing inherited, so the caller's own
-// variables never count.
-function variablesThePluginSets(): string[] {
-  const inherited = process.env;
-  process.env = {};
-  try {
-    const toolchain = hostToolchain.environment({});
-    const ours = hostCommand.hostCommandEnvironment();
-    return Object.keys(ours)
-      .filter((name) => ours[name] !== toolchain[name])
-      .sort();
-  } finally {
-    process.env = inherited;
-  }
-}
-const PLUGIN_ENV = variablesThePluginSets();
 
 // ---- the world every case runs in ----
 
@@ -157,8 +207,9 @@ const GUIDE = guideSchema.parse({
   findings: [{ file: LIBRARY, line: 11, side: "new", hunk: HUNK, priority: "p2", title: "Unversioned actions", body: "The version stays 1." }],
 });
 
-// A review thread as bb lists it: what the reader derives review state from.
-type ThreadRow = { id: string; status: "active" | "idle"; updatedAt: number };
+type ThreadList = BbPluginApi["sdk"]["threads"]["list"];
+// A review thread as bb lists it, down to the fields the review reader reads.
+type ThreadRow = Pick<Awaited<ReturnType<ThreadList>>[number], "id" | "status" | "updatedAt">;
 
 /** A guide for `headSha` by `threadId`, with the run that asked for it. */
 function guided(store: Store, headSha: string, threadId: string): void {
@@ -241,33 +292,41 @@ const SCENARIOS: Scenario[] = [
   scenarioOf("postConversationComment", "posts a comment on the conversation", { ...TARGET, body: "Thanks!" }),
   scenarioOf("postConversationComment", "refuses a timed-out post, which may have posted", { ...TARGET, body: "Thanks!" }),
   scenarioOf("changePrState", "closes the PR", { ...TARGET, change: "close" }),
+  scenarioOf("changePrState", "refuses to close a PR that was merged", { ...TARGET, change: "close" }),
   scenarioOf("mergePr", "squash-merges the PR at the head the page shows", { ...TARGET, method: "squash", headSha: HEAD }),
   scenarioOf("mergePr", "refuses once a push moved the head", { ...TARGET, method: "squash", headSha: OLD_HEAD }),
   scenarioOf("addToReview", "adds a line comment to a pending review GitHub starts", { ...TARGET, request: LINE_COMMENT, reviewId: null }),
+  scenarioOf("addToReview", "refuses a timed-out add, which may have added the comment", { ...TARGET, request: LINE_COMMENT, reviewId: REVIEW_ID }),
   scenarioOf("addReplyToReview", "adds a reply to the pending review", { ...TARGET, threadId: GITHUB_THREAD.id, reviewId: REVIEW_ID, body: "Yes." }),
+  scenarioOf("addReplyToReview", "refuses a timed-out add, which may have added the reply", { ...TARGET, threadId: GITHUB_THREAD.id, reviewId: REVIEW_ID, body: "Still yes." }),
   scenarioOf("submitReview", "submits the pending review as a request for changes", { ...TARGET, reviewId: REVIEW_ID, event: "REQUEST_CHANGES", body: "See the comments." }),
   scenarioOf("submitReview", "approves with no pending review", { ...TARGET, reviewId: null, event: "APPROVE", body: "" }),
   scenarioOf("submitReview", "refuses a timed-out submit, which may have submitted", { ...TARGET, reviewId: REVIEW_ID, event: "COMMENT", body: "Looks fine." }),
   scenarioOf("discardReview", "discards the pending review", { ...TARGET, reviewId: REVIEW_ID }),
+  scenarioOf("discardReview", "refuses a timed-out discard, which may have discarded", { ...TARGET, reviewId: "PRR_kwDOVq1kJs8AAAABXWhHRC" }),
 ];
 
 // ---- running a case ----
 
+// The bb calls the plugin makes, typed against the parts of bb each consumer declares.
+type HandlersBb = Parameters<typeof createRpcHandlers>[0]["bb"];
+type ReviewsBb = Parameters<typeof createReviews>[0]["bb"];
+
+function bbStubs(threads: ThreadRow[]) {
+  const listProjects: HandlersBb["sdk"]["projects"]["list"] = async () => PROJECTS;
+  const getProject: ReviewsBb["sdk"]["projects"]["get"] = async () => ({ sources: [CHECKOUT] });
+  const config: ReviewsBb["sdk"]["system"]["config"] = async () => ({ primaryHostId: LOCAL_HOST });
+  const listThreads = async (args: Parameters<ThreadList>[0]): Promise<ThreadRow[]> => threads.filter((thread) => args?.threadIds?.includes(thread.id));
+  const spawn: ReviewsBb["sdk"]["threads"]["spawn"] = async () => ({ id: "thr_review" });
+  const send: ReviewsBb["sdk"]["threads"]["send"] = async () => ({ delivery: "sent", ok: true });
+  const stop: ReviewsBb["sdk"]["threads"]["stop"] = async () => ({ ok: true });
+  return { projects: { list: listProjects, get: getProject }, system: { config }, threads: { list: listThreads, spawn, send, stop } };
+}
+
 // The plugin as server.ts composes it, on bb's fake host with a real store in memory. Every bb
 // call the code makes and the fake doesn't stub here throws.
 function pluginIn({ seed, threads }: Scenario) {
-  const { bb, harness } = createFakePluginHost({
-    sdk: {
-      projects: { list: async () => PROJECTS, get: async () => ({ sources: [CHECKOUT] }) },
-      system: { config: async () => ({ primaryHostId: LOCAL_HOST }) },
-      threads: {
-        list: async (args) => threads.filter((thread) => args?.threadIds?.includes(thread.id)),
-        spawn: async () => ({ id: "thr_review" }),
-        send: async () => ({}),
-        stop: async () => ({ ok: true }),
-      },
-    },
-  });
+  const { bb, harness } = createFakePluginHost({ sdk: bbStubs(threads) });
   const db = new Database(":memory:");
   const store = openStore({ database: () => db, migrate: (handle, statements) => statements.forEach((statement) => handle.exec(statement)) });
   seed(store);
@@ -276,6 +335,10 @@ function pluginIn({ seed, threads }: Scenario) {
   bb.rpc.register(prReviewsContract, createRpcHandlers({ bb, store, reader, reviews }));
   return harness;
 }
+
+// The codes the plugin refuses with on purpose. Any other (handler_error, invalid_output…) is a
+// failure of the code under test, never a refusal to record.
+const REFUSAL_CODES = ["forbidden", "not_found", "conflict", "invalid"];
 
 // A refusal reaches the app as an Error with the refusal's code.
 const refusalOf = (error: unknown) => z.object({ code: z.string(), message: z.string() }).parse(error);
@@ -288,19 +351,23 @@ async function record(scenario: Scenario, recorded: Call[]): Promise<GoldenCase>
     outcome = { result: await harness.behavior.callRpc(scenario.method, scenario.input) };
   } catch (error) {
     const { code, message } = refusalOf(error);
+    assert.ok(REFUSAL_CODES.includes(code), `${scenario.method} failed with ${code}, not a refusal: ${message}`);
     outcome = { refusal: { code, message } };
   } finally {
     // Ends the sidebar's catch-up after a state change before it reads GitHub again.
     await harness.lifecycle.dispose();
   }
   assert.deepEqual(replayer.unknown, [], "gh or git was called with an argv the golden has no reply for");
-  return { case: scenario.case, calls: replayer.calls, env: replayer.calls.length === 0 ? [] : PLUGIN_ENV, outcome };
+  const recordedCase = { case: scenario.case, calls: replayer.calls, env: replayer.env(), outcome };
+  assert.ok(!TOKEN.test(JSON.stringify(recordedCase)), `the recorded case "${scenario.case}" of ${scenario.method} holds a token`);
+  return recordedCase;
 }
 
 const rerecorded: Record<string, GoldenCase[]> = {};
 
 for (const scenario of SCENARIOS) {
   test(`${scenario.method}: ${scenario.case}`, async () => {
+    assert.deepEqual(HOLDING_A_TOKEN, [], "these files hold a token, so nothing is replayed");
     const expected = golden[scenario.method]?.find((entry) => entry.case === scenario.case);
     if (UPDATE) {
       (rerecorded[scenario.method] ??= []).push(await record(scenario, expected?.calls ?? []));
@@ -311,9 +378,12 @@ for (const scenario of SCENARIOS) {
   });
 }
 
-// Only a whole re-recording is written: a case that failed keeps the file as it was.
-after(() => {
-  if (UPDATE && Object.values(rerecorded).flat().length === SCENARIOS.length) writeFileSync(GOLDEN_URL, `${JSON.stringify(rerecorded, null, 2)}\n`);
+// Runs after every case: top-level tests run in order. Only a whole re-recording is written.
+test("UPDATE_GOLDEN=1 writes the re-recorded golden", { skip: !UPDATE }, () => {
+  assert.equal(Object.values(rerecorded).flat().length, SCENARIOS.length, "a case failed, so the golden stays as it was");
+  const text = `${JSON.stringify(rerecorded, null, 2)}\n`;
+  assert.ok(!TOKEN.test(text), "the re-recorded golden holds a token, so it isn't written");
+  writeFileSync(GOLDEN_URL, text);
 });
 
 test("the golden records every method of the contract, and only those", { skip: UPDATE }, () => {
@@ -321,11 +391,5 @@ test("the golden records every method of the contract, and only those", { skip: 
 });
 
 test("the golden and the fixtures it replays hold no token", () => {
-  const replayed = Object.values(golden).flatMap((cases) => cases.flatMap((entry) => entry.calls.flatMap(({ reply }) => ("stdout" in reply ? [] : ["fixture" in reply ? reply.fixture : reply.failure]))));
-  // GitHub's and GitLab's token prefixes, spelled with one-character classes so a grep for tokens
-  // in the source doesn't find this line.
-  const TOKEN = /gh[pousr]_|github[_]pat_|glpat[-]|gloas[-]/;
-  for (const url of [GOLDEN_URL, ...[...new Set(replayed)].map(fixtureUrl)]) {
-    assert.doesNotMatch(readFileSync(url, "utf8"), TOKEN, url.pathname);
-  }
+  assert.deepEqual(HOLDING_A_TOKEN, []);
 });
