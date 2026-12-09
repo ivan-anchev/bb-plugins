@@ -104,7 +104,7 @@ function variablesSetIn(env: NodeJS.ProcessEnv | undefined): string[] {
 // As Node's execFile rejects: an Error carrying the child's code, output and timeout flag.
 const failureOf = (fixture: string) => Object.assign(new Error("Command failed"), JSON.parse(readFileSync(fixtureUrl(fixture), "utf8")));
 
-const answer = (reply: Reply): string => ("stdout" in reply ? reply.stdout : readFileSync(fixtureUrl("fixture" in reply ? reply.fixture : reply.failure), "utf8"));
+const stdoutOf = (reply: Exclude<Reply, { failure: string }>): string => ("stdout" in reply ? reply.stdout : readFileSync(fixtureUrl(reply.fixture), "utf8"));
 
 type ExecHostFile = typeof sdkProcess.experimental_execHostFile;
 
@@ -132,7 +132,7 @@ function replayerFor(recorded: Call[]) {
       setImmediate(() => {
         if (reply === undefined) return reject(new Error("The golden has no reply for this launch"));
         if ("failure" in reply) return reject(failureOf(reply.failure));
-        resolve({ stdout: answer(reply), stderr: "" });
+        resolve({ stdout: stdoutOf(reply), stderr: "" });
       }),
     );
     return Object.assign(exited, { child: { stdin } });
