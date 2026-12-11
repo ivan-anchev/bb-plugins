@@ -80,23 +80,18 @@ export const INBOX_QUERIES = [
   searchDocument(["reviewMerged"], false),
 ];
 
-// Each search's later pages, one document per search.
-const SEARCH_PAGE_QUERIES: Record<SearchName, string> = {
-  authoredOpen: searchDocument(["authoredOpen"], true),
-  authoredLocked: searchDocument(["authoredLocked"], true),
-  authoredClosed: searchDocument(["authoredClosed"], true),
-  authoredMerged: searchDocument(["authoredMerged"], true),
-  review: searchDocument(["review"], true),
-  reviewLocked: searchDocument(["reviewLocked"], true),
-  reviewMerged: searchDocument(["reviewMerged"], true),
-};
+// Each search's later pages, one document per search, keyed by the name it was built from.
+const SEARCH_PAGE_QUERIES = z
+  .record(searchNameSchema, z.string())
+  .parse(Object.fromEntries(searchNameSchema.options.map((name) => [name, searchDocument([name], true)])));
 
 /** The variables of every search document for the project at `path`, at `now` (epoch ms); a later page adds `after`. */
 export const inboxVariables = (path: string, now: number) => ({ projectPath: path, since: new Date(windowOpensAt(now)).toISOString() });
 
 const stackNameSchema = z.enum(["open", "locked", "merged"]);
 type StackName = z.infer<typeof stackNameSchema>;
-type PagedStackName = Exclude<StackName, "merged">;
+const pagedStackNameSchema = stackNameSchema.exclude(["merged"]);
+type PagedStackName = z.infer<typeof pagedStackNameSchema>;
 
 // The project's open and locked merge requests, every page of them, and its RECENTLY_MERGED most
 // recently merged ones, which are all the stack context reads of those.
@@ -115,8 +110,10 @@ function stackDocument(names: StackName[], after: boolean): string {
 /** A project's open, locked and recently merged merge requests: their first pages. Its variable is `projectPath`. */
 export const STACK_CONTEXT_QUERY = stackDocument(stackNameSchema.options, false);
 
-// The later pages of the project's open and locked merge requests, one document per read.
-const STACK_PAGE_QUERIES: Record<PagedStackName, string> = { open: stackDocument(["open"], true), locked: stackDocument(["locked"], true) };
+// The later pages of the project's open and locked merge requests, one document per read, keyed by the name it was built from.
+const STACK_PAGE_QUERIES = z
+  .record(pagedStackNameSchema, z.string())
+  .parse(Object.fromEntries(pagedStackNameSchema.options.map((name) => [name, stackDocument([name], true)])));
 
 // GitLab adds pipeline statuses and review states over time, so both stay strings; only the ones the
 // sidebar flags are compared against.
