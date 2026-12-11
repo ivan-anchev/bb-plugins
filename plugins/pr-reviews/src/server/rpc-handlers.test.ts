@@ -92,7 +92,7 @@ const pullRequest40 = {
   changesRequested: false,
 } as const satisfies FoundPr["pr"];
 // The tag the comments read carries for this PR: what each post must invalidate for it to show.
-const READ_TAGS = prReviewsContract.comments.tags!(TARGET, { threads: [], timeline: [], changedPaths: [], viewer: { author: false, pendingReviewId: null } });
+const READ_TAGS = prReviewsContract.comments.tags!(TARGET, { threads: [], timeline: [], changedPaths: [], viewer: { author: false, pendingReviewId: null, events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"] } });
 // The tag the PR read, which carries its reviewers' states, has for the project's repo.
 const PR_TAG = repoTag(repoSchema.parse("ivan-anchev/bb-plugins"));
 // The app calling, as the Changes tab and the guide do.
@@ -134,7 +134,7 @@ test("a review comment, a reply and a conversation comment each post to the proj
 
   const results = [
     await call(handlers.postComment, { ...TARGET, request }),
-    await call(handlers.replyToThread, { ...TARGET, commentId: 4523511788, body: "> Why?\n\nBecause." }),
+    await call(handlers.replyToThread, { ...TARGET, threadId: "PRRT_kwDOQ", commentId: 4523511788, body: "> Why?\n\nBecause." }),
     await call(handlers.postConversationComment, { ...TARGET, body: "> test\n\nThanks" }),
   ];
 
@@ -155,7 +155,7 @@ test("a review comment, a reply and a conversation comment each post to the proj
 test("a project with no GitHub remote posts nothing and re-reads nothing", async () => {
   events.length = 0;
 
-  await assert.rejects(call(handlersWith([]).replyToThread, { ...TARGET, commentId: 1, body: "x" }), /no GitHub remote/);
+  await assert.rejects(call(handlersWith([]).replyToThread, { ...TARGET, threadId: "PRRT_1", commentId: 1, body: "x" }), /no GitHub remote/);
   assert.deepEqual(events, []);
 });
 
@@ -264,8 +264,8 @@ test("a comment and a reply go into the pending review, each then re-reading the
   const results = [
     await call(handlers.addToReview, { ...TARGET, request, reviewId: null }),
     await call(handlers.addReplyToReview, { ...TARGET, threadId: "PRRT_1", reviewId: "PRR_1", body: "And this?" }),
-    await call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "REQUEST_CHANGES", body: "" }),
-    await call(handlers.submitReview, { ...TARGET, reviewId: null, event: "APPROVE", body: "" }),
+    await call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "REQUEST_CHANGES", body: "", headSha: "ff2bc97" }),
+    await call(handlers.submitReview, { ...TARGET, reviewId: null, event: "APPROVE", body: "", headSha: "ff2bc97" }),
     await call(handlers.discardReview, { ...TARGET, reviewId: "PRR_2" }),
   ];
 
@@ -291,7 +291,7 @@ test("a comment GitHub refuses still re-reads the PR's comments, since a review 
 
   try {
     await assert.rejects(call(handlers.addToReview, { ...TARGET, request, reviewId: "PRR_1" }), /Could not resolve to a node/);
-    await assert.rejects(call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "COMMENT", body: "Looks good" }), /Could not resolve to a node/);
+    await assert.rejects(call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "COMMENT", body: "Looks good", headSha: "ff2bc97" }), /Could not resolve to a node/);
   } finally {
     refusing = null;
   }

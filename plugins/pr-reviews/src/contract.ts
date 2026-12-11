@@ -2,8 +2,8 @@
 // Shared by server.ts and app.tsx: pure zod, no SDK runtime beyond defineRpcContract.
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { codeQuoteSchema, commentBodySchema, commentRequestSchema, GITHUB_BODY_LIMIT } from "./comments/comment-schema.ts";
-import { reviewEventSchema } from "./comments/review-schema.ts";
+import { codeQuoteSchema, commentBodySchema, commentRequestSchema } from "./comments/comment-schema.ts";
+import { reviewSubmissionSchema } from "./comments/review-schema.ts";
 import { reviewThreadSchema } from "./comments/thread-schema.ts";
 import { prCommentsSchema } from "./comments/timeline-schema.ts";
 import { diffFileSchema } from "./diff/diff-schema.ts";
@@ -304,8 +304,11 @@ export const prReviewsContract = defineRpcContract({
   comments: { input: prRefSchema, output: prCommentsSchema, tags: (input) => [commentsTag(input)] },
   /** Posts one review comment to the project's PR exactly as requested, on the reader's click. Resolves to the comment's page on GitHub. */
   postComment: { input: prRefSchema.extend({ request: commentRequestSchema }), output: postedSchema },
-  /** Posts a reply in the review thread that `commentId`, the thread's first comment, opens. */
-  replyToThread: { input: prRefSchema.extend({ commentId: z.number().int(), body: commentBodySchema }), output: postedSchema },
+  /**
+   * Posts a reply in the review thread `threadId`, whose first comment is `commentId`: GitHub replies
+   * to that comment, GitLab in the discussion.
+   */
+  replyToThread: { input: prRefSchema.extend({ threadId: z.string(), commentId: z.number().int(), body: commentBodySchema }), output: postedSchema },
   /** Posts a comment on the PR's conversation, on no file: what a quote reply to a conversation comment posts. */
   postConversationComment: { input: prRefSchema.extend({ body: commentBodySchema }), output: postedSchema },
   /**
@@ -329,9 +332,10 @@ export const prReviewsContract = defineRpcContract({
   /**
    * Submits the reader's pending review `reviewId`, publishing its comments, with an optional
    * summary (`body` "" for none); with none pending (null), submits a review with no comments,
-   * which GitHub takes as a comment only with a body.
+   * which GitHub takes as a comment only with a body. An approval is of `headSha`, the head the
+   * page shows.
    */
-  submitReview: { input: prRefSchema.extend({ reviewId: z.string().nullable(), event: reviewEventSchema, body: z.string().max(GITHUB_BODY_LIMIT) }), output: empty },
+  submitReview: { input: prRefSchema.extend(reviewSubmissionSchema.shape), output: empty },
   /** Deletes the pending review and every comment in it. */
   discardReview: { input: prRefSchema.extend({ reviewId: z.string() }), output: empty },
 });

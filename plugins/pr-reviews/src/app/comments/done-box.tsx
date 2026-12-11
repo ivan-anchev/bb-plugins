@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "react";
 import { experimental_Icon as Icon, UrlLink } from "@get-bb/plugin-sdk/app";
 import type { BoxOutcome } from "../diff/line-selection.ts";
+import { useForgeWords } from "../forge-words.tsx";
 import { useOpenReviewChat } from "../review-chat/review-chat-button.tsx";
 import { Button, buttonClass } from "../ui/button.tsx";
 import { LINK } from "../ui/link.ts";
@@ -65,14 +66,15 @@ const DONE_WORDS = {
   reviewed: "Added to your review",
 } as const satisfies Record<BoxOutcome["kind"], string>;
 
-// Where the outcome is: the comment on GitHub, or the answer in Review chat. A pending comment is
-// in its thread, marked pending, and goes to GitHub when the review is submitted.
+// Where the outcome is: the comment on the PR's forge, or the answer in Review chat. A pending
+// comment is in its thread, marked pending, and goes to the forge when the review is submitted.
 function DoneLink({ outcome, openReviewChat }: { outcome: BoxOutcome; openReviewChat(): void }) {
+  const { name } = useForgeWords();
   switch (outcome.kind) {
     case "commented":
       return (
         <UrlLink href={outcome.url} className={buttonClass("ghost", "sm")}>
-          View on GitHub
+          View on {name}
           <Icon name="ArrowUpRight" className="size-3.5" aria-hidden />
         </UrlLink>
       );
@@ -102,13 +104,14 @@ export function SentNote({ outcome }: { outcome: BoxOutcome }) {
 }
 
 function SentWords({ outcome, openReviewChat }: { outcome: BoxOutcome; openReviewChat(): void }) {
+  const { name } = useForgeWords();
   switch (outcome.kind) {
     case "commented":
       return (
         <>
           Commented with your earlier text.
           <UrlLink href={outcome.url} className={`${LINK_CLASS} inline-flex items-center gap-0.5`}>
-            View on GitHub
+            View on {name}
             <Icon name="ArrowUpRight" className="size-3" aria-hidden />
           </UrlLink>
         </>

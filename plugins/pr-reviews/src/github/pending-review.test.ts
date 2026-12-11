@@ -16,9 +16,11 @@ const PR_ID = "PR_kwDOVq1kJs8AAAABObCbKQ";
 // The variables after the query, as gh is given them.
 const variablesOf = (args: string[]) => args.slice(4);
 
-test("the reader's review: the author of their own PR, and a reviewer's pending review", () => {
-  assert.deepEqual(parseViewerReview(fixture("viewer-review-author")), { author: true, pendingReviewId: null });
-  assert.deepEqual(parseViewerReview(fixture("viewer-review-pending")), { author: false, pendingReviewId: "PRR_kwDOVq1kJs8AAAABXWhFPA" });
+// The events are main's reviewEventsFor(author), moved into the adapter: GitHub refuses its author's
+// approval or request for changes on their own PR.
+test("the reader's review: the author of their own PR comments; a reviewer's pending review goes as any event", () => {
+  assert.deepEqual(parseViewerReview(fixture("viewer-review-author")), { author: true, pendingReviewId: null, events: ["COMMENT"] });
+  assert.deepEqual(parseViewerReview(fixture("viewer-review-pending")), { author: false, pendingReviewId: "PRR_kwDOVq1kJs8AAAABXWhFPA", events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"] });
   assert.deepEqual(variablesOf(viewerReviewArgs(repoSchema.parse("ivan-anchev/pr-reviews-review-mode-sandbox"), 2)), ["-f", "owner=ivan-anchev", "-f", "name=pr-reviews-review-mode-sandbox", "-F", "number=2"]);
 });
 

@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bodyRequired, reviewEventsFor } from "./review-events.ts";
+import { bodyRequired, reviewEventOptions } from "./review-events.ts";
 
-test("a reviewer submits their review as a comment, an approval or a request for changes", () => {
+test("each way the reader's forge lets them submit is an option, in its order", () => {
   assert.deepEqual(
-    reviewEventsFor(false).map((option) => option.event),
-    ["COMMENT", "APPROVE", "REQUEST_CHANGES"],
+    reviewEventOptions(["COMMENT", "APPROVE", "REQUEST_CHANGES"]).map((option) => option.label),
+    ["Comment", "Approve", "Request changes"],
   );
-});
-
-test("the PR's author submits theirs only as a comment, as GitHub refuses the others on their own PR", () => {
   assert.deepEqual(
-    reviewEventsFor(true).map((option) => option.event),
-    ["COMMENT"],
+    reviewEventOptions(["COMMENT", "APPROVE"]).map((option) => option.event),
+    ["COMMENT", "APPROVE"],
   );
 });
 

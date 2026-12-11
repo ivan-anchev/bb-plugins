@@ -12,7 +12,7 @@ import { GITLAB_LOGO } from "../ui/gitlab-logo.tsx";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Tooltip } from "../ui/tooltip.tsx";
-import { descriptionOf, sendLabelOf, type GitHubActions, type SendOption, type Subject } from "./box-actions.ts";
+import { descriptionOf, sendLabelOf, type BoxActions, type SendOption, type Subject } from "./box-actions.ts";
 import type { Action } from "./box-problems.ts";
 
 // The mode the reader last picked, in any box: every box after opens on it, for the session.
@@ -25,8 +25,8 @@ export function usePickedMode() {
 }
 
 /**
- * For a button that opens a box to ask, or to write to GitHub: the box opens on Ask, or on the
- * reader's way to GitHub, Comment unless they last picked Review.
+ * For a button that opens a box to ask, or to write to the forge: the box opens on Ask, or on the
+ * reader's way to the forge, Comment unless they last picked Review.
  */
 export function pickForNextBox(to: "ask" | "github"): void {
   if (to === "ask") remembered.set(PICKED, "ask");
@@ -34,7 +34,7 @@ export function pickForNextBox(to: "ask" | "github"): void {
 }
 
 /** `repo`: the PR's, whose forge a comment posts on. */
-type SendAsProps = { subject: Subject; actions: GitHubActions; options: readonly SendOption[]; selected: Action; repo: Repo; onPick(mode: Action): void };
+type SendAsProps = { subject: Subject; actions: BoxActions; options: readonly SendOption[]; selected: Action; repo: Repo; onPick(mode: Action): void };
 
 export function SendAs({ subject, actions, options, selected, repo, onPick }: SendAsProps) {
   const words = wordsFor(repo);
