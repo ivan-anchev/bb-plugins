@@ -66,7 +66,7 @@ const graphqlAnswer =
   };
 
 /** A write: its HTTP method, its endpoint, and its body, sent as JSON on stdin; none for a delete. */
-export type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?: object };
+type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?: object };
 
 /**
  * `glab api --method <method>` on `host`, GitLab's answer read by `decode` (null for an answer with
