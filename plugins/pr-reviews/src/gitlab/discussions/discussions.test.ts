@@ -193,5 +193,6 @@ test("after a push that changes one thread's line, that thread is outdated at th
   assert.equal(threadOf(threads, "On an added line: isEmpty is new.").comments.length, 1, "GitLab's line in the thread is not a comment");
   const times = timeline.map((item) => (item.kind === "system" ? item.createdAt : item.kind === "comment" ? item.comment.createdAt : assert.fail(item.kind)));
   assert.deepEqual(times, [...times].sort(), "oldest first");
-  assert.match(timeline.at(-1)?.kind === "system" ? timeline.at(-1)!.body : "", /^added 1 commit/);
+  const last = timeline.at(-1);
+  assert.ok(last?.kind === "system" && last.body.startsWith("added 1 commit"), "the push is the latest line");
 });

@@ -7,7 +7,7 @@ import type { Discussion, DraftNote, Note, Position } from "./notes.ts";
 import { isOutdated, pathOf, subjectOf, type DiffRefs } from "./position.ts";
 
 /** What the comments are read with besides the notes: the merge request's facts, the reader, and each author's bot flag by username. */
-export type CommentsContext = {
+type CommentsContext = {
   webUrl: string;
   /** Who wrote the merge request; null for a deleted account. */
   author: string | null;

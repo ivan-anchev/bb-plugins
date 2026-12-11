@@ -3,7 +3,8 @@
 // whether each author the notes name is a bot (REST notes carry no such flag). A later page of
 // those authors is one document of its own. glab-api.ts runs them. Pure.
 //
-// Measured on gitlab.com with `queryComplexity { score limit }`: SCORES_FILLED_IN_BELOW.
+// Measured on gitlab.com with `queryComplexity { score limit }`: the document scores 34 and a later
+// page of authors 19, under GitLab's limit of 250 for an authenticated query.
 import { z } from "zod";
 import { commitShaSchema } from "../commit-sha.ts";
 import { pageFields, pageSchema, type Paged } from "../graphql-page.ts";
@@ -43,7 +44,7 @@ const mrSchema = z.object({
   diffRefs: z.object({ baseSha: commitShaSchema, startSha: commitShaSchema, headSha: commitShaSchema }).nullable(),
   diffStats: z.array(z.object({ path: z.string() })),
 });
-export type MrFacts = z.infer<typeof mrSchema>;
+type MrFacts = z.infer<typeof mrSchema>;
 
 // A project the reader can't see, or a merge request it doesn't have, reads as null.
 const answerSchema = z.object({
