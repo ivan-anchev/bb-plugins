@@ -8,7 +8,7 @@
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
-import type { Repo } from "../../forge/repo.ts";
+import { webOriginOf, type Repo } from "../../forge/repo.ts";
 import { COMMENT_INDENT, firstLineOf, CommentView } from "../comments/comment-view.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
@@ -83,7 +83,8 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
     case "merged": {
       const items = foldItemsOf(part);
       const key = keyOf(part);
-      return <Line line={part} fold={items === null ? null : <FoldItems items={items} />} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />;
+      const origin = webOriginOf(context.repo);
+      return <Line line={part} origin={origin} fold={items === null ? null : <FoldItems items={items} origin={origin} />} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />;
     }
     default:
       return part satisfies never;
@@ -153,7 +154,7 @@ function ReviewRow({ review, context }: { review: Extract<ActivityPart, { kind: 
     const fold = review.threads.length === 0 ? null : <ReviewFold review={review} context={context} />;
     return (
       <div key={review.kind} ref={focus.from} className="grid grid-cols-[minmax(0,1fr)]">
-        <Line ref={focus.to} line={review} fold={fold} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />
+        <Line ref={focus.to} line={review} origin={webOriginOf(context.repo)} fold={fold} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />
       </div>
     );
   }

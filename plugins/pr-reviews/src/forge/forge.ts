@@ -1,11 +1,13 @@
 // The seam between the server and the forge a PR lives on: the operations the server calls, and
 // the adapter that runs them for a repo key. GitHub's adapter is gh.ts with the fetch of a PR's
 // commits; GitLab's reads the sidebar (gitlab/sidebar/), a merge request's page, diff and files
-// (gitlab/mr-page/), and its discussions and drafts (gitlab/discussions/) so far, with the same
-// fetch of its commits.
+// (gitlab/mr-page/), and its discussions and drafts (gitlab/discussions/), writes comments, reviews
+// and state changes (gitlab/writes/), and fetches its commits as GitHub's does. Merging stays on
+// GitLab.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
-import type { ReviewEvent } from "../comments/review-schema.ts";
+import type { ReplyRequest } from "../comments/plan-comment.ts";
+import type { ReviewSubmission } from "../comments/review-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
 import * as gh from "../github/gh.ts";
@@ -13,6 +15,9 @@ import { prCommitsFetcher } from "../github/pr-commits.ts";
 import * as discussions from "../gitlab/discussions/discussions.ts";
 import * as mrPage from "../gitlab/mr-page/mr-page.ts";
 import * as sidebar from "../gitlab/sidebar/sidebar.ts";
+import * as comments from "../gitlab/writes/comments.ts";
+import * as review from "../gitlab/writes/review.ts";
+import * as state from "../gitlab/writes/state.ts";
 import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "./pr.ts";
 import { parseRepo, type Repo } from "./repo.ts";
 import { forgeWords } from "./words.ts";
@@ -29,12 +34,12 @@ export type Forge = {
   fetchPrCommits(checkoutPath: string, number: number, commits: PrCommits): Promise<void>;
   readPrComments(repo: Repo, number: number): Promise<PrComments>;
   postComment(repo: Repo, number: number, request: CommentRequest): Promise<{ url: string }>;
-  postReply(repo: Repo, number: number, commentId: number, body: string): Promise<{ url: string }>;
+  postReply(repo: Repo, number: number, reply: ReplyRequest): Promise<{ url: string }>;
   postConversationComment(repo: Repo, number: number, body: string): Promise<{ url: string }>;
   addReviewComment(repo: Repo, number: number, request: CommentRequest, reviewId: string | null): Promise<void>;
-  addReviewReply(threadId: string, reviewId: string, body: string): Promise<void>;
-  submitReview(repo: Repo, number: number, reviewId: string | null, event: ReviewEvent, body: string): Promise<void>;
-  discardReview(reviewId: string): Promise<void>;
+  addReviewReply(repo: Repo, number: number, threadId: string, reviewId: string, body: string): Promise<void>;
+  submitReview(repo: Repo, number: number, submission: ReviewSubmission): Promise<void>;
+  discardReview(repo: Repo, number: number, reviewId: string): Promise<void>;
   changePrState(repo: Repo, number: number, change: StateChange): Promise<void>;
   mergePr(repo: Repo, number: number, method: MergeMethod, headSha: string): Promise<void>;
 };
@@ -48,19 +53,14 @@ const githubForge: Forge = {
   fetchPrCommits: prCommitsFetcher(forgeWords("github")),
   readPrComments: gh.readPrComments,
   postComment: gh.postComment,
-  postReply: gh.postReply,
+  postReply: (repo, number, { commentId, body }) => gh.postReply(repo, number, commentId, body),
   postConversationComment: gh.postConversationComment,
   addReviewComment: gh.addReviewComment,
-  addReviewReply: gh.addReviewReply,
-  submitReview: gh.submitReview,
-  discardReview: gh.discardReview,
+  addReviewReply: (_repo, _number, threadId, reviewId, body) => gh.addReviewReply(threadId, reviewId, body),
+  submitReview: (repo, number, { reviewId, event, body }) => gh.submitReview(repo, number, reviewId, event, body),
+  discardReview: (_repo, _number, reviewId) => gh.discardReview(reviewId),
   changePrState: gh.changePrState,
   mergePr: gh.mergePr,
-};
-
-// Every GitLab write refuses until it is built.
-const notBuilt = async (): Promise<never> => {
-  throw new Refusal({ code: "invalid", message: "This is not built for GitLab yet." });
 };
 
 // Merging stays on GitLab: its page shows the approvals, pipelines and merge train a merge needs.
@@ -77,14 +77,15 @@ const gitlabForge: Forge = {
   // GitLab serves any commit of the project by its sha.
   fetchPrCommits: prCommitsFetcher(forgeWords("gitlab")),
   readPrComments: discussions.readPrComments,
-  postComment: notBuilt,
-  postReply: notBuilt,
-  postConversationComment: notBuilt,
-  addReviewComment: notBuilt,
-  addReviewReply: notBuilt,
-  submitReview: notBuilt,
-  discardReview: notBuilt,
-  changePrState: notBuilt,
+  postComment: comments.postComment,
+  postReply: comments.postReply,
+  postConversationComment: comments.postConversationComment,
+  // GitLab keeps the reader's drafts on the merge request, not in a review with an id.
+  addReviewComment: (repo, number, request) => comments.addReviewComment(repo, number, request),
+  addReviewReply: (repo, number, threadId, _reviewId, body) => comments.addReviewReply(repo, number, threadId, body),
+  submitReview: review.submitReview,
+  discardReview: (repo, number) => review.discardReview(repo, number),
+  changePrState: state.changePrState,
   mergePr: mergeOnGitLab,
 };
 

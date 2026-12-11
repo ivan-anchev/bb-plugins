@@ -1,15 +1,18 @@
 // Review: the header's control, on every tab, for submitting the reader's review of the PR. With
-// a pending review on GitHub it is Finish review, counting the review's pending comments, and its
-// popover submits the review or discards it. With none, a reader who didn't write the PR can
-// still review it at once, with no comments; its author comments on the conversation instead. The
-// popover submits as a comment, an approval or a request for changes (only a comment on the
-// reader's own PR), with a body, optional unless GitHub needs one. A GitHub refusal shows in the
-// popover beside the body, which stays. Once GitHub has the review the control says so: until
-// the comments read no longer has it pending, or a moment for a review that never was.
+// a pending review (GitHub's, or GitLab's drafts) it is Finish review, counting the review's pending
+// comments, and its popover submits the review or discards it. With none, a reader who didn't write
+// the PR can still review it at once, with no comments; its author comments on the conversation
+// instead. The popover submits in the ways the reader's forge allows them (the comments read's
+// viewer): as a comment, an approval of the head the page shows, or a request for changes, with a
+// body, optional unless GitHub needs one. A refusal shows in the popover beside the body, which
+// stays. Once the forge has the review the control says so: until the comments read no longer has
+// it pending, or a moment for a review that never was.
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
 import type { ReviewEvent } from "../../comments/review-schema.ts";
+import type { Repo } from "../../forge/repo.ts";
+import { wordsFor, type ForgeWords } from "../../forge/words.ts";
 import type { PrComments } from "../../comments/timeline-schema.ts";
 import { PENDING_TONE } from "../comments/comment-view.tsx";
 import { isBlank } from "../diff/line-selection.ts";
@@ -19,18 +22,21 @@ import { Button } from "../ui/button.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { useHoldEscape } from "../ui/hold-escape.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
-import { bodyRequired, reviewEventsFor } from "./review-events.ts";
+import { bodyRequired, reviewEventOptions } from "./review-events.ts";
 
-/** `focusAfter`: where focus goes when the control leaves while holding it, as it does once the review is in. */
-type ReviewSubmitProps = { target: PrTarget; focusAfter: RefObject<HTMLElement | null> };
+/**
+ * `headSha`: the head the page shows, which an approval is of. `focusAfter`: where focus goes when
+ * the control leaves while holding it, as it does once the review is in.
+ */
+type ReviewSubmitProps = { target: PrTarget; repo: Repo; headSha: string; focusAfter: RefObject<HTMLElement | null> };
 
-/** A review GitHub has taken: the pending review submitted or discarded, or a new one (null) submitted. */
+/** A review the forge has taken: the pending review submitted or discarded, or a new one (null) submitted. */
 type Done = { reviewId: string | null; outcome: "submitted" | "discarded" };
 
 /** How long the word that a new review went stays, with no pending review for the read to drop. */
 const NEW_REVIEW_DONE_MS = 2500;
 
-export function ReviewSubmit({ target, focusAfter }: ReviewSubmitProps) {
+export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmitProps) {
   const comments = useComments(target);
   const [done, setDone] = useState<Done | null>(null);
   // The open popover's panel, portaled outside the control, so outside `control` below.
@@ -55,9 +61,9 @@ export function ReviewSubmit({ target, focusAfter }: ReviewSubmitProps) {
   }, [done]);
   const read = comments.data;
   if (read === undefined) return null;
-  const { pendingReviewId, author } = read.viewer;
+  const { pendingReviewId, author, events } = read.viewer;
   if (pendingReviewId === null && author) return null;
-  // The read still has the review GitHub took: say so until the next read drops it.
+  // The read still has the review the forge took: say so until the next read drops it.
   if (done?.reviewId === pendingReviewId) {
     return (
       <p role="status" className="flex h-7 items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
@@ -73,18 +79,27 @@ export function ReviewSubmit({ target, focusAfter }: ReviewSubmitProps) {
   };
   return (
     <div ref={handOff}>
-      <SubmitPopover key={pendingReviewId} target={target} reviewId={pendingReviewId} author={author} pending={pending} panel={panel} onDone={onDone} />
+      <SubmitPopover key={pendingReviewId} target={target} words={wordsFor(repo)} headSha={headSha} reviewId={pendingReviewId} events={events} pending={pending} panel={panel} onDone={onDone} />
     </div>
   );
 }
 
 /** `panel`: takes the open popover's panel. */
-type SubmitPopoverProps = { target: PrTarget; reviewId: string | null; author: boolean; pending: number; panel: RefObject<HTMLDivElement | null>; onDone(outcome: Done["outcome"]): void };
+type SubmitPopoverProps = {
+  target: PrTarget;
+  words: ForgeWords;
+  headSha: string;
+  reviewId: string | null;
+  events: readonly ReviewEvent[];
+  pending: number;
+  panel: RefObject<HTMLDivElement | null>;
+  onDone(outcome: Done["outcome"]): void;
+};
 
 // The body, the chosen event and a failure stay while the popover closes and opens again; a new
 // pending review, or none after a new review went, is a new popover (keyed, or drawn again). A
 // reply that lands after the control has gone changes nothing.
-function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: SubmitPopoverProps) {
+function SubmitPopover({ target, words, headSha, reviewId, events, pending, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [event, setEvent] = useState<ReviewEvent>("COMMENT");
@@ -104,8 +119,8 @@ function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: Sub
   const finishing = reviewId !== null;
   const required = bodyRequired(event, finishing);
   const needsBody = required && isBlank(body);
-  const events = reviewEventsFor(author);
-  const title = finishing ? "Finish your review" : "Review this pull request";
+  const options = reviewEventOptions(events);
+  const title = finishing ? "Finish your review" : `Review this ${words.item}`;
   const bodyName = finishing ? "summary" : "comment";
 
   const run = (write: () => Promise<unknown>, outcome: Done["outcome"]) => {
@@ -118,7 +133,7 @@ function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: Sub
   };
   const onSubmit = () => {
     if (tooLong || needsBody) return;
-    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim() }), "submitted");
+    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha }), "submitted");
   };
   const onDiscard = (reviewId: string) => run(() => discard.mutate({ ...target, reviewId }), "discarded");
   const submitButton = (
@@ -171,10 +186,10 @@ function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: Sub
             aria-describedby={failure === null ? undefined : ids.error}
             className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
           />
-          {events.length > 1 && (
+          {options.length > 1 && (
             <fieldset className="grid gap-0.5">
               <legend className="sr-only">Submit as</legend>
-              {events.map((option) => (
+              {options.map((option) => (
                 <label
                   key={option.event}
                   className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 ease-out hover:bg-state-hover hover:duration-0 has-checked:bg-state-active"
@@ -191,7 +206,7 @@ function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: Sub
           {(failure !== null || tooLong) && (
             <p id={ids.error} role="alert" className={`flex items-start gap-1.5 text-xs text-destructive-text`}>
               <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and GitHub takes at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : failure}</span>
+              <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : failure}</span>
             </p>
           )}
           {/* why Discard on the left, away from Submit: the two must never be one slip apart. Keyed:
@@ -235,7 +250,7 @@ function placeholderOf(finishing: boolean, required: boolean): string {
   return required ? "Leave a comment" : "Leave a comment (optional)";
 }
 
-// A review can be pending with no comments, as one started for a comment GitHub couldn't place.
+// A review can be pending with no comments, as one GitHub started for a comment it couldn't place.
 function discardQuestion(pending: number): string {
   if (pending === 0) return "Discard your pending review?";
   return pending === 1 ? "Discard your pending comment?" : `Discard all ${pending} pending comments?`;

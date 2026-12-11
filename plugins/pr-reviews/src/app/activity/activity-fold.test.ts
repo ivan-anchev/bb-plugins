@@ -207,3 +207,25 @@ test("a thread no review names whose file has left the diff is a message at its 
   ]);
   assert.deepEqual(connectorsOf(parts).slice(1), [null, null, { up: false, down: false }, null, null], "a thread is a message: it breaks the connector");
 });
+
+// Kept for GitHub on purpose: a pending review is on no timeline, so no review names its threads.
+// One on a file a later push dropped from the diff showed nowhere, yet Submit review would publish
+// it; now the reader sees it before they do.
+test("on GitHub, a thread in the reader's pending review on a file a push dropped from the diff is a message too", () => {
+  const pending: ReviewThread = {
+    id: "PRRT_pending",
+    path: "src/dropped.ts",
+    resolvedBy: null,
+    outdated: true,
+    subject: { kind: "lines", anchors: [{ commit: "a".repeat(40), start: null, end: { side: "new", line: 3 } }], excerpt: [] },
+    comments: [{ id: 9, url: "https://github.com/o/r/pull/1#discussion_r9", author: { login: "marlin", bot: false }, body: "Pending", createdAt: at(2), pending: true }],
+  };
+  const inDiff = { ...pending, id: "PRRT_here", path: "src/kept.ts" };
+  const parts = activityOf(OPEN_PR, [comment("m1", 1), commit("c1", 3)], [pending, inDiff], new Set(["src/kept.ts"]));
+
+  assert.deepEqual(parts.slice(1).map((part) => [keyOf(part), partWord(part)]), [
+    ["m1", "jun-park comment"],
+    ["PRRT_pending", "marlin thread"],
+    ["c1", "commits ×1"],
+  ]);
+});

@@ -11,6 +11,21 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
   return invalid(gitlabWordsOf(failure.stdout) ?? firstLine(failure.stderr)?.replace(/^glab: /, "") ?? "The GitLab CLI failed.");
 }
 
+/**
+ * A failed write. One the timeout stopped may have reached GitLab, and sending it again could do it
+ * twice, so it says so (`unsure`) and is never sent again; the reader checks and decides. `refused`
+ * words a refusal of GitLab's, as a review that approved but couldn't publish says so.
+ */
+export function glabWriteRefusalFor(failure: HostCommandFailure, { unsure = UNSURE, refused = (words: string) => words }: WriteWords = {}): Refusal {
+  if (failure.killed) return invalid(unsure);
+  return invalid(refused(glabRefusalFor(failure).message));
+}
+
+/** What a failed write says: when it timed out, and how GitLab's refusal reads. */
+export type WriteWords = { unsure?: string; refused?(words: string): string };
+
+const UNSURE = "GitLab didn't answer in time, so it may have happened anyway. Refresh to check before trying again.";
+
 /** A GraphQL answer that carries `errors`, as a refusal in GitLab's words; null when it carries none. */
 export function graphqlRefusalOf(json: unknown): Refusal | null {
   const answer = graphqlErrorsSchema.safeParse(json);

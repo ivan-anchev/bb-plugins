@@ -1,10 +1,13 @@
 // A merge request's discussions and the reader's drafts as the canonical comments: diff threads,
-// the conversation and GitLab's own lines as the timeline, and the reader's pending review. Pure.
+// the conversation and GitLab's own lines as the timeline, and the reader's pending review and how
+// they may submit it. Pure.
+import { reviewEventSchema, type ReviewEvent } from "../../comments/review-schema.ts";
 import type { ForgeComment, ReviewThread } from "../../comments/thread-schema.ts";
 import type { PrComments, TimelineItem } from "../../comments/timeline-schema.ts";
 import type { GitLabUser } from "./comments-query.ts";
 import type { Discussion, DraftNote, Note, Position } from "./notes.ts";
-import { isOutdated, pathOf, subjectOf, type DiffRefs } from "./position.ts";
+import type { DiffRefs } from "../pinned-diff.ts";
+import { isOutdated, pathOf, subjectOf } from "./position.ts";
 
 /** What the comments are read with besides the notes: the merge request's facts, the reader, and each author's bot flag by username. */
 type CommentsContext = {
@@ -14,6 +17,10 @@ type CommentsContext = {
   diffRefs: DiffRefs;
   changedPaths: string[];
   reader: GitLabUser;
+  /** GitLab lets the reader approve the merge request now. */
+  canApprove: boolean;
+  /** Who GitLab lists as the merge request's reviewers. */
+  reviewers: ReadonlySet<string>;
   bots: ReadonlyMap<string, boolean>;
 };
 
@@ -36,8 +43,18 @@ export function toPrComments(discussions: readonly Discussion[], drafts: readonl
       ...ordered.filter((draft) => onConversation(draft, threads)).map((draft) => draftItem(draftComment(draft, context))),
     ],
     changedPaths: context.changedPaths,
-    viewer: { author: context.author === context.reader.username, pendingReviewId: drafts.length > 0 ? PENDING_REVIEW : null },
+    viewer: { author: context.author === context.reader.username, pendingReviewId: drafts.length > 0 ? PENDING_REVIEW : null, events: reviewEventsOf(context) },
   };
+}
+
+/**
+ * How the reader may submit a review: always as a comment; as an approval when GitLab lets them
+ * approve; and as a request for changes when they are a listed reviewer who didn't write it, since
+ * GitLab records one from anyone else as nothing, without an error.
+ */
+function reviewEventsOf({ author, reader, canApprove, reviewers }: CommentsContext): ReviewEvent[] {
+  const reviewer = reviewers.has(reader.username) && author !== reader.username;
+  return reviewEventSchema.options.filter((event) => event === "COMMENT" || (event === "APPROVE" ? canApprove : reviewer));
 }
 
 // why a constant handle: GitLab keeps a reader's drafts on the merge request, not in a review with an id.

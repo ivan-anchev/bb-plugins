@@ -1,9 +1,9 @@
 // The PR header: a pane header bar, then the masthead. The bar holds the PR's state badge, with
 // `owner/repo #number` beside it (GitLab's `group/project !number`), and at its end Review, or
-// Finish review while the reader has a pending review on GitHub (review-submit.tsx), Merge while
+// Finish review while the reader has a pending review (review-submit.tsx), Merge while
 // the PR is open and its forge merges from here (merge-button.tsx), then icon actions (Review chat
 // when a review thread exists, then the PR on its forge). The badge opens a menu of the state
-// changes GitHub allows. Under the bar, the masthead is the title above the identity
+// changes the forge allows. Under the bar, the masthead is the title above the identity
 // row (author, `base ← head`). The PR's line counts are on the Changes tab.
 import { Fragment, useState, type RefObject } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
@@ -41,7 +41,7 @@ export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderP
         </span>
         {/* -mr-1.5 lines the last glyph, not its hit area, up with the bar's right edge. */}
         <div className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
-          <ReviewSubmit target={target} focusAfter={title} />
+          <ReviewSubmit target={target} repo={repo} headSha={pr.headSha} focusAfter={title} />
           <MergeButton target={target} pr={pr} focusAfter={title} />
           {hasReviewThread && <ReviewChatIconButton />}
           <IconLink icon={FORGE_ICON[parseRepo(repo).forge]} label={`Open on ${name}`} href={pr.url} />
@@ -67,15 +67,15 @@ export const STATE_TILES = {
   CLOSED: { label: "Closed", icon: "GitPullRequestClosed", color: "text-destructive-text" },
 } as const satisfies Record<PrState, { label: string; icon: string; color: string }>;
 
-// The changes GitHub allows from each state; a merged PR's state is final. Close comes last, apart.
+// The changes GitHub and GitLab allow from each state; a merged PR's state is final. Close comes last, apart.
 const CHANGES_FROM = {
   OPEN: ["draft", "close"],
   DRAFT: ["ready", "close"],
   CLOSED: ["reopen"],
 } as const satisfies Record<Exclude<PrState, "MERGED">, readonly StateChange[]>;
 
-// Each change's row: its words, its words while gh runs, and the state it leads to, on its badge.
-// GitHub decides what a closed draft reopens as.
+// Each change's row: its words, its words while it runs, and the state it leads to, on its badge.
+// The forge decides what a closed draft reopens as.
 const CHANGES = {
   ready: { label: "Ready for review", doing: "Marking ready for review…", to: "OPEN" },
   draft: { label: "Convert to draft", doing: "Converting to draft…", to: "DRAFT" },
@@ -100,7 +100,7 @@ function StateBadge({ target, state, item }: { target: PrTarget; state: PrState;
   return <StateMenu target={target} state={state} />;
 }
 
-// While gh runs, the chosen row says so and the menu stays open; once GitHub has the change the menu
+// While it runs, the chosen row says so and the menu stays open; once the forge has the change the menu
 // closes, and the badge shows the new state when the re-read PR arrives. A refusal shows under the
 // rows until the menu closes.
 function StateMenu({ target, state }: { target: PrTarget; state: keyof typeof CHANGES_FROM }) {

@@ -1,6 +1,6 @@
 ---
 name: pr-reviews
-description: What the PR Reviews plugin's left-rail app and its card on the new-thread screen show (a list in the main pane of your pull requests across every GitHub project, in Authored by me, Needs my review and Recently merged sections with stacked pull requests as trees, one attention dot per row, a header with chips that list one section and a Filter that hides the sections you don't watch, and headings that fold their section, a page per pull request with a state badge that changes its state on GitHub (ready for review, convert to draft, close by press and hold, reopen) and a Merge button that merges an open one by press and hold (Merge, or Squash and merge or Rebase and merge from its chevron, as the repo allows), Summary, Changes and Guide tabs and a read-only side panel of reviewers, checks and labels, and a badge counting ready guides), the Summary tab's Activity (conversation comments, reviews with their threads as rows that open the Changes tab, commits and events folded into lines that open in place, and a composer that posts a conversation comment, with Quote), what the Changes tab shows (the whole diff as a file tree beside every file's diff in one scrolling list drawn like bb's own, the tree following the file you read, lockfiles and very large diffs folded behind Load diff, with path, kind and extension filters, Unified or Split, and Wrap lines), how a guide reads (the What this PR does overview, the step-by-step walkthrough with its ←/→ and J/K keys, findings under their lines with Ask about this and Comment, and the view options for tests and findings), how to select lines in any diff with the gutter's + and use the one comment box under them (drawn as bb's composer, with Preview, a Send as chip whose menu picks Ask to ask the review thread, Comment to post a GitHub review comment or Review to add it to a pending review, and one send button; nothing posts before you send, and review threads never post), how the PR's GitHub review threads show in every diff (under their lines above any finding, or at their file, outdated ones over their original lines; long threads, bot comments and resolved threads folded) with Reply, Ask about this and Quote reply in the same box, how Start review runs a hidden review thread in a new worktree that finishes with the submit_review agent tool, the Review chat side panel that shows that thread's live conversation with a composer, how a guide for an older commit reads (New commits, with Update guide asking the same thread to update it), its Review instructions setting, where its data comes from and what it posts (the GitHub CLI), and how to point a user at it.
+description: What the PR Reviews plugin's left-rail app and its card on the new-thread screen show (a list in the main pane of your pull requests across every GitHub project and merge requests across every GitLab project on a host glab is signed in to, in Authored by me, Needs my review and Recently merged sections with stacked pull requests as trees, one attention dot per row, a header with chips that list one section and a Filter that hides the sections you don't watch, and headings that fold their section, a page per pull request with a state badge that changes its state on GitHub (ready for review, convert to draft, close by press and hold, reopen) and a Merge button that merges an open one by press and hold (Merge, or Squash and merge or Rebase and merge from its chevron, as the repo allows), Summary, Changes and Guide tabs and a read-only side panel of reviewers, checks and labels, and a badge counting ready guides), the Summary tab's Activity (conversation comments, reviews with their threads as rows that open the Changes tab, commits and events folded into lines that open in place, and a composer that posts a conversation comment, with Quote), what the Changes tab shows (the whole diff as a file tree beside every file's diff in one scrolling list drawn like bb's own, the tree following the file you read, lockfiles and very large diffs folded behind Load diff, with path, kind and extension filters, Unified or Split, and Wrap lines), how a guide reads (the What this PR does overview, the step-by-step walkthrough with its ←/→ and J/K keys, findings under their lines with Ask about this and Comment, and the view options for tests and findings), how to select lines in any diff with the gutter's + and use the one comment box under them (drawn as bb's composer, with Preview, a Send as chip whose menu picks Ask to ask the review thread, Comment to post a GitHub review comment or Review to add it to a pending review, and one send button; nothing posts before you send, and review threads never post), how the PR's GitHub review threads show in every diff (under their lines above any finding, or at their file, outdated ones over their original lines; long threads, bot comments and resolved threads folded) with Reply, Ask about this and Quote reply in the same box, how Start review runs a hidden review thread in a new worktree that finishes with the submit_review agent tool, the Review chat side panel that shows that thread's live conversation with a composer, how a guide for an older commit reads (New commits, with Update guide asking the same thread to update it), its Review instructions setting, where its data comes from and what it posts (the GitHub CLI, or the GitLab CLI), what differs on GitLab (drafts as the pending review, Approve and Request changes as GitLab allows, comments refused once the head moved or when GitLab would run a line as a quick action, merging on GitLab), and how to point a user at it.
 ---
 
 # PR Reviews
@@ -715,6 +715,59 @@ the sidebar on their own. Typical errors:
   example a broken `.git/config` or a permission error. The other projects
   still list.
 
+## GitLab
+
+PR Reviews reads and writes GitLab merge requests as it does GitHub pull
+requests, on every GitLab host the GitLab CLI (`glab`) on the machine that runs
+bb is signed in to (`glab auth login --hostname <host>`). That sign-in is what
+makes a host trusted: there is no setting, and a project on a host `glab`
+isn't signed in to is left out quietly. A project is on GitLab when its remote
+(`git@host:group/project.git`, `ssh://`, or `https://` without a port) names
+such a host; an https remote with a port isn't read.
+
+What is the same: the sidebar's three sections (Needs my review is the merge
+requests that list you as a reviewer; Recently merged counts one you were a
+reviewer of as reviewed by you), stacks, the page, the Changes tab, the guide,
+Review chat, the comment box with Ask, Comment and Review, Reply and Quote, the
+state badge's Ready for review, Convert to draft, Close and Reopen, and Finish
+review.
+
+What differs:
+
+- A merge request reads `group/project !number`, and the page links to it on
+  GitLab. Avatars are initials; bb fetches nothing from GitLab with your
+  credentials, so an image uploaded to a private project doesn't render.
+- **Merging stays on GitLab.** The page has no Merge button for a merge
+  request: GitLab's page has the approvals, pipelines and merge train a merge
+  needs.
+- **Your pending review is your GitLab drafts.** Review adds a draft; Finish
+  review counts every draft you have on the merge request, those on the
+  conversation too, and publishes all of them, as GitLab's own Submit review
+  does. A draft shows as Pending, with no time, since GitLab keeps none. While
+  you have drafts, Comment still posts at once, as GitLab allows; the box
+  starts on Review.
+- **Submitting:** Comment marks you as having reviewed. Approve is offered when
+  GitLab lets you approve, and approves the head the page shows: after a push,
+  GitLab refuses it and nothing is published. If the approval goes through but
+  publishing your drafts fails, it says "Approved. Your comments were not
+  published: …" and your drafts stay. Request changes is offered only when you
+  are a listed reviewer who didn't write the merge request, since GitLab
+  records it from no one else.
+- **Comments go on the diff GitLab holds now.** A line, range or file comment
+  is placed by PR Reviews' own reading of that diff, and is refused once new
+  commits have been pushed: Refresh, then comment.
+- **Quick actions are refused.** GitLab runs a comment line that starts with
+  `/` and a word (`/approve`, `/merge`) as a command. Any comment, reply,
+  draft or review summary holding such a line is refused before it is sent,
+  naming the command: indent the line or put it in backticks.
+- GitLab's own lines (`marked this merge request as draft`, `added 1 commit`)
+  show in the Summary's activity, their links pointed at the host; a thread on
+  a file a later push dropped from the diff shows there too. A bot is an
+  account GitLab marks as one.
+- A write that doesn't get an answer in time may have happened: it says so and
+  is never sent again. Refresh to check.
+- `glab` follows a redirect the signed-in instance sends, with your credentials.
+
 ## Where the data comes from
 
 PR Reviews runs `gh pr list`, `gh pr view` and `gh pr diff` (for the Changes
@@ -736,3 +789,14 @@ or `gh pr reopen <number>` with `-R <owner>/<name>`, run when you choose a
 change from the state badge. The diff pinned for each reviewed commit, each review run, each guide, and
 when you last opened each pull request are kept in the plugin's own SQLite database (`plugins/pr-reviews/data.db` in bb's data
 directory).
+
+On GitLab it runs `glab api --hostname <host>` only, as your `glab` account,
+with every request pinned to that host over verified https and every body on
+stdin: GraphQL for the sidebar, a merge request's detail and its reviewers,
+and REST for the diff (`raw_diffs`), files, discussions and drafts. Its writes
+are `POST …/merge_requests/<iid>/discussions` (a comment on lines or a file),
+`…/discussions/<id>/notes` (a reply), `…/notes` (a conversation comment) and
+`…/draft_notes` (a draft); `…/approve` and `…/draft_notes/bulk_publish` to
+submit; `DELETE …/draft_notes/<id>` to discard; the `mergeRequestSetDraft`
+mutation for draft and ready; and `PUT …/merge_requests/<iid>` with
+`state_event` to close or reopen.

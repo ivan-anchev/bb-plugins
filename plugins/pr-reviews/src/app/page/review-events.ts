@@ -3,16 +3,14 @@ import type { ReviewEvent } from "../../comments/review-schema.ts";
 
 export type ReviewEventOption = { event: ReviewEvent; label: string; description: string };
 
-const EVENTS: readonly ReviewEventOption[] = [
-  { event: "COMMENT", label: "Comment", description: "General feedback, without approving." },
-  { event: "APPROVE", label: "Approve", description: "Approve merging these changes." },
-  { event: "REQUEST_CHANGES", label: "Request changes", description: "Feedback that must be addressed before merging." },
-];
+const OPTIONS = {
+  COMMENT: { event: "COMMENT", label: "Comment", description: "General feedback, without approving." },
+  APPROVE: { event: "APPROVE", label: "Approve", description: "Approve merging these changes." },
+  REQUEST_CHANGES: { event: "REQUEST_CHANGES", label: "Request changes", description: "Feedback that must be addressed before merging." },
+} as const satisfies { [Event in ReviewEvent]: ReviewEventOption & { event: Event } };
 
-/** `author`: the reader wrote the PR, and GitHub refuses their approval or request for changes on it. */
-export function reviewEventsFor(author: boolean): readonly ReviewEventOption[] {
-  return author ? EVENTS.filter((option) => option.event === "COMMENT") : EVENTS;
-}
+/** The options for `events`, the ways the reader's forge lets them submit (the comments read's viewer). */
+export const reviewEventOptions = (events: readonly ReviewEvent[]): readonly ReviewEventOption[] => events.map((event) => OPTIONS[event]);
 
 /**
  * GitHub refuses a new review, with no pending comments, as a comment with no body, and says

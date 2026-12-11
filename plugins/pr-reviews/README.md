@@ -2,15 +2,24 @@
 
 A **PR Reviews** app on bb's left rail that opens in the main pane, keeping
 bb's thread sidebar visible. It lists your pull requests across
-every GitHub project, in sections with stacks as trees, and opens each one as
-a guided review. See `PLUGIN_OVERVIEW.md` for
+every GitHub project, and your merge requests across every GitLab project on
+a host `glab` is signed in to, in sections with stacks as trees, and opens each
+one as a guided review. See `PLUGIN_OVERVIEW.md` for
 the user-facing description and `skills/pr-reviews/SKILL.md` for what the app
 shows.
 
 ## Requirements
 
-The GitHub CLI, installed and signed in (`gh auth login`) on the machine that
-runs bb.
+On the machine that runs bb:
+
+- For GitHub, the GitHub CLI, installed and signed in (`gh auth login`).
+- For GitLab, the GitLab CLI, installed and signed in to each host
+  (`glab auth login --hostname <host>`). That sign-in is what makes a host
+  trusted: a project on a host `glab` isn't signed in to isn't read.
+
+On GitLab, merging stays on GitLab's page. Images uploaded to a private
+project don't render, a project whose remote is https with a port isn't read,
+and `glab` follows a redirect the signed-in instance sends.
 
 ## Install
 

@@ -1,7 +1,7 @@
 // The comment box: a diff's one box, under its selected lines or in one of its review threads, or
 // the Summary tab's composer, drawn as bb's composer is. Write in markdown, preview it, pick what it
 // goes as (send-as.tsx), then send it: ask the review thread about the lines, comment on them on
-// GitHub, reply in the thread, or comment on the PR's conversation; or add the comment or reply to
+// the PR's forge, reply in the thread, or comment on the PR's conversation; or add the comment or reply to
 // the reader's pending review (box-actions.ts). A diff's draft is the diff's, so it follows the box
 // from place to place. Once the box has done its job it shows the outcome in the same shell, where
 // the text was.
@@ -30,9 +30,9 @@ import {
 import { useHoldEscape } from "../ui/hold-escape.ts";
 import { IconButton } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
-import type { Repo } from "../../forge/repo.ts";
+import { parseRepo, type Repo } from "../../forge/repo.ts";
 import { wordsFor, type ForgeWords } from "../../forge/words.ts";
-import { githubActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type GitHubActions } from "./box-actions.ts";
+import { boxActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions } from "./box-actions.ts";
 import { problemsOf, type Action, type Failure } from "./box-problems.ts";
 import { BOX_SHELL, DoneBox, SentNote } from "./done-box.tsx";
 import { markdownShortcut } from "./markdown-keys.ts";
@@ -123,8 +123,8 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const check = postOf(subject, pr, draft);
   const post = "blocked" in check ? null : check;
   const atHead = subject.kind !== "lines" || subject.span.commit === pr.headSha;
-  const actions = githubActionsOf(subject.kind, viewer, atHead);
-  const options = sendOptionsOf(subject.kind, actions, reviewThreadOf(review) !== null, atHead);
+  const actions = boxActionsOf(subject.kind, viewer, atHead, parseRepo(repo).forge);
+  const options = sendOptionsOf(subject.kind, actions, reviewThreadOf(review) !== null, atHead, words);
   const selected = selectedOf(options, actions, picked);
   const write = reviewWriteOf(actions, post);
   const problems = problemsOf("blocked" in check ? check.blocked : null, failure, draft);
@@ -174,7 +174,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
     }
   };
   // A box a finding's button opened, still on its line, asks about the finding, so the thread
-  // knows which; a box in a GitHub thread asks about that thread.
+  // knows which; a box in a review thread asks about that thread.
   const askAbout = (subject: Exclude<BoxSubject, { kind: "conversation" }>) => {
     if (subject.kind === "reply") return askThread.mutate({ ...target, thread: subject.thread, question: draft });
     if (subject.finding === null) return askLines.mutate({ ...target, quote: quoteOf(subject.span), question: draft });
@@ -292,7 +292,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   );
 }
 
-/** What Comment posts: a review comment on the lines, a reply in the thread (`threadId`, its node id), or a comment on the conversation. */
+/** What Comment posts: a review comment on the lines, a reply in the thread (`threadId`, its id on the forge), or a comment on the conversation. */
 type Post =
   | { kind: "comment"; request: CommentRequest; note: string | null }
   | { kind: "reply"; request: ReplyRequest; threadId: string; note: null }
@@ -318,14 +318,14 @@ function postOf(subject: BoxSubject, pr: PrDetail, draft: string): Post | Blocke
 }
 
 /**
- * What Review writes: a comment in the pending review, or in one GitHub starts (null); or a
+ * What Review writes: a comment in the pending review, or in one the forge starts (null); or a
  * reply, which joins only a pending review, since without one GitHub would publish it.
  */
 type ReviewWrite = { kind: "comment"; request: CommentRequest; reviewId: string | null } | { kind: "reply"; threadId: string; reviewId: string; body: string };
 
-function reviewWriteOf(actions: GitHubActions, post: Post | null): ReviewWrite | null {
+function reviewWriteOf(actions: BoxActions, post: Post | null): ReviewWrite | null {
   if (post === null || actions.kind === "publish") return null;
-  const reviewId = actions.kind === "review" ? actions.reviewId : null;
+  const { reviewId } = actions;
   switch (post.kind) {
     case "comment":
       return { kind: "comment", request: post.request, reviewId };

@@ -1,13 +1,13 @@
 // The only module that runs `glab`, and only as `glab api --hostname <host> …` on a host glab is
 // signed in to (a GitLab repo key is minted only after sign-in.ts says so). An endpoint is built
 // from typed parts; a body is JSON on stdin; a list is paged here, never by following a URL GitLab
-// sent. Each read's answer is decoded here, so every failure, a bad answer included, is a refusal
-// the app can show. The GitLab adapter's features read through it.
+// sent. Each answer is decoded here, so every failure, a bad answer included, is a refusal the app
+// can show, and a write that may have happened says so. The GitLab adapter's features run through it.
 import { z } from "zod";
 import { parseHostCommandFailure, runGlab } from "../forge/host-command.ts";
 import { parseRepo, type Repo } from "../forge/repo.ts";
 import { restEndpoint, type Segment } from "./endpoint.ts";
-import { glabRefusalFor, graphqlRefusalOf, unreadableAnswerRefusal } from "./glab-refusal.ts";
+import { glabRefusalFor, glabWriteRefusalFor, graphqlRefusalOf, unreadableAnswerRefusal, type WriteWords } from "./glab-refusal.ts";
 import type { Paged } from "./graphql-page.ts";
 
 // GitLab's largest page.
@@ -49,11 +49,39 @@ export async function allPages<T>(host: string, segments: Segment[], query: Reco
  * `errors` is a refusal; `decode` reads the rest.
  */
 export function graphql<T>(host: string, query: string, variables: Variables, decode: (json: unknown) => T): Promise<T> {
-  return glabApi(host, ["graphql", "--input", "-"], (json) => {
+  return glabApi(host, ["graphql", "--input", "-"], graphqlAnswer(decode), JSON.stringify({ query, variables }));
+}
+
+/** A GraphQL mutation, written as glabWrite writes: the document, a module constant, and its variables on stdin. */
+export function graphqlMutation<T>(host: string, query: string, variables: Record<string, unknown>, decode: (json: unknown) => T): Promise<T> {
+  return glabWrite(host, { method: "POST", endpoint: "graphql", body: { query, variables } }, graphqlAnswer(decode));
+}
+
+const graphqlAnswer =
+  <T>(decode: (json: unknown) => T) =>
+  (json: unknown): T => {
     const refusal = graphqlRefusalOf(json);
     if (refusal !== null) throw refusal;
     return decode(json);
-  }, JSON.stringify({ query, variables }));
+  };
+
+/** A write: its HTTP method, its endpoint, and its body, sent as JSON on stdin; none for a delete. */
+type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?: object };
+
+/**
+ * `glab api --method <method>` on `host`, GitLab's answer read by `decode` (null for an answer with
+ * no content). A failed write is a refusal in `words`; one the timeout stopped may have reached
+ * GitLab, so it says so and is never sent again.
+ */
+export async function glabWrite<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T, words?: WriteWords): Promise<T> {
+  const input = body === undefined ? [] : ["--input", "-"];
+  let stdout: string;
+  try {
+    stdout = await runGlab(["api"], host, ["--method", method, endpoint, ...input], body === undefined ? undefined : JSON.stringify(body));
+  } catch (error) {
+    throw glabWriteRefusalFor(parseHostCommandFailure(error), words);
+  }
+  return decodeJson(host, stdout.trim() === "" ? null : jsonOf(host, stdout), decode);
 }
 
 /** `glab api` on `host`: what GitLab answered, as it sent it. A failed run is a refusal. */
@@ -71,13 +99,20 @@ export async function glabRead(host: string, args: string[], input?: string): Pr
  * that answers badly fails its own read and nothing else.
  */
 export async function glabApi<T>(host: string, args: string[], decode: (json: unknown) => T, input?: string): Promise<T> {
-  const stdout = await glabRead(host, args, input);
-  let json: unknown;
+  return decodeAnswer(host, await glabRead(host, args, input), decode);
+}
+
+const decodeAnswer = <T>(host: string, stdout: string, decode: (json: unknown) => T): T => decodeJson(host, jsonOf(host, stdout), decode);
+
+function jsonOf(host: string, stdout: string): unknown {
   try {
-    json = JSON.parse(stdout);
+    return JSON.parse(stdout);
   } catch {
     throw unreadableAnswerRefusal(host, "it isn't JSON");
   }
+}
+
+function decodeJson<T>(host: string, json: unknown, decode: (json: unknown) => T): T {
   try {
     return decode(json);
   } catch (error) {

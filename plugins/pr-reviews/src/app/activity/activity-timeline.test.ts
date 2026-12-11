@@ -40,6 +40,26 @@ test("a system note is one activity line: its actor, then GitLab's Markdown as s
   assert.match(line.textContent ?? "", /^ivan\.anchev23 marked this merge request as \*\*draft\*\* · /, "the body, unchanged, through bb's Markdown");
 });
 
+test("a relative link in GitLab's own line points at the merge request's host; absolute links, images and the text stay as sent", async () => {
+  const body = "added 1 commit\n\n[Compare with previous version](/group/app/-/merge_requests/5/diffs?diff_id=7&start_sha=abc)";
+  const item: TimelineItem = { kind: "system", id: "note_2", actor: "ivan.anchev23", createdAt: "2026-12-11T09:00:00Z", body };
+  renderActivity([item]);
+  const markdown = screen.getByTestId("bb-markdown");
+  assert.equal(markdown.textContent, body, "bb's Markdown is given GitLab's text unchanged");
+
+  // bb's Markdown draws the links and images; the test double draws only the text, so draw them as bb does.
+  markdown.innerHTML =
+    '<p><a href="/group/app/-/merge_requests/5/diffs?diff_id=7&amp;start_sha=abc">Compare with previous version</a> <a href="https://example.com/x">x</a> <a href="//elsewhere.example/y">y</a> <img src="/uploads/a.png"></p>';
+  await new Promise(setImmediate);
+
+  assert.deepEqual(
+    [...markdown.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    ["https://gitlab.com/group/app/-/merge_requests/5/diffs?diff_id=7&start_sha=abc", "https://example.com/x", "//elsewhere.example/y"],
+  );
+  assert.equal(markdown.querySelector("img")?.getAttribute("src"), "/uploads/a.png");
+  assert.equal(item.body, body);
+});
+
 test("a bot's note folds, as a GitHub app's does; a person's doesn't", () => {
   renderActivity([comment(1, "review-bot", true, "Generated review."), comment(2, "kakbemomche", false, "A person's comment.")]);
 

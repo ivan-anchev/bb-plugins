@@ -43,16 +43,6 @@ test("a GitLab key's open merge requests are read with glab api on its host and 
   assert.deepEqual(prs, [{ number: 7, title: "Count quantity", author: "kakbemomche", updatedAt: "2026-12-10T10:00:00Z", headSha: "b".repeat(40) }]);
 });
 
-test("a GitLab write refuses as not built yet, before any command runs", async () => {
-  commands.length = 0;
-  const repo = repoSchema.parse("gitlab:gitlab.example.com/group/project");
-  await assert.rejects(
-    forgeFor(repo).postConversationComment(repo, 7, "Looks good"),
-    (error) => error instanceof Refusal && error.code === "invalid" && error.message === "This is not built for GitLab yet.",
-  );
-  assert.deepEqual(commands, []);
-});
-
 test("a GitLab merge refuses, since merging stays on GitLab, before any command runs", async () => {
   commands.length = 0;
   const repo = repoSchema.parse("gitlab:gitlab.example.com/group/project");

@@ -182,7 +182,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
     // The repo is the project's, read here: the app names only the project and the PR.
     postComment: ({ request, ...target }) => posted(target, (repo) => forgeFor(repo).postComment(repo, target.number, request)),
 
-    replyToThread: ({ commentId, body, ...target }) => posted(target, (repo) => forgeFor(repo).postReply(repo, target.number, commentId, body)),
+    replyToThread: ({ threadId, commentId, body, ...target }) => posted(target, (repo) => forgeFor(repo).postReply(repo, target.number, { threadId, commentId, body })),
 
     postConversationComment: ({ body, ...target }) => posted(target, (repo) => forgeFor(repo).postConversationComment(repo, target.number, body)),
 
@@ -208,13 +208,13 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
     addReplyToReview: ({ threadId, reviewId, body, ...target }) =>
       posted(target, async (repo) => {
-        await forgeFor(repo).addReviewReply(threadId, reviewId, body);
+        await forgeFor(repo).addReviewReply(repo, target.number, threadId, reviewId, body);
         return {};
       }),
 
-    submitReview: ({ reviewId, event, body, ...target }) => reviewed(target, (repo) => forgeFor(repo).submitReview(repo, target.number, reviewId, event, body)),
+    submitReview: ({ reviewId, event, body, headSha, ...target }) => reviewed(target, (repo) => forgeFor(repo).submitReview(repo, target.number, { reviewId, event, body, headSha })),
 
-    discardReview: ({ reviewId, ...target }) => reviewed(target, (repo) => forgeFor(repo).discardReview(reviewId)),
+    discardReview: ({ reviewId, ...target }) => reviewed(target, (repo) => forgeFor(repo).discardReview(repo, target.number, reviewId)),
   };
 }
 

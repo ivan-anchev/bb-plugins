@@ -3,7 +3,7 @@
 // as `gh api graphql` arguments, with the parses of their responses. gh.ts runs them. Pure.
 import { z } from "zod";
 import { githubSideOf, type CommentRequest } from "../comments/comment-schema.ts";
-import type { ReviewEvent, ViewerReview } from "../comments/review-schema.ts";
+import { reviewEventSchema, type ReviewEvent, type ViewerReview } from "../comments/review-schema.ts";
 import { graphqlArgs, prVariables, pullRequestOf } from "./pr-comments.ts";
 import type { Repo } from "../forge/repo.ts";
 
@@ -16,8 +16,11 @@ export const viewerReviewArgs = (repo: Repo, number: number) => graphqlArgs(VIEW
 
 export function parseViewerReview(json: unknown): ViewerReview {
   const pr = pullRequestOf({ viewerDidAuthor: z.boolean(), reviews: z.object({ nodes: z.array(z.object({ id: z.string() })) }) }).parse(json).data.repository.pullRequest;
-  return { author: pr.viewerDidAuthor, pendingReviewId: pr.reviews.nodes[0]?.id ?? null };
+  return { author: pr.viewerDidAuthor, pendingReviewId: pr.reviews.nodes[0]?.id ?? null, events: reviewEventsOf(pr.viewerDidAuthor) };
 }
+
+/** GitHub refuses its author's approval or request for changes on a PR, so they only comment. */
+const reviewEventsOf = (author: boolean): ReviewEvent[] => (author ? ["COMMENT"] : reviewEventSchema.options);
 
 /** The PR's node id, which the mutations name it by, and its head: the commit a new thread goes on. */
 const PR_NODE_QUERY = `${PR_ONLY} id headRefOid } } }`;
