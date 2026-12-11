@@ -16,8 +16,7 @@ export function Avatar({ login, repo, size }: { login: string; repo: Repo; size:
   return parseRepo(repo).forge === "github" ? <GitHubAvatar login={login} size={size} /> : <Circle size={size}><Initials login={login} /></Circle>;
 }
 
-/** A GitHub user's avatar, for data only gh reads (comments, reviewers), which is always GitHub's. */
-export function GitHubAvatar({ login, size }: { login: string; size: Size }) {
+function GitHubAvatar({ login, size }: { login: string; size: Size }) {
   const [failed, setFailed] = useState(false);
   return (
     <Circle size={size}>

@@ -9,6 +9,7 @@ import { parsePrDiff } from "../diff/parse-pr-diff.ts";
 import type { Forge } from "../forge/forge.ts";
 import type { PrDiffSnapshot } from "../forge/pr.ts";
 import type { Repo } from "../forge/repo.ts";
+import { wordsFor } from "../forge/words.ts";
 import { askMessage, linesQuestionMessage, nudgeMessage, reviewPrompt, threadQuestionMessage, updateMessage, type PromptFacts } from "./prompt.ts";
 import type { ReviewReader } from "./review-reader.ts";
 import type { ReviewSettings } from "./settings.ts";
@@ -83,7 +84,7 @@ export function createReviews({ bb, store, settings, reader, forgeFor }: Deps) {
   async function startReview(ref: PrRef): Promise<{ threadId: string }> {
     const { pr, review } = await reader.pullRequest(ref.repo, ref.number);
     if (review.kind === "running") return { threadId: review.threadId };
-    if (review.kind === "ready") throw new Refusal({ code: "conflict", message: "This PR already has a guide for its current commit." });
+    if (review.kind === "ready") throw new Refusal({ code: "conflict", message: `This ${wordsFor(ref.repo).short} already has a guide for its current commit.` });
     return spawnReview(ref, pr);
   }
 
@@ -103,7 +104,7 @@ export function createReviews({ bb, store, settings, reader, forgeFor }: Deps) {
     const thread = await bb.sdk.threads.spawn({
       projectId,
       environment: newWorktreeOn(checkout.hostId),
-      title: `Review #${number}: ${pr.title}`,
+      title: `Review ${wordsFor(repo).sigil}${number}: ${pr.title}`,
       pluginMetadata: { repo, number, headSha: snapshot.headSha },
       permissionMode: REVIEW_PERMISSION_MODE,
       visibility: REVIEW_THREAD_VISIBILITY,
@@ -193,7 +194,7 @@ export function createReviews({ bb, store, settings, reader, forgeFor }: Deps) {
   async function askReviewThread({ repo, number }: PrRef, message: string): Promise<void> {
     const { review } = await reader.pullRequest(repo, number);
     const threadId = reviewThreadOf(review);
-    if (threadId === null) throw new Refusal({ code: "conflict", message: "This pull request has no review thread yet. Start a review first." });
+    if (threadId === null) throw new Refusal({ code: "conflict", message: `This ${wordsFor(repo).item} has no review thread yet. Start a review first.` });
     await send(threadId, message);
   }
 

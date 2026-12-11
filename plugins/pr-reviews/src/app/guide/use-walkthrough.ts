@@ -28,7 +28,8 @@ export type WalkthroughPage = { scroll: RefObject<HTMLElement | null>; title: Re
  * end, anything on the old page such as a finding's step link, the overview's "Tests and mocks"
  * row) hands focus to the new page's title, so keyboard focus never falls back to the document.
  */
-export function useWalkthrough(guide: Guide, viewOptions: ViewOptionsState, page: WalkthroughPage): Walkthrough {
+/** `overview`: the overview's title. */
+export function useWalkthrough(guide: Guide, viewOptions: ViewOptionsState, page: WalkthroughPage, overview: string): Walkthrough {
   const { options } = viewOptions;
   const [position, setPosition] = useState<Position>(OVERVIEW);
   // why state set while rendering: the options arrive as a prop (the tab bar's switch sits outside
@@ -59,7 +60,7 @@ export function useWalkthrough(guide: Guide, viewOptions: ViewOptionsState, page
   );
   // Memoised: a step page memoises what it derives from its step.
   const steps = useMemo(() => visibleSteps(guide, options), [guide, options]);
-  const place = placeOf(steps, position);
+  const place = placeOf(steps, position, overview);
   const moveTo = (to: Position) => {
     focusedBeforeChange.current = document.activeElement;
     setPosition(to);

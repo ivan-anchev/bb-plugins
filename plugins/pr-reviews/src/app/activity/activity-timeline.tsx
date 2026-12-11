@@ -7,6 +7,7 @@
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { quoteReplyText, type GitHubComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { firstLineOf, GitHubCommentView } from "../comments/github-comment.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
@@ -17,6 +18,8 @@ import { foldItemsOf, threadLocationOf, threadStateOf, VERDICT_WORDS } from "./a
 
 type TimelineProps = {
   parts: ActivityPart[];
+  /** The repo the PR is on, whose forge its comments' authors are on. */
+  repo: Repo;
   prAuthor: string;
   /** The paths the PR's diff changes: a thread on any other file has no Changes tab to open. */
   changedPaths: ReadonlySet<string>;
@@ -26,7 +29,7 @@ type TimelineProps = {
   onShowThread(thread: ReviewThread): void;
 };
 
-/** What a part needs besides its own data: who wrote the PR, the diff's paths, what is open, and the actions. */
+/** What a part needs besides its own data: the PR's repo and who wrote it, the diff's paths, what is open, and the actions. */
 type Context = Omit<TimelineProps, "parts"> & { opened: ReadonlySet<string>; onToggle(key: string): void };
 
 export function ActivityTimeline({ parts, ...actions }: TimelineProps) {
@@ -90,6 +93,7 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
     <div className="py-2.5">
       <GitHubCommentView
         ref={ref}
+        repo={context.repo}
         comment={comment}
         byPrAuthor={comment.author.login === context.prAuthor}
         verb={verb}

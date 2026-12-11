@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { prReviewsContract as contract, type FileAtCommit } from "../contract.ts";
+import { wordsFor, type ForgeWords } from "../forge/words.ts";
 
 /** The sidebar's sections across every project. */
 export const useInbox = () => experimental_useRpcQuery({ contract, method: "inbox", input: {} });
@@ -19,6 +20,16 @@ export const usePullRequest = (projectId: string, number: number) =>
 
 /** The PR a page or action is about. */
 export type PrTarget = { projectId: string; number: number };
+
+/**
+ * The words of the forge the PR is on, for what its page draws. The page draws only once the PR is
+ * read, and this is the same cache entry, so the PR is there.
+ */
+export function usePrWords({ projectId, number }: PrTarget): ForgeWords {
+  const pull = usePullRequest(projectId, number).data;
+  if (pull === undefined) throw new Error("The PR page draws its parts only once the PR is read.");
+  return wordsFor(pull.repo);
+}
 
 /** A PR at one head commit: the commit a guide is for, or the one the Changes tab's diff was read at. */
 export type PrHeadTarget = PrTarget & { headSha: string };

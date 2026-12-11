@@ -1,4 +1,5 @@
 // Where the reader is in a guide, and where ← and → take them. Pure; the hook holds the state.
+import type { ForgeWords } from "../../forge/words.ts";
 import type { VisibleStep } from "../../guide/walkthrough.ts";
 
 // why the guide index, not the position among shown steps: the view options change which steps
@@ -7,23 +8,24 @@ export type Position = { kind: "overview" } | { kind: "step"; index: number };
 
 export const OVERVIEW: Position = { kind: "overview" };
 
-/** The overview's title, which is also where ← from the first step leads. */
-export const OVERVIEW_TITLE = "What this PR does";
+/** The overview's title, which is also where ← from the first step leads: "What this PR does". */
+export const overviewTitle = ({ short }: ForgeWords): string => `What this ${short} does`;
 
 /** What the page and the controller show for a position. `number` counts from 1. */
 export type Place =
   | { kind: "overview"; title: string }
   | { kind: "step"; title: string; step: VisibleStep; number: number; previousTitle: string; nextTitle: string | null };
 
-export function placeOf(steps: VisibleStep[], position: Position): Place {
+/** `overview`: the overview's title. */
+export function placeOf(steps: VisibleStep[], position: Position, overview: string): Place {
   const at = shownAt(steps, position);
-  if (at === -1) return { kind: "overview", title: OVERVIEW_TITLE };
+  if (at === -1) return { kind: "overview", title: overview };
   return {
     kind: "step",
     title: titleOf(steps[at]),
     step: steps[at],
     number: at + 1,
-    previousTitle: at === 0 ? OVERVIEW_TITLE : titleOf(steps[at - 1]),
+    previousTitle: at === 0 ? overview : titleOf(steps[at - 1]),
     nextTitle: at === steps.length - 1 ? null : titleOf(steps[at + 1]),
   };
 }

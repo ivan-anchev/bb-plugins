@@ -6,7 +6,8 @@
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { InboxPr, StackPosition } from "../../contract.ts";
-import { repoName, type Repo } from "../../forge/repo.ts";
+import { repoName, repoPath, type Repo } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { STATE_TILES } from "../page/pr-header.tsx";
 import { Avatar } from "../ui/avatar.tsx";
 import { FadingTitle } from "../ui/fading-title.tsx";
@@ -85,12 +86,12 @@ function RowButton({ pr, current, onOpen, words, className, children }: RowButto
     <button
       type="button"
       aria-current={current ? "page" : undefined}
-      title={[pr.title, `${pr.repo} #${pr.number} · ${pr.author}`, ...said].join("\n")}
+      title={[pr.title, `${repoPath(pr.repo)} ${wordsFor(pr.repo).sigil}${pr.number} · ${pr.author}`, ...said].join("\n")}
       onClick={onOpen}
       className={`pr-reviews-title-scope group/row grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-2 rounded-md pr-2 pl-2.5 text-left transition-colors duration-150 hover:bg-state-hover hover:duration-0 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-state-active ${className}`}
     >
       {children}
-      <span className="sr-only">, {[pr.author, pr.repo, ...said, state].filter((word) => word !== null).join(", ")}</span>
+      <span className="sr-only">, {[pr.author, repoPath(pr.repo), ...said, state].filter((word) => word !== null).join(", ")}</span>
     </button>
   );
 }

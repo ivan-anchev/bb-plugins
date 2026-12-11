@@ -12,6 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { FileThread } from "../../comments/place-threads.ts";
 import { quoteReplyText, type GitHubComment, type ReviewThread } from "../../comments/thread-schema.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 import { Button } from "../ui/button.tsx";
 import { useThreadReveal } from "../changes/thread-reveal.ts";
@@ -29,8 +30,10 @@ type ReviewThreadCardProps = {
   thread: ReviewThread;
   /** Why the thread is at its file, or null under its lines. */
   atFile: FileThread | null;
-  /** The PR's author, whose comments say so; null while the PR is unread. */
-  prAuthor: string | null;
+  /** The repo the PR is on, whose forge the thread's authors are on. */
+  repo: Repo;
+  /** The PR's author, whose comments say so. */
+  prAuthor: string;
   /** The diff's comment box while it is this thread's, which takes the footer's place. */
   box: ReactNode | null;
   onReply: OpenReply;
@@ -40,7 +43,7 @@ type ReviewThreadCardProps = {
 // stays in the thread as it folds and unfolds (REVIEW.md): the resolved row hands it to Collapse
 // and back, and "N more" to the first comment it hid. A thread the reader asked to see from the
 // Summary tab opens, as if they had opened it, and takes focus once drawn.
-export function ReviewThreadCard({ thread, atFile, prAuthor, box, onReply }: ReviewThreadCardProps) {
+export function ReviewThreadCard({ thread, atFile, repo, prAuthor, box, onReply }: ReviewThreadCardProps) {
   const [opened, setOpened] = useState<Opened>({ thread: false, middle: false });
   const resolvedFocus = useFocusHandOff();
   const middleFocus = useFocusHandOff();
@@ -70,6 +73,7 @@ export function ReviewThreadCard({ thread, atFile, prAuthor, box, onReply }: Rev
         shown={fold.shown}
         hidden={fold.hidden}
         focus={middleFocus}
+        repo={repo}
         prAuthor={prAuthor}
         onShowAll={() => setOpened({ ...opened, middle: true })}
         onQuote={(comment, from) => onReply({ quote: quoteReplyText(comment.body), from })}
@@ -138,12 +142,13 @@ type CommentsProps = {
   hidden: number;
   /** From "N more" to the second comment, the first it hid. */
   focus: FocusHandOff;
-  prAuthor: string | null;
+  repo: Repo;
+  prAuthor: string;
   onShowAll(): void;
   onQuote(comment: GitHubComment, from: HTMLElement): void;
 };
 
-function Comments({ thread, staleness, shown, hidden, focus, prAuthor, onShowAll, onQuote }: CommentsProps) {
+function Comments({ thread, staleness, shown, hidden, focus, repo, prAuthor, onShowAll, onQuote }: CommentsProps) {
   const [first, second] = thread.comments;
   return (
     <ol className="grid gap-4 px-3">
@@ -153,6 +158,7 @@ function Comments({ thread, staleness, shown, hidden, focus, prAuthor, onShowAll
           {index < shown.length - 1 && <span aria-hidden className="absolute top-7 -bottom-3 left-3 w-px -translate-x-1/2 bg-border" />}
           <GitHubCommentView
             ref={comment === second ? focus.to : undefined}
+            repo={repo}
             comment={comment}
             byPrAuthor={comment.author.login === prAuthor}
             verb={comment === first && staleness !== null ? <WarningBadge>{staleness}</WarningBadge> : undefined}

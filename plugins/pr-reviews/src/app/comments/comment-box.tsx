@@ -30,6 +30,7 @@ import {
 import { useHoldEscape } from "../ui/hold-escape.ts";
 import { IconButton } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
+import { wordsFor, type ForgeWords } from "../../forge/words.ts";
 import { githubActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type GitHubActions } from "./box-actions.ts";
 import { problemsOf, type Action, type Failure } from "./box-problems.ts";
 import { BOX_SHELL, DoneBox, SentNote } from "./done-box.tsx";
@@ -71,7 +72,7 @@ export function CommentBox({ onSettled, ...props }: CommentBoxProps) {
     setFocusDone(hadFocus);
     onSettled(outcome, sent);
   };
-  return <Composer {...props} sent={stage.sent} onSettled={settle} pr={pull.data.pr} review={pull.data.review} />;
+  return <Composer {...props} sent={stage.sent} onSettled={settle} words={wordsFor(pull.data.repo)} pr={pull.data.pr} review={pull.data.review} />;
 }
 
 // why ⌘ on a Mac and Ctrl elsewhere, never both: Ctrl+E and Ctrl+B move the caret in a Mac textarea.
@@ -84,6 +85,8 @@ type ComposerProps = Omit<CommentBoxProps, "onSettled" | "stage"> & {
   sent: BoxOutcome | null;
   /** `hadFocus`: focus was in the box when the reply came. */
   onSettled(outcome: BoxOutcome, sent: string, hadFocus: boolean): void;
+  /** The PR's forge's words. */
+  words: ForgeWords;
   pr: PrDetail;
   review: ReviewState;
 };
@@ -91,7 +94,7 @@ type ComposerProps = Omit<CommentBoxProps, "onSettled" | "stage"> & {
 // The draft goes as the selected mode, by the send button or ⌘↵, markdown included. A failure
 // stays beside the kept draft until the draft changes. A reply that lands after the box has moved
 // or closed changes nothing: the box is no longer the one that sent it.
-function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, onClose, pr, review }: ComposerProps) {
+function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, onClose, words, pr, review }: ComposerProps) {
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -245,7 +248,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
         </div>
       )}
       <label htmlFor={ids.text} className="sr-only">
-        {labelOf(subject)}
+        {labelOf(subject, words)}
       </label>
       <textarea
         ref={textarea}
@@ -254,7 +257,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
         rows={3}
         value={draft}
         onChange={(event) => onDraft(event.target.value)}
-        placeholder={placeholderOf(subject.kind, selected.mode)}
+        placeholder={placeholderOf(subject.kind, selected.mode, words)}
         aria-describedby={problems.length === 0 ? undefined : ids.error}
         className={`${TEXT_CLASS} max-h-[330px] resize-none border-0 bg-transparent placeholder:text-subtle-foreground`}
       />
@@ -278,7 +281,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
       )}
       {/* bb's composer action row: the chip at the start, the send button at the end. */}
       <div className="flex items-center gap-3 pt-1.5 pr-[13px] pb-2 pl-3">
-        <SendAs subject={subject.kind} actions={actions} options={options} selected={selected.mode} onPick={pick} />
+        <SendAs subject={subject.kind} actions={actions} options={options} selected={selected.mode} words={words} onPick={pick} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <IconButton icon="Eye" label="Preview" aria-pressed={preview} aria-controls={preview ? ids.preview : undefined} onClick={togglePreview} />
           <SendButton label={`${label} (${SEND_KEYS})`} sending={sending} disabled={nothingToSend} onSend={send} />
@@ -334,14 +337,14 @@ function reviewWriteOf(actions: GitHubActions, post: Post | null): ReviewWrite |
   }
 }
 
-function labelOf(subject: BoxSubject): string {
+function labelOf(subject: BoxSubject, { item }: ForgeWords): string {
   switch (subject.kind) {
     case "lines":
       return `Comment or question about ${subject.span.rows.length === 1 ? "this line" : "these lines"}`;
     case "reply":
       return `Reply or question about the thread by ${subject.thread.comments[0].author.login}`;
     case "conversation":
-      return "Comment on this pull request";
+      return `Comment on this ${item}`;
     default:
       return subject satisfies never;
   }

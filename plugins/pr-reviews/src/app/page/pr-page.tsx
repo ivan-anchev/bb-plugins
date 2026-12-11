@@ -95,7 +95,7 @@ function ReviewPage({ target, repo, pr, review, viewOptions, title }: ReviewPage
         selected={tab}
         onSelect={setTab}
         tabs={{
-          summary: { status: { kind: "none" }, panel: <SummaryTab target={target} pr={pr} onShowThread={showThread} />, barEnd: null },
+          summary: { status: { kind: "none" }, panel: <SummaryTab target={target} repo={repo} pr={pr} onShowThread={showThread} />, barEnd: null },
           changes: {
             status: { kind: "lines", added: pr.additions, removed: pr.deletions },
             panel: <ChangesTab target={target} shown={tab === "changes"} reveal={reveal} onRevealed={onRevealed} />,

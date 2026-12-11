@@ -4,6 +4,7 @@
 // with its tab panel.
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { PrDetail } from "../../contract.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { ActivitySection } from "../activity/activity-section.tsx";
 import type { PrTarget } from "../queries.ts";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -12,9 +13,9 @@ import { hasSidePanel, SidePanel, useSidePanelFocus } from "./side-panel.tsx";
 
 // The layout tops out at the Guide overview's width (880px) plus the gap and the side panel, so the
 // description runs as wide as the overview's text and the side panel stays beside it on a wide panel.
-type SummaryTabProps = { target: PrTarget; pr: PrDetail; onShowThread(thread: ReviewThread): void };
+type SummaryTabProps = { target: PrTarget; repo: Repo; pr: PrDetail; onShowThread(thread: ReviewThread): void };
 
-export function SummaryTab({ target, pr, onShowThread }: SummaryTabProps) {
+export function SummaryTab({ target, repo, pr, onShowThread }: SummaryTabProps) {
   const sidePanel = hasSidePanel(pr);
   const sidePanelFocus = useSidePanelFocus();
   return (
@@ -22,9 +23,9 @@ export function SummaryTab({ target, pr, onShowThread }: SummaryTabProps) {
       <div className={`grid max-w-[1136px] items-start gap-9 px-6 pt-6 pb-16 ${sidePanel ? WITH_SIDE_PANEL : "grid-cols-[minmax(0,1fr)]"}`}>
         <div className="grid grid-cols-[minmax(0,1fr)] gap-10">
           <Description body={pr.body} />
-          <ActivitySection target={target} pr={pr} onShowThread={onShowThread} />
+          <ActivitySection target={target} repo={repo} pr={pr} onShowThread={onShowThread} />
         </div>
-        {sidePanel && <SidePanel pr={pr} focus={sidePanelFocus} />}
+        {sidePanel && <SidePanel repo={repo} pr={pr} focus={sidePanelFocus} />}
       </div>
     </div>
   );

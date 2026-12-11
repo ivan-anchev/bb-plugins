@@ -3,18 +3,20 @@
 import { useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from "react";
 import type { PrDetail } from "../../contract.ts";
 import type { Label } from "../../forge/label.ts";
+import type { Repo } from "../../forge/repo.ts";
+import { opening, wordsFor } from "../../forge/words.ts";
 import { CheckList, ChecksStatus } from "./check-list.tsx";
 import { ReviewerList } from "./reviewer-list.tsx";
 
 export const hasSidePanel = (pr: PrDetail): boolean => pr.reviewers.length > 0 || pr.checks.length > 0 || pr.labels.length > 0;
 
 // Sticky beside the description; below 600px of the Summary tab's container it drops away.
-export function SidePanel({ pr, focus }: { pr: PrDetail; focus: SidePanelFocus }) {
+export function SidePanel({ repo, pr, focus }: { repo: Repo; pr: PrDetail; focus: SidePanelFocus }) {
   return (
-    <aside {...focus.panel} aria-label="Pull request details" className="sticky top-6 grid grid-cols-[minmax(0,1fr)] @max-[600px]:hidden">
+    <aside {...focus.panel} aria-label={`${opening(wordsFor(repo).item)} details`} className="sticky top-6 grid grid-cols-[minmax(0,1fr)] @max-[600px]:hidden">
       {pr.reviewers.length > 0 && (
         <PanelSection title="Reviewers">
-          <ReviewerList reviewers={pr.reviewers} />
+          <ReviewerList repo={repo} reviewers={pr.reviewers} />
         </PanelSection>
       )}
       {pr.checks.length > 0 && (

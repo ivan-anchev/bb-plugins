@@ -1,13 +1,15 @@
 // The PR header: a pane header bar, then the masthead. The bar holds the PR's state badge, with
-// `owner/repo #number` beside it, and at its end Review, or Finish review while the reader has a
-// pending review on GitHub (review-submit.tsx), Merge while the PR is open (merge-button.tsx),
-// then icon actions (Review chat when a review thread exists, then GitHub). The badge opens a menu
-// of the state changes GitHub allows. Under the bar, the masthead is the title above the identity
+// `owner/repo #number` beside it (GitLab's `group/project !number`), and at its end Review, or
+// Finish review while the reader has a pending review on GitHub (review-submit.tsx), Merge while
+// the PR is open and its forge merges from here (merge-button.tsx), then icon actions (Review chat
+// when a review thread exists, then the PR on its forge). The badge opens a menu of the state
+// changes GitHub allows. Under the bar, the masthead is the title above the identity
 // row (author, `base ← head`). The PR's line counts are on the Changes tab.
 import { Fragment, useState, type RefObject } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { PrDetail, PrState, StateChange } from "../../contract.ts";
-import type { Repo } from "../../forge/repo.ts";
+import { parseRepo, repoPath, type ForgeName, type Repo } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { useChangePrState, type PrTarget } from "../queries.ts";
 import { ReviewChatIconButton } from "../review-chat/review-chat-button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
@@ -23,20 +25,25 @@ import { ReviewSubmit } from "./review-submit.tsx";
 type PrHeaderProps = { target: PrTarget; repo: Repo; pr: PrDetail; hasReviewThread: boolean; title: RefObject<HTMLHeadingElement | null> };
 
 export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderProps) {
+  const { name, item, sigil } = wordsFor(repo);
   return (
     <>
       {/* .pr-pane-header (app.css): bb's pane header height and seam; px-6 is the page's content edge. */}
       <div className="pr-pane-header gap-2.5 px-6">
-        <StateBadge target={target} state={pr.state} />
+        <StateBadge target={target} state={pr.state} item={item} />
         <span className="min-w-0 truncate text-xs text-muted-foreground">
-          {repo} <span className="font-medium tabular-nums">#{pr.number}</span>
+          {repoPath(repo)}{" "}
+          <span className="font-medium tabular-nums">
+            {sigil}
+            {pr.number}
+          </span>
         </span>
         {/* -mr-1.5 lines the last glyph, not its hit area, up with the bar's right edge. */}
         <div className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
           <ReviewSubmit target={target} focusAfter={title} />
           <MergeButton target={target} pr={pr} focusAfter={title} />
           {hasReviewThread && <ReviewChatIconButton />}
-          <IconLink icon="Github" label="Open on GitHub" href={pr.url} />
+          <IconLink icon={FORGE_ICON[parseRepo(repo).forge]} label={`Open on ${name}`} href={pr.url} />
         </div>
       </div>
       <header className="flex shrink-0 flex-col gap-0.5 px-6 pt-4 pb-1.5">
@@ -48,6 +55,9 @@ export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderP
     </>
   );
 }
+
+// bb's glyph for each forge.
+const FORGE_ICON = { github: "Github", gitlab: "Gitlab" } as const satisfies Record<ForgeName, string>;
 
 export const STATE_TILES = {
   OPEN: { label: "Open", icon: "GitPullRequest", color: "text-success" },
@@ -73,12 +83,12 @@ const CHANGES = {
 } as const satisfies Record<StateChange, { label: string; doing: string; to: PrState }>;
 
 // The sidebar's state badge at the header's size, naming the state. It stays at every width, since
-// it is the header's only mark of the state.
-function StateBadge({ target, state }: { target: PrTarget; state: PrState }) {
+// it is the header's only mark of the state. `item`: the forge's word for a PR.
+function StateBadge({ target, state, item }: { target: PrTarget; state: PrState; item: string }) {
   if (state === "MERGED") {
     const { label } = STATE_TILES.MERGED;
     return (
-      <span title="Merged pull requests can't change state">
+      <span title={`Merged ${item}s can't change state`}>
         <PrStateBadge state={state} size="header">
           {label}
         </PrStateBadge>

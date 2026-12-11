@@ -2,7 +2,8 @@
 // avatar and name, with the stand named for screen readers after the name. A team shows a team
 // glyph, and is always awaiting review: its members review as users.
 import type { Reviewer, ReviewerStatus } from "../../contract.ts";
-import { GitHubAvatar } from "../ui/avatar.tsx";
+import type { Repo } from "../../forge/repo.ts";
+import { Avatar } from "../ui/avatar.tsx";
 import { StatusGlyph, type StatusGlyphName } from "./status-glyph.tsx";
 
 const STATUS_LOOKS = {
@@ -12,22 +13,23 @@ const STATUS_LOOKS = {
   awaiting: { word: "Awaiting review", glyph: "awaiting" },
 } as const satisfies Record<ReviewerStatus, { word: string; glyph: StatusGlyphName }>;
 
-export function ReviewerList({ reviewers }: { reviewers: Reviewer[] }) {
+/** The reviewers of a PR on `repo`. */
+export function ReviewerList({ repo, reviewers }: { repo: Repo; reviewers: Reviewer[] }) {
   return (
     <ul>
       {reviewers.map((reviewer) => (
-        <ReviewerRow key={`${reviewer.kind}:${nameOf(reviewer)}`} reviewer={reviewer} />
+        <ReviewerRow key={`${reviewer.kind}:${nameOf(reviewer)}`} repo={repo} reviewer={reviewer} />
       ))}
     </ul>
   );
 }
 
-function ReviewerRow({ reviewer }: { reviewer: Reviewer }) {
+function ReviewerRow({ repo, reviewer }: { repo: Repo; reviewer: Reviewer }) {
   const status = STATUS_LOOKS[statusOf(reviewer)];
   return (
     <li className="flex min-h-7 items-center gap-2 text-xs">
       <StatusGlyph name={status.glyph} />
-      {reviewer.kind === "user" ? <GitHubAvatar login={reviewer.login} size={20} /> : <TeamGlyph />}
+      {reviewer.kind === "user" ? <Avatar login={reviewer.login} repo={repo} size={20} /> : <TeamGlyph />}
       <span className="min-w-0 truncate">{nameOf(reviewer)}</span>
       <span className="sr-only">, {status.word}</span>
     </li>

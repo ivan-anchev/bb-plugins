@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ViewerReview } from "../../comments/review-schema.ts";
+import { repoSchema } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { descriptionOf, githubActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type GitHubActions, type SendOption } from "./box-actions.ts";
 
 const REVIEWER: ViewerReview = { author: false, pendingReviewId: null };
 const AUTHOR: ViewerReview = { author: true, pendingReviewId: null };
 const PENDING: ViewerReview = { author: false, pendingReviewId: "PRR_1" };
+const GITHUB = wordsFor(repoSchema.parse("owner/name"));
 
 test("a reviewer on lines at the PR's head can comment at once or start a review", () => {
   assert.deepEqual(githubActionsOf("lines", REVIEWER, true), { kind: "both" });
@@ -84,7 +87,7 @@ test("when the default can't send either, the box sends as the first option that
 
 test("the send button and the placeholder name what the draft goes as", () => {
   assert.deepEqual(
-    (["ask", "comment", "review"] as const).map((mode) => [sendLabelOf("lines", mode), placeholderOf("lines", mode)]),
+    (["ask", "comment", "review"] as const).map((mode) => [sendLabelOf("lines", mode), placeholderOf("lines", mode, GITHUB)]),
     [
       ["Ask the agent", "Ask the agent about these lines"],
       ["Comment", "Leave a comment on GitHub"],
@@ -92,17 +95,26 @@ test("the send button and the placeholder name what the draft goes as", () => {
     ],
   );
   assert.deepEqual(
-    (["ask", "comment", "review"] as const).map((mode) => [sendLabelOf("reply", mode), placeholderOf("reply", mode)]),
+    (["ask", "comment", "review"] as const).map((mode) => [sendLabelOf("reply", mode), placeholderOf("reply", mode, GITHUB)]),
     [
       ["Ask the agent", "Ask the agent about this thread"],
       ["Reply", "Reply on GitHub"],
       ["Add to review", "Add a reply to your review"],
     ],
   );
-  assert.deepEqual([sendLabelOf("conversation", "comment"), placeholderOf("conversation", "comment")], ["Comment", "Comment on this pull request"]);
+  assert.deepEqual([sendLabelOf("conversation", "comment"), placeholderOf("conversation", "comment", GITHUB)], ["Comment", "Comment on this pull request"]);
 });
 
 test("the Send as menu says Review joins the pending review, or starts one", () => {
-  assert.match(descriptionOf("review", IN_REVIEW), /^Joins your pending review/);
-  assert.match(descriptionOf("review", BOTH), /^Starts a pending review/);
+  assert.match(descriptionOf("review", IN_REVIEW, GITHUB), /^Joins your pending review/);
+  assert.match(descriptionOf("review", BOTH, GITHUB), /^Starts a pending review/);
+});
+
+test("on a GitLab merge request the box names GitLab and the merge request, never GitHub", () => {
+  const gitlab = wordsFor(repoSchema.parse("gitlab:gitlab.com/group/app"));
+  assert.equal(placeholderOf("conversation", "comment", gitlab), "Comment on this merge request");
+  assert.equal(placeholderOf("lines", "comment", gitlab), "Leave a comment on GitLab");
+  assert.equal(placeholderOf("reply", "comment", gitlab), "Reply on GitLab");
+  assert.equal(descriptionOf("comment", BOTH, gitlab), "Posts on GitLab now, for everyone.");
+  assert.equal(descriptionOf("comment", BOTH, GITHUB), "Posts on GitHub now, for everyone.");
 });

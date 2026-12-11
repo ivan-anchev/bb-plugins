@@ -56,13 +56,13 @@ const stackContext = (open: Nodes, merged: Nodes = []) => ({ data: { project: { 
 /** What the searches in one answer find for the reader. */
 function findsIn(answer: unknown) {
   const { username, searches } = parseSearchAnswer(answer);
-  return searches.flatMap(({ name, first }) => searchFinds(name, first.mrs, username, REPO, NOW));
+  return searches.flatMap(({ name, first }) => searchFinds(name, first.nodes, username, REPO, NOW));
 }
 
 function sectionsOf(authored: Record<string, Nodes>, review: Record<string, Nodes>, stack = stackContext([])): Section[] {
   const found = [...findsIn(searches(authored)), ...findsIn(searches(review))];
   const { merged, paged } = parseStackAnswer(stack);
-  const stackMates = stackMatesOf([...merged, ...paged.flatMap(({ first }) => first.mrs)], REPO);
+  const stackMates = stackMatesOf([...merged, ...paged.flatMap(({ first }) => first.nodes)], REPO);
   return buildSections(inboxPrs(found, stackMates, PROJECTS));
 }
 

@@ -1,6 +1,7 @@
 // The seam between the server and the forge a PR lives on: the operations the server calls, and
 // the adapter that runs them for a repo key. GitHub's adapter is gh.ts with the fetch of a PR's
-// commits; GitLab's is glab.ts, which reads the sidebar and a project's open merge requests so far.
+// commits; GitLab's is glab.ts, which reads the sidebar and a merge request's page, diff and files so
+// far, with the same fetch of its commits.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import type { ReviewEvent } from "../comments/review-schema.ts";
@@ -53,18 +54,24 @@ const githubForge: Forge = {
   mergePr: gh.mergePr,
 };
 
-// Every GitLab operation past the sidebar's reads refuses until it is built.
+// Every GitLab write refuses until it is built.
 const notBuilt = async (): Promise<never> => {
   throw new Refusal({ code: "invalid", message: "This is not built for GitLab yet." });
+};
+
+// Merging stays on GitLab: its page shows the approvals, pipelines and merge train a merge needs.
+const mergeOnGitLab = async (): Promise<never> => {
+  throw new Refusal({ code: "invalid", message: "Merge this on GitLab." });
 };
 
 const gitlabForge: Forge = {
   listOpenPrs: glab.listOpenPrs,
   readInbox: glab.readInbox,
-  viewPr: notBuilt,
-  snapshotPrDiff: notBuilt,
-  readFileAt: notBuilt,
-  fetchPrCommits: notBuilt,
+  viewPr: glab.viewPr,
+  snapshotPrDiff: glab.snapshotPrDiff,
+  readFileAt: glab.readFileAt,
+  // GitLab serves any commit of the project by its sha.
+  fetchPrCommits,
   readPrComments: notBuilt,
   postComment: notBuilt,
   postReply: notBuilt,
@@ -74,7 +81,7 @@ const gitlabForge: Forge = {
   submitReview: notBuilt,
   discardReview: notBuilt,
   changePrState: notBuilt,
-  mergePr: notBuilt,
+  mergePr: mergeOnGitLab,
 };
 
 /** The forge `repo` is on. */

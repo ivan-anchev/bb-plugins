@@ -4,6 +4,7 @@
 // disabled, its reason in place of what it does. With one mode, the chip is a label, not a menu.
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
+import type { ForgeWords } from "../../forge/words.ts";
 import { useRememberedState } from "../use-remembered-state.ts";
 import { CodeReviewIcon } from "../ui/code-review-icon.tsx";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu.tsx";
@@ -30,9 +31,10 @@ export function pickForNextBox(to: "ask" | "github"): void {
   else if (remembered.get(PICKED) !== "review") remembered.set(PICKED, "comment");
 }
 
-type SendAsProps = { subject: Subject; actions: GitHubActions; options: readonly SendOption[]; selected: Action; onPick(mode: Action): void };
+/** `words`: the PR's forge's. */
+type SendAsProps = { subject: Subject; actions: GitHubActions; options: readonly SendOption[]; selected: Action; words: ForgeWords; onPick(mode: Action): void };
 
-export function SendAs({ subject, actions, options, selected, onPick }: SendAsProps) {
+export function SendAs({ subject, actions, options, selected, words, onPick }: SendAsProps) {
   const chip = (
     <>
       {ICONS[selected]}
@@ -56,7 +58,7 @@ export function SendAs({ subject, actions, options, selected, onPick }: SendAsPr
                 <span className="mt-px text-muted-foreground">{ICONS[mode]}</span>
                 <span className="min-w-0">
                   <span className="block">{sendLabelOf(subject, mode)}</span>
-                  <span className="block text-muted-foreground">{reason ?? descriptionOf(mode, actions)}</span>
+                  <span className="block text-muted-foreground">{reason ?? descriptionOf(mode, actions, words)}</span>
                 </span>
               </span>
             </MenuRadioItem>

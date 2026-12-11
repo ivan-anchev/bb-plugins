@@ -4,6 +4,7 @@
 // so moving to another PR, or a PR moving to a new review thread, can never leave a stale chat.
 import { ThreadChat, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { reviewThreadOf } from "../../contract.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { usePullRequest } from "../queries.ts";
 import { PANEL_ID, parseRoute } from "../routes.ts";
 import { Notice } from "../ui/notice.tsx";
@@ -36,7 +37,7 @@ function PrReviewChat({ projectId, number }: { projectId: string; number: number
     <div className="flex h-full min-h-0 flex-col">
       <ReadError read={pull} what="this pull request" />
       {pull.isLoading && <Notice>Loading the review thread…</Notice>}
-      {pull.data !== undefined && threadId === null && <Notice>This pull request has no review thread yet. Start review on its page.</Notice>}
+      {pull.data !== undefined && threadId === null && <Notice>This {wordsFor(pull.data.repo).item} has no review thread yet. Start review on its page.</Notice>}
       {/* Keyed: a new review thread is a new chat. */}
       {threadId !== null && <ThreadChat key={threadId} threadId={threadId} variant="compact" layout="contained" permissionPolicy="editable" className="min-h-0 flex-1" />}
     </div>
