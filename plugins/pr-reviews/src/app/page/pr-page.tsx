@@ -5,9 +5,10 @@ import type { PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { reviewThreadOf, type PrDetail, type ReviewState } from "../../contract.ts";
 import type { Repo } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { ChangesTab } from "../changes/changes-tab.tsx";
 import type { ThreadReveal } from "../changes/thread-reveal.ts";
-import { usePullRequest, useRecordVisit, type PrTarget } from "../queries.ts";
+import { useProjectRepo, usePullRequest, useRecordVisit, type PrTarget } from "../queries.ts";
 import { GuideView } from "../guide/guide-view.tsx";
 import { GuideViewOptions, useViewOptions, type ViewOptionsState } from "../guide/view-options.tsx";
 import { parseRoute } from "../routes.ts";
@@ -28,7 +29,10 @@ export function PrPage({ subPath }: PluginNavPanelProps) {
 }
 
 function PullRequestPage({ projectId, number }: { projectId: string; number: number }) {
+  // The project's repo names the forge, so its words, before the PR is read and when that read fails.
+  const project = useProjectRepo(projectId);
   const pull = usePullRequest(projectId, number);
+  const item = project.data === undefined ? null : wordsFor(project.data.repo).item;
   const visit = useRecordVisit({ projectId, number });
   const viewOptions = useViewOptions();
   const page = useRef<HTMLDivElement>(null);
@@ -38,9 +42,15 @@ function PullRequestPage({ projectId, number }: { projectId: string; number: num
   const focusPage = useCallback(() => (title.current ?? page.current)?.focus(), []);
   return (
     <div ref={page} tabIndex={-1} className="flex h-full min-h-0 flex-col bg-background text-foreground outline-none">
-      <ReadError read={pull} what="this pull request" />
-      <VisitError visit={visit} onLeaveWithFocus={focusPage} />
-      {pull.isLoading && <Notice>Loading pull request…</Notice>}
+      {/* Without the repo the PR's read fails as well, for the same reason: this says it once. */}
+      <ReadError read={project} what="this project's repo" />
+      {item !== null && (
+        <>
+          <ReadError read={pull} what={`this ${item}`} />
+          <VisitError visit={visit} item={item} onLeaveWithFocus={focusPage} />
+          {pull.isLoading && <Notice>Loading {item}…</Notice>}
+        </>
+      )}
       {pull.data !== undefined && <ReviewPage target={{ projectId, number }} repo={pull.data.repo} pr={pull.data.pr} review={pull.data.review} viewOptions={viewOptions} title={title} />}
     </div>
   );
@@ -49,7 +59,8 @@ function PullRequestPage({ projectId, number }: { projectId: string; number: num
 // Without the visit, the sidebar's new-activity dot and the rail badge's project stay as they
 // were: say so beside the page, with a way to record it again. The notice stays through a retry,
 // its Try again focusable but inert (aria-disabled), so a retry that fails keeps the reader's place.
-function VisitError({ visit, onLeaveWithFocus }: { visit: ReturnType<typeof useRecordVisit>; onLeaveWithFocus(): void }) {
+// `item`: the forge's word for a PR.
+function VisitError({ visit, item, onLeaveWithFocus }: { visit: ReturnType<typeof useRecordVisit>; item: string; onLeaveWithFocus(): void }) {
   // why a ref callback: React detaches it before it removes the notice, so its cleanup still sees
   // whether the notice holds focus, which would otherwise drop to the page body (REVIEW.md).
   const notice = useCallback(
@@ -64,7 +75,7 @@ function VisitError({ visit, onLeaveWithFocus }: { visit: ReturnType<typeof useR
   return visit.error === null ? null : (
     <div ref={notice}>
       <Notice tone="error">
-        Could not record that you opened this pull request: {visit.error.message}{" "}
+        Could not record that you opened this {item}: {visit.error.message}{" "}
         <Button variant="outline" size="sm" aria-disabled={visit.isPending} onClick={visit.isPending ? undefined : visit.retry}>
           Try again
         </Button>

@@ -253,6 +253,11 @@ export const prReviewsContract = defineRpcContract({
   visits: { input: empty, output: z.object({ visits: z.array(visitSchema) }), tags: () => [VISITS_TAG] },
   /** The PR page opened: records the visit. */
   recordVisit: { input: prRefSchema, output: empty },
+  /**
+   * The repo a project's remote names, read on this machine with no forge request: which forge's
+   * words a PR page uses before its PR is read, and when that read fails.
+   */
+  projectRepo: { input: z.object({ projectId: z.string() }), output: z.object({ repo: repoSchema }) },
   pullRequests: {
     input: z.object({ projectId: z.string() }),
     output: z.object({ repo: repoSchema, rows: z.array(prRowSchema) }),

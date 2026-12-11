@@ -15,6 +15,9 @@ export const useVisits = () => experimental_useRpcQuery({ contract, method: "vis
 export const usePullRequests = (projectId: string | null) =>
   experimental_useRpcQuery({ contract, method: "pullRequests", input: { projectId: projectId ?? "" }, enabled: projectId !== null });
 
+/** The repo of the project's remote, which names its forge before any PR of it is read. */
+export const useProjectRepo = (projectId: string) => experimental_useRpcQuery({ contract, method: "projectRepo", input: { projectId } });
+
 export const usePullRequest = (projectId: string, number: number) =>
   experimental_useRpcQuery({ contract, method: "pullRequest", input: { projectId, number } });
 

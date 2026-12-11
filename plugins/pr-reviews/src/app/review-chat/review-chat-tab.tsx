@@ -5,7 +5,7 @@
 import { ThreadChat, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { reviewThreadOf } from "../../contract.ts";
 import { wordsFor } from "../../forge/words.ts";
-import { usePullRequest } from "../queries.ts";
+import { useProjectRepo, usePullRequest } from "../queries.ts";
 import { PANEL_ID, parseRoute } from "../routes.ts";
 import { Notice } from "../ui/notice.tsx";
 import { ReadError } from "../ui/read-error.tsx";
@@ -31,11 +31,16 @@ function ReviewChatTab({ subPath }: PluginNavPanelProps) {
 
 // The same read as the PR page, so it shares the page's cache and refreshes with it.
 function PrReviewChat({ projectId, number }: { projectId: string; number: number }) {
+  // The project's repo names the forge, so its words, when the PR's read fails.
+  const project = useProjectRepo(projectId);
   const pull = usePullRequest(projectId, number);
+  const item = project.data === undefined ? null : wordsFor(project.data.repo).item;
   const threadId = pull.data === undefined ? null : reviewThreadOf(pull.data.review);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ReadError read={pull} what="this pull request" />
+      {/* Without the repo the PR's read fails as well, for the same reason: this says it once. */}
+      <ReadError read={project} what="this project's repo" />
+      {item !== null && <ReadError read={pull} what={`this ${item}`} />}
       {pull.isLoading && <Notice>Loading the review thread…</Notice>}
       {pull.data !== undefined && threadId === null && <Notice>This {wordsFor(pull.data.repo).item} has no review thread yet. Start review on its page.</Notice>}
       {/* Keyed: a new review thread is a new chat. */}
