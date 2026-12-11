@@ -5,9 +5,10 @@
 // Measured on gitlab.com with `queryComplexity { score limit }`: the detail document scores 67 and
 // a list's later page 17 at most, under GitLab's limit of 250 for an authenticated query.
 import { z } from "zod";
-import type { Check, CheckOutcome, PrDetail, Reviewer, ReviewerStatus } from "../contract.ts";
-import { pageFields, pageSchema, type Page, type Paged } from "./graphql-page.ts";
-import { headRefOf, mrStateSchema, prStateOf } from "./merge-request.ts";
+import type { Check, CheckOutcome, PrDetail, Reviewer, ReviewerStatus } from "../../contract.ts";
+import { pageFields, pageSchema, type Page, type Paged } from "../graphql-page.ts";
+import { headRefOf, mrStateSchema, prStateOf } from "../merge-request.ts";
+import { commitShaSchema } from "./commit-sha.ts";
 
 // GitLab's largest page.
 const PAGE = 100;
@@ -22,7 +23,7 @@ const pipelineStatusSchema = z
 const labelNode = z.object({ title: z.string(), color: z.string() });
 const reviewerNode = z.object({ username: z.string(), mergeRequestInteraction: z.object({ reviewState: reviewStateSchema }).nullable() });
 const userNode = z.object({ username: z.string() });
-const commitNode = z.object({ sha: z.string() });
+const commitNode = z.object({ sha: commitShaSchema });
 
 /** Each list on a merge request, and the fields of its nodes. */
 const LIST_FIELDS = { labels: "title color", reviewers: "username mergeRequestInteraction { reviewState }", approvedBy: "username", commits: "sha" } as const;
@@ -66,7 +67,7 @@ const mrSchema = z.object({
   draft: z.boolean(),
   state: mrStateSchema,
   // GitLab hasn't worked out the merge request's diff yet; it does so moments after a push.
-  diffHeadSha: z.string().nullable(),
+  diffHeadSha: commitShaSchema.nullable(),
   conflicts: z.boolean(),
   sourceBranch: z.string(),
   targetBranch: z.string(),
@@ -89,7 +90,7 @@ type GitLabMrDetail = z.infer<typeof mrSchema>;
 const detailAnswerSchema = z.object({ data: z.object({ project: z.object({ mergeRequest: mrSchema.nullable() }).nullable() }) });
 
 /** The merge request a detail read found, and each of its lists' first page with how the later pages are read. */
-export type MrDetailRead = ReturnType<typeof detailRead>;
+type MrDetailRead = ReturnType<typeof detailRead>;
 
 /** A MR_DETAIL_QUERY answer; null when there is no such merge request the reader can see. */
 export function parseMrDetailAnswer(json: unknown): MrDetailRead | null {
@@ -113,7 +114,7 @@ function pagedList<T extends z.ZodType>(name: ListName, node: T, first: Page<z.o
 }
 
 /** Every node of each list, read to its last page. */
-export type MrLists = { [Name in keyof MrDetailRead["lists"]]: MrDetailRead["lists"][Name]["first"]["nodes"] };
+type MrLists = { [Name in keyof MrDetailRead["lists"]]: MrDetailRead["lists"][Name]["first"]["nodes"] };
 
 const REVIEW_STATUS: Record<z.infer<typeof reviewStateSchema>, ReviewerStatus> = {
   APPROVED: "approved",

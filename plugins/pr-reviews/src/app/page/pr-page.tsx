@@ -6,9 +6,11 @@ import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { reviewThreadOf, type PrDetail, type ReviewState } from "../../contract.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { wordsFor } from "../../forge/words.ts";
+import type { ForgeName } from "../../forge/repo.ts";
+import { ForgeWordsProvider, pageWordsOf } from "../forge-words.tsx";
 import { ChangesTab } from "../changes/changes-tab.tsx";
 import type { ThreadReveal } from "../changes/thread-reveal.ts";
-import { useProjectRepo, usePullRequest, useRecordVisit, type PrTarget } from "../queries.ts";
+import { usePullRequest, useRecordVisit, type PrTarget } from "../queries.ts";
 import { GuideView } from "../guide/guide-view.tsx";
 import { GuideViewOptions, useViewOptions, type ViewOptionsState } from "../guide/view-options.tsx";
 import { parseRoute } from "../routes.ts";
@@ -25,14 +27,16 @@ export function PrPage({ subPath }: PluginNavPanelProps) {
   const route = parseRoute(subPath);
   if (route.kind !== "pr") return <Notice>Choose a pull request.</Notice>;
   // Keyed: a different PR is a different page.
-  return <PullRequestPage key={`${route.projectId}/${route.number}`} projectId={route.projectId} number={route.number} />;
+  return <PullRequestPage key={`${route.projectId}/${route.number}`} projectId={route.projectId} number={route.number} forge={route.forge} />;
 }
 
-function PullRequestPage({ projectId, number }: { projectId: string; number: number }) {
-  // The project's repo names the forge, so its words, before the PR is read and when that read fails.
-  const project = useProjectRepo(projectId);
+/** `forge`: the one the link named, if it did. */
+function PullRequestPage({ projectId, number, forge }: { projectId: string; number: number; forge: ForgeName | null }) {
   const pull = usePullRequest(projectId, number);
-  const item = project.data === undefined ? null : wordsFor(project.data.repo).item;
+  // Until the PR is read, or when its read fails, only the link may name the forge; a link that
+  // doesn't gets words that name none.
+  const words = pageWordsOf(pull.data?.repo, forge);
+  const thisPr = words === null ? "this page" : `this ${words.item}`;
   const visit = useRecordVisit({ projectId, number });
   const viewOptions = useViewOptions();
   const page = useRef<HTMLDivElement>(null);
@@ -42,15 +46,9 @@ function PullRequestPage({ projectId, number }: { projectId: string; number: num
   const focusPage = useCallback(() => (title.current ?? page.current)?.focus(), []);
   return (
     <div ref={page} tabIndex={-1} className="flex h-full min-h-0 flex-col bg-background text-foreground outline-none">
-      {/* Without the repo the PR's read fails as well, for the same reason: this says it once. */}
-      <ReadError read={project} what="this project's repo" />
-      {item !== null && (
-        <>
-          <ReadError read={pull} what={`this ${item}`} />
-          <VisitError visit={visit} item={item} onLeaveWithFocus={focusPage} />
-          {pull.isLoading && <Notice>Loading {item}…</Notice>}
-        </>
-      )}
+      <ReadError read={pull} what={thisPr} />
+      <VisitError visit={visit} thisPr={thisPr} onLeaveWithFocus={focusPage} />
+      {pull.isLoading && <Notice>{words === null ? "Loading…" : `Loading ${words.item}…`}</Notice>}
       {pull.data !== undefined && <ReviewPage target={{ projectId, number }} repo={pull.data.repo} pr={pull.data.pr} review={pull.data.review} viewOptions={viewOptions} title={title} />}
     </div>
   );
@@ -59,8 +57,8 @@ function PullRequestPage({ projectId, number }: { projectId: string; number: num
 // Without the visit, the sidebar's new-activity dot and the rail badge's project stay as they
 // were: say so beside the page, with a way to record it again. The notice stays through a retry,
 // its Try again focusable but inert (aria-disabled), so a retry that fails keeps the reader's place.
-// `item`: the forge's word for a PR.
-function VisitError({ visit, item, onLeaveWithFocus }: { visit: ReturnType<typeof useRecordVisit>; item: string; onLeaveWithFocus(): void }) {
+// `thisPr`: how the page names its PR, "this pull request".
+function VisitError({ visit, thisPr, onLeaveWithFocus }: { visit: ReturnType<typeof useRecordVisit>; thisPr: string; onLeaveWithFocus(): void }) {
   // why a ref callback: React detaches it before it removes the notice, so its cleanup still sees
   // whether the notice holds focus, which would otherwise drop to the page body (REVIEW.md).
   const notice = useCallback(
@@ -75,7 +73,7 @@ function VisitError({ visit, item, onLeaveWithFocus }: { visit: ReturnType<typeo
   return visit.error === null ? null : (
     <div ref={notice}>
       <Notice tone="error">
-        Could not record that you opened this {item}: {visit.error.message}{" "}
+        Could not record that you opened {thisPr}: {visit.error.message}{" "}
         <Button variant="outline" size="sm" aria-disabled={visit.isPending} onClick={visit.isPending ? undefined : visit.retry}>
           Try again
         </Button>
@@ -100,7 +98,7 @@ function ReviewPage({ target, repo, pr, review, viewOptions, title }: ReviewPage
   };
   const onRevealed = useCallback(() => setReveal(null), []);
   return (
-    <>
+    <ForgeWordsProvider value={wordsFor(repo)}>
       <PrHeader target={target} repo={repo} pr={pr} hasReviewThread={reviewThreadOf(review) !== null} title={title} />
       <PrTabs
         selected={tab}
@@ -115,7 +113,7 @@ function ReviewPage({ target, repo, pr, review, viewOptions, title }: ReviewPage
           guide: guideTabOf(target, pr, review, viewOptions, tab === "guide"),
         }}
       />
-    </>
+    </ForgeWordsProvider>
   );
 }
 

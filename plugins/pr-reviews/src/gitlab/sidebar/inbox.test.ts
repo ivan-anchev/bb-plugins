@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { prsOf, type ForgeProject, type InboxPr, type Section } from "../contract.ts";
-import { repoSchema } from "../forge/repo.ts";
-import { buildSections, inboxPrs } from "../server/inbox.ts";
+import { prsOf, type ForgeProject, type InboxPr, type Section } from "../../contract.ts";
+import { repoSchema } from "../../forge/repo.ts";
+import { buildSections, inboxPrs } from "../../server/inbox.ts";
 import { parseSearchAnswer, parseStackAnswer, searchFinds, stackMatesOf } from "./inbox.ts";
 
 // GitLab's answers to the inbox documents, shaped as gitlab.com serves them.

@@ -9,11 +9,11 @@
 // Measured on gitlab.com with `queryComplexity { score limit }`: the searches' first pages 207, 207
 // and 83, the stack-mates' 174, and any later page 83 at most.
 import { z } from "zod";
-import type { SectionKey } from "../contract.ts";
-import { endedRecently, windowOpensAt, type ForgePr, type FoundPr } from "../forge/pr.ts";
-import type { Repo } from "../forge/repo.ts";
-import { pageFields, pageSchema, type Page, type Paged } from "./graphql-page.ts";
-import { headRefOf, mrStateSchema, prStateOf } from "./merge-request.ts";
+import type { SectionKey } from "../../contract.ts";
+import { endedRecently, windowOpensAt, type ForgePr, type FoundPr } from "../../forge/pr.ts";
+import type { Repo } from "../../forge/repo.ts";
+import { pageFields, pageSchema, type Page, type Paged } from "../graphql-page.ts";
+import { headRefOf, mrStateSchema, prStateOf } from "../merge-request.ts";
 
 // GitLab's largest page. A merge request is locked only while it merges, so its pages are small.
 const PAGE = 100;

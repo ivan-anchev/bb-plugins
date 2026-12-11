@@ -1,13 +1,14 @@
 // Above a stale guide: how far the PR has moved past it, and Update guide.
 import { commitsSince, type PrDetail } from "../../contract.ts";
-import { usePrWords, useReviewAction, type PrTarget } from "../queries.ts";
+import { useForgeWords } from "../forge-words.tsx";
+import { useReviewAction, type PrTarget } from "../queries.ts";
 import { Button } from "../ui/button.tsx";
 
 type StaleBannerProps = { target: PrTarget; pr: PrDetail; guideHeadSha: string };
 
 export function StaleBanner({ target, pr, guideHeadSha }: StaleBannerProps) {
   const update = useReviewAction("updateGuide", target);
-  const { short } = usePrWords(target);
+  const { short } = useForgeWords();
   return (
     <div className="mx-6 mt-3 mb-1 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-warning/10 px-3 py-2 text-sm">
       <p role="status" className="min-w-0 flex-1">

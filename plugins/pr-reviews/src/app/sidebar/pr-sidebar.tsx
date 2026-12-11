@@ -5,6 +5,7 @@
 import { useRef } from "react";
 import { experimental_useRpcRefresh, useBbNavigate, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import type { InboxPr, SectionKey } from "../../contract.ts";
+import { parseRepo } from "../../forge/repo.ts";
 import { useInbox, useVisits } from "../queries.ts";
 import { PANEL_PATH, parseRoute, routeSubPath } from "../routes.ts";
 import { Notice } from "../ui/notice.tsx";
@@ -50,7 +51,7 @@ export function PrSidebar({ subPath }: PluginNavPanelProps) {
   const { refresh } = experimental_useRpcRefresh();
   const isOpen = (pr: InboxPr) => route.kind === "pr" && route.projectId === pr.projectId && route.number === pr.number;
   const open = (pr: InboxPr) =>
-    isOpen(pr) ? refresh() : navigate.toPluginPanel(PANEL_PATH, { subPath: routeSubPath({ kind: "pr", projectId: pr.projectId, number: pr.number }) });
+    isOpen(pr) ? refresh() : navigate.toPluginPanel(PANEL_PATH, { subPath: routeSubPath({ kind: "pr", projectId: pr.projectId, number: pr.number, forge: parseRepo(pr.repo).forge }) });
 
   return (
     <div className="pr-reviews-sidebar flex h-full min-h-0 flex-col text-foreground">

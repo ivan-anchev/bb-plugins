@@ -117,8 +117,6 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
       return {};
     },
 
-    projectRepo: async ({ projectId }) => ({ repo: await repoOf(projectId) }),
-
     async pullRequests({ projectId }) {
       const repo = await repoOf(projectId);
       const prs = await forgeFor(repo).listOpenPrs(repo);

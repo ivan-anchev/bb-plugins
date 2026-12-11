@@ -16,6 +16,7 @@ export type Repo = z.infer<typeof repoSchema>;
 type RepoParts = { forge: "github"; owner: string; name: string } | { forge: "gitlab"; host: string; path: string };
 
 /** The forges a repo can be on. */
+export const forgeNameSchema = z.enum(["github", "gitlab"]) satisfies z.ZodType<RepoParts["forge"]>;
 export type ForgeName = RepoParts["forge"];
 
 /** The only reader of a key's parts. Each part ends at a `/`, which a Repo has by its schema. */

@@ -8,7 +8,8 @@ import { diffRowsOf } from "../../../diff/diff-rows.ts";
 import type { DiffFile } from "../../../diff/diff-schema.ts";
 import type { DiffSettings } from "../../diff/diff-options.ts";
 import { PrDiff, type LineNote } from "../../diff/pr-diff.tsx";
-import { useComments, useFileContent, usePrWords, type PrHeadTarget } from "../../queries.ts";
+import { useForgeWords } from "../../forge-words.tsx";
+import { useComments, useFileContent, type PrHeadTarget } from "../../queries.ts";
 import { Button } from "../../ui/button.tsx";
 import { Notice } from "../../ui/notice.tsx";
 import { ReadError } from "../../ui/read-error.tsx";
@@ -23,7 +24,7 @@ type FileDiffProps = { file: DiffFile; head: PrHeadTarget; settings: DiffSetting
 // unchanged lines moves none. A failed read shows above the diff, which keeps its last threads.
 export function FileDiff({ file, head, ...shown }: FileDiffProps) {
   const comments = useComments({ projectId: head.projectId, number: head.number });
-  const { short } = usePrWords(head);
+  const { short } = useForgeWords();
   const threads = useMemo(
     () => (comments.data === undefined ? NO_THREADS : placeThreads(comments.data.threads, file.path, head.headSha, diffRowsOf(file, null))),
     [comments.data, file, head.headSha],

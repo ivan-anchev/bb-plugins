@@ -1,7 +1,7 @@
 // The seam between the server and the forge a PR lives on: the operations the server calls, and
 // the adapter that runs them for a repo key. GitHub's adapter is gh.ts with the fetch of a PR's
-// commits; GitLab's is glab.ts, which reads the sidebar and a merge request's page, diff and files so
-// far, with the same fetch of its commits.
+// commits; GitLab's reads the sidebar (gitlab/sidebar/) and a merge request's page, diff and files
+// (gitlab/mr-page/) so far, with the same fetch of its commits.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import type { ReviewEvent } from "../comments/review-schema.ts";
@@ -9,7 +9,8 @@ import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
 import * as gh from "../github/gh.ts";
 import { fetchPrCommits } from "../github/pr-commits.ts";
-import * as glab from "../gitlab/glab.ts";
+import * as mrPage from "../gitlab/mr-page/mr-page.ts";
+import * as sidebar from "../gitlab/sidebar/sidebar.ts";
 import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "./pr.ts";
 import { parseRepo, type Repo } from "./repo.ts";
 
@@ -65,11 +66,11 @@ const mergeOnGitLab = async (): Promise<never> => {
 };
 
 const gitlabForge: Forge = {
-  listOpenPrs: glab.listOpenPrs,
-  readInbox: glab.readInbox,
-  viewPr: glab.viewPr,
-  snapshotPrDiff: glab.snapshotPrDiff,
-  readFileAt: glab.readFileAt,
+  listOpenPrs: sidebar.listOpenPrs,
+  readInbox: sidebar.readInbox,
+  viewPr: mrPage.viewPr,
+  snapshotPrDiff: mrPage.snapshotPrDiff,
+  readFileAt: mrPage.readFileAt,
   // GitLab serves any commit of the project by its sha.
   fetchPrCommits,
   readPrComments: notBuilt,

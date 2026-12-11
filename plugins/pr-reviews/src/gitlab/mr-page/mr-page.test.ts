@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
-import { repoSchema } from "../forge/repo.ts";
+import { repoSchema } from "../../forge/repo.ts";
 
 // A merge request's page, diff and files as the GitLab adapter reads them, through a fake glab that
 // records each run and answers it as gitlab.com does: JSON for the API, the bytes themselves for a
@@ -25,7 +25,7 @@ mock.module("@get-bb/plugin-sdk/process", {
     },
   },
 });
-const { forgeFor } = await import("../forge/forge.ts");
+const { forgeFor } = await import("../../forge/forge.ts");
 
 const HOST = "gitlab.example.com";
 const REPO = repoSchema.parse(`gitlab:${HOST}/group/app`);
@@ -247,6 +247,24 @@ test("a merge request with no diff refs yet is refused before its diff is read",
   snapshotGlab([{ diff_refs: null }]);
   await assert.rejects(gitlab.snapshotPrDiff(REPO, 12), (error) => error instanceof Refusal && error.message === "GitLab is still preparing this diff. Try again in a moment.");
   assert.deepEqual(endpoints(), [MR_ENDPOINT]);
+});
+
+test("diff refs that aren't full commit shas are refused before the diff is read, so none becomes a refspec or a prompt's command", async () => {
+  const malformed = ["main", "--upload-pack=touch /tmp/x", `${HEAD};rm -rf .`, HEAD.slice(0, 7), HEAD.toUpperCase()];
+  for (const bad of malformed) {
+    for (const refsWith of [refs(bad), refs(HEAD, bad), refs(HEAD, BASE, bad)]) {
+      snapshotGlab([refsWith]);
+      await assert.rejects(gitlab.snapshotPrDiff(REPO, 12), (error) => error instanceof Refusal && /can't read: diff_refs\.\w+_sha: not a full commit sha/.test(error.message), bad);
+      assert.deepEqual(endpoints(), [MR_ENDPOINT], bad);
+    }
+  }
+});
+
+test("a merge request whose head or commits aren't full commit shas is unreadable", async () => {
+  answerDetail(detail({ diffHeadSha: "main" }));
+  await assert.rejects(gitlab.viewPr(REPO, 12), (error) => error instanceof Refusal && /can't read: .*diffHeadSha: not a full commit sha/.test(error.message));
+  answerDetail(detail({ commits: page([{ sha: "--orphan" }]) }));
+  await assert.rejects(gitlab.viewPr(REPO, 12), (error) => error instanceof Refusal && /can't read: .*commits\.nodes\.0\.sha: not a full commit sha/.test(error.message));
 });
 
 test("a file is read raw at its commit, its whole path one encoded segment", async () => {

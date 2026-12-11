@@ -5,7 +5,9 @@
 import { ThreadChat, type PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import { reviewThreadOf } from "../../contract.ts";
 import { wordsFor } from "../../forge/words.ts";
-import { useProjectRepo, usePullRequest } from "../queries.ts";
+import type { ForgeName } from "../../forge/repo.ts";
+import { pageWordsOf } from "../forge-words.tsx";
+import { usePullRequest } from "../queries.ts";
 import { PANEL_ID, parseRoute } from "../routes.ts";
 import { Notice } from "../ui/notice.tsx";
 import { ReadError } from "../ui/read-error.tsx";
@@ -26,21 +28,18 @@ function ReviewChatTab({ subPath }: PluginNavPanelProps) {
   const route = parseRoute(subPath);
   if (route.kind !== "pr") return <Notice>Choose a pull request to chat with its review thread.</Notice>;
   // Keyed: a different PR is a different chat.
-  return <PrReviewChat key={`${route.projectId}/${route.number}`} projectId={route.projectId} number={route.number} />;
+  return <PrReviewChat key={`${route.projectId}/${route.number}`} projectId={route.projectId} number={route.number} forge={route.forge} />;
 }
 
-// The same read as the PR page, so it shares the page's cache and refreshes with it.
-function PrReviewChat({ projectId, number }: { projectId: string; number: number }) {
-  // The project's repo names the forge, so its words, when the PR's read fails.
-  const project = useProjectRepo(projectId);
+// The same read as the PR page, so it shares the page's cache and refreshes with it. `forge`: the
+// one the link named, which names the PR when its read fails.
+function PrReviewChat({ projectId, number, forge }: { projectId: string; number: number; forge: ForgeName | null }) {
   const pull = usePullRequest(projectId, number);
-  const item = project.data === undefined ? null : wordsFor(project.data.repo).item;
+  const words = pageWordsOf(pull.data?.repo, forge);
   const threadId = pull.data === undefined ? null : reviewThreadOf(pull.data.review);
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Without the repo the PR's read fails as well, for the same reason: this says it once. */}
-      <ReadError read={project} what="this project's repo" />
-      {item !== null && <ReadError read={pull} what={`this ${item}`} />}
+      <ReadError read={pull} what={words === null ? "this page" : `this ${words.item}`} />
       {pull.isLoading && <Notice>Loading the review thread…</Notice>}
       {pull.data !== undefined && threadId === null && <Notice>This {wordsFor(pull.data.repo).item} has no review thread yet. Start review on its page.</Notice>}
       {/* Keyed: a new review thread is a new chat. */}

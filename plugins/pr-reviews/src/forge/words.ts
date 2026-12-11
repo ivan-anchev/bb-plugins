@@ -20,8 +20,11 @@ const WORDS = {
   gitlab: { name: "GitLab", item: "merge request", short: "MR", sigil: "!", cli: "glab" },
 } as const satisfies Record<ForgeName, ForgeWords>;
 
+/** The words of `forge`. */
+export const forgeWords = (forge: ForgeName): ForgeWords => WORDS[forge];
+
 /** The words of the forge `repo` is on. */
-export const wordsFor = (repo: Repo): ForgeWords => WORDS[parseRepo(repo).forge];
+export const wordsFor = (repo: Repo): ForgeWords => forgeWords(parseRepo(repo).forge);
 
 /** `text` with its first letter in capitals, to open a sentence: "Pull request". */
 export const opening = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);

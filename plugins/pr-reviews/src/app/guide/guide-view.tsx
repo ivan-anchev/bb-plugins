@@ -4,7 +4,8 @@ import { useMemo, useRef, type ReactNode, type Ref } from "react";
 import type { GuideRecord } from "../../contract.ts";
 import type { DiffFile } from "../../diff/diff-schema.ts";
 import { hiddenTestHunkCount, visibleFindings } from "../../guide/walkthrough.ts";
-import { useGuide, usePrWords, type PrHeadTarget } from "../queries.ts";
+import { useForgeWords } from "../forge-words.tsx";
+import { useGuide, type PrHeadTarget } from "../queries.ts";
 import { Notice } from "../ui/notice.tsx";
 import { ReadError } from "../ui/read-error.tsx";
 import { Controller } from "./controller.tsx";
@@ -46,7 +47,7 @@ type LoadedGuideProps = { head: PrHeadTarget; record: GuideRecord; files: DiffFi
 function LoadedGuide({ head, record, files, viewOptions, shown }: LoadedGuideProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const words = usePrWords(head);
+  const words = useForgeWords();
   const walkthrough = useWalkthrough(record.guide, viewOptions, { scroll, title }, overviewTitle(words));
   useStepKeys(walkthrough, shown);
   const { place, setOptions } = walkthrough;
