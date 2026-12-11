@@ -9,7 +9,7 @@ import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
-import { firstLineOf, CommentView } from "../comments/comment-view.tsx";
+import { COMMENT_INDENT, firstLineOf, CommentView } from "../comments/comment-view.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -108,31 +108,37 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
   );
 }
 
-// A thread no diff can show, its file gone from the diff: its first comment, saying where the thread
-// is and how it stands, with the rest of its comments under it, in order.
+// A thread no diff can show, its file gone from the diff: a line over it says where it is and how it
+// stands, then its first comment, with the rest of its comments under it, in order. Only the file's
+// name gives way when the line is short of room.
 function StrandedThread({ thread, context }: { thread: ReviewThread; context: Context }) {
   const [first, ...replies] = thread.comments;
   const state = ["not in this diff", threadStateOf(thread)].filter((words) => words !== "").join(" · ");
-  // Only the file's name gives way when the line is short of room: the state always shows.
-  const place = (
-    <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
-      <span className="shrink-0">on</span>
-      <span className="min-w-0 truncate font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span>
-      <span className="shrink-0">· {state}</span>
-    </span>
+  const comment = (each: ForgeComment, children?: ReactNode) => (
+    <CommentView repo={context.repo} comment={each} byPrAuthor={each.author.login === context.prAuthor} onQuote={() => context.onQuote(quoteReplyText(each.body))}>
+      {children}
+    </CommentView>
   );
   return (
-    <Message comment={first} verb={place} context={context}>
-      {replies.length > 0 && (
-        <ol aria-label="Replies" className="col-start-2 mt-3 grid gap-3">
-          {replies.map((reply) => (
-            <li key={reply.id} className="grid">
-              <CommentView repo={context.repo} comment={reply} byPrAuthor={reply.author.login === context.prAuthor} onQuote={() => context.onQuote(quoteReplyText(reply.body))} />
-            </li>
-          ))}
-        </ol>
+    <div className="py-2.5">
+      <p className={`${COMMENT_INDENT} mb-1.5 flex min-w-0 items-baseline gap-1 text-xs leading-5 text-muted-foreground`}>
+        <span className="shrink-0">On</span>
+        <span className="min-w-0 truncate font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span>
+        <span className="shrink-0">· {state}</span>
+      </p>
+      {comment(
+        first,
+        replies.length > 0 && (
+          <ol aria-label="Replies" className="col-start-2 mt-3 grid gap-3">
+            {replies.map((reply) => (
+              <li key={reply.id} className="grid">
+                {comment(reply)}
+              </li>
+            ))}
+          </ol>
+        ),
       )}
-    </Message>
+    </div>
   );
 }
 
