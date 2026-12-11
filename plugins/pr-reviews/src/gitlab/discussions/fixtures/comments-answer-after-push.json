@@ -1,0 +1,41 @@
+{
+  "data": {
+    "currentUser": {
+      "username": "ivan.anchev23",
+      "bot": false
+    },
+    "project": {
+      "mergeRequest": {
+        "webUrl": "https://gitlab.com/test-group1121950/bb-pr-reviews-sandbox/-/merge_requests/5",
+        "author": {
+          "username": "ivan.anchev23"
+        },
+        "diffRefs": {
+          "baseSha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "startSha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "headSha": "3bd75db3422a74513f929f81f6bc384b0ca38967"
+        },
+        "diffStats": [
+          {
+            "path": "cart.js"
+          },
+          {
+            "path": "notes.md"
+          }
+        ]
+      }
+    },
+    "users": {
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "eyJjcmVhdGVkX2F0IjoiMjAyNi0xMi0xMSAwODoxODo0MC44NjI5MjgwMDAgKzAwMDAiLCJpZCI6IjQ1NDQ4NjA0In0"
+      },
+      "nodes": [
+        {
+          "username": "ivan.anchev23",
+          "bot": false
+        }
+      ]
+    }
+  }
+}

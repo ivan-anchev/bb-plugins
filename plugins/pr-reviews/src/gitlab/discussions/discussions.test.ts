@@ -178,3 +178,20 @@ test("a merge request the reader can't see, or whose diff GitLab is still prepar
   answerWith({ graphql: { data: { ...ANSWER.data, project: { mergeRequest: preparing } } } });
   await assert.rejects(gitlab.readPrComments(REPO, 5), (error) => error instanceof Refusal && /still preparing/.test(error.message));
 });
+
+test("after a push that changes one thread's line, that thread is outdated at the old head and the rest move to the new one; GitLab's lines are in time order", async () => {
+  const NEW_HEAD = "3bd75db3422a74513f929f81f6bc384b0ca38967";
+  answerWith({ discussions: [JSON.parse(fixture("discussions-after-push.json"))], drafts: [], graphql: JSON.parse(fixture("comments-answer-after-push.json")) });
+  const { threads, timeline } = await gitlab.readPrComments(REPO, 5);
+  const placement = (body: string) => {
+    const thread = threadOf(threads, body);
+    return { outdated: thread.outdated, commit: thread.subject.kind === "lines" ? thread.subject.anchors[0].commit : null };
+  };
+
+  assert.deepEqual(placement("On an added line: isEmpty is new."), { outdated: true, commit: HEAD });
+  assert.deepEqual(placement("On a context line: sum starts at zero."), { outdated: false, commit: NEW_HEAD });
+  assert.equal(threadOf(threads, "On an added line: isEmpty is new.").comments.length, 1, "GitLab's line in the thread is not a comment");
+  const times = timeline.map((item) => (item.kind === "system" ? item.createdAt : item.kind === "comment" ? item.comment.createdAt : assert.fail(item.kind)));
+  assert.deepEqual(times, [...times].sort(), "oldest first");
+  assert.match(timeline.at(-1)?.kind === "system" ? timeline.at(-1)!.body : "", /^added 1 commit/);
+});

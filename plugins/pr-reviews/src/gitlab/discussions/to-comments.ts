@@ -19,21 +19,21 @@ export type CommentsContext = {
 
 /**
  * The comments as the page shows them. A discussion of diff notes is a thread; any other
- * discussion's notes are the conversation's comments, in order; a system note, wherever it is, is
- * one of GitLab's own lines. A draft joins its discussion after what is published there, opens a
- * thread of its own, or is a comment on the conversation after everything else.
+ * discussion's notes are the conversation's comments; a system note, wherever it is, is one of
+ * GitLab's own lines; the conversation's comments and GitLab's lines are the timeline, oldest
+ * first. A draft joins its diff thread after what is published there, opens a thread of its own, or
+ * is a comment on the conversation after everything published, since it has no time.
  */
 export function toPrComments(discussions: readonly Discussion[], drafts: readonly DraftNote[], context: CommentsContext): PrComments {
   // why by id: GitLab lists a reader's drafts in no order, and numbers them as it saves them.
   const ordered = [...drafts].sort((one, other) => one.id - other.id);
   const replies = repliesByDiscussion(ordered, context);
-  const read = new Set(discussions.map((discussion) => discussion.id));
+  const threads = [...discussions.flatMap((discussion) => diffThreadOf(discussion, replies, context)), ...ordered.flatMap((draft) => draftThreadOf(draft, context))];
   return {
-    threads: [...discussions.flatMap((discussion) => diffThreadOf(discussion, replies, context)), ...ordered.flatMap((draft) => draftThreadOf(draft, context))],
+    threads,
     timeline: [
-      ...discussions.flatMap((discussion) => timelineOf(discussion, replies, context)),
-      // A reply to a discussion that is gone shows on the conversation, so no draft is ever hidden.
-      ...ordered.filter((draft) => draft.position === null && (draft.discussion_id === null || !read.has(draft.discussion_id))).map((draft) => draftItem(draftComment(draft, context))),
+      ...discussions.flatMap((discussion) => timelineNotesOf(discussion)).sort(oldestFirst).map((note) => timelineItemOf(note, context)),
+      ...ordered.filter((draft) => onConversation(draft, threads)).map((draft) => draftItem(draftComment(draft, context))),
     ],
     changedPaths: context.changedPaths,
     viewer: { author: context.author === context.reader.username, pendingReviewId: drafts.length > 0 ? PENDING_REVIEW : null },
@@ -58,15 +58,22 @@ function diffThreadOf(discussion: Discussion, replies: Replies, context: Comment
 const draftThreadOf = (draft: DraftNote, context: CommentsContext): ReviewThread[] =>
   draft.position === null ? [] : [threadAt(`draft_${draft.id}`, draft.position, null, [draftComment(draft, context)], context.diffRefs)];
 
-/** The discussion's system notes, and, unless it is a diff thread, its notes and drafted replies, in order. */
-function timelineOf(discussion: Discussion, replies: Replies, context: CommentsContext): TimelineItem[] {
+/** The discussion's system notes, and its notes unless it is a diff thread. */
+function timelineNotesOf(discussion: Discussion): Note[] {
   const onDiff = publishedNotesOf(discussion)[0]?.type === "DiffNote";
-  const notes = discussion.notes.flatMap((note): TimelineItem[] => {
-    if (note.system) return [{ kind: "system", id: `note_${note.id}`, actor: note.author.username, createdAt: note.created_at, body: note.body }];
-    return onDiff ? [] : [{ kind: "comment", id: `note_${note.id}`, comment: noteComment(note, context) }];
-  });
-  return onDiff ? notes : [...notes, ...(replies.get(discussion.id) ?? []).map(draftItem)];
+  return discussion.notes.filter((note) => note.system || !onDiff);
 }
+
+// GitLab's times are ISO 8601, in UTC; a stable sort keeps a discussion's notes in GitLab's order.
+const oldestFirst = (one: Note, other: Note) => Date.parse(one.created_at) - Date.parse(other.created_at);
+
+const timelineItemOf = (note: Note, context: CommentsContext): TimelineItem =>
+  note.system ? { kind: "system", id: `note_${note.id}`, actor: note.author.username, createdAt: note.created_at, body: note.body } : { kind: "comment", id: `note_${note.id}`, comment: noteComment(note, context) };
+
+// A draft is on the conversation unless it opens a thread or replies in one: a reply to a
+// conversation thread, or to a discussion that is gone, shows there too, so no draft is ever hidden.
+const onConversation = (draft: DraftNote, threads: readonly ReviewThread[]) =>
+  draft.position === null && !threads.some((thread) => thread.id === draft.discussion_id);
 
 const publishedNotesOf = (discussion: Discussion) => discussion.notes.filter((note) => !note.system);
 
