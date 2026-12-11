@@ -113,9 +113,12 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
 function StrandedThread({ thread, context }: { thread: ReviewThread; context: Context }) {
   const [first, ...replies] = thread.comments;
   const state = ["not in this diff", threadStateOf(thread)].filter((words) => words !== "").join(" · ");
+  // Only the file's name gives way when the line is short of room: the state always shows.
   const place = (
-    <span className="min-w-0 truncate text-xs text-muted-foreground">
-      on <span className="font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span> · {state}
+    <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground">
+      <span className="shrink-0">on</span>
+      <span className="min-w-0 truncate font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span>
+      <span className="shrink-0">· {state}</span>
     </span>
   );
   return (

@@ -78,7 +78,7 @@ test("a thread whose file has left the diff shows whole in the activity: where i
   );
 
   const [first, ...replies] = screen.getAllByRole("article");
-  assert.match(first.textContent ?? "", /on notes\.md:6 · not in this diff · outdated/);
+  assert.match(first.textContent ?? "", /on\s*notes\.md:6\s*· not in this diff · outdated/);
   assert.deepEqual(
     [first, ...replies].map((article) => article.querySelector(".bg-surface-recessed")?.textContent),
     ["Why four?", "It counts.", "Pending reply."],
