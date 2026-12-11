@@ -19,7 +19,7 @@ const mention = (id: string, minute: number): TimelineItem => ({ kind: "referenc
 
 // The lines a timeline folds to, after the opened line, as text.
 const linesOf = (timeline: TimelineItem[], draft = false) =>
-  activityOf({ author: "marlin", createdAt: at(0), state: draft ? "DRAFT" : "OPEN" }, timeline, []).filter((part): part is ActivityLine => part.kind !== "comment" && part.kind !== "review-message");
+  activityOf({ author: "marlin", createdAt: at(0), state: draft ? "DRAFT" : "OPEN" }, timeline, [], new Set()).filter((part): part is ActivityLine => part.kind !== "comment" && part.kind !== "review-message");
 const sentencesOf = (timeline: TimelineItem[]) => linesOf(timeline).slice(1).map((line) => textOf(wordsOf(line)));
 
 test("the opened line names its author, and a draft only when it opened as one", () => {
@@ -75,7 +75,7 @@ test("a review line says its verdict and how many threads it resolved", () => {
     threadIds,
   });
   const resolved = THREADS.filter((thread) => thread.resolvedBy !== null);
-  const lines = activityOf({ author: "marlin", createdAt: at(0), state: "OPEN" }, [review("approved", []), review("changes-requested", resolved.map((thread) => thread.id))], resolved);
+  const lines = activityOf({ author: "marlin", createdAt: at(0), state: "OPEN" }, [review("approved", []), review("changes-requested", resolved.map((thread) => thread.id))], resolved, new Set(resolved.map((thread) => thread.path)));
 
   assert.deepEqual(
     lines.slice(1).map((line) => (line.kind === "review" ? textOf(wordsOf(line)) : line.kind)),

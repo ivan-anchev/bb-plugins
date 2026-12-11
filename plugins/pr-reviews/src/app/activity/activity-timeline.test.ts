@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, screen } from "@testing-library/react";
-import type { ForgeComment } from "../../comments/thread-schema.ts";
+import type { ForgeComment, ReviewThread } from "../../comments/thread-schema.ts";
 import type { TimelineItem } from "../../comments/timeline-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
 import { activityOf } from "./activity-fold.ts";
@@ -25,7 +25,7 @@ const comment = (id: number, login: string, bot: boolean, body: string): Timelin
 });
 
 function renderActivity(timeline: TimelineItem[]) {
-  const parts = activityOf(PR, timeline, []);
+  const parts = activityOf(PR, timeline, [], new Set());
   return renderSlot(
     { component: ActivityTimeline },
     { parts, repo: REPO, prAuthor: PR.author, changedPaths: new Set<string>(), onQuote: () => {}, onShowThread: () => {} },
@@ -57,4 +57,31 @@ test("a draft with no time shows as Pending, with no time", () => {
   const article = screen.getByRole("article");
   assert.ok(article.textContent?.includes("Pending"));
   assert.equal(article.querySelector("time"), null);
+});
+
+test("a thread whose file has left the diff shows whole in the activity: where it was, that it is outdated, and its pending reply", () => {
+  const thread: ReviewThread = {
+    id: "186527cc",
+    path: "notes.md",
+    resolvedBy: null,
+    outdated: true,
+    subject: { kind: "lines", anchors: [{ commit: "a".repeat(40), start: null, end: { side: "new", line: 6 } }], excerpt: [] },
+    comments: [
+      { id: 7, url: `${URL}#note_7`, author: { login: "ivan.anchev23", bot: false }, body: "Why four?", createdAt: "2026-12-11T09:00:00Z", pending: false },
+      { id: 8, url: `${URL}#note_8`, author: { login: "kakbemomche", bot: false }, body: "It counts.", createdAt: "2026-12-11T09:05:00Z", pending: false },
+      { id: 9, url: URL, author: { login: "ivan.anchev23", bot: false }, body: "Pending reply.", createdAt: null, pending: true },
+    ],
+  };
+  renderSlot(
+    { component: ActivityTimeline },
+    { parts: activityOf(PR, [], [thread], new Set(["cart.js"])), repo: REPO, prAuthor: PR.author, changedPaths: new Set(["cart.js"]), onQuote: () => {}, onShowThread: () => {} },
+  );
+
+  const [first, ...replies] = screen.getAllByRole("article");
+  assert.match(first.textContent ?? "", /on notes\.md:6 · not in this diff · outdated/);
+  assert.deepEqual(
+    [first, ...replies].map((article) => article.querySelector(".bg-surface-recessed")?.textContent),
+    ["Why four?", "It counts.", "Pending reply."],
+  );
+  assert.ok(replies[1].textContent?.includes("Pending"));
 });

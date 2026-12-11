@@ -2,7 +2,8 @@
 // page, and every other part a line (activity-line.tsx) whose glyph a thin connector joins to the
 // lines next to it. The connector stops at each message, never running behind one. A review line
 // with threads opens to its body, if it has one, and its threads as rows, each opening the Changes
-// tab at its thread. Which lines are open is the reader's one piece of state; everything else
+// tab at its thread. A thread whose file has left the diff, and that no review names, is a message
+// with all its comments. Which lines are open is the reader's one piece of state; everything else
 // comes from the current read (REVIEW.md).
 import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
@@ -66,6 +67,8 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
   switch (part.kind) {
     case "comment":
       return <Message comment={part.item.comment} verb={null} context={context} />;
+    case "thread":
+      return <StrandedThread thread={part.thread} context={context} />;
     case "review":
     case "review-message":
       return <ReviewRow review={part} context={context} />;
@@ -102,6 +105,31 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
         {children}
       </CommentView>
     </div>
+  );
+}
+
+// A thread no diff can show, its file gone from the diff: its first comment, saying where the thread
+// is and how it stands, with the rest of its comments under it, in order.
+function StrandedThread({ thread, context }: { thread: ReviewThread; context: Context }) {
+  const [first, ...replies] = thread.comments;
+  const state = ["not in this diff", threadStateOf(thread)].filter((words) => words !== "").join(" · ");
+  const place = (
+    <span className="min-w-0 truncate text-xs text-muted-foreground">
+      on <span className="font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span> · {state}
+    </span>
+  );
+  return (
+    <Message comment={first} verb={place} context={context}>
+      {replies.length > 0 && (
+        <ol aria-label="Replies" className="col-start-2 mt-3 grid gap-3">
+          {replies.map((reply) => (
+            <li key={reply.id} className="grid">
+              <CommentView repo={context.repo} comment={reply} byPrAuthor={reply.author.login === context.prAuthor} onQuote={() => context.onQuote(quoteReplyText(reply.body))} />
+            </li>
+          ))}
+        </ol>
+      )}
+    </Message>
   );
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { TimelineItem } from "../../comments/timeline-schema.ts";
 import type { PrDetail } from "../../contract.ts";
 import { parseThreadsPage, toThread } from "../../github/pr-comments.ts";
@@ -12,6 +13,9 @@ const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../.
 const THREADS = parseThreadsPage(fixture("threads-astro-18616")).nodes.map((thread) => toThread(thread, thread.comments.nodes));
 const NODES = parseTimelinePage(fixture("timeline-astro-18616")).nodes;
 const TIMELINE = toTimeline(NODES, new Map(NODES.filter(isReview).map((review) => [review.id, review.comments.nodes.map((comment) => comment.databaseId)])), THREADS);
+
+// Every thread's file is in the diff, as at the PR's head.
+const IN_DIFF = new Set(THREADS.map((thread) => thread.path));
 
 const MERGED_PR: Pick<PrDetail, "author" | "createdAt" | "state"> = { author: "florian-lefebvre", createdAt: "2026-11-04T09:00:00Z", state: "MERGED" };
 
@@ -36,6 +40,8 @@ function partWord(part: ActivityPart): string {
       return `${part.review.comment.author.login} ${part.review.verdict} message`;
     case "comment":
       return `${part.item.comment.author.login} comment`;
+    case "thread":
+      return `${part.thread.comments[0].author.login} thread`;
     case "merged":
       return "merged";
     default:
@@ -44,7 +50,7 @@ function partWord(part: ActivityPart): string {
 }
 
 test("astro#18616: the opened line, then messages on the page and every other change one line, a kind's run folded", () => {
-  assert.deepEqual(activityOf(MERGED_PR, TIMELINE, THREADS).map(partWord), [
+  assert.deepEqual(activityOf(MERGED_PR, TIMELINE, THREADS, IN_DIFF).map(partWord), [
     // Marked ready for review later, so it opened as a draft.
     "opened draft",
     "commits ×1",
@@ -99,7 +105,7 @@ const comment = (id: string, minute: number): TimelineItem => ({
 });
 
 // The parts after the opened line.
-const foldOf = (timeline: TimelineItem[]) => activityOf(OPEN_PR, timeline, []).slice(1).map(partWord);
+const foldOf = (timeline: TimelineItem[]) => activityOf(OPEN_PR, timeline, [], new Set()).slice(1).map(partWord);
 
 test("a run of commits folds to one line, as do one person's force-pushes, labels, requests and mentions", () => {
   assert.deepEqual(foldOf([commit("c1", 1), commit("c2", 2), commit("c3", 3)]), ["commits ×3"]);
@@ -125,14 +131,14 @@ test("only a label added then removed pairs, and a pair is a line apart from the
 });
 
 test("a fold keeps its first item's key as it grows, so a line the reader opened stays open on a refresh", () => {
-  const keysOf = (timeline: TimelineItem[]) => activityOf(OPEN_PR, timeline, []).map(keyOf);
+  const keysOf = (timeline: TimelineItem[]) => activityOf(OPEN_PR, timeline, [], new Set()).map(keyOf);
 
   assert.deepEqual(keysOf([commit("c1", 1), commit("c2", 2)]), ["opened", "c1"]);
   assert.deepEqual(keysOf([commit("c1", 1), commit("c2", 2), commit("c3", 3)]), ["opened", "c1"]);
 });
 
 test("the opened line is the author's at the PR's creation, a draft only when the timeline or the PR says so", () => {
-  const openedOf = (state: PrDetail["state"], timeline: TimelineItem[]) => activityOf({ ...OPEN_PR, state }, timeline, [])[0];
+  const openedOf = (state: PrDetail["state"], timeline: TimelineItem[]) => activityOf({ ...OPEN_PR, state }, timeline, [], new Set())[0];
   const draftOf = (state: PrDetail["state"], timeline: TimelineItem[]) => {
     const opened = openedOf(state, timeline);
     return opened.kind === "opened" && opened.draft;
@@ -148,14 +154,14 @@ test("the opened line is the author's at the PR's creation, a draft only when th
 });
 
 test("a line's time is its latest item's, a label pair's its removal", () => {
-  const [, commits, pair] = activityOf(OPEN_PR, [commit("c1", 3), commit("c2", 5), label("a", "bot", true, "ci", 6), label("b", "bot", false, "ci", 9)], []);
+  const [, commits, pair] = activityOf(OPEN_PR, [commit("c1", 3), commit("c2", 5), label("a", "bot", true, "ci", 6), label("b", "bot", false, "ci", 9)], [], new Set());
 
   assert.equal(commits.kind === "commits" && timeOfLine(commits), at(5));
   assert.equal(pair.kind === "label-pair" && timeOfLine(pair), at(9));
 });
 
 test("the connector joins neighbouring lines and stops above and below every message", () => {
-  const parts = activityOf(OPEN_PR, [commit("c1", 1), forcePush("f1", "marlin", 2), comment("m1", 3), rename("n1", 4), comment("m2", 5)], []);
+  const parts = activityOf(OPEN_PR, [commit("c1", 1), forcePush("f1", "marlin", 2), comment("m1", 3), rename("n1", 4), comment("m2", 5)], [], new Set());
 
   assert.deepEqual(connectorsOf(parts), [
     { up: false, down: true },
@@ -170,8 +176,34 @@ test("the connector joins neighbouring lines and stops above and below every mes
 test("a review whose threads a refresh reopens reads as a message again, under the same key", () => {
   const review = TIMELINE.find((item) => item.kind === "review")!;
   const reopened = THREADS.map((thread) => ({ ...thread, resolvedBy: null }));
-  const partOf = (threads: typeof THREADS) => activityOf(OPEN_PR, [review], threads).slice(1).map((part) => [keyOf(part), partWord(part)]);
+  const partOf = (threads: typeof THREADS) => activityOf(OPEN_PR, [review], threads, IN_DIFF).slice(1).map((part) => [keyOf(part), partWord(part)]);
 
   assert.deepEqual(partOf(THREADS), [[review.id, "astro-factory commented line"]]);
   assert.deepEqual(partOf(reopened), [[review.id, "astro-factory commented message"]]);
+});
+
+test("a thread no review names whose file has left the diff is a message at its first comment's time, a draft-only one last", () => {
+  const thread = (id: string, path: string, createdAt: string | null): ReviewThread => ({
+    id,
+    path,
+    resolvedBy: null,
+    outdated: true,
+    subject: { kind: "file" },
+    comments: [
+      createdAt === null
+        ? { id: 1, url: "", author: { login: "marlin", bot: false }, body: "Draft", createdAt, pending: true }
+        : { id: 1, url: "", author: { login: "marlin", bot: false }, body: "Why?", createdAt, pending: false },
+    ],
+  });
+  const threads = [thread("gone", "notes.md", at(2)), thread("draft", "notes.md", null), thread("here", "cart.js", at(2))];
+  const parts = activityOf(OPEN_PR, [comment("m1", 1), commit("c1", 3), comment("m2", 4)], threads, new Set(["cart.js"]));
+
+  assert.deepEqual(parts.slice(1).map((part) => [keyOf(part), partWord(part)]), [
+    ["m1", "jun-park comment"],
+    ["gone", "marlin thread"],
+    ["c1", "commits ×1"],
+    ["m2", "jun-park comment"],
+    ["draft", "marlin thread"],
+  ]);
+  assert.deepEqual(connectorsOf(parts).slice(1), [null, null, { up: false, down: false }, null, null], "a thread is a message: it breaks the connector");
 });
