@@ -144,7 +144,8 @@ function withoutMergeClose(timeline: readonly TimelineItem[]): TimelineItem[] {
 type Entry = TimelineItem | { kind: "thread"; thread: ReviewThread };
 
 // A thread is stranded when no review names it and its file has left the diff: no review's row and
-// no diff can show it. GitHub names every submitted thread in its review.
+// no diff can show it. GitHub names every submitted thread in its review, so there it is a thread of
+// the reader's pending review, which Submit review would publish.
 function strandedThreadsOf(timeline: readonly TimelineItem[], threads: readonly ReviewThread[], changedPaths: ReadonlySet<string>): ReviewThread[] {
   const named = new Set(timeline.flatMap((item) => (item.kind === "review" ? item.threadIds : [])));
   return threads.filter((thread) => !named.has(thread.id) && !changedPaths.has(thread.path));
