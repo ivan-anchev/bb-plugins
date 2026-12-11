@@ -38,7 +38,7 @@ const PR: PrDetail = {
 
 const TARGET = { projectId: "proj_app", number: 12 };
 
-// The comments read is GitHub's alone so far; GitLab refuses it, so Review has nothing to show.
+// The comments read refuses, so Review has nothing to show.
 const rpc = { comments: () => Promise.reject(new Error("This is not built for GitLab yet.")) };
 
 function renderHeader(key: string, pr: PrDetail) {
