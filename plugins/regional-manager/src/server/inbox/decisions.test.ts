@@ -48,7 +48,7 @@ test("crew_ask_user returns at once, and the question waits on its issue and on 
     board.decisions.map(({ id, issueId, question, options, recommended, outcome }) => ({ id, issueId, question, options, recommended, given: outcome })),
     [{ id: d1, issueId: "WEB-1", question: QUESTION, options: ["main", "release/2"], recommended: "release/2", given: null }],
   );
-  assert.deepEqual(boardGroups(board.decisions, board.issues).map(({ lane, rows }) => [lane, rows.map((row) => row.kind)]), [["needs-you", ["issue"]]], "the issue it flags, and no row of its own");
+  assert.deepEqual(boardGroups(board.decisions, board.issues, { showEmpty: false }).map(({ lane, rows }) => [lane, rows.map((row) => row.kind)]), [["needs-you", ["issue"]]], "the issue it flags, and no row of its own");
   assert.deepEqual(board.issues.map(({ id, needsYou }) => [id, needsYou]), [["WEB-1", QUESTION]], "the question is the issue's Needs you line");
   assert.ok(kit.invalidated().includes(boardTag(coordinatorId)), "the board reads it again");
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 1 });
@@ -105,7 +105,7 @@ test("an answer wakes the Coordinator with its own question, and crew_catch_up r
   assert.match(caughtUp, /## Decisions\n\nNone waiting for the user\./);
 
   const board = await boardOf(kit, coordinatorId);
-  assert.deepEqual(boardGroups(board.decisions, board.issues), [], "answered, it is on no lane");
+  assert.deepEqual(boardGroups(board.decisions, board.issues, { showEmpty: false }), [], "answered, it is on no lane");
   assert.equal(answerOf(board.decisions[0] ?? assert.fail("no decision"))?.text, "release/2");
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 0 }, "the badge counts no issue for it");
 });
@@ -129,7 +129,7 @@ test("the badge counts the issues each board shows under Needs you, blocked, wai
   /** The ids under Needs you, as the board draws its lanes. */
   const drawn = async (id: CoordinatorId) => {
     const board = await boardOf(kit, id);
-    const lane = boardGroups(board.decisions, board.issues).find(({ lane }) => lane === "needs-you")?.rows ?? [];
+    const lane = boardGroups(board.decisions, board.issues, { showEmpty: false }).find(({ lane }) => lane === "needs-you")?.rows ?? [];
     return lane.map((item) => (item.kind === "unfiled-question" ? item.decision.id : item.issue.id));
   };
   assert.deepEqual(await drawn(coordinatorId), ["d1", "WEB-1", "WEB-2", "WEB-3"]);
@@ -238,7 +238,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   }
   const needsYouLane = async () => {
     const board = await boardOf(kit, coordinatorId);
-    const lane = boardGroups(board.decisions, board.issues).find(({ lane: name }) => name === "needs-you")?.rows ?? [];
+    const lane = boardGroups(board.decisions, board.issues, { showEmpty: false }).find(({ lane: name }) => name === "needs-you")?.rows ?? [];
     return lane.map((row) => (row.kind === "unfiled-question" ? row.decision.id : row.issue.id));
   };
   const counted = async () => (await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId];
@@ -415,12 +415,12 @@ test("a question on an issue whose pull request merges before the user answers k
 
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(board.issues.map(({ id, status, needsYou }) => [id, status, needsYou]), [["WEB-1", "done", QUESTION]]);
-  assert.deepEqual(boardGroups(board.decisions, board.issues).map(({ lane, rows }) => [lane, rows.length]), [["needs-you", 1]], "Done, and still under Needs you");
+  assert.deepEqual(boardGroups(board.decisions, board.issues, { showEmpty: false }).map(({ lane, rows }) => [lane, rows.length]), [["needs-you", 1]], "Done, and still under Needs you");
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 1 });
   assert.deepEqual((await kit.rpc.openIssues({ keys: [coordinatorId] }))[coordinatorId]?.needsYou.map(({ id, reason }) => [id, reason]), [["WEB-1", QUESTION]]);
 
   await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "main" });
-  assert.deepEqual(boardGroups((await boardOf(kit, coordinatorId)).decisions, (await boardOf(kit, coordinatorId)).issues).map(({ lane }) => lane), ["done"], "answered, it rests in Done");
+  assert.deepEqual(boardGroups((await boardOf(kit, coordinatorId)).decisions, (await boardOf(kit, coordinatorId)).issues, { showEmpty: false }).map(({ lane }) => lane), ["done"], "answered, it rests in Done");
   assert.deepEqual(await kit.rpc.needsYou({ keys: [coordinatorId] }), { [coordinatorId]: 0 });
 });
 
@@ -448,7 +448,7 @@ test("a question on no issue is answered in the manager's thread: catch-up says 
     "Recorded the user's answer to d1, given in chat; it has left Needs you on their board. Act on it now: recording it doesn't wake you.",
   );
   const board = await boardOf(kit, coordinatorId);
-  assert.deepEqual(boardGroups(board.decisions, board.issues), [], "the row is gone");
+  assert.deepEqual(boardGroups(board.decisions, board.issues, { showEmpty: false }), [], "the row is gone");
   assert.deepEqual(kit.store.decision(d1)?.outcome, { kind: "answered", text: "release/2, and tag it", source: { kind: "chat" }, at: kit.store.decision(d1)?.outcome?.at });
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
   assert.doesNotMatch(caughtUp, /The user answered/, "the manager recorded it, so no update tells it again");

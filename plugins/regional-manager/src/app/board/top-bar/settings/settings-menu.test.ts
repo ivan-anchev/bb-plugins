@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { compactionTag, coordinatorContract, type Compaction } from "../../../../contract.ts";
+import { boardTag, compactionTag, coordinatorContract, type Compaction } from "../../../../contract.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../../test-sidebar.ts";
 
@@ -34,16 +34,29 @@ type Server = {
   save?(store: () => Promise<void>): Promise<void>;
   /** What a read answers: the stored threshold (the default), or what the test makes it. */
   read?(stored: Compaction): Compaction;
+  /** What showing or hiding the empty statuses does: stores it and marks the board stale (the default), or what the test makes it. */
+  toggle?(store: () => Promise<void>): Promise<void>;
 };
 
 /** The Board on a manager whose model's window is `window`, with `compactAt` stored; each setCompactAt in `saves`, each compaction read counted in `reads`. */
 async function mount(stored: Compaction, server: Server = {}) {
   const saves: Compaction["compactAt"][] = [];
+  const toggles: boolean[] = [];
   let reads = 0;
+  let showEmptyStatuses = false;
   const view = renderSlot({ component: Board }, { coordinatorId: COORDINATOR }, {
     experimental_rpcContract: coordinatorContract,
     rpc: {
-      board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+      board: () => ({ verify: true, showEmptyStatuses, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+      setShowEmptyStatuses: async (input: unknown) => {
+        const { show } = coordinatorContract.setShowEmptyStatuses.input.parse(input);
+        toggles.push(show);
+        await (server.toggle ?? ((store) => store()))(async () => {
+          showEmptyStatuses = show;
+          await view.experimental_invalidateRpc([boardTag(COORDINATOR)]);
+        });
+        return {};
+      },
       compaction: () => {
         reads += 1;
         return (server.read ?? ((current) => current))(stored);
@@ -62,7 +75,7 @@ async function mount(stored: Compaction, server: Server = {}) {
     sidebarThreads: { status: "ready", threads: [sidebarThread(MANAGER.threadId, "Webhook retries")], projects: [PROJECT] },
   });
   const gear = await view.findByRole("button", { name: "Settings" });
-  return { view, gear, saves, reads: () => reads };
+  return { view, gear, saves, toggles, reads: () => reads };
 }
 
 /** Opens the Settings menu from its gear, as a key press does, and waits for Compaction to show its value. */
@@ -251,4 +264,39 @@ test("a read that fails says why in the submenu with Retry, which reads again an
   await act(async () => fireEvent.click(retry));
   await waitFor(() => assert.equal(rows(submenu).length, 7));
   assert.ok(reads() > before);
+});
+
+/** Show empty statuses in the open Settings menu, a checkbox. */
+const showEmpty = () => document.querySelector<HTMLElement>("[role=menu][aria-label=Settings] [role=menuitemcheckbox]") ?? assert.fail("Show empty statuses");
+
+/** The Board's lane headers, as they read. */
+const lanes = () => Array.from(document.querySelectorAll("h2"), (heading) => heading.textContent);
+
+test("Show empty statuses starts off; picking it saves it on, closes the menu and shows every status, and it reads checked when the menu opens again; picking it again hides them", async () => {
+  const { gear, toggles } = await mount({ compactAt: null, modelContextWindow: CODEX_WINDOW });
+  await openSettings(gear, "Default (40%)");
+  assert.equal(showEmpty().textContent, "Show empty statuses");
+  assert.equal(showEmpty().getAttribute("aria-checked"), "false");
+  assert.deepEqual(lanes(), [], "no issue, so no status shows");
+
+  await act(async () => fireEvent.click(showEmpty()));
+  await waitFor(() => assert.equal(menuOpen(), false, "the menu closes"));
+  assert.deepEqual(toggles, [true]);
+  await waitFor(() => assert.deepEqual(lanes(), ["Needs you0", "In review0", "Verifying0", "Reviewing0", "In progress0", "Todo0", "Backlog0", "Done0", "Canceled0"]));
+
+  await openSettings(gear, "Default (40%)");
+  assert.equal(showEmpty().getAttribute("aria-checked"), "true");
+  await act(async () => fireEvent.click(showEmpty()));
+  assert.deepEqual(toggles, [true, false]);
+  await waitFor(() => assert.deepEqual(lanes(), []));
+});
+
+test("showing empty statuses that fails to save says why under the bar, and the Board stays as it was", async () => {
+  const { view, gear } = await mount({ compactAt: null, modelContextWindow: CODEX_WINDOW }, { toggle: () => Promise.reject(new Error("bb is restarting")) });
+  await openSettings(gear, "Default (40%)");
+  await act(async () => fireEvent.click(showEmpty()));
+  const alert = await view.findByRole("alert");
+  assert.equal(alert.textContent, "Couldn't show empty statuses: bb is restarting");
+  assert.equal(alert.closest("[role=menu]"), null, "under the bar, with the menu closed");
+  assert.deepEqual(lanes(), []);
 });

@@ -36,11 +36,11 @@ export function waitingDecisions(decisions: readonly Decision[], issues: readonl
   return decisions.filter(isOpen).filter((decision) => stillWaits(decision, decision.issueId !== null && closed.has(decision.issueId)));
 }
 
-/** The rows in each lane that has any, in the board's order; rows keep their order. */
-function byLane<Row extends { lane: Lane }>(rows: readonly Row[]): { lane: Lane; rows: Row[] }[] {
+/** The rows in each lane, in the board's order, a lane with none only with `showEmpty`; rows keep their order. */
+function byLane<Row extends { lane: Lane }>(rows: readonly Row[], showEmpty: boolean): { lane: Lane; rows: Row[] }[] {
   return laneSchema.options.flatMap((lane) => {
     const inLane = rows.filter((row) => row.lane === lane);
-    return inLane.length === 0 ? [] : [{ lane, rows: inLane }];
+    return inLane.length === 0 && !showEmpty ? [] : [{ lane, rows: inLane }];
   });
 }
 
@@ -61,7 +61,7 @@ export type BoardItem<Issue> =
   | { kind: "canceled-sub-issue"; lane: "canceled"; issue: Issue };
 
 /**
- * The board's rows in each lane that has any, in the board's order. A question that names no issue
+ * The board's rows in each lane that has any, or in every lane with `showEmpty`, in the board's order. A question that names no issue
  * sits under Needs you, first there, until the user answers it, then leaves the board. A question
  * that names an issue has no row of its own: it flags its issue, whose Needs you line says it
  * (status.ts waitingOn). A top-level issue sits in its own lane, its sub-issues under it; a flagged
@@ -70,7 +70,7 @@ export type BoardItem<Issue> =
  * is left to do or was done, so its parent doesn't count it either (status.ts parentView).
  * A lane counts its rows: its sub-issues are counted by their parent.
  */
-export function boardGroups<Issue extends Nested>(decisions: readonly Decision[], issues: readonly Issue[]): { lane: Lane; rows: BoardItem<Issue>[] }[] {
+export function boardGroups<Issue extends Nested>(decisions: readonly Decision[], issues: readonly Issue[], { showEmpty }: { showEmpty: boolean }): { lane: Lane; rows: BoardItem<Issue>[] }[] {
   const subIssuesOf = (id: IssueId): Issue[] => issues.filter(({ parentId, status }) => parentId === id && status !== "canceled");
   return byLane<BoardItem<Issue>>([
     ...waitingDecisions(decisions, issues).filter(isUnfiled).map((decision) => ({ kind: "unfiled-question", lane: "needs-you", decision }) as const),
@@ -81,7 +81,7 @@ export function boardGroups<Issue extends Nested>(decisions: readonly Decision[]
         ...(issue.needsYou === null ? [] : [{ kind: "flagged-sub-issue", lane: "needs-you", issue } as const]),
       ];
     }),
-  ]);
+  ], showEmpty);
 }
 
 /**

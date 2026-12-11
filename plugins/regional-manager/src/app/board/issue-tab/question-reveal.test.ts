@@ -36,7 +36,7 @@ async function board(issues: readonly IssueRow[], decisions: readonly Decision[]
     experimental_panel: { openTab: () => true },
     sidebarThreads: { status: "ready", threads: [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)], projects: [PROJECT] },
     rpc: {
-      board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions, issues }),
+      board: () => ({ verify: true, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, decisions, issues }),
       coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
       setVerify: () => ({}),
     },

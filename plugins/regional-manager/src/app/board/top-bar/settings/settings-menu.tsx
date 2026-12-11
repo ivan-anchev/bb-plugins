@@ -1,19 +1,26 @@
-// The Board's Settings: a gear beside the verification chip opening a menu of setting groups, each an
-// entry naming its current value that opens its own submenu (setting-group.tsx), in Activity
-// Sidebar's .as-menu. Compaction is the only group yet; another is one more entry in the menu. bb's
-// host shims Radix, so the menu shares its overlay layer (focus, dismiss, Escape back to the gear).
+// The Board's Settings: a gear beside the verification chip opening a menu of its settings
+// (setting-group.tsx), in Activity Sidebar's .as-menu: Compaction, an entry naming its current value
+// that opens its own submenu, then Show empty statuses, checked while the Board shows a status with
+// no issues. bb's host shims Radix, so the menu shares its overlay layer (focus, dismiss, Escape back
+// to the gear).
+import { experimental_useRpcMutation } from "@get-bb/plugin-sdk/app";
 import { Content, Root, Trigger } from "@radix-ui/react-dropdown-menu";
 import { useState } from "react";
+import { coordinatorContract as contract } from "../../../../contract.ts";
 import type { CompactAt } from "../../../../model/compaction/compact-at.ts";
 import type { CoordinatorId } from "../../../../model/role.ts";
 import { SaveFailure } from "../save-failure.tsx";
 import { CompactionGroup } from "./compaction-group.tsx";
+import { SettingToggle } from "./setting-group.tsx";
 import "./settings-menu.css";
 import { useCompaction } from "./use-compaction.ts";
 
-export function SettingsMenu({ coordinatorId }: { coordinatorId: CoordinatorId }) {
+/** `showEmptyStatuses`, as the board read it. */
+export function SettingsMenu({ coordinatorId, showEmptyStatuses }: { coordinatorId: CoordinatorId; showEmptyStatuses: boolean }) {
   const [open, setOpen] = useState(false);
   const compaction = useCompaction(coordinatorId);
+  const emptyStatuses = useShowEmptyStatusesSave(coordinatorId, showEmptyStatuses);
+  const failures = [compaction.failure, emptyStatuses.failure].filter((failure) => failure !== null);
 
   function openChange(next: boolean) {
     setOpen(next);
@@ -32,17 +39,46 @@ export function SettingsMenu({ coordinatorId }: { coordinatorId: CoordinatorId }
         </Trigger>
         <Content className="rmi-settings-menu" aria-label="Settings" align="end" sideOffset={4} collisionPadding={8}>
           <CompactionGroup setting={compaction} onSet={setCompactAt} />
+          <SettingToggle label="Show empty statuses" on={showEmptyStatuses} disabled={emptyStatuses.pending} onChange={emptyStatuses.set} />
           {/* why `open` too: the menu stays mounted while it animates out, and the line under the bar takes over as it starts. */}
-          {compaction.failure !== null && open && <SaveFailure place="menu">{compaction.failure}</SaveFailure>}
+          {open &&
+            failures.map((failure) => (
+              <SaveFailure key={failure} place="menu">
+                {failure}
+              </SaveFailure>
+            ))}
         </Content>
       </Root>
       {/* why under the bar too: a choice closes the menu, so a save that fails would otherwise go unsaid. */}
-      {compaction.failure !== null && !open && <SaveFailure place="bar">{compaction.failure}</SaveFailure>}
+      {!open &&
+        failures.map((failure) => (
+          <SaveFailure key={failure} place="bar">
+            {failure}
+          </SaveFailure>
+        ))}
     </>
   );
 }
 
 // ------------------------------------------------------------------ layer 2
+
+/**
+ * Showing or hiding the Board's empty statuses: the save, and the failure until the next change. why
+ * nothing shown while it saves: picking closes the menu, and the Board shows the stored value once
+ * it reads it back.
+ */
+function useShowEmptyStatusesSave(coordinatorId: CoordinatorId, shown: boolean) {
+  const save = experimental_useRpcMutation({ contract, method: "setShowEmptyStatuses" });
+  return {
+    pending: save.isPending,
+    // why the opposite of the stored value: a failed save leaves the stored one, which it tried to change.
+    failure: save.error === null ? null : `Couldn't ${shown ? "hide" : "show"} empty statuses: ${save.error.message}`,
+    set(show: boolean) {
+      // why nothing on failure: save.error says it, and the stored value never moved.
+      save.mutate({ coordinatorId, show }).catch(() => {});
+    },
+  };
+}
 
 /** A gear, in the stroke of bb's icons. */
 function Gear() {

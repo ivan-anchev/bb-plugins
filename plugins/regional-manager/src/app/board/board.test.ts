@@ -75,7 +75,7 @@ async function mount(data: Read) {
     rpc: {
       board: () => {
         served = current;
-        return { verify: true, ownEdits: null, prUnavailable: null, ...current };
+        return { verify: true, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, ...current };
       },
       setVerify: () => ({}),
       coordinators: () => ({ coordinators: [MANAGER], notStarted: [] }),

@@ -123,7 +123,7 @@ const issueRowSchema = z.object({
 export type IssueRow = z.infer<typeof issueRowSchema>;
 
 /**
- * The board: whether done handoffs are verified, how many files had changed in the coordinating
+ * The board: whether done handoffs are verified, whether a status with no issues still shows, how many files had changed in the coordinating
  * thread's own working tree when the turn that warned of them ended, and when (null: none, or it
  * was clean again since), why the latest read of an issue's pull request failed (null: none did),
  * every decision put to the user in the order asked, then every issue in the order filed. The board
@@ -132,6 +132,7 @@ export type IssueRow = z.infer<typeof issueRowSchema>;
  */
 const boardSchema = z.object({
   verify: z.boolean(),
+  showEmptyStatuses: z.boolean(),
   ownEdits: z.object({ fileCount: z.number().int().min(1), at: z.number() }).nullable(),
   prUnavailable: prUnavailableSchema.pick({ forge: true, reason: true }).nullable(),
   decisions: z.array(decisionSchema),
@@ -278,6 +279,11 @@ export const privateContract = defineRpcContract({
    */
   setVerify: {
     input: z.object({ coordinatorId: coordinatorIdSchema, verify: z.boolean() }),
+    output: z.object({}),
+  },
+  /** Shows or hides the statuses with no issues on the regional manager's Board, each under its header with a 0 count. */
+  setShowEmptyStatuses: {
+    input: z.object({ coordinatorId: coordinatorIdSchema, show: z.boolean() }),
     output: z.object({}),
   },
   /** When the regional manager's context is compacted (compactionSchema). */

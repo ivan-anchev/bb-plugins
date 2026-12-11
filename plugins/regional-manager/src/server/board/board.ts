@@ -8,7 +8,7 @@ import type { CoordinatorId } from "../../model/role.ts";
 import { readBoard, type FactsBb, type FactsStore, type IssueRead } from "../issues/views/issue-facts.ts";
 import type { Store } from "../store/store.ts";
 
-type BoardStore = FactsStore & Pick<Store, "verifies" | "lastOwnTreeEvent">;
+type BoardStore = FactsStore & Pick<Store, "verifies" | "showsEmptyStatuses" | "lastOwnTreeEvent">;
 
 /** An issue's row on the board. */
 const rowOf = ({ view, agent, threadId }: IssueRead): IssueRow => ({
@@ -49,11 +49,12 @@ export function createBoard(bb: FactsBb, store: BoardStore) {
     /** Every issue of the regional manager, viewed now, with the decisions of the same read (readBoard). */
     issues: (id: CoordinatorId): ReturnType<typeof readBoard> => readBoard(bb, store, id),
 
-    /** The board as the user sees it: the verification switch, the warning of its own edits, why PR status is unavailable, the decisions, then every issue's row, the last two from one read (readBoard). */
+    /** The board as the user sees it: the verification switch, whether empty statuses show, the warning of its own edits, why PR status is unavailable, the decisions, then every issue's row, the last two from one read (readBoard). */
     async read(id: CoordinatorId): Promise<Board> {
       const { reads, decisions } = await readBoard(bb, store, id);
       return {
         verify: store.verifies(id),
+        showEmptyStatuses: store.showsEmptyStatuses(id),
         ownEdits: ownEdits(id),
         prUnavailable: prUnavailable(id, reads),
         decisions,

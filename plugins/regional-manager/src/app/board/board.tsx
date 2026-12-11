@@ -26,10 +26,10 @@ export function Board({ coordinatorId }: { coordinatorId: CoordinatorId }) {
       {data === undefined && read.error === null && <p className="px-2 text-sm text-muted-foreground">Loading the board…</p>}
       {data !== undefined && (
         <>
-          <TopBar coordinatorId={coordinatorId} verify={data.verify} />
+          <TopBar coordinatorId={coordinatorId} verify={data.verify} showEmptyStatuses={data.showEmptyStatuses} />
           {data.ownEdits !== null && <OwnEdits {...data.ownEdits} />}
           {data.prUnavailable !== null && <PrUnavailable {...data.prUnavailable} />}
-          <IssueBoard coordinatorId={coordinatorId} decisions={data.decisions} issues={data.issues} />
+          <IssueBoard coordinatorId={coordinatorId} decisions={data.decisions} issues={data.issues} showEmptyStatuses={data.showEmptyStatuses} />
           {data.issues.length === 0 && <p className="px-2 text-sm text-muted-foreground">No issues yet.</p>}
         </>
       )}

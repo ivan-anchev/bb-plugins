@@ -31,7 +31,7 @@ const COORDINATOR = { id: "6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10", threadId: "thr
 function mount() {
   const rpc = {
     coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
-    board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+    board: () => ({ verify: true, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
     memoryList: () => ({ files: [{ file: "NOTES.md", preview: "# Notes\n\n1. Inventory the endpoints\n", modifiedAt: 1_000 }] }),
   };
   return renderSlot({ component: boardTab.component }, { threadId: "thr_1", projectId: PROJECT.id, environment: null }, { experimental_rpcContract: contract, rpc });

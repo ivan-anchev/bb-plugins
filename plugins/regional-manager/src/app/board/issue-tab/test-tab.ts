@@ -188,7 +188,7 @@ export async function mount(
       },
       rpc: {
         coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
-        board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: currentIssues }),
+        board: () => ({ verify: true, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, decisions: [], issues: currentIssues }),
         issueFeed: (input: unknown) => {
           feedReads.push(input);
           return currentFeed(coordinatorContract.issueFeed.input.parse(input).issueId);

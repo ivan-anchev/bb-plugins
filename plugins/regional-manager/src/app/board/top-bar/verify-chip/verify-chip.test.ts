@@ -45,7 +45,7 @@ async function mount(verify: boolean, server: Server = {}) {
   const view = renderSlot({ component: Board }, { coordinatorId: COORDINATOR }, {
     experimental_rpcContract: coordinatorContract,
     rpc: {
-      board: () => ({ verify: stored, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+      board: () => ({ verify: stored, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
       setVerify: async (input: unknown) => {
         const asked = coordinatorContract.setVerify.input.parse(input);
         saves.push(asked);

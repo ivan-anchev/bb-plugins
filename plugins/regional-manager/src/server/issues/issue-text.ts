@@ -43,7 +43,7 @@ export function boardText(reads: readonly IssueRead[] | { error: string }, plugi
   const ids = new Set(listed.map(({ view }) => view.issue.id));
   // why a sub-issue whose parent isn't listed is placed as top-level: its closed parent has no row to sit under, so it sits in its own lane, its row naming the parent.
   const placed = listed.map((read) => ({ ...read, id: read.view.issue.id, parentId: listedParent(read, ids), status: read.view.status, needsYou: read.view.needsYou }));
-  const lanes = boardGroups([], placed).flatMap(({ lane, rows }) => {
+  const lanes = boardGroups([], placed, { showEmpty: false }).flatMap(({ lane, rows }) => {
     // why no canceled sub-issue's own row: it is closed and counted; one a question waits on is under Needs you.
     const listed = rows.filter(({ kind }) => kind !== "canceled-sub-issue");
     return listed.length === 0 ? [] : [[`### ${LANE_LABELS[lane]} (${listed.length})`, ...listed.flatMap(laneLines)].join("\n")];

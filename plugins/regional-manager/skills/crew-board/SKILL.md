@@ -11,8 +11,9 @@ manager**: it holds a goal, keeps its memory in files, and plans the work as
 work; all of one manager's agents are its **crew**. It has no CLI commands
 and no plugin settings. Its settings belong to each regional manager: the
 **Verify done handoffs** switch, in the menu of the chip at the top right of
-its board (see [Verification](#verification)), and **Compaction**, in the
-Settings menu of the gear beside it (see [The board](#the-board)).
+its board (see [Verification](#verification)), and **Compaction** and **Show
+empty statuses**, in the Settings menu of the gear beside it (see [The
+board](#the-board)).
 
 ## Start one
 
@@ -1181,7 +1182,11 @@ and ends with its [memory](#read-and-edit-memory):
   turn), the rows are tokens, 200k to 750k, and the submenu's title says
   "window unknown". A token count at or past the window reads in the warning
   tone, with why. Each change tells the manager; a failed one says why in the
-  menu, or under the chip while the menu is closed.
+  menu, or under the chip while the menu is closed. **Show empty statuses**,
+  checked while it is on and off for every manager at first, shows every lane
+  of this regional manager's board, an empty one under its bar counting 0;
+  picking it saves it for this manager alone and closes the menu, and a failed
+  change says why under the chip.
 - **Files changed in its own environment**: a warning with how many, and
   when its turn ended, while the latest read of its working tree found
   changed files (see [Edits it makes itself](#edits-it-makes-itself)).
@@ -1192,7 +1197,7 @@ and ends with its [memory](#read-and-edit-memory):
   Backlog, Done and Canceled, each under a bar with its name, how many it
   holds and a chevron, and no glyph: each row draws its own. Pressing the
   bar folds or unfolds the lane; Backlog, Done and Canceled start folded,
-  and an empty lane isn't shown. Needs you holds the issues flagged Needs
+  and an empty lane isn't shown unless **Show empty statuses** is on. Needs you holds the issues flagged Needs
   you, after any question asked before every question named an issue. A
   question on an issue has no row of its own: its issue's row says it.
 - **Issues**, each row one line: its status's glyph, its id in mono, in a
