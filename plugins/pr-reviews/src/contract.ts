@@ -8,8 +8,8 @@ import { reviewThreadSchema } from "./comments/thread-schema.ts";
 import { prCommentsSchema } from "./comments/timeline-schema.ts";
 import { diffFileSchema } from "./diff/diff-schema.ts";
 import { guideSchema } from "./guide/guide-schema.ts";
-import { labelSchema } from "./github/label.ts";
-import { repoKey, repoSchema, type Repo } from "./github/repo.ts";
+import { labelSchema } from "./forge/label.ts";
+import { repoKey, repoSchema, type Repo } from "./forge/repo.ts";
 
 const prNumberSchema = z.number().int().positive();
 

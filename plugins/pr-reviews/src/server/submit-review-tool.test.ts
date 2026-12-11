@@ -7,7 +7,7 @@ import type { PrDetail } from "../contract.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
 import { submitReviewInputSchema, type SubmitReviewInput } from "../guide/guide-schema.ts";
 import { validateSubmission } from "../guide/validate-submission.ts";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { reviewPrompt } from "./prompt.ts";
 import { openStore, type ReviewRun } from "./store.ts";
 import { registerSubmitReviewTool } from "./submit-review-tool.ts";

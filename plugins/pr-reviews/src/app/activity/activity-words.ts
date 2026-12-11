@@ -2,7 +2,7 @@
 // threads' rows. A sentence is words, some of which the line draws apart (activity-line.tsx). Pure.
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
-import type { Label } from "../../github/label.ts";
+import type { Label } from "../../forge/label.ts";
 import type { ActivityLine, ForcePushItem, LabelItem, LoneItem, MentionItem } from "./activity-fold.ts";
 
 /**

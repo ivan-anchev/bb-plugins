@@ -4,7 +4,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import type { PluginNavPanelProps } from "@get-bb/plugin-sdk/app";
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { reviewThreadOf, type PrDetail, type ReviewState } from "../../contract.ts";
-import type { Repo } from "../../github/repo.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { ChangesTab } from "../changes/changes-tab.tsx";
 import type { ThreadReveal } from "../changes/thread-reveal.ts";
 import { usePullRequest, useRecordVisit, type PrTarget } from "../queries.ts";

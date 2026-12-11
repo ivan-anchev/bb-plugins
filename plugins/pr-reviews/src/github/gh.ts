@@ -9,14 +9,15 @@ import type { ReviewEvent } from "../comments/review-schema.ts";
 import type { ReviewThread } from "../comments/thread-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import { MERGE_METHODS, type MergeMethod, type PrDetail, type PrSummary, type StateChange } from "../contract.ts";
+import type { FoundPr, GitHubPr, PrCommits, PrDiffSnapshot } from "../forge/pr.ts";
+import type { Repo } from "../forge/repo.ts";
 import { statusCheckRollupSchema } from "./checks.ts";
 import { commentApiArgs, conversationCommentApiArgs, replyApiArgs } from "./comment-args.ts";
 import { ghPostRefusalFor, ghRefusalFor, ghStateRefusalFor } from "./gh-refusal.ts";
 import { ghLabelSchema } from "./label.ts";
 import { parseHostCommandFailure, runHostCommand } from "./host-command.ts";
-import { INBOX_QUERY, inboxVariables, parseInboxSearch, parseStackContext, stackContextQuery, type FoundPr, type GitHubPr } from "./inbox-search.ts";
+import { INBOX_QUERY, inboxVariables, parseInboxSearch, parseStackContext, stackContextQuery } from "./inbox-search.ts";
 import { addReplyArgs, addReviewArgs, addThreadArgs, discardArgs, parseAddedThread, parsePrNode, parseViewerReview, prNodeArgs, submitArgs, viewerReviewArgs } from "./pending-review.ts";
-import type { PrCommits } from "./pr-commits.ts";
 import {
   allPages,
   CHANGED_PATHS_QUERY,
@@ -31,7 +32,6 @@ import {
   toThread,
 } from "./pr-comments.ts";
 import { isReview, parseReviewCommentsPage, parseTimelinePage, REVIEW_COMMENTS_QUERY, TIMELINE_QUERY, toTimeline, type GhTimelineNode } from "./pr-timeline.ts";
-import type { Repo } from "./repo.ts";
 import { latestReviewsSchema, reviewRequestsSchema, toReviewers } from "./reviewers.ts";
 import { mergeArgs, stateChangeArgs } from "./state-args.ts";
 
@@ -125,9 +125,6 @@ export async function viewPr(repo: Repo, number: number): Promise<PrDetail> {
   ]);
   return parsePrDetail(JSON.parse(pr), JSON.parse(settings));
 }
-
-/** A PR's diff between the two commits it was read at. */
-export type PrDiffSnapshot = PrCommits & { diff: string };
 
 // `gh pr diff` takes no commit and always serves the current head against the current base,
 // so read both before and after the diff and accept only a pair that agrees: a push to

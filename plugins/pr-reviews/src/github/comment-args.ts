@@ -1,6 +1,6 @@
 // The comments the plugin posts as `gh api` arguments, field for field. Pure.
 import { githubSideOf, type CommentRequest, type LineRef } from "../comments/comment-schema.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo } from "../forge/repo.ts";
 
 /** POST /repos/{repo}/pulls/{number}/comments: a line or a file comment, at the commit the reader viewed. */
 export function commentApiArgs(repo: Repo, number: number, request: CommentRequest): string[] {

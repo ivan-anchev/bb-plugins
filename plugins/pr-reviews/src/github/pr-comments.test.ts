@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { allPages, graphqlArgs, parseChangedPathsPage, parseThreadsPage, prVariables, THREADS_QUERY, toThread } from "./pr-comments.ts";
 import type { ReviewThread } from "../comments/thread-schema.ts";
-import { repoSchema } from "./repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 
 // Real responses of THREADS_QUERY for this repo, recorded with `gh api graphql`; PR #71's trimmed
 // to its first four threads.

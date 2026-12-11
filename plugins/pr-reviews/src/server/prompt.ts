@@ -6,7 +6,7 @@ import { linesLabel } from "../comments/line-span.ts";
 import type { PrDetail } from "../contract.ts";
 import { unitIdsOf, type DiffFile } from "../diff/diff-schema.ts";
 import type { Finding } from "../guide/guide-schema.ts";
-import type { Repo } from "../github/repo.ts";
+import type { Repo } from "../forge/repo.ts";
 import { pathLiteral, stripHidden } from "./visible-text.ts";
 
 /** The PR as the review thread must see it: pinned to `headSha` and `baseSha`, with the diff between them. */

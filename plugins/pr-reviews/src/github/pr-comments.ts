@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { LineRef } from "../comments/comment-schema.ts";
 import type { GitHubComment, LineAnchor, ReviewThread } from "../comments/thread-schema.ts";
 import { numberedLines, type NumberedLine } from "../diff/diff-schema.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo } from "../forge/repo.ts";
 
 // GitHub's largest page.
 export const PAGE = 100;

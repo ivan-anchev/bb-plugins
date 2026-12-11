@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { deriveRunningReview, type ThreadFacts } from "./review-state.ts";
 import { createReviews, type PrRef } from "./reviews.ts";
 import type { ReviewRun } from "./store.ts";

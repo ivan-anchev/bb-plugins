@@ -5,7 +5,7 @@
 import { useId, type ReactNode, type RefCallback } from "react";
 import { experimental_Icon as Icon, UrlLink } from "@get-bb/plugin-sdk/app";
 import { shortSha } from "../../contract.ts";
-import type { Label } from "../../github/label.ts";
+import type { Label } from "../../forge/label.ts";
 import { LINK } from "../ui/link.ts";
 import { daysAgo } from "../relative-time.ts";
 import { timeOfLine, type ActivityLine } from "./activity-fold.ts";

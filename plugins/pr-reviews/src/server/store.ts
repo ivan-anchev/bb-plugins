@@ -6,7 +6,7 @@ import type { GuideRecord, PrHeadKey, Visit } from "../contract.ts";
 import type { DiffFile } from "../diff/diff-schema.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
 import { guideSchema } from "../guide/guide-schema.ts";
-import { repoSchema, type Repo } from "../github/repo.ts";
+import { repoSchema, type Repo } from "../forge/repo.ts";
 
 /** "Thread `threadId` was asked, at `requestedAt` (epoch ms), to write the guide for `key`." */
 export type ReviewRun = { key: PrHeadKey; threadId: string; requestedAt: number };

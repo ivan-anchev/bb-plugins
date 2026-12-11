@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { INBOX_QUERY, inboxVariables, parseInboxSearch, parseStackContext, stackContextQuery } from "./inbox-search.ts";
-import { repoSchema } from "./repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 
 // Real responses, recorded with `gh api graphql` for INBOX_QUERY over this repo, ngx-zero and two
 // private repos, and for stackContextQuery over the private two; trimmed to a few PRs per search.

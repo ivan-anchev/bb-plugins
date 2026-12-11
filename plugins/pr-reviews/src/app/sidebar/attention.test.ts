@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InboxPr, Visit } from "../../contract.ts";
-import { repoSchema } from "../../github/repo.ts";
+import { repoSchema } from "../../forge/repo.ts";
 import { attentionOf, visitsByPr } from "./attention.ts";
 
 const REPO = repoSchema.parse("ivan-anchev/bb-plugins");

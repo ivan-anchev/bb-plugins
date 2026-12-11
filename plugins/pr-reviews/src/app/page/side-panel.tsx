@@ -2,7 +2,7 @@
 // split by hairlines. A section with nothing in it is left out; with none, so is the panel.
 import { useId, useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from "react";
 import type { PrDetail } from "../../contract.ts";
-import type { Label } from "../../github/label.ts";
+import type { Label } from "../../forge/label.ts";
 import { CheckList, ChecksStatus } from "./check-list.tsx";
 import { ReviewerList } from "./reviewer-list.tsx";
 

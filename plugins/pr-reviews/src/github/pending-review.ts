@@ -5,7 +5,7 @@ import { z } from "zod";
 import { githubSideOf, type CommentRequest } from "../comments/comment-schema.ts";
 import type { ReviewEvent, ViewerReview } from "../comments/review-schema.ts";
 import { graphqlArgs, prVariables, pullRequestOf } from "./pr-comments.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo } from "../forge/repo.ts";
 
 const PR_ONLY = "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {";
 

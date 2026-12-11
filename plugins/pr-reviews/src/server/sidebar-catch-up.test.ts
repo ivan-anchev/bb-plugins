@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { InboxPr, PrState } from "../contract.ts";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { createSidebarCatchUp } from "./sidebar-catch-up.ts";
 
 const REPO = repoSchema.parse("octo-org/widgets");

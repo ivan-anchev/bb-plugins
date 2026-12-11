@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { GitHubProject, InboxPr, PrState, Section, SectionKey } from "../contract.ts";
-import { parseInboxSearch, parseStackContext, type FoundPr, type GitHubPr } from "../github/inbox-search.ts";
-import { repoSchema, type Repo } from "../github/repo.ts";
+import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import { repoSchema, type Repo } from "../forge/repo.ts";
+import { parseInboxSearch, parseStackContext } from "../github/inbox-search.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
 
 const BB = repoSchema.parse("ivan-anchev/bb-plugins");

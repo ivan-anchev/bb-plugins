@@ -1,8 +1,8 @@
 // The sidebar's sections: the PRs the section searches found, each in a bb project with its repo,
 // most recent first, with their stacks drawn from the found PRs and their stack-mates. Pure.
 import { SECTION_KEYS, type GitHubProject, type InboxPr, type Section, type SectionItem, type SectionKey } from "../contract.ts";
-import type { FoundPr, GitHubPr } from "../github/inbox-search.ts";
-import { repoKey } from "../github/repo.ts";
+import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import { repoKey } from "../forge/repo.ts";
 import { buildStacks } from "./stacks.ts";
 
 /**

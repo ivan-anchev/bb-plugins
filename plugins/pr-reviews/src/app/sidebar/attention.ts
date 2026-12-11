@@ -1,7 +1,7 @@
 // The one attention dot a sidebar row may carry: CI failing, else changes requested, else new
 // activity since the reader last opened the PR (decisions.md #8, #12). Pure.
 import type { InboxPr, SectionKey, Visit } from "../../contract.ts";
-import { repoKey } from "../../github/repo.ts";
+import { repoKey } from "../../forge/repo.ts";
 
 export type Attention = "ci-failing" | "changes-requested" | "new-activity";
 

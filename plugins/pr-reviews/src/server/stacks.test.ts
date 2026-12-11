@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PrState } from "../contract.ts";
-import { repoSchema, type Repo } from "../github/repo.ts";
+import { repoSchema, type Repo } from "../forge/repo.ts";
 import { buildStacks } from "./stacks.ts";
 
 const BB = repoSchema.parse("ivan-anchev/bb-plugins");

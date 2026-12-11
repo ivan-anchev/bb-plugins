@@ -2,14 +2,9 @@
 // bb projects' repos, and the open and recently merged PRs of the repos those found, which hold
 // the found PRs' stack-mates. gh.ts runs the queries. Pure.
 import { z } from "zod";
-import type { InboxPr, SectionKey } from "../contract.ts";
-import { repoSchema, type Repo } from "./repo.ts";
-
-/** A PR as GitHub reports it, before the sidebar gives it a project and a section. */
-export type GitHubPr = Omit<InboxPr, "projectId" | "section">;
-
-/** A PR one of the section searches found, and the section that search fills. */
-export type FoundPr = { section: SectionKey; pr: GitHubPr };
+import type { SectionKey } from "../contract.ts";
+import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import { repoSchema, type Repo } from "../forge/repo.ts";
 
 // GitHub's largest page. A search past it reads its most recently updated 100.
 const FIRST = 100;
