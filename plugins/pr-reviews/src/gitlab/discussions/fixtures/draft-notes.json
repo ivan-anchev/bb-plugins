@@ -1,0 +1,65 @@
+[
+  {
+    "id": 92282926,
+    "author_id": 45448604,
+    "merge_request_id": 586511978,
+    "resolve_discussion": false,
+    "discussion_id": null,
+    "note": "Pending: on return sum.",
+    "commit_id": null,
+    "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_4_4",
+    "position": {
+      "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+      "old_path": "cart.js",
+      "new_path": "cart.js",
+      "position_type": "text",
+      "old_line": 4,
+      "new_line": 4,
+      "line_range": null
+    }
+  },
+  {
+    "id": 92282932,
+    "author_id": 45448604,
+    "merge_request_id": 586511978,
+    "resolve_discussion": false,
+    "discussion_id": null,
+    "note": "Pending conversation comment.",
+    "commit_id": null,
+    "line_code": null,
+    "position": {
+      "base_sha": null,
+      "start_sha": null,
+      "head_sha": null,
+      "old_path": null,
+      "new_path": null,
+      "position_type": "text",
+      "old_line": null,
+      "new_line": null,
+      "line_range": null
+    }
+  },
+  {
+    "id": 92282930,
+    "author_id": 45448604,
+    "merge_request_id": 586511978,
+    "resolve_discussion": false,
+    "discussion_id": "bf14509df4667d6a322f70fd9bedcdfc98c7713a",
+    "note": "Pending reply on the context thread.",
+    "commit_id": null,
+    "line_code": null,
+    "position": {
+      "base_sha": null,
+      "start_sha": null,
+      "head_sha": null,
+      "old_path": null,
+      "new_path": null,
+      "position_type": "text",
+      "old_line": null,
+      "new_line": null,
+      "line_range": null
+    }
+  }
+]

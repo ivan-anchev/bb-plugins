@@ -5,10 +5,10 @@
 // tab at its thread. Which lines are open is the reader's one piece of state; everything else
 // comes from the current read (REVIEW.md).
 import { useMemo, useState, type ReactNode, type Ref } from "react";
-import { quoteReplyText, type GitHubComment, type ReviewThread } from "../../comments/thread-schema.ts";
+import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
-import { firstLineOf, GitHubCommentView } from "../comments/github-comment.tsx";
+import { firstLineOf, CommentView } from "../comments/comment-view.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -88,10 +88,10 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
 }
 
 /** A message on the page: a conversation comment, or a review with its threads under it. */
-function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElement>; comment: GitHubComment; verb: ReactNode; context: Context; children?: ReactNode }) {
+function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElement>; comment: ForgeComment; verb: ReactNode; context: Context; children?: ReactNode }) {
   return (
     <div className="py-2.5">
-      <GitHubCommentView
+      <CommentView
         ref={ref}
         repo={context.repo}
         comment={comment}
@@ -100,7 +100,7 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
         onQuote={() => context.onQuote(quoteReplyText(comment.body))}
       >
         {children}
-      </GitHubCommentView>
+      </CommentView>
     </div>
   );
 }

@@ -62,6 +62,9 @@ function eventGlyphOf(item: LoneItem): ActivityGlyphName {
       return "branch";
     case "status":
       return STATUS_GLYPHS[item.status];
+    // why one glyph for every line GitLab writes: its text is shown as sent, never read for what it says.
+    case "system":
+      return "state";
     default:
       return item satisfies never;
   }

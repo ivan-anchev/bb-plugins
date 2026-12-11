@@ -200,8 +200,8 @@ export function createReviews({ bb, store, settings, reader, forgeFor }: Deps) {
 
   const askAboutLines = (pr: PrRef, quote: CodeQuote, question: string) => askReviewThread(pr, linesQuestionMessage(quote, question));
 
-  /** The same, about one of the PR's GitHub review threads, as the reader sees it. */
-  const askAboutGitHubThread = (pr: PrRef, thread: ReviewThread, question: string) => askReviewThread(pr, threadQuestionMessage(thread, question));
+  /** The same, about one of the PR's review threads, as the reader sees it. */
+  const askAboutGitHubThread = (pr: PrRef, thread: ReviewThread, question: string) => askReviewThread(pr, threadQuestionMessage(pr.repo, thread, question));
 
   return { start, update, cancel, nudge, ask, askAboutLines, askAboutGitHubThread };
 }

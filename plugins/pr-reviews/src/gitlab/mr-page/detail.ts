@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { Check, CheckOutcome, PrDetail, Reviewer, ReviewerStatus } from "../../contract.ts";
 import { pageFields, pageSchema, type Page, type Paged } from "../graphql-page.ts";
 import { headRefOf, mrStateSchema, prStateOf } from "../merge-request.ts";
-import { commitShaSchema } from "./commit-sha.ts";
+import { commitShaSchema } from "../commit-sha.ts";
 
 // GitLab's largest page.
 const PAGE = 100;

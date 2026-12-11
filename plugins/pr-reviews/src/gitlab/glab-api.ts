@@ -13,8 +13,11 @@ import type { Paged } from "./graphql-page.ts";
 // GitLab's largest page.
 const PER_PAGE = 100;
 
+/** A GraphQL read's variables: text, or a list of it. */
+type Variables = Record<string, string | readonly string[]>;
+
 /** The nodes on a read's first page and every page after it, each read from the cursor GitLab gave, with the read's own `variables`. */
-export async function allNodes<T>(host: string, variables: Record<string, string>, { first, later }: Paged<T>): Promise<T[]> {
+export async function allNodes<T>(host: string, variables: Variables, { first, later }: Paged<T>): Promise<T[]> {
   const nodes = [...first.nodes];
   for (let cursor = first.next; cursor !== null; ) {
     const page = await graphql(host, later.query, { ...variables, after: cursor }, later.parse);
@@ -45,7 +48,7 @@ export async function allPages<T>(host: string, segments: Segment[], query: Reco
  * A GraphQL read: the query, a module constant, and its variables go on stdin. An answer with
  * `errors` is a refusal; `decode` reads the rest.
  */
-export function graphql<T>(host: string, query: string, variables: Record<string, string>, decode: (json: unknown) => T): Promise<T> {
+export function graphql<T>(host: string, query: string, variables: Variables, decode: (json: unknown) => T): Promise<T> {
   return glabApi(host, ["graphql", "--input", "-"], (json) => {
     const refusal = graphqlRefusalOf(json);
     if (refusal !== null) throw refusal;

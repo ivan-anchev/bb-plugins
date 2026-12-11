@@ -1,0 +1,24 @@
+diff --git a/cart.js b/cart.js
+index c8d7315d088933d74b39c7b81f847fabff8ff2da..3334ddc7f966161e862d68face0e9e09c1d6045a 100644
+--- a/cart.js
++++ b/cart.js
+@@ -1,5 +1,9 @@
+ export function total(items) {
+   let sum = 0;
+-  for (const item of items) sum += item.price;
++  for (const item of items) sum += item.price * item.quantity;
+   return sum;
+ }
++
++export function isEmpty(items) {
++  return items.length === 0;
++}
+diff --git a/notes.md b/notes.md
+index fcb83cbf5afc5f9410f45bf58c1892c204922b42..56b4807894066c1d09cba6f23d6790e7b442bf91 100644
+--- a/notes.md
++++ b/notes.md
+@@ -3,3 +3,4 @@
+ One.
+ Two.
+ Three.
++Four.

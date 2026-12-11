@@ -159,6 +159,7 @@ function partsOf(timeline: TimelineItem[], threadsById: ReadonlyMap<string, Revi
       case "base-changed":
       case "referenced":
       case "status":
+      case "system":
         run.push(item);
         break;
       default:
@@ -217,6 +218,7 @@ function foldKeyOf(entry: RunEntry): string | null {
     case "milestoned":
     case "base-changed":
     case "status":
+    case "system":
       return null;
     default:
       return item satisfies never;

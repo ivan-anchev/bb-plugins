@@ -10,7 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
 import type { ReviewEvent } from "../../comments/review-schema.ts";
-import { PENDING_TONE } from "../comments/github-comment.tsx";
+import { PENDING_TONE } from "../comments/comment-view.tsx";
 import { isBlank } from "../diff/line-selection.ts";
 import { useLifetime } from "../lifetime.ts";
 import { useComments, useDiscardReview, useSubmitReview, type PrTarget } from "../queries.ts";

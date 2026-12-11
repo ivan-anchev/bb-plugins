@@ -17,6 +17,13 @@ for (const name of Object.getOwnPropertyNames(window)) {
   if (name in globalThis) continue;
   Object.defineProperty(globalThis, name, { configurable: true, get: () => window[name as keyof typeof window] });
 }
+// why: jsdom lays nothing out, so it has no ResizeObserver; components that measure what they draw
+// (a fading title, a bot's folded body) observe it, and here it never changes size.
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 // why the plugin's id: `bb plugin build` defines it for the portaled overlays' scope (portal-scope.ts).
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, __BB_PLUGIN_ID__: "pr-reviews" });
 

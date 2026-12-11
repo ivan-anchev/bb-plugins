@@ -1,25 +1,33 @@
-// The canonical shapes of the comments GitHub already has on a PR: one comment, and the review
-// threads on its files. Parsed once from gh (github/pr-comments.ts); pure zod, shared by the
-// server and the app.
+// The canonical shapes of the comments a forge already has on a PR: one comment, and the review
+// threads on its files. Parsed once from gh (github/pr-comments.ts) or glab (gitlab/discussions/);
+// pure zod, shared by the server and the app.
 import { z } from "zod";
 import { numberedLineSchema } from "../diff/diff-schema.ts";
 import { lineRefSchema } from "./comment-schema.ts";
 
-/**
- * One comment as the plugin shows it. `id` is GitHub's number for it in its own kind: a review
- * comment's is what a reply names. `author.login` is a deleted account's "ghost", as on GitHub;
- * `author.bot`: an app wrote it. `createdAt` is ISO 8601. `pending`: a review comment in the
- * reader's pending review, which only they can see until they submit it.
- */
-export const githubCommentSchema = z.object({
+const commentFields = {
   id: z.number().int(),
   url: z.string(),
   author: z.object({ login: z.string(), bot: z.boolean() }),
   body: z.string(),
-  createdAt: z.string(),
-  pending: z.boolean(),
-});
-export type GitHubComment = z.infer<typeof githubCommentSchema>;
+};
+
+/** A comment everyone can see. `createdAt` is ISO 8601. */
+export const publishedCommentSchema = z.object({ ...commentFields, createdAt: z.string(), pending: z.literal(false) });
+export type PublishedComment = z.infer<typeof publishedCommentSchema>;
+
+/**
+ * One comment as the plugin shows it, on either forge. `id` is the forge's number for it in its own
+ * kind: a review comment's (GitHub) or a note's (GitLab), which is what a reply names.
+ * `author.login` is a deleted account's "ghost", as on both forges; `author.bot`: an app or a bot
+ * account wrote it. `pending`: a comment in the reader's pending review, which only they can see
+ * until they submit it. Only a pending comment can have no time: GitLab keeps none for a draft note.
+ */
+export const forgeCommentSchema = z.discriminatedUnion("pending", [
+  publishedCommentSchema,
+  z.object({ ...commentFields, createdAt: z.string().nullable(), pending: z.literal(true) }),
+]);
+export type ForgeComment = z.infer<typeof forgeCommentSchema>;
 
 /** The lines a thread is on in the diff at `commit`: `end` is GitHub's line and side, `start` null for one line. */
 const lineAnchorSchema = z.object({ commit: z.string(), start: lineRefSchema.nullable(), end: lineRefSchema });
@@ -41,7 +49,7 @@ export const reviewThreadSchema = z.object({
     z.object({ kind: z.literal("file") }),
     z.object({ kind: z.literal("lines"), anchors: z.array(lineAnchorSchema), excerpt: z.array(numberedLineSchema) }),
   ]),
-  comments: z.array(githubCommentSchema).min(1),
+  comments: z.array(forgeCommentSchema).min(1),
 });
 export type ReviewThread = z.infer<typeof reviewThreadSchema>;
 

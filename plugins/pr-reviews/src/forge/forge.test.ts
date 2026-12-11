@@ -14,7 +14,8 @@ mock.module("@get-bb/plugin-sdk/process", {
       commands.push([command, ...args]);
       const answer = answers.get(command);
       if (answer === undefined) assert.fail(`no fixture for ${command}`);
-      return Object.assign(Promise.resolve({ stdout: JSON.stringify(answer), stderr: "" }), { child: { stdin: null } });
+      const settled = answer instanceof Error ? Promise.reject(answer) : Promise.resolve({ stdout: JSON.stringify(answer), stderr: "" });
+      return Object.assign(settled, { child: { stdin: null } });
     },
   },
 });
@@ -57,4 +58,16 @@ test("a GitLab merge refuses, since merging stays on GitLab, before any command 
   const repo = repoSchema.parse("gitlab:gitlab.example.com/group/project");
   await assert.rejects(forgeFor(repo).mergePr(repo, 7, "merge", "b".repeat(40)), (error) => error instanceof Refusal && error.message === "Merge this on GitLab.");
   assert.deepEqual(commands, []);
+});
+
+test("a failed fetch of a PR's commits names it in its forge's words", async () => {
+  answers.set("git", Object.assign(new Error("git fetch failed"), { code: 128, stderr: "fatal: remote error: upload-pack: not our ref\n" }));
+  const commits = { headSha: "a".repeat(40), baseSha: "b".repeat(40) };
+  for (const [key, named] of [["ivan-anchev/bb-plugins", "PR #7"], ["gitlab:gitlab.example.com/group/project", "MR !7"]]) {
+    const repo = repoSchema.parse(key);
+    await assert.rejects(
+      forgeFor(repo).fetchPrCommits("/checkout", 7, commits),
+      (error) => error instanceof Refusal && error.message === `Could not fetch ${named}'s commits: fatal: remote error: upload-pack: not our ref`,
+    );
+  }
 });
