@@ -7,7 +7,7 @@
 import { Fragment, useState, type RefObject } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { PrDetail, PrState, StateChange } from "../../contract.ts";
-import type { Repo } from "../../github/repo.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { useChangePrState, type PrTarget } from "../queries.ts";
 import { ReviewChatIconButton } from "../review-chat/review-chat-button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";

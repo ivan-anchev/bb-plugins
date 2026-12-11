@@ -5,7 +5,8 @@ import { z } from "zod";
 import type { LineRef } from "../comments/comment-schema.ts";
 import type { GitHubComment, LineAnchor, ReviewThread } from "../comments/thread-schema.ts";
 import { numberedLines, type NumberedLine } from "../diff/diff-schema.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo } from "../forge/repo.ts";
+import { ownerAndName } from "./repo.ts";
 
 // GitHub's largest page.
 export const PAGE = 100;
@@ -36,8 +37,7 @@ export function graphqlArgs(query: string, variables: Record<string, string | nu
 
 /** The PR variables of THREADS_QUERY, CHANGED_PATHS_QUERY and TIMELINE_QUERY. */
 export function prVariables(repo: Repo, number: number) {
-  const [owner, name] = repo.split("/");
-  return { owner, name, number };
+  return { ...ownerAndName(repo), number };
 }
 
 const pageInfoSchema = z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() });

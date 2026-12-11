@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { repoSchema } from "./repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { commentApiArgs, conversationCommentApiArgs, replyApiArgs } from "./comment-args.ts";
 
 const REPO = repoSchema.parse("ivan-anchev/bb-plugins");

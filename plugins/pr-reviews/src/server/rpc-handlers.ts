@@ -6,25 +6,10 @@
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type ExperimentalPluginRpcHandlersWithContext } from "@get-bb/plugin-sdk";
 import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, type GitHubProject, type MergeMethod, type StateChange, type UnreadableProject } from "../contract.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
-import {
-  addReviewComment,
-  addReviewReply,
-  changePrState,
-  discardReview,
-  listOpenPrs,
-  mergePr,
-  postComment,
-  postConversationComment,
-  postReply,
-  readFileAt,
-  readInbox,
-  readPrComments,
-  snapshotPrDiff,
-  submitReview,
-  type PrDiffSnapshot,
-} from "../github/gh.ts";
-import { projectRepo, type ProjectRepo } from "../github/project-repo.ts";
-import type { Repo } from "../github/repo.ts";
+import { forgeFor, githubForge } from "../forge/forge.ts";
+import type { PrDiffSnapshot } from "../forge/pr.ts";
+import { projectRepo, type ProjectRepo } from "../forge/project-repo.ts";
+import type { Repo } from "../forge/repo.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
 import type { ReviewReader } from "./review-reader.ts";
 import type { PrRef, Reviews } from "./reviews.ts";
@@ -58,7 +43,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
   async function readSidebar() {
     const { projects, unreadable } = await githubProjects();
-    const { found, stackMates } = await readInbox([...new Set(projects.map((project) => project.repo))], Date.now());
+    const { found, stackMates } = await githubForge.readInbox([...new Set(projects.map((project) => project.repo))], Date.now());
     return { sections: buildSections(inboxPrs(found, stackMates, projects)), unreadable };
   }
 
@@ -131,7 +116,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
     async pullRequests({ projectId }) {
       const repo = await repoOf(projectId);
-      const prs = await listOpenPrs(repo);
+      const prs = await forgeFor(repo).listOpenPrs(repo);
       return { repo, rows: await reader.withReviews(repo, prs) };
     },
 
@@ -148,11 +133,13 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
     },
 
     async changes({ projectId, number }) {
-      return changesOf(await snapshotPrDiff(await repoOf(projectId), number));
+      const repo = await repoOf(projectId);
+      return changesOf(await forgeFor(repo).snapshotPrDiff(repo, number));
     },
 
     async fileContent({ projectId, sha, path }) {
-      return { content: await readFileAt(await repoOf(projectId), sha, path) };
+      const repo = await repoOf(projectId);
+      return { content: await forgeFor(repo).readFileAt(repo, sha, path) };
     },
 
     startReview: async (input) => reviews.start(await prRef(input)),
@@ -184,44 +171,47 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
       return {};
     },
 
-    comments: async ({ projectId, number }) => readPrComments(await repoOf(projectId), number),
+    async comments({ projectId, number }) {
+      const repo = await repoOf(projectId);
+      return forgeFor(repo).readPrComments(repo, number);
+    },
 
     // The repo is the project's, read here: the app names only the project and the PR.
-    postComment: ({ request, ...target }) => posted(target, (repo) => postComment(repo, target.number, request)),
+    postComment: ({ request, ...target }) => posted(target, (repo) => forgeFor(repo).postComment(repo, target.number, request)),
 
-    replyToThread: ({ commentId, body, ...target }) => posted(target, (repo) => postReply(repo, target.number, commentId, body)),
+    replyToThread: ({ commentId, body, ...target }) => posted(target, (repo) => forgeFor(repo).postReply(repo, target.number, commentId, body)),
 
-    postConversationComment: ({ body, ...target }) => posted(target, (repo) => postConversationComment(repo, target.number, body)),
+    postConversationComment: ({ body, ...target }) => posted(target, (repo) => forgeFor(repo).postConversationComment(repo, target.number, body)),
 
     async changePrState({ projectId, number, change }) {
       const repo = await repoOf(projectId);
-      await changePrState(repo, number, change);
+      await forgeFor(repo).changePrState(repo, number, change);
       stateChanged(repo, number, change);
       return {};
     },
 
     async mergePr({ projectId, number, method, headSha }) {
       const repo = await repoOf(projectId);
-      await mergePr(repo, number, method, headSha);
+      await forgeFor(repo).mergePr(repo, number, method, headSha);
       stateChanged(repo, number, method);
       return {};
     },
 
     addToReview: ({ request, reviewId, ...target }) =>
       posted(target, async (repo) => {
-        await addReviewComment(repo, target.number, request, reviewId);
+        await forgeFor(repo).addReviewComment(repo, target.number, request, reviewId);
         return {};
       }),
 
     addReplyToReview: ({ threadId, reviewId, body, ...target }) =>
-      posted(target, async () => {
-        await addReviewReply(threadId, reviewId, body);
+      posted(target, async (repo) => {
+        await forgeFor(repo).addReviewReply(threadId, reviewId, body);
         return {};
       }),
 
-    submitReview: ({ reviewId, event, body, ...target }) => reviewed(target, (repo) => submitReview(repo, target.number, reviewId, event, body)),
+    submitReview: ({ reviewId, event, body, ...target }) => reviewed(target, (repo) => forgeFor(repo).submitReview(repo, target.number, reviewId, event, body)),
 
-    discardReview: ({ reviewId, ...target }) => reviewed(target, () => discardReview(reviewId)),
+    discardReview: ({ reviewId, ...target }) => reviewed(target, (repo) => forgeFor(repo).discardReview(reviewId)),
   };
 }
 

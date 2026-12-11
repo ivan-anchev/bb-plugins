@@ -1,10 +1,10 @@
 // Reads PRs with their review state: one guides query, one runs query and one thread-status
 // read for a whole list, then the pure derivation per PR. A PR's running review needs no
-// GitHub read at all.
+// forge read at all.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { PrDetail, PrSummary, ReviewState } from "../contract.ts";
-import { viewPr } from "../github/gh.ts";
-import type { Repo } from "../github/repo.ts";
+import { forgeFor } from "../forge/forge.ts";
+import type { Repo } from "../forge/repo.ts";
 import { deriveReviewState, deriveRunningReview, type RunningReview, type ThreadFacts } from "./review-state.ts";
 import type { Store } from "./store.ts";
 
@@ -28,7 +28,7 @@ export function createReviewReader({ bb, store }: { bb: BbPluginApi; store: Stor
   }
 
   async function pullRequest(repo: Repo, number: number): Promise<{ pr: PrDetail; review: ReviewState }> {
-    const [{ review, ...pr }] = await withReviews(repo, [await viewPr(repo, number)]);
+    const [{ review, ...pr }] = await withReviews(repo, [await forgeFor(repo).viewPr(repo, number)]);
     return { pr, review };
   }
 

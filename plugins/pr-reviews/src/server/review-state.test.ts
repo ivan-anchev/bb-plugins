@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewState } from "../contract.ts";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { deriveReviewState, type ReviewFacts, type ThreadFacts } from "./review-state.ts";
 import type { GuideHead, ReviewRun } from "./store.ts";
 

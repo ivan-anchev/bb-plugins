@@ -1,6 +1,6 @@
 // The `gh pr` command that makes each state change, and the one that merges. Pure.
 import type { MergeMethod, StateChange } from "../contract.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo } from "../forge/repo.ts";
 
 const SUBCOMMANDS = {
   ready: ["ready"],

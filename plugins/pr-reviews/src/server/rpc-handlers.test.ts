@@ -4,8 +4,8 @@ import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import { lastOpenedProject } from "../app/last-opened.ts";
 import { commentsTag, INBOX_TAG, prReviewsContract, repoTag, VISITS_TAG, type InboxPr, type Visit } from "../contract.ts";
-import type { FoundPr } from "../github/inbox-search.ts";
-import { repoSchema } from "../github/repo.ts";
+import type { FoundPr } from "../forge/pr.ts";
+import { repoSchema } from "../forge/repo.ts";
 
 // GitHub stands in: each post records what it was asked, and its order against bb's invalidations.
 const events: string[] = [];

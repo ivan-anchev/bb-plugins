@@ -5,7 +5,7 @@ import type { CodeQuote } from "../comments/comment-schema.ts";
 import type { PrDetail } from "../contract.ts";
 import type { DiffFile } from "../diff/diff-schema.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { hunkIdSchema } from "../diff/diff-schema.ts";
 import { askMessage, linesQuestionMessage, reviewPrompt, threadQuestionMessage, updateMessage, type PromptFacts } from "./prompt.ts";
 import type { ReviewThread } from "../comments/thread-schema.ts";

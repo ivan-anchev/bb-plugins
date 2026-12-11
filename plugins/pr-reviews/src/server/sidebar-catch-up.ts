@@ -3,7 +3,7 @@
 // has the app re-read it; it gives up after a bounded number of reads. The plugin instance owns
 // it: dispose cancels every pending read, and nothing starts after.
 import type { InboxPr, MergeMethod, PrState, StateChange } from "../contract.ts";
-import { repoKey, type Repo } from "../github/repo.ts";
+import { repoKey, type Repo } from "../forge/repo.ts";
 
 // GitHub's search listed a reopened PR as open 5 s after `gh pr reopen` returned (measured on a
 // throwaway repo); six reads 3 s apart wait more than three times that.

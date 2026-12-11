@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import { addReplyArgs, addReviewArgs, addThreadArgs, discardArgs, parseAddedThread, parseViewerReview, submitArgs, viewerReviewArgs } from "./pending-review.ts";
 import { liveComments, parseThreadsPage, toThread } from "./pr-comments.ts";
-import { repoSchema } from "./repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 
 // Real responses from the private sandbox ivan-anchev/pr-reviews-review-mode-sandbox, recorded with
 // `gh api graphql` and these builders. PR #1 is the reader's own; PR #2 is Dependabot's, where the

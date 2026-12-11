@@ -6,9 +6,9 @@ import type { CodeQuote } from "../comments/comment-schema.ts";
 import type { ReviewThread } from "../comments/thread-schema.ts";
 import { repoTag, reviewThreadOf, type PrDetail, type PrHeadKey, type ReviewState } from "../contract.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
-import type { PrDiffSnapshot, snapshotPrDiff } from "../github/gh.ts";
-import type { fetchPrCommits } from "../github/pr-commits.ts";
-import type { Repo } from "../github/repo.ts";
+import type { Forge } from "../forge/forge.ts";
+import type { PrDiffSnapshot } from "../forge/pr.ts";
+import type { Repo } from "../forge/repo.ts";
 import { askMessage, linesQuestionMessage, nudgeMessage, reviewPrompt, threadQuestionMessage, updateMessage, type PromptFacts } from "./prompt.ts";
 import type { ReviewReader } from "./review-reader.ts";
 import type { ReviewSettings } from "./settings.ts";
@@ -53,7 +53,7 @@ type Deps = {
   store: Pick<Store, "saveRun" | "deleteRun" | "guide">;
   settings: Pick<ReviewSettings, "get">;
   reader: Pick<ReviewReader, "pullRequest" | "runningReview" | "threadIsOpen">;
-  github: { snapshotPrDiff: typeof snapshotPrDiff; fetchPrCommits: typeof fetchPrCommits };
+  github: Pick<Forge, "snapshotPrDiff" | "fetchPrCommits">;
 };
 
 export type Reviews = ReturnType<typeof createReviews>;

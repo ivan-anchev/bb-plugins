@@ -2,7 +2,7 @@
 // comments, reviews, commits and events, oldest first. Parsed once from gh
 // (github/pr-timeline.ts); pure zod, shared by the server and the app.
 import { z } from "zod";
-import { labelSchema } from "../github/label.ts";
+import { labelSchema } from "../forge/label.ts";
 import { viewerReviewSchema } from "./review-schema.ts";
 import { githubCommentSchema, reviewThreadSchema } from "./thread-schema.ts";
 

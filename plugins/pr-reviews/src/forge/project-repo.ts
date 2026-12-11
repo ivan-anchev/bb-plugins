@@ -1,8 +1,9 @@
 // A bb project's GitHub repo. bb records a project's remote when the project is created, so a
 // project created before its `origin` existed has none; for those, read `origin` from the
 // project's default checkout.
-import { firstLine, parseHostCommandFailure, runHostCommand } from "./host-command.ts";
-import { parseGitHubRepo, type Repo } from "./repo.ts";
+import { firstLine, parseHostCommandFailure, runHostCommand } from "../github/host-command.ts";
+import { parseGitHubRepo } from "../github/repo.ts";
+import type { Repo } from "./repo.ts";
 
 /** The fields of a bb project this module reads. */
 interface BbProject {

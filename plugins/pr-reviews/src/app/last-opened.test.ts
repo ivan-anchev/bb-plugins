@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Visit } from "../contract.ts";
-import { repoSchema } from "../github/repo.ts";
+import { repoSchema } from "../forge/repo.ts";
 import { lastOpenedProject } from "./last-opened.ts";
 
 const visit = (projectId: string, number: number, openedAt: number): Visit => ({ projectId, repo: repoSchema.parse("octo-org/widgets"), number, openedAt });
