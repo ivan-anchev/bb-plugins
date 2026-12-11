@@ -10,6 +10,7 @@ import type { GuideHunk } from "../../guide/guide-schema.ts";
 import type { VisibleFinding } from "../../guide/walkthrough.ts";
 import { DEFAULT_DIFF_SETTINGS } from "../diff/diff-options.ts";
 import { PrDiff, type LineNote } from "../diff/pr-diff.tsx";
+import { useForgeWords } from "../forge-words.tsx";
 import { useComments, type PrHeadTarget } from "../queries.ts";
 import { Prose } from "../ui/prose.tsx";
 import { ReadError } from "../ui/read-error.tsx";
@@ -45,9 +46,10 @@ export function HunkBlock({ file, entry, findings, head, comments, withFileThrea
  */
 export function HunkDiff({ file, hunk, head }: { file: DiffFile; hunk: HunkId; head: PrHeadTarget }) {
   const comments = useComments({ projectId: head.projectId, number: head.number });
+  const { short } = useForgeWords();
   return (
     <>
-      <ReadError read={comments} what="the PR's comments" />
+      <ReadError read={comments} what={`the ${short}'s comments`} />
       <div className={`${FILE_CARD} overflow-hidden`}>
         {hunk === WHOLE_FILE && <p className="px-3 py-2.5 text-xs text-subtle-foreground">{wholeFileNoteOf(file)}</p>}
         <AnnotatedDiff file={file} hunk={hunk} findings={NO_FINDINGS} head={head} comments={comments.data} withFileThreads={false} />

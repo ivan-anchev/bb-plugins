@@ -4,6 +4,7 @@
 import { useId, useMemo } from "react";
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { PrDetail } from "../../contract.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { useComments, type PrTarget } from "../queries.ts";
 import { Notice } from "../ui/notice.tsx";
 import { ReadError } from "../ui/read-error.tsx";
@@ -11,9 +12,9 @@ import { activityOf } from "./activity-fold.ts";
 import { ActivityTimeline } from "./activity-timeline.tsx";
 import { ConversationComposer, useConversationComposer } from "./conversation-composer.tsx";
 
-type ActivitySectionProps = { target: PrTarget; pr: PrDetail; onShowThread(thread: ReviewThread): void };
+type ActivitySectionProps = { target: PrTarget; repo: Repo; pr: PrDetail; onShowThread(thread: ReviewThread): void };
 
-export function ActivitySection({ target, pr, onShowThread }: ActivitySectionProps) {
+export function ActivitySection({ target, repo, pr, onShowThread }: ActivitySectionProps) {
   const comments = useComments(target);
   const composer = useConversationComposer();
   const heading = useId();
@@ -26,7 +27,7 @@ export function ActivitySection({ target, pr, onShowThread }: ActivitySectionPro
       </h2>
       <ReadError read={comments} what="the activity" />
       {comments.isLoading && <Notice>Loading activity…</Notice>}
-      {parts !== null && <ActivityTimeline parts={parts} prAuthor={pr.author} changedPaths={changedPaths} onQuote={composer.quote} onShowThread={onShowThread} />}
+      {parts !== null && <ActivityTimeline parts={parts} repo={repo} prAuthor={pr.author} changedPaths={changedPaths} onQuote={composer.quote} onShowThread={onShowThread} />}
       <div className="mt-6">
         <ConversationComposer head={{ ...target, headSha: pr.headSha }} composer={composer} />
       </div>

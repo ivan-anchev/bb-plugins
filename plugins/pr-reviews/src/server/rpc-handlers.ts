@@ -10,6 +10,7 @@ import { forgeFor } from "../forge/forge.ts";
 import type { PrDiffSnapshot } from "../forge/pr.ts";
 import { projectRepo, type ProjectRepo } from "../forge/project/project-repo.ts";
 import type { Repo } from "../forge/repo.ts";
+import { wordsFor } from "../forge/words.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
 import { readInboxes } from "./read-inbox.ts";
 import type { ReviewReader } from "./review-reader.ts";
@@ -130,13 +131,13 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
     async guide({ projectId, number, headSha }) {
       const key = { repo: await repoOf(projectId), number, headSha };
       const record = store.guide(key);
-      if (record === null) throw new Refusal({ code: "not_found", message: "This PR has no guide for that commit." });
+      if (record === null) throw new Refusal({ code: "not_found", message: `This ${wordsFor(key.repo).short} has no guide for that commit.` });
       return { record, files: store.snapshotFiles(key) };
     },
 
     async changes({ projectId, number }) {
       const repo = await repoOf(projectId);
-      return changesOf(await forgeFor(repo).snapshotPrDiff(repo, number));
+      return changesOf(repo, await forgeFor(repo).snapshotPrDiff(repo, number));
     },
 
     async fileContent({ projectId, sha, path }) {
@@ -219,10 +220,11 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
 // A diff the parser refuses (cut short, or a file name it can't read) is a failed read the
 // Changes tab shows, not a crash.
-function changesOf({ headSha, diff }: PrDiffSnapshot) {
+function changesOf(repo: Repo, { headSha, diff }: PrDiffSnapshot) {
   try {
     return { headSha, files: parsePrDiff(diff) };
   } catch (error) {
-    throw new Refusal({ code: "invalid", message: `GitHub's diff of this PR could not be read. ${error instanceof Error ? error.message : String(error)}` });
+    const { name, short } = wordsFor(repo);
+    throw new Refusal({ code: "invalid", message: `${name}'s diff of this ${short} could not be read. ${error instanceof Error ? error.message : String(error)}` });
   }
 }

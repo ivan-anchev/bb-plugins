@@ -9,9 +9,11 @@
 // Measured on gitlab.com with `queryComplexity { score limit }`: the searches' first pages 207, 207
 // and 83, the stack-mates' 174, and any later page 83 at most.
 import { z } from "zod";
-import type { PrState, SectionKey } from "../contract.ts";
-import { endedRecently, windowOpensAt, type ForgePr, type FoundPr } from "../forge/pr.ts";
-import type { Repo } from "../forge/repo.ts";
+import type { SectionKey } from "../../contract.ts";
+import { endedRecently, windowOpensAt, type ForgePr, type FoundPr } from "../../forge/pr.ts";
+import type { Repo } from "../../forge/repo.ts";
+import { pageFields, pageSchema, type Page, type Paged } from "../graphql-page.ts";
+import { headRefOf, mrStateSchema, prStateOf } from "../merge-request.ts";
 
 // GitLab's largest page. A merge request is locked only while it merges, so its pages are small.
 const PAGE = 100;
@@ -55,8 +57,7 @@ const SEARCHES: Record<SearchName, Search> = {
   reviewMerged: { ...reviewRequested("state: merged, mergedAfter: $since"), section: "merged", endedAt: "mergedAt" },
 };
 
-// A page: its merge requests, and where the next one starts when there is one.
-const PAGE_FIELDS = "{ pageInfo { hasNextPage endCursor } nodes { ...InboxMr } }";
+const PAGE_FIELDS = pageFields("...InboxMr");
 
 const readField = (alias: string, { field, filter, first }: Read, scope: string, after: boolean) =>
   `${alias}: ${field}(${scope}${filter}, first: ${first}${after ? ", after: $after" : ""}) ${PAGE_FIELDS}`;
@@ -121,7 +122,7 @@ const mrSchema = z.object({
   iid: z.string().regex(/^\d+$/).transform(Number),
   title: z.string(),
   draft: z.boolean(),
-  state: z.enum(["opened", "locked", "closed", "merged"]),
+  state: mrStateSchema,
   updatedAt: z.string(),
   mergedAt: z.string().nullable(),
   closedAt: z.string().nullable(),
@@ -138,25 +139,19 @@ const mrSchema = z.object({
 });
 export type GitLabMr = z.infer<typeof mrSchema>;
 
-/** A page of merge requests, and the cursor of the next page; null on the last. */
-type Page = { mrs: GitLabMr[]; next: string | null };
+type MrPage = Page<GitLabMr>;
 
-/** A read's first page, and how each page after it is read: a constant document, whose answer `parse` reads. */
-export type Paged = { first: Page; later: { query: string; parse(json: unknown): Page } };
+/** A read's merge requests: its first page, and how its later pages are read. */
+type PagedMrs = Paged<GitLabMr>;
 
-// why refuse more pages with no cursor: reading on would be impossible, and stopping would drop
-// merge requests without a word, so the answer is unreadable instead.
-const pageSchema = z
-  .object({ pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }), nodes: z.array(mrSchema) })
-  .refine(({ pageInfo }) => !pageInfo.hasNextPage || pageInfo.endCursor !== null, { message: "more pages follow, but no cursor says where", path: ["pageInfo", "endCursor"] })
-  .transform(({ pageInfo, nodes }): Page => ({ mrs: nodes, next: pageInfo.hasNextPage ? pageInfo.endCursor : null }));
+const mrPageSchema = pageSchema(mrSchema);
 
-const searchAnswerSchema = z.object({ data: z.object({ currentUser: z.object({ username: z.string() }).catchall(pageSchema) }) });
-const searchPageSchema = z.object({ data: z.object({ currentUser: z.object({ page: pageSchema }) }) });
-const parseSearchPage = (json: unknown): Page => searchPageSchema.parse(json).data.currentUser.page;
+const searchAnswerSchema = z.object({ data: z.object({ currentUser: z.object({ username: z.string() }).catchall(mrPageSchema) }) });
+const searchPageSchema = z.object({ data: z.object({ currentUser: z.object({ page: mrPageSchema }) }) });
+const parseSearchPage = (json: unknown): MrPage => searchPageSchema.parse(json).data.currentUser.page;
 
 /** An INBOX_QUERIES answer: the reader's username, and each search's first page, with how its later pages are read. */
-export function parseSearchAnswer(json: unknown): { username: string; searches: (Paged & { name: SearchName })[] } {
+export function parseSearchAnswer(json: unknown): { username: string; searches: (PagedMrs & { name: SearchName })[] } {
   const { username, ...firstPages } = searchAnswerSchema.parse(json).data.currentUser;
   const searches = Object.entries(firstPages).map(([key, first]) => {
     const name = searchNameSchema.parse(key);
@@ -166,19 +161,19 @@ export function parseSearchAnswer(json: unknown): { username: string; searches: 
 }
 
 // A project the reader can no longer see reads as null.
-const stackAnswerSchema = z.object({ data: z.object({ project: z.record(stackNameSchema, pageSchema).nullable() }) });
-const stackPageSchema = z.object({ data: z.object({ project: z.object({ page: pageSchema }) }) });
-const parseStackPage = (json: unknown): Page => stackPageSchema.parse(json).data.project.page;
+const stackAnswerSchema = z.object({ data: z.object({ project: z.record(stackNameSchema, mrPageSchema).nullable() }) });
+const stackPageSchema = z.object({ data: z.object({ project: z.object({ page: mrPageSchema }) }) });
+const parseStackPage = (json: unknown): MrPage => stackPageSchema.parse(json).data.project.page;
 
 /**
  * A STACK_CONTEXT_QUERY answer: the recently merged merge requests, all of them read, and the open
  * and locked ones' first pages, with how their later pages are read.
  */
-export function parseStackAnswer(json: unknown): { merged: GitLabMr[]; paged: Paged[] } {
+export function parseStackAnswer(json: unknown): { merged: GitLabMr[]; paged: PagedMrs[] } {
   const { project } = stackAnswerSchema.parse(json).data;
   if (project === null) return { merged: [], paged: [] };
-  const paged = (name: PagedStackName): Paged => ({ first: project[name], later: { query: STACK_PAGE_QUERIES[name], parse: parseStackPage } });
-  return { merged: project.merged.mrs, paged: [paged("open"), paged("locked")] };
+  const paged = (name: PagedStackName): PagedMrs => ({ first: project[name], later: { query: STACK_PAGE_QUERIES[name], parse: parseStackPage } });
+  return { merged: project.merged.nodes, paged: [paged("open"), paged("locked")] };
 }
 
 /**
@@ -194,31 +189,18 @@ export function searchFinds(name: SearchName, mrs: GitLabMr[], username: string,
 /** The project's merge requests read for stack context, as stack-mates. */
 export const stackMatesOf = (mrs: GitLabMr[], repo: Repo): ForgePr[] => mrs.map((mr) => toForgePr(repo, mr));
 
-const STATE: Record<GitLabMr["state"], Exclude<PrState, "DRAFT">> = { opened: "OPEN", locked: "OPEN", closed: "CLOSED", merged: "MERGED" };
-
 const toForgePr = (repo: Repo, mr: GitLabMr): ForgePr => ({
   repo,
   number: mr.iid,
   title: mr.title,
   // GitLab moves a deleted account's work to its "ghost" user.
   author: mr.author?.username ?? "ghost",
-  // A closed merge request can still be marked draft; it reads as closed, as on GitLab.
-  state: STATE[mr.state] === "OPEN" && mr.draft ? "DRAFT" : STATE[mr.state],
+  state: prStateOf(mr),
   updatedAt: mr.updatedAt,
   mergedAt: mr.mergedAt,
   baseRefName: mr.targetBranch,
-  headRefName: headOf(mr),
+  headRefName: headRefOf(mr),
   // why not the pipeline's sha against the head: a merged-results pipeline runs on another commit.
   ciFailing: mr.headPipeline?.status === "FAILED",
   changesRequested: (mr.reviewers?.nodes ?? []).some((reviewer) => reviewer.mergeRequestInteraction?.reviewState === "REQUESTED_CHANGES"),
 });
-
-/**
- * The branch a merge request merges from. A fork's branch is in another project, so it reads
- * `<project path>:<branch>`, which no branch name can be (git refuses `:` in one), and so it is
- * never another merge request's base.
- */
-function headOf(mr: GitLabMr): string {
-  if (mr.sourceProjectId === mr.targetProjectId) return mr.sourceBranch;
-  return `${mr.sourceProject?.fullPath ?? "a fork you can't see"}:${mr.sourceBranch}`;
-}

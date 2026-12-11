@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import type { experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import type { ReviewState } from "../../contract.ts";
+import { useForgeWords } from "../forge-words.tsx";
 import { useReviewAction, type PrTarget } from "../queries.ts";
 import { timeAgo } from "../relative-time.ts";
 import { ReviewChatButton } from "../review-chat/review-chat-button.tsx";
@@ -15,6 +16,7 @@ type NoGuide = Extract<ReviewState, { kind: "no-guide" }>;
 
 export function NoneScreen({ target }: { target: PrTarget }) {
   const start = useReviewAction("startReview", target);
+  const { name } = useForgeWords();
   return (
     <Screen
       title="No guide yet"
@@ -25,7 +27,7 @@ export function NoneScreen({ target }: { target: PrTarget }) {
         </Button>
       }
     >
-      Starts a review thread in a new worktree, with the instructions from Settings → PR Reviews. The thread never posts to GitHub.
+      Starts a review thread in a new worktree, with the instructions from Settings → PR Reviews. The thread never posts to {name}.
     </Screen>
   );
 }

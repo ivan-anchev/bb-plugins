@@ -5,6 +5,7 @@
 // the two agree.
 import { experimental_Icon as Icon, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { prsOf, SECTION_KEYS, type InboxPr, type Section, type SectionKey } from "../../contract.ts";
+import { parseRepo } from "../../forge/repo.ts";
 import { STATE_TILES } from "../page/pr-header.tsx";
 import { useInbox, useVisits } from "../queries.ts";
 import { timeAgo } from "../relative-time.ts";
@@ -80,7 +81,7 @@ function SectionSwitcher({ current, sections, onChange }: { current: SectionKey;
 
 function Row({ pr, section, visits }: { pr: InboxPr; section: SectionKey; visits: Visits }) {
   const navigate = useBbNavigate();
-  const open = () => navigate.toPluginPanel(PANEL_PATH, { subPath: routeSubPath({ kind: "pr", projectId: pr.projectId, number: pr.number }) });
+  const open = () => navigate.toPluginPanel(PANEL_PATH, { subPath: routeSubPath({ kind: "pr", projectId: pr.projectId, number: pr.number, forge: parseRepo(pr.repo).forge }) });
   const attention = attentionOf(pr, section, visits);
   // A merged PR's age is since it merged, as Recently merged sorts it.
   const age = timeAgo(pr.mergedAt ?? pr.updatedAt, Date.now());

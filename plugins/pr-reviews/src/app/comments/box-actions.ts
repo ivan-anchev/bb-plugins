@@ -3,6 +3,7 @@
 // submit it; the Send as modes those make, with Ask; the one the box sends with; and the words
 // each mode puts in the box and its menu. Pure.
 import type { ViewerReview } from "../../comments/review-schema.ts";
+import type { ForgeWords } from "../../forge/words.ts";
 import type { Action } from "./box-problems.ts";
 
 export type Subject = "lines" | "reply" | "conversation";
@@ -89,13 +90,13 @@ export function sendLabelOf(subject: Subject, mode: Action): string {
 }
 
 
-/** What sending as `mode` does, under its name in the Send as menu. */
-export function descriptionOf(mode: Action, actions: GitHubActions): string {
+/** What sending as `mode` does, under its name in the Send as menu, in the words of the PR's forge. */
+export function descriptionOf(mode: Action, actions: GitHubActions, { name }: ForgeWords): string {
   switch (mode) {
     case "ask":
       return "Private. The agent answers in Review chat.";
     case "comment":
-      return "Posts on GitHub now, for everyone.";
+      return `Posts on ${name} now, for everyone.`;
     case "review":
       return actions.kind === "review" ? "Joins your pending review. Published when you finish it." : "Starts a pending review. Published when you finish it.";
     default:
@@ -103,12 +104,13 @@ export function descriptionOf(mode: Action, actions: GitHubActions): string {
   }
 }
 
-/** The empty box's placeholder: what the draft goes as. */
-export function placeholderOf(subject: Subject, mode: Action): string {
-  return subject === "conversation" ? "Comment on this pull request" : PLACEHOLDERS[subject][mode];
+/** The empty box's placeholder: what the draft goes as, in the words of the PR's forge. */
+export function placeholderOf(subject: Subject, mode: Action, { name, item }: ForgeWords): string {
+  return subject === "conversation" ? `Comment on this ${item}` : placeholders(name)[subject][mode];
 }
 
-const PLACEHOLDERS = {
-  lines: { ask: "Ask the agent about these lines", comment: "Leave a comment on GitHub", review: "Add a comment to your review" },
-  reply: { ask: "Ask the agent about this thread", comment: "Reply on GitHub", review: "Add a reply to your review" },
-} as const satisfies Record<Exclude<Subject, "conversation">, Record<Action, string>>;
+const placeholders = (forge: string) =>
+  ({
+    lines: { ask: "Ask the agent about these lines", comment: `Leave a comment on ${forge}`, review: "Add a comment to your review" },
+    reply: { ask: "Ask the agent about this thread", comment: `Reply on ${forge}`, review: "Add a reply to your review" },
+  }) as const satisfies Record<Exclude<Subject, "conversation">, Record<Action, string>>;

@@ -4,8 +4,11 @@
 // disabled, its reason in place of what it does. With one mode, the chip is a label, not a menu.
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
+import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { useRememberedState } from "../use-remembered-state.ts";
 import { CodeReviewIcon } from "../ui/code-review-icon.tsx";
+import { GITLAB_LOGO } from "../ui/gitlab-logo.tsx";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { Tooltip } from "../ui/tooltip.tsx";
@@ -30,12 +33,15 @@ export function pickForNextBox(to: "ask" | "github"): void {
   else if (remembered.get(PICKED) !== "review") remembered.set(PICKED, "comment");
 }
 
-type SendAsProps = { subject: Subject; actions: GitHubActions; options: readonly SendOption[]; selected: Action; onPick(mode: Action): void };
+/** `repo`: the PR's, whose forge a comment posts on. */
+type SendAsProps = { subject: Subject; actions: GitHubActions; options: readonly SendOption[]; selected: Action; repo: Repo; onPick(mode: Action): void };
 
-export function SendAs({ subject, actions, options, selected, onPick }: SendAsProps) {
+export function SendAs({ subject, actions, options, selected, repo, onPick }: SendAsProps) {
+  const words = wordsFor(repo);
+  const icons = iconsOn(parseRepo(repo).forge);
   const chip = (
     <>
-      {ICONS[selected]}
+      {icons[selected]}
       <span className="min-w-0 truncate">{sendLabelOf(subject, selected)}</span>
     </>
   );
@@ -53,10 +59,10 @@ export function SendAs({ subject, actions, options, selected, onPick }: SendAsPr
           {options.map(({ mode, reason }) => (
             <MenuRadioItem key={mode} value={mode} disabled={reason !== null}>
               <span className="flex min-w-0 items-start gap-2">
-                <span className="mt-px text-muted-foreground">{ICONS[mode]}</span>
+                <span className="mt-px text-muted-foreground">{icons[mode]}</span>
                 <span className="min-w-0">
                   <span className="block">{sendLabelOf(subject, mode)}</span>
-                  <span className="block text-muted-foreground">{reason ?? descriptionOf(mode, actions)}</span>
+                  <span className="block text-muted-foreground">{reason ?? descriptionOf(mode, actions, words)}</span>
                 </span>
               </span>
             </MenuRadioItem>
@@ -73,12 +79,16 @@ const CHIP_CLASS =
 const CHIP_BUTTON_CLASS =
   "cursor-pointer duration-150 hover:bg-state-hover hover:duration-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[state=open]:bg-state-active data-[state=open]:text-foreground data-[state=open]:hover:bg-state-active";
 
-// 16px, as bb's composer and menus draw their icons.
-const ICONS = {
-  ask: <Icon name="SideChat" className="size-4 shrink-0" aria-hidden />,
-  comment: <Icon name="GithubLogo" className="size-4 shrink-0" aria-hidden />,
-  review: <CodeReviewIcon className="size-4 shrink-0" />,
-} as const satisfies Record<Action, ReactNode>;
+// bb's glyph for each forge's logo.
+const FORGE_LOGO = { github: "GithubLogo", gitlab: GITLAB_LOGO } as const satisfies Record<ForgeName, string>;
+
+// 16px, as bb's composer and menus draw their icons. A comment shows the logo of the forge it posts on.
+const iconsOn = (forge: ForgeName) =>
+  ({
+    ask: <Icon name="SideChat" className="size-4 shrink-0" aria-hidden />,
+    comment: <Icon name={FORGE_LOGO[forge]} className="size-4 shrink-0" aria-hidden />,
+    review: <CodeReviewIcon className="size-4 shrink-0" />,
+  }) as const satisfies Record<Action, ReactNode>;
 
 type SendButtonProps = {
   /** What it sends as, with its keys: its name and its tooltip. */

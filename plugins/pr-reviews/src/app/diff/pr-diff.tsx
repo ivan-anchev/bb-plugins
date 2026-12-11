@@ -66,7 +66,7 @@ function SelectableDiff({ file, head, newContent, settings, notes, threads }: Pr
   const rows = useMemo(() => diffRowsOf(file, newContent), [file, newContent]);
   const { box } = lines;
   // The page draws only once the PR is read; this is the same cache entry.
-  const prAuthor = usePullRequest(head.projectId, head.number).data?.pr.author ?? null;
+  const pull = usePullRequest(head.projectId, head.number).data;
   const span = useMemo(() => (box?.kind !== "lines" ? null : spanBetween(file.path, head.headSha, rows, ...refsOf(box.at))), [file.path, head.headSha, rows, box]);
   const annotations = useMemo(
     () => annotationsOf(notes, threads.lines, box?.kind !== "lines" || span === null ? null : { kind: "box", span, box }),
@@ -87,15 +87,17 @@ function SelectableDiff({ file, head, newContent, settings, notes, threads }: Pr
       onClose={selection.close}
     />
   );
-  const threadCard = (thread: ReviewThread, atFile: FileThread | null) => (
-    <ReviewThreadCard
-      thread={thread}
-      atFile={atFile}
-      prAuthor={prAuthor}
-      box={box?.kind === "reply" && box.threadId === thread.id ? commentBox(box, { kind: "reply", thread }) : null}
-      onReply={({ quote, from }) => selection.openForReply({ threadId: thread.id, quote, from })}
-    />
-  );
+  const threadCard = (thread: ReviewThread, atFile: FileThread | null) =>
+    pull !== undefined && (
+      <ReviewThreadCard
+        thread={thread}
+        atFile={atFile}
+        repo={pull.repo}
+        prAuthor={pull.pr.author}
+        box={box?.kind === "reply" && box.threadId === thread.id ? commentBox(box, { kind: "reply", thread }) : null}
+        onReply={({ quote, from }) => selection.openForReply({ threadId: thread.id, quote, from })}
+      />
+    );
 
   return (
     // why a focus target: when the box unmounts with focus inside it, focus lands here rather

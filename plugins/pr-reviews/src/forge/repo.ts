@@ -15,6 +15,10 @@ export type Repo = z.infer<typeof repoSchema>;
 /** A repo key's parts: the forge it is on, and where on it. */
 type RepoParts = { forge: "github"; owner: string; name: string } | { forge: "gitlab"; host: string; path: string };
 
+/** The forges a repo can be on. */
+export const forgeNameSchema = z.enum(["github", "gitlab"]) satisfies z.ZodType<RepoParts["forge"]>;
+export type ForgeName = RepoParts["forge"];
+
 /** The only reader of a key's parts. Each part ends at a `/`, which a Repo has by its schema. */
 export function parseRepo(repo: Repo): RepoParts {
   if (repo.startsWith(GITLAB_PREFIX)) {
@@ -29,6 +33,12 @@ export function parseRepo(repo: Repo): RepoParts {
 export function repoName(repo: Repo): string {
   const parts = parseRepo(repo);
   return parts.forge === "github" ? parts.name : parts.path.slice(parts.path.lastIndexOf("/") + 1);
+}
+
+/** The repo as people name it, as its forge writes a reference: GitHub's `owner/name`, or a GitLab project's path. */
+export function repoPath(repo: Repo): string {
+  const parts = parseRepo(repo);
+  return parts.forge === "github" ? repo : parts.path;
 }
 
 function splitAtFirstSlash(text: string): [string, string] {

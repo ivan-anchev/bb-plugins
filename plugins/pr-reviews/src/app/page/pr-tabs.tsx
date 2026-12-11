@@ -4,9 +4,11 @@
 // is selected, so the guide keeps its step and scroll position across switches, and Changes its
 // file, scroll and folders.
 import { useId, type KeyboardEvent, type ReactNode } from "react";
+import { opening } from "../../forge/words.ts";
 import type { LineCounts } from "../../diff/diff-schema.ts";
 import { labelStatPartsOf } from "../changes/change-stats.ts";
 import { StatText } from "../changes/stat-text.tsx";
+import { useForgeWords } from "../forge-words.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 
 export type PrTab = "summary" | "changes" | "guide";
@@ -77,6 +79,7 @@ type TabListProps = PrTabsProps & { ids: TabIds };
 function TabList({ selected, onSelect, tabs, ids }: TabListProps) {
   // The tab keeps focus and selects as it goes. Handling the key here also keeps it from the
   // guide's ← → step keys, which skip a key already handled.
+  const { item } = useForgeWords();
   const onKeyDown = (event: KeyboardEvent) => {
     const to = tabAfterKey(event.key, selected);
     if (to === undefined) return;
@@ -85,7 +88,7 @@ function TabList({ selected, onSelect, tabs, ids }: TabListProps) {
     document.getElementById(ids.tab(to))?.focus();
   };
   return (
-    <div role="tablist" aria-label="Pull request" className={TAB_LIST_CLASS} onKeyDown={onKeyDown}>
+    <div role="tablist" aria-label={opening(item)} className={TAB_LIST_CLASS} onKeyDown={onKeyDown}>
       {TABS.map(({ id, label }) => (
         <button
           key={id}

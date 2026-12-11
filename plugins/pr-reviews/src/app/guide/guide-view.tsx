@@ -4,6 +4,7 @@ import { useMemo, useRef, type ReactNode, type Ref } from "react";
 import type { GuideRecord } from "../../contract.ts";
 import type { DiffFile } from "../../diff/diff-schema.ts";
 import { hiddenTestHunkCount, visibleFindings } from "../../guide/walkthrough.ts";
+import { useForgeWords } from "../forge-words.tsx";
 import { useGuide, type PrHeadTarget } from "../queries.ts";
 import { Notice } from "../ui/notice.tsx";
 import { ReadError } from "../ui/read-error.tsx";
@@ -12,6 +13,7 @@ import { Overview } from "./overview.tsx";
 import { PageTitle } from "./page-text.tsx";
 import { StepPage } from "./step-page.tsx";
 import { useStepKeys, useWalkthrough } from "./use-walkthrough.ts";
+import { overviewTitle } from "./walkthrough-position.ts";
 import type { ViewOptionsState } from "./view-options.tsx";
 
 /** `shown`: whether the Guide tab is on screen; the page keeps the guide mounted under another tab. */
@@ -45,7 +47,8 @@ type LoadedGuideProps = { head: PrHeadTarget; record: GuideRecord; files: DiffFi
 function LoadedGuide({ head, record, files, viewOptions, shown }: LoadedGuideProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  const walkthrough = useWalkthrough(record.guide, viewOptions, { scroll, title });
+  const words = useForgeWords();
+  const walkthrough = useWalkthrough(record.guide, viewOptions, { scroll, title }, overviewTitle(words));
   useStepKeys(walkthrough, shown);
   const { place, setOptions } = walkthrough;
   const { options } = viewOptions;

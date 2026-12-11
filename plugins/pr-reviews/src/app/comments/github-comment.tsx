@@ -6,8 +6,10 @@
 // bot's body folds to three lines.
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { GitHubComment } from "../../comments/thread-schema.ts";
+import type { Repo } from "../../forge/repo.ts";
+import { wordsFor } from "../../forge/words.ts";
 import { timeAgo } from "../relative-time.ts";
-import { GitHubAvatar } from "../ui/avatar.tsx";
+import { Avatar } from "../ui/avatar.tsx";
 import { Button } from "../ui/button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -21,6 +23,8 @@ export const COMMENT_INDENT = "ml-9";
 
 type GitHubCommentViewProps = {
   ref?: Ref<HTMLElement>;
+  /** The repo the comment is on, whose forge its author is on. */
+  repo: Repo;
   comment: GitHubComment;
   byPrAuthor: boolean;
   /** Words after the author, such as a review's verdict or a stale thread's badge. */
@@ -33,12 +37,12 @@ type GitHubCommentViewProps = {
 // Quote and the link to GitHub show on hover or focus, and always where there is no hover. The
 // comment is no tab stop, but can hold focus, so "N more" can hand its focus to it. A comment with
 // no body (a review that only opened threads) has nothing to quote, and no bubble.
-export function GitHubCommentView({ ref, comment, byPrAuthor, verb, onQuote, children }: GitHubCommentViewProps) {
+export function GitHubCommentView({ ref, repo, comment, byPrAuthor, verb, onQuote, children }: GitHubCommentViewProps) {
   const { author } = comment;
   const hasBody = comment.body.trim() !== "";
   return (
     <article ref={ref} tabIndex={-1} className="group/comment grid grid-cols-[24px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-md text-sm outline-offset-4 focus-visible:outline-1 focus-visible:outline-ring">
-      <GitHubAvatar login={author.login} size={24} />
+      <Avatar login={author.login} repo={repo} size={24} />
       <div className="flex min-h-6 min-w-0 items-center gap-1.5">
         <span className="min-w-0 shrink-0 truncate font-medium">{author.login}</span>
         {byPrAuthor && <span className="shrink-0 text-muted-foreground">author</span>}
@@ -52,7 +56,7 @@ export function GitHubCommentView({ ref, comment, byPrAuthor, verb, onQuote, chi
               Quote
             </Button>
           )}
-          <IconLink icon="ArrowUpRight" label="Open on GitHub" href={comment.url} />
+          <IconLink icon="ArrowUpRight" label={`Open on ${wordsFor(repo).name}`} href={comment.url} />
         </div>
       </div>
       {hasBody && (
