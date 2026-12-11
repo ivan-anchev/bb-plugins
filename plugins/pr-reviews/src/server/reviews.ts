@@ -53,12 +53,12 @@ type Deps = {
   store: Pick<Store, "saveRun" | "deleteRun" | "guide">;
   settings: Pick<ReviewSettings, "get">;
   reader: Pick<ReviewReader, "pullRequest" | "runningReview" | "threadIsOpen">;
-  github: Pick<Forge, "snapshotPrDiff" | "fetchPrCommits">;
+  forgeFor: (repo: Repo) => Pick<Forge, "snapshotPrDiff" | "fetchPrCommits">;
 };
 
 export type Reviews = ReturnType<typeof createReviews>;
 
-export function createReviews({ bb, store, settings, reader, github }: Deps) {
+export function createReviews({ bb, store, settings, reader, forgeFor }: Deps) {
   const refresh = (repo: Repo) => bb.rpc.experimental_invalidate([repoTag(repo)]);
   // Queued behind a turn the thread is still running, so a message never interrupts it.
   const send = (threadId: string, text: string) =>
@@ -125,8 +125,9 @@ export function createReviews({ bb, store, settings, reader, github }: Deps) {
   // cannot reach GitHub.
   async function pinPrDiff(projectId: string, repo: Repo, number: number) {
     const checkout = await localDefaultCheckoutOf(projectId);
-    const snapshot = await github.snapshotPrDiff(repo, number);
-    await github.fetchPrCommits(checkout.path, number, snapshot);
+    const forge = forgeFor(repo);
+    const snapshot = await forge.snapshotPrDiff(repo, number);
+    await forge.fetchPrCommits(checkout.path, number, snapshot);
     return { checkout, snapshot };
   }
 

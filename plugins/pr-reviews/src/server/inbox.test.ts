@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { GitHubProject, InboxPr, PrState, Section, SectionKey } from "../contract.ts";
-import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import type { ForgeProject, InboxPr, PrState, Section, SectionKey } from "../contract.ts";
+import type { FoundPr, ForgePr } from "../forge/pr.ts";
 import { repoSchema, type Repo } from "../forge/repo.ts";
 import { parseInboxSearch, parseStackContext } from "../github/inbox-search.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
 
 const BB = repoSchema.parse("ivan-anchev/bb-plugins");
 const ATLAS = repoSchema.parse("octo-org/atlas");
-const PROJECTS: GitHubProject[] = [
+const PROJECTS: ForgeProject[] = [
   { id: "proj_bb", name: "bb-plugins", repo: BB },
   { id: "proj_atlas", name: "atlas", repo: ATLAS },
 ];
@@ -17,7 +17,7 @@ const PROJECTS: GitHubProject[] = [
 type Fields = { state?: PrState; base?: string; updatedAt?: string; mergedAt?: string | null; repo?: Repo };
 
 // PR `number` on branch `pr-<number>`, by default open on main and last updated on day `number` of November.
-const gh = (number: number, { state = "OPEN", base = "main", updatedAt, mergedAt = null, repo = BB }: Fields = {}): GitHubPr => ({
+const gh = (number: number, { state = "OPEN", base = "main", updatedAt, mergedAt = null, repo = BB }: Fields = {}): ForgePr => ({
   repo,
   number,
   title: `PR ${number}`,
@@ -31,9 +31,9 @@ const gh = (number: number, { state = "OPEN", base = "main", updatedAt, mergedAt
   changesRequested: false,
 });
 
-const found = (section: SectionKey, pr: GitHubPr): FoundPr => ({ section, pr });
+const found = (section: SectionKey, pr: ForgePr): FoundPr => ({ section, pr });
 
-const sectionsOf = (listed: FoundPr[], stackMates: GitHubPr[] = []) => buildSections(inboxPrs(listed, stackMates, PROJECTS));
+const sectionsOf = (listed: FoundPr[], stackMates: ForgePr[] = []) => buildSections(inboxPrs(listed, stackMates, PROJECTS));
 
 // A section as text: a PR as `#n`, a lone stack member as `#n (i/size)`, a stack as `[#a #b …]`.
 const outline = (section: Section) =>
@@ -90,7 +90,7 @@ test("a stack takes its most recent PR's place and lists every PR bottom first, 
 });
 
 test("a PR opens in the first project with its repo, matched in any case; a PR of no project's repo is left out", () => {
-  const projects: GitHubProject[] = [
+  const projects: ForgeProject[] = [
     { id: "proj_atlas_lower", name: "atlas (fork checkout)", repo: repoSchema.parse("OCTO-ORG/ATLAS") },
     { id: "proj_atlas", name: "atlas", repo: ATLAS },
   ];
@@ -115,7 +115,7 @@ test("a PR found twice, or found and read again as a stack-mate, is listed once,
 
 test("the recorded responses: atlas's five-PR stack, beacon's bottom alone with its stack-mates elsewhere", () => {
   const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../github/fixtures/inbox/${name}.json`, import.meta.url), "utf8"));
-  const projects: GitHubProject[] = [
+  const projects: ForgeProject[] = [
     ...PROJECTS,
     { id: "proj_beacon", name: "beacon", repo: repoSchema.parse("Octo-Labs/beacon") },
     { id: "proj_ngx", name: "ngx-zero", repo: repoSchema.parse("ivan-anchev/ngx-zero") },

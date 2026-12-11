@@ -4,7 +4,7 @@
 // can check it out.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { PrCommits } from "../forge/pr.ts";
-import { firstLine, parseHostCommandFailure, runHostCommand } from "./host-command.ts";
+import { firstLine, parseHostCommandFailure, runHostCommand } from "../forge/host-command.ts";
 
 // Fetched by sha, not by branch, so the refs hold exactly the commits the pinned diff was read
 // at: a push after the snapshot cannot move them. GitHub serves any commit reachable from the

@@ -1,6 +1,6 @@
 // The seam between the server and the forge a PR lives on: the operations the server calls, and
 // the adapter that runs them for a repo key. GitHub's adapter is gh.ts with the fetch of a PR's
-// commits; GitLab's is not built yet.
+// commits; GitLab's is glab.ts, which reads the sidebar and a project's open merge requests so far.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import type { ReviewEvent } from "../comments/review-schema.ts";
@@ -8,14 +8,15 @@ import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
 import * as gh from "../github/gh.ts";
 import { fetchPrCommits } from "../github/pr-commits.ts";
-import type { FoundPr, GitHubPr, PrCommits, PrDiffSnapshot } from "./pr.ts";
+import * as glab from "../gitlab/glab.ts";
+import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "./pr.ts";
 import { parseRepo, type Repo } from "./repo.ts";
 
 /** Everything the server asks of a forge. Each refuses with words the app can show. */
 export type Forge = {
   listOpenPrs(repo: Repo): Promise<PrSummary[]>;
   /** The PRs the sidebar's searches find in `repos` at `now` (epoch ms), and their stack-mates. */
-  readInbox(repos: Repo[], now: number): Promise<{ found: FoundPr[]; stackMates: GitHubPr[] }>;
+  readInbox(repos: Repo[], now: number): Promise<{ found: FoundPr[]; stackMates: ForgePr[] }>;
   viewPr(repo: Repo, number: number): Promise<PrDetail>;
   snapshotPrDiff(repo: Repo, number: number): Promise<PrDiffSnapshot>;
   readFileAt(repo: Repo, sha: string, path: string): Promise<string>;
@@ -33,7 +34,7 @@ export type Forge = {
   mergePr(repo: Repo, number: number, method: MergeMethod, headSha: string): Promise<void>;
 };
 
-export const githubForge: Forge = {
+const githubForge: Forge = {
   listOpenPrs: gh.listOpenPrs,
   readInbox: gh.readInbox,
   viewPr: gh.viewPr,
@@ -52,6 +53,30 @@ export const githubForge: Forge = {
   mergePr: gh.mergePr,
 };
 
+// Every GitLab operation past the sidebar's reads refuses until it is built.
+const notBuilt = async (): Promise<never> => {
+  throw new Refusal({ code: "invalid", message: "This is not built for GitLab yet." });
+};
+
+const gitlabForge: Forge = {
+  listOpenPrs: glab.listOpenPrs,
+  readInbox: glab.readInbox,
+  viewPr: notBuilt,
+  snapshotPrDiff: notBuilt,
+  readFileAt: notBuilt,
+  fetchPrCommits: notBuilt,
+  readPrComments: notBuilt,
+  postComment: notBuilt,
+  postReply: notBuilt,
+  postConversationComment: notBuilt,
+  addReviewComment: notBuilt,
+  addReviewReply: notBuilt,
+  submitReview: notBuilt,
+  discardReview: notBuilt,
+  changePrState: notBuilt,
+  mergePr: notBuilt,
+};
+
 /** The forge `repo` is on. */
 export function forgeFor(repo: Repo): Forge {
   const { forge } = parseRepo(repo);
@@ -59,6 +84,6 @@ export function forgeFor(repo: Repo): Forge {
     case "github":
       return githubForge;
     case "gitlab":
-      throw new Refusal({ code: "invalid", message: "GitLab support is not built yet." });
+      return gitlabForge;
   }
 }

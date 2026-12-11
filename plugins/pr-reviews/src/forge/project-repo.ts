@@ -1,9 +1,11 @@
-// A bb project's GitHub repo. bb records a project's remote when the project is created, so a
-// project created before its `origin` existed has none; for those, read `origin` from the
-// project's default checkout.
-import { firstLine, parseHostCommandFailure, runHostCommand } from "../github/host-command.ts";
-import { parseGitHubRepo } from "../github/repo.ts";
-import type { Repo } from "./repo.ts";
+// A bb project's repo: on github.com, or on a GitLab host glab is signed in to. bb records a
+// project's remote when the project is created, so a project created before its `origin` existed
+// has none; for those, read `origin` from the project's default checkout.
+import { githubRepoOf } from "../github/repo.ts";
+import { glabSignIn } from "../gitlab/sign-in.ts";
+import { firstLine, parseHostCommandFailure, runHostCommand } from "./host-command.ts";
+import { GITHUB_HOST, parseRemote, type Remote } from "./remote.ts";
+import { repoSchema, type Repo } from "./repo.ts";
 
 /** The fields of a bb project this module reads. */
 interface BbProject {
@@ -11,12 +13,13 @@ interface BbProject {
   sources: readonly { path: string; isDefault: boolean }[];
 }
 
-/** What a project's remote says about its GitHub repo. */
+/** What a project's remote says about its repo. */
 export type ProjectRepo =
   | { kind: "github"; repo: Repo }
-  /** No remote, or a remote off github.com. */
+  | { kind: "gitlab"; repo: Repo }
+  /** No remote, or a remote on neither: another host, or a host glab isn't signed in to. */
   | { kind: "none" }
-  /** Reading the checkout's `origin` failed for a reason other than its absence. */
+  /** Reading the checkout's `origin`, or glab's check of its sign-in to the host, failed. */
   | { kind: "unreadable"; message: string };
 
 const NONE: ProjectRepo = { kind: "none" };
@@ -30,9 +33,31 @@ export async function projectRepo(project: BbProject): Promise<ProjectRepo> {
 const checkoutRepo = (path: string): Promise<ProjectRepo> =>
   runHostCommand("git", ["-C", path, "remote", "get-url", "origin"]).then(fromRemote, fromGitFailure);
 
-function fromRemote(remote: string): ProjectRepo {
-  const repo = parseGitHubRepo(remote);
-  return repo === null ? NONE : { kind: "github", repo };
+// why github.com never asks glab: it is GitHub's. why an http(s) remote that names a port is
+// neither: glab's host is a bare name, and the remote's port would be dropped from the requests.
+async function fromRemote(remoteUrl: string): Promise<ProjectRepo> {
+  const remote = parseRemote(remoteUrl);
+  if (remote === null) return NONE;
+  if (remote.host === GITHUB_HOST) {
+    const repo = githubRepoOf(remote);
+    return repo === null ? NONE : { kind: "github", repo };
+  }
+  return remote.httpPort ? NONE : gitlabProject(remote);
+}
+
+// why the key first: a host no key can name (as one with `_`) is no project the plugin reads, so glab isn't asked.
+async function gitlabProject({ host, path }: Remote): Promise<ProjectRepo> {
+  const key = repoSchema.safeParse(`gitlab:${host}/${path}`);
+  if (!key.success) return NONE;
+  const signIn = await glabSignIn(host);
+  switch (signIn.kind) {
+    case "signed-in":
+      return { kind: "gitlab", repo: key.data };
+    case "none":
+      return NONE;
+    case "unreadable":
+      return signIn;
+  }
 }
 
 // The failures that mean there is no origin to read: the checkout's path is gone, it is not a

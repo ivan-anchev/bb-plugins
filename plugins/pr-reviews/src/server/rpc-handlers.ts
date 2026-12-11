@@ -1,16 +1,17 @@
-// RPC handlers: resolve the project to its GitHub repo, read GitHub through gh with each PR's
-// review state, read the sidebar's PRs across projects, stored guides, a PR's live diff and its
+// RPC handlers: resolve the project to its repo, read its forge with each PR's review state, read
+// the sidebar's PRs across projects and forges, stored guides, a PR's live diff and its
 // comments, record the PR pages the reader opens, hand review actions to `reviews`, post the
 // comments a reader chose to, alone or in their pending review, which they submit or discard, and
 // change or merge a PR. A thin shell; the logic lives in the modules it calls.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type ExperimentalPluginRpcHandlersWithContext } from "@get-bb/plugin-sdk";
-import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, type GitHubProject, type MergeMethod, type StateChange, type UnreadableProject } from "../contract.ts";
+import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, type ForgeProject, type MergeMethod, type StateChange, type UnreadableProject } from "../contract.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
-import { forgeFor, githubForge } from "../forge/forge.ts";
+import { forgeFor } from "../forge/forge.ts";
 import type { PrDiffSnapshot } from "../forge/pr.ts";
 import { projectRepo, type ProjectRepo } from "../forge/project-repo.ts";
 import type { Repo } from "../forge/repo.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
+import { readInboxes } from "./read-inbox.ts";
 import type { ReviewReader } from "./review-reader.ts";
 import type { PrRef, Reviews } from "./reviews.ts";
 import { createSidebarCatchUp } from "./sidebar-catch-up.ts";
@@ -32,19 +33,19 @@ type Deps = { bb: Bb; store: Pick<Store, "guide" | "snapshotFiles" | "saveVisit"
 
 export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handlers {
   // One project's unreadable remote is reported beside the others, never failing the read.
-  async function githubProjects(): Promise<{ projects: GitHubProject[]; unreadable: UnreadableProject[] }> {
+  async function forgeProjects(): Promise<{ projects: ForgeProject[]; unreadable: UnreadableProject[] }> {
     const projects = await bb.sdk.projects.list();
     const reads = await Promise.all(projects.map(async ({ id, name, ...project }) => ({ id, name, read: await projectRepo(project) })));
     return {
-      projects: reads.flatMap(({ id, name, read }) => (read.kind === "github" ? [{ id, name, repo: read.repo }] : [])),
+      projects: reads.flatMap(({ id, name, read }) => (read.kind === "github" || read.kind === "gitlab" ? [{ id, name, repo: read.repo }] : [])),
       unreadable: reads.flatMap(({ id, name, read }) => (read.kind === "unreadable" ? [{ id, name, message: read.message }] : [])),
     };
   }
 
   async function readSidebar() {
-    const { projects, unreadable } = await githubProjects();
-    const { found, stackMates } = await githubForge.readInbox([...new Set(projects.map((project) => project.repo))], Date.now());
-    return { sections: buildSections(inboxPrs(found, stackMates, projects)), unreadable };
+    const { projects, unreadable } = await forgeProjects();
+    const read = await readInboxes(projects, Date.now());
+    return { sections: buildSections(inboxPrs(read.found, read.stackMates, projects)), unreadable: [...unreadable, ...read.unreadable] };
   }
 
   const sidebarCatchUp = createSidebarCatchUp({
@@ -66,6 +67,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
     const read = project === undefined ? NO_REMOTE : await projectRepo(project);
     switch (read.kind) {
       case "github":
+      case "gitlab":
         return read.repo;
       case "none":
         throw new Refusal({ code: "not_found", message: "That project has no GitHub remote." });

@@ -1,7 +1,7 @@
 // Composition root: wires the modules and owns no logic of its own.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { prReviewsContract } from "./src/contract.ts";
-import { githubForge } from "./src/forge/forge.ts";
+import { forgeFor } from "./src/forge/forge.ts";
 import { registerHideReviewThreads } from "./src/server/hide-review-threads.ts";
 import { createReviewReader } from "./src/server/review-reader.ts";
 import { createReviews } from "./src/server/reviews.ts";
@@ -15,7 +15,7 @@ export default function plugin(bb: BbPluginApi): void {
   const settings = defineReviewSettings(bb);
   const store = openStore(bb.storage);
   const reader = createReviewReader({ bb, store });
-  const reviews = createReviews({ bb, store, settings, reader, github: githubForge });
+  const reviews = createReviews({ bb, store, settings, reader, forgeFor });
   registerSubmitReviewTool(bb, store);
   bb.rpc.register(prReviewsContract, createRpcHandlers({ bb, store, reader, reviews }));
   forwardReviewThreadEvents(bb, store);
