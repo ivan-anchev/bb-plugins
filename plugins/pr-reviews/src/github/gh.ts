@@ -9,13 +9,13 @@ import type { ReviewEvent } from "../comments/review-schema.ts";
 import type { ReviewThread } from "../comments/thread-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import { MERGE_METHODS, type MergeMethod, type PrDetail, type PrSummary, type StateChange } from "../contract.ts";
-import type { FoundPr, GitHubPr, PrCommits, PrDiffSnapshot } from "../forge/pr.ts";
+import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "../forge/pr.ts";
 import type { Repo } from "../forge/repo.ts";
 import { statusCheckRollupSchema } from "./checks.ts";
 import { commentApiArgs, conversationCommentApiArgs, replyApiArgs } from "./comment-args.ts";
 import { ghPostRefusalFor, ghRefusalFor, ghStateRefusalFor } from "./gh-refusal.ts";
 import { ghLabelSchema } from "./label.ts";
-import { parseHostCommandFailure, runHostCommand } from "./host-command.ts";
+import { parseHostCommandFailure, runHostCommand } from "../forge/host-command.ts";
 import { INBOX_QUERY, inboxVariables, parseInboxSearch, parseStackContext, stackContextQuery } from "./inbox-search.ts";
 import { addReplyArgs, addReviewArgs, addThreadArgs, discardArgs, parseAddedThread, parsePrNode, parseViewerReview, prNodeArgs, submitArgs, viewerReviewArgs } from "./pending-review.ts";
 import {
@@ -109,7 +109,7 @@ export async function listOpenPrs(repo: Repo): Promise<PrSummary[]> {
  * The PRs the sidebar's searches find in `repos` at `now` (epoch ms), and the open and recently
  * merged PRs of the repos they are in, which hold their stack-mates. Two gh calls at most.
  */
-export async function readInbox(repos: Repo[], now: number): Promise<{ found: FoundPr[]; stackMates: GitHubPr[] }> {
+export async function readInbox(repos: Repo[], now: number): Promise<{ found: FoundPr[]; stackMates: ForgePr[] }> {
   // No repo qualifier would search all of GitHub.
   if (repos.length === 0) return { found: [], stackMates: [] };
   const found = parseInboxSearch(await graphql(INBOX_QUERY, inboxVariables(repos, now)), now);

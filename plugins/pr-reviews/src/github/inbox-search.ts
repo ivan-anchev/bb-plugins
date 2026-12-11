@@ -3,15 +3,13 @@
 // the found PRs' stack-mates. gh.ts runs the queries. Pure.
 import { z } from "zod";
 import type { SectionKey } from "../contract.ts";
-import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import { endedRecently, windowOpensAt, type FoundPr, type ForgePr } from "../forge/pr.ts";
 import { repoSchema, type Repo } from "../forge/repo.ts";
 import { ownerAndName } from "./repo.ts";
 
 // GitHub's largest page. A search past it reads its most recently updated 100.
 const FIRST = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// Closed and merged PRs stay listed this long after they close or merge.
-const RECENT_MS = 7 * DAY_MS;
 // How many of a repo's merged PRs to read for stack-mates: a stack's merged bottom merged recently.
 const RECENTLY_MERGED = 20;
 
@@ -26,7 +24,7 @@ const SEARCH_NAMES = searchNameSchema.options;
 
 /**
  * Each search, the section it fills, its qualifiers, and for a closed or merged one the time it
- * ended at, which must be in the last RECENT_MS. Definitions: decisions.md #4–#6.
+ * ended at, which must be in the sidebar's window (endedRecently). Definitions: decisions.md #4–#6.
  */
 const SEARCHES: Record<SearchName, { section: SectionKey; qualifiers: string; endedAt?: "closedAt" | "mergedAt" }> = {
   authoredOpen: { section: "authored", qualifiers: "is:open author:@me" },
@@ -50,7 +48,7 @@ query(${SEARCH_NAMES.map((name) => `$${name}: String!`).join(", ")}) {
  * GitHub reads the date in. parseInboxSearch cuts the result to the window.
  */
 export function inboxVariables(repos: Repo[], now: number): Record<string, string> {
-  const updatedSince = `updated:>=${new Date(now - RECENT_MS - DAY_MS).toISOString().slice(0, 10)}`;
+  const updatedSince = `updated:>=${new Date(windowOpensAt(now) - DAY_MS).toISOString().slice(0, 10)}`;
   const scope = repos.map((repo) => `repo:${repo}`).join(" ");
   return Object.fromEntries(
     SEARCH_NAMES.map((name) => {
@@ -91,7 +89,7 @@ const ghPrSchema = z.object({
 
 const FAILING_ROLLUP = new Set(["FAILURE", "ERROR"]);
 
-const toGitHubPr = (pr: z.infer<typeof ghPrSchema>): GitHubPr => ({
+const toForgePr = (pr: z.infer<typeof ghPrSchema>): ForgePr => ({
   repo: pr.repository.nameWithOwner,
   number: pr.number,
   title: pr.title,
@@ -112,20 +110,19 @@ const foundNodesSchema = z.object({ nodes: z.array(ghPrSchema.extend({ closedAt:
 
 /**
  * INBOX_QUERY's response at `now` (epoch ms): every PR found, with the section of the search that
- * found it; a closed or merged one only if it closed or merged in the last RECENT_MS.
+ * found it; a closed or merged one only if it closed or merged in the window.
  */
 export function parseInboxSearch(json: unknown, now: number): FoundPr[] {
   const data = z.object({ data: z.record(searchNameSchema, foundNodesSchema) }).parse(json).data;
-  const inWindow = (time: string | null) => time !== null && Date.parse(time) >= now - RECENT_MS;
   return SEARCH_NAMES.flatMap((name) => {
     const { section, endedAt } = SEARCHES[name];
-    const kept = data[name].nodes.filter((pr) => endedAt === undefined || inWindow(pr[endedAt]));
-    return kept.map((pr) => ({ section, pr: toGitHubPr(pr) }));
+    const kept = data[name].nodes.filter((pr) => endedAt === undefined || endedRecently(pr[endedAt], now));
+    return kept.map((pr) => ({ section, pr: toForgePr(pr) }));
   });
 }
 
 /** stackContextQuery's response: every repo's open and recently merged PRs. */
-export function parseStackContext(json: unknown): GitHubPr[] {
+export function parseStackContext(json: unknown): ForgePr[] {
   const repos = z.object({ data: z.record(z.string(), z.object({ open: nodesSchema, merged: nodesSchema })) }).parse(json).data;
-  return Object.values(repos).flatMap((repo) => [...repo.open.nodes, ...repo.merged.nodes].map(toGitHubPr));
+  return Object.values(repos).flatMap((repo) => [...repo.open.nodes, ...repo.merged.nodes].map(toForgePr));
 }

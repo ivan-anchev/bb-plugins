@@ -95,7 +95,7 @@ function Row({ pr, section, visits }: { pr: InboxPr; section: SectionKey; visits
       <span className="col-span-2 flex min-w-0 items-center gap-1 text-xs leading-4 whitespace-nowrap text-muted-foreground">
         <span className="truncate">{pr.repo}</span>
         <span aria-hidden>·</span>
-        <AttentionAvatar login={pr.author} attention={attention} ring="ring-(--card)" />
+        <AttentionAvatar login={pr.author} repo={pr.repo} attention={attention} ring="ring-(--card)" />
         <span className="truncate">{pr.author}</span>
         <span aria-hidden>·</span>
         <span className="shrink-0">{age}</span>

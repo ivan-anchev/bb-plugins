@@ -153,8 +153,8 @@ const guideRecordSchema = z.object({
 });
 export type GuideRecord = z.infer<typeof guideRecordSchema>;
 
-/** A bb project whose remote is on GitHub. */
-export type GitHubProject = { id: string; name: string; repo: Repo };
+/** A bb project whose remote is on a forge the plugin reads, with its repo there. */
+export type ForgeProject = { id: string; name: string; repo: Repo };
 
 // A project whose remote could not be read. The sidebar leaves its PRs out and shows why.
 const unreadableProjectSchema = z.object({ id: z.string(), name: z.string(), message: z.string() });
@@ -239,9 +239,10 @@ export const commentsTag = ({ projectId, number }: z.infer<typeof prRefSchema>) 
 
 export const prReviewsContract = defineRpcContract({
   /**
-   * The sidebar: the reader's PRs across every bb project with a GitHub remote, in sections. Tagged
-   * by every repo it lists, so the thread events that refresh a repo's reads refresh it too, and by
-   * its own tag, which a state change refreshes whether or not the sidebar lists the PR's repo.
+   * The sidebar: the reader's PRs across every bb project on GitHub or on a GitLab host glab is
+   * signed in to, in sections. Tagged by every repo it lists, so the thread events that refresh a
+   * repo's reads refresh it too, and by its own tag, which a state change refreshes whether or not
+   * the sidebar lists the PR's repo.
    */
   inbox: {
     input: empty,

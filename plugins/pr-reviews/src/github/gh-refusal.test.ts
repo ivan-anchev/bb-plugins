@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { ghPostRefusalFor, ghRefusalFor, ghStateRefusalFor } from "./gh-refusal.ts";
-import { parseHostCommandFailure, type HostCommandFailure } from "./host-command.ts";
+import { parseHostCommandFailure, type HostCommandFailure } from "../forge/host-command.ts";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 
 // Each fixture is the rejection of a real gh run against the throwaway PR #59 of

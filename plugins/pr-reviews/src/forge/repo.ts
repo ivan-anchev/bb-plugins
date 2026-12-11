@@ -13,7 +13,7 @@ export const repoSchema = z.string().regex(new RegExp(`${GITHUB_KEY.source}|${GI
 export type Repo = z.infer<typeof repoSchema>;
 
 /** A repo key's parts: the forge it is on, and where on it. */
-export type RepoParts = { forge: "github"; owner: string; name: string } | { forge: "gitlab"; host: string; path: string };
+type RepoParts = { forge: "github"; owner: string; name: string } | { forge: "gitlab"; host: string; path: string };
 
 /** The only reader of a key's parts. Each part ends at a `/`, which a Repo has by its schema. */
 export function parseRepo(repo: Repo): RepoParts {

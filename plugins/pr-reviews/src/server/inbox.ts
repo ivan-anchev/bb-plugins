@@ -1,7 +1,7 @@
 // The sidebar's sections: the PRs the section searches found, each in a bb project with its repo,
 // most recent first, with their stacks drawn from the found PRs and their stack-mates. Pure.
-import { SECTION_KEYS, type GitHubProject, type InboxPr, type Section, type SectionItem, type SectionKey } from "../contract.ts";
-import type { FoundPr, GitHubPr } from "../forge/pr.ts";
+import { SECTION_KEYS, type ForgeProject, type InboxPr, type Section, type SectionItem, type SectionKey } from "../contract.ts";
+import type { FoundPr, ForgePr } from "../forge/pr.ts";
 import { repoKey } from "../forge/repo.ts";
 import { buildStacks } from "./stacks.ts";
 
@@ -9,7 +9,7 @@ import { buildStacks } from "./stacks.ts";
  * GitHub's PRs as the sidebar lists them, each once: a found PR in its section, a stack-mate in
  * none. A PR opens in the first of `projects` with its repo, by bb's project order.
  */
-export function inboxPrs(found: FoundPr[], stackMates: GitHubPr[], projects: GitHubProject[]): InboxPr[] {
+export function inboxPrs(found: FoundPr[], stackMates: ForgePr[], projects: ForgeProject[]): InboxPr[] {
   const projectOf = new Map<string, string>();
   for (const { repo, id } of projects) if (!projectOf.has(repoKey(repo))) projectOf.set(repoKey(repo), id);
   const listed = [...found, ...stackMates.map((pr) => ({ section: null, pr }))];

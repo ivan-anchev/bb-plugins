@@ -43,7 +43,7 @@ export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderP
         <h1 ref={title} tabIndex={-1} className="outline-none text-[17px] leading-6 font-semibold text-pretty break-words">
           {pr.title}
         </h1>
-        <PrIdentity pr={pr} />
+        <PrIdentity repo={repo} pr={pr} />
       </header>
     </>
   );

@@ -53,7 +53,7 @@ function cancelHarness(failedStops: number) {
       runningReview: async () => deriveRunningReview({ guides: [], runs, threads }),
       threadIsOpen: notUsedByCancel,
     },
-    github: { snapshotPrDiff: notUsedByCancel, fetchPrCommits: notUsedByCancel },
+    forgeFor: () => ({ snapshotPrDiff: notUsedByCancel, fetchPrCommits: notUsedByCancel }),
   });
 
   return { reviews, stops, invalidations, runs: () => runs };
@@ -147,13 +147,13 @@ function actionHarness(checkoutHost: string, review: ReviewState = { kind: "none
       runningReview: async () => assert.fail("Start and Update read the review through pullRequest"),
       threadIsOpen: async (threadId) => openThreads.includes(threadId),
     },
-    github: {
+    forgeFor: () => ({
       snapshotPrDiff: async () => {
         calls.push("snapshot diff");
         return { headSha: PR.headSha, baseSha: "base1", diff: DIFF };
       },
       fetchPrCommits: async (path, _number, { headSha, baseSha }) => void calls.push(`fetch ${headSha} and ${baseSha} into ${path}`),
-    },
+    }),
   });
   return { reviews, calls, messages, pullRequestReads: () => pullRequestReads };
 }
@@ -267,7 +267,7 @@ function askHarness() {
     },
     settings: { get: notUsedByAsk },
     reader: { pullRequest: notUsedByAsk, runningReview: notUsedByAsk, threadIsOpen: notUsedByAsk },
-    github: { snapshotPrDiff: notUsedByAsk, fetchPrCommits: notUsedByAsk },
+    forgeFor: () => ({ snapshotPrDiff: notUsedByAsk, fetchPrCommits: notUsedByAsk }),
   });
   return { reviews, sent };
 }

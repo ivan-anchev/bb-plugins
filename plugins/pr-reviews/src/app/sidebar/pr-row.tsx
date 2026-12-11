@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { InboxPr, StackPosition } from "../../contract.ts";
-import { repoName } from "../../forge/repo.ts";
+import { repoName, type Repo } from "../../forge/repo.ts";
 import { STATE_TILES } from "../page/pr-header.tsx";
 import { Avatar } from "../ui/avatar.tsx";
 import { FadingTitle } from "../ui/fading-title.tsx";
@@ -31,7 +31,7 @@ export function ListedRow({ pr, current, onOpen, attention, stack }: RowProps & 
   const words = [stack === null ? null : `stacked PR ${stack.index} of ${stack.size}`, attention === null ? null : ATTENTION_LOOK[attention].label];
   return (
     <RowButton pr={pr} current={current} onOpen={onOpen} words={words} className="h-8">
-      <AttentionAvatar login={pr.author} attention={attention} ring="ring-background" />
+      <AttentionAvatar login={pr.author} repo={pr.repo} attention={attention} ring="ring-background" />
       <FadingTitle text={pr.title} className={`${TITLE} ${current || attention !== null ? STRONG : "text-muted-foreground"}`} />
       <Trail pr={pr}>
         {stack !== null && (
@@ -46,10 +46,10 @@ export function ListedRow({ pr, current, onOpen, attention, stack }: RowProps & 
 }
 
 /** The author's avatar with a row's attention dot, ringed in `ring`, the surface it sits on. */
-export function AttentionAvatar({ login, attention, ring }: { login: string; attention: Attention | null; ring: string }) {
+export function AttentionAvatar({ login, repo, attention, ring }: { login: string; repo: Repo; attention: Attention | null; ring: string }) {
   return (
     <span className="relative shrink-0">
-      <Avatar login={login} size={16} />
+      <Avatar login={login} repo={repo} size={16} />
       {attention !== null && (
         <span aria-hidden className={`absolute -top-0.5 -right-0.5 size-2 rounded-full bg-current ring-2 ${ring} ${ATTENTION_LOOK[attention].color}`} />
       )}
@@ -67,7 +67,7 @@ export function StackMateRow({ pr, current, onOpen }: RowProps) {
   return (
     <RowButton pr={pr} current={current} onOpen={onOpen} words={[where]} className="h-7">
       <span className="shrink-0 opacity-50">
-        <Avatar login={pr.author} size={16} />
+        <Avatar login={pr.author} repo={pr.repo} size={16} />
       </span>
       <FadingTitle text={pr.title} className={`${TITLE} ${current ? STRONG : "text-subtle-foreground group-hover/row:text-muted-foreground"}`} />
       <Trail pr={pr}>{tag !== null && <span aria-hidden className="text-xs leading-4 whitespace-nowrap text-subtle-foreground">{tag}</span>}</Trail>

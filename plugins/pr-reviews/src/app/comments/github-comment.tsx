@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import type { GitHubComment } from "../../comments/thread-schema.ts";
 import { timeAgo } from "../relative-time.ts";
-import { Avatar } from "../ui/avatar.tsx";
+import { GitHubAvatar } from "../ui/avatar.tsx";
 import { Button } from "../ui/button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -38,7 +38,7 @@ export function GitHubCommentView({ ref, comment, byPrAuthor, verb, onQuote, chi
   const hasBody = comment.body.trim() !== "";
   return (
     <article ref={ref} tabIndex={-1} className="group/comment grid grid-cols-[24px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-md text-sm outline-offset-4 focus-visible:outline-1 focus-visible:outline-ring">
-      <Avatar login={author.login} size={24} />
+      <GitHubAvatar login={author.login} size={24} />
       <div className="flex min-h-6 min-w-0 items-center gap-1.5">
         <span className="min-w-0 shrink-0 truncate font-medium">{author.login}</span>
         {byPrAuthor && <span className="shrink-0 text-muted-foreground">author</span>}

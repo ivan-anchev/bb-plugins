@@ -3,7 +3,7 @@
 // (fixtures/gh-failures).
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { firstLine, type HostCommandFailure } from "./host-command.ts";
+import { firstLine, jsonOrNull, type HostCommandFailure } from "../forge/host-command.ts";
 
 // gh api ends an HTTP failure's stderr with "(HTTP 422)"; gh pr commands carry no status.
 const HTTP_STATUS = /\(HTTP (\d{3})\)/;
@@ -86,14 +86,6 @@ function githubWordsOf({ stdout, stderr }: HostCommandFailure): string {
   if (!response.success) return stderr.replace(/^gh: /, "").replace(HTTP_STATUS, "").trim();
   const details = response.data.errors.map(({ field, message }) => (field === undefined || message.startsWith(field) ? message : `${field} ${message}`));
   return [response.data.message, ...details].join(": ");
-}
-
-function jsonOrNull(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 }
 
 const graphqlResponseSchema = z.object({ errors: z.array(z.object({ message: z.string() })).min(1) });

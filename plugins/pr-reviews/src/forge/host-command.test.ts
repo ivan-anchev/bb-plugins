@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { hostCommandEnvironment, parseHostCommandFailure } from "./host-command.ts";
+import { mock, test } from "node:test";
 
-test("the command inherits our environment, with the quiet overrides on top", () => {
+// The env each process gets, recorded where the runner hands it to bb.
+const envs: Record<string, string | undefined>[] = [];
+mock.module("@get-bb/plugin-sdk/process", {
+  namedExports: {
+    experimental_hostToolchain: { environment: (env: Record<string, string | undefined>) => ({ ...env }) },
+    experimental_execHostFile: (_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+      envs.push(options.env);
+      return Object.assign(Promise.resolve({ stdout: "", stderr: "" }), { child: { stdin: null } });
+    },
+  },
+});
+const { parseHostCommandFailure, runHostCommand } = await import("./host-command.ts");
+
+test("the command inherits our environment, with the quiet overrides on top", async () => {
   const pager = process.env.GH_PAGER;
   process.env.GH_PAGER = "less";
   try {
-    const env = hostCommandEnvironment();
+    await runHostCommand("gh", ["auth", "status"]);
+    const env = envs.at(-1) ?? assert.fail("no command ran");
     assert.ok(process.env.HOME);
     assert.equal(env.HOME, process.env.HOME);
     assert.equal(env.GH_PAGER, "cat");
