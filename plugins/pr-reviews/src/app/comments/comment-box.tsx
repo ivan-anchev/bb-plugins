@@ -30,6 +30,7 @@ import {
 import { useHoldEscape } from "../ui/hold-escape.ts";
 import { IconButton } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
+import type { Repo } from "../../forge/repo.ts";
 import { wordsFor, type ForgeWords } from "../../forge/words.ts";
 import { githubActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type GitHubActions } from "./box-actions.ts";
 import { problemsOf, type Action, type Failure } from "./box-problems.ts";
@@ -72,7 +73,7 @@ export function CommentBox({ onSettled, ...props }: CommentBoxProps) {
     setFocusDone(hadFocus);
     onSettled(outcome, sent);
   };
-  return <Composer {...props} sent={stage.sent} onSettled={settle} words={wordsFor(pull.data.repo)} pr={pull.data.pr} review={pull.data.review} />;
+  return <Composer {...props} sent={stage.sent} onSettled={settle} repo={pull.data.repo} pr={pull.data.pr} review={pull.data.review} />;
 }
 
 // why ⌘ on a Mac and Ctrl elsewhere, never both: Ctrl+E and Ctrl+B move the caret in a Mac textarea.
@@ -85,8 +86,7 @@ type ComposerProps = Omit<CommentBoxProps, "onSettled" | "stage"> & {
   sent: BoxOutcome | null;
   /** `hadFocus`: focus was in the box when the reply came. */
   onSettled(outcome: BoxOutcome, sent: string, hadFocus: boolean): void;
-  /** The PR's forge's words. */
-  words: ForgeWords;
+  repo: Repo;
   pr: PrDetail;
   review: ReviewState;
 };
@@ -94,7 +94,8 @@ type ComposerProps = Omit<CommentBoxProps, "onSettled" | "stage"> & {
 // The draft goes as the selected mode, by the send button or ⌘↵, markdown included. A failure
 // stays beside the kept draft until the draft changes. A reply that lands after the box has moved
 // or closed changes nothing: the box is no longer the one that sent it.
-function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, onClose, words, pr, review }: ComposerProps) {
+function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, onClose, repo, pr, review }: ComposerProps) {
+  const words = wordsFor(repo);
   const [preview, setPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -281,7 +282,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
       )}
       {/* bb's composer action row: the chip at the start, the send button at the end. */}
       <div className="flex items-center gap-3 pt-1.5 pr-[13px] pb-2 pl-3">
-        <SendAs subject={subject.kind} actions={actions} options={options} selected={selected.mode} words={words} onPick={pick} />
+        <SendAs subject={subject.kind} actions={actions} options={options} selected={selected.mode} repo={repo} onPick={pick} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <IconButton icon="Eye" label="Preview" aria-pressed={preview} aria-controls={preview ? ids.preview : undefined} onClick={togglePreview} />
           <SendButton label={`${label} (${SEND_KEYS})`} sending={sending} disabled={nothingToSend} onSend={send} />

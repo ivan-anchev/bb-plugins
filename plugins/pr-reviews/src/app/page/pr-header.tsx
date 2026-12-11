@@ -15,6 +15,7 @@ import { ReviewChatIconButton } from "../review-chat/review-chat-button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/menu.tsx";
 import { PrStateBadge } from "../ui/pr-state-badge.tsx";
+import { GITLAB_LOGO } from "../ui/gitlab-logo.tsx";
 import { Spinner } from "../ui/spinner.tsx";
 import { HOLD_MS, useHold } from "../ui/use-hold.ts";
 import { MergeButton } from "./merge-button.tsx";
@@ -57,7 +58,7 @@ export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderP
 }
 
 // bb's glyph for each forge.
-const FORGE_ICON = { github: "Github", gitlab: "Gitlab" } as const satisfies Record<ForgeName, string>;
+const FORGE_ICON = { github: "Github", gitlab: GITLAB_LOGO } as const satisfies Record<ForgeName, string>;
 
 export const STATE_TILES = {
   OPEN: { label: "Open", icon: "GitPullRequest", color: "text-success" },
