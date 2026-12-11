@@ -10,21 +10,7 @@ import type { ForgePr, FoundPr } from "../forge/pr.ts";
 import { parseRepo, type Repo } from "../forge/repo.ts";
 import { restEndpoint, type Segment } from "./endpoint.ts";
 import { glabRefusalFor, graphqlRefusalOf, unreadableAnswerRefusal } from "./glab-refusal.ts";
-import {
-  INBOX_QUERIES,
-  inboxVariables,
-  parseSearchAnswer,
-  parseSearchPage,
-  parseStackAnswer,
-  parseStackPage,
-  searchFinds,
-  searchPageQuery,
-  STACK_CONTEXT_QUERY,
-  stackMatesOf,
-  stackPageQuery,
-  type GitLabMr,
-  type Page,
-} from "./inbox.ts";
+import { INBOX_QUERIES, inboxVariables, parseSearchAnswer, parseStackAnswer, searchFinds, STACK_CONTEXT_QUERY, stackMatesOf, type GitLabMr, type Paged } from "./inbox.ts";
 
 // GitLab's largest page.
 const PER_PAGE = 100;
@@ -63,26 +49,24 @@ async function searchProject(repo: Repo, now: number): Promise<FoundPr[]> {
   const { host, path } = gitlabProject(repo);
   const variables = inboxVariables(path, now);
   const answers = await Promise.all(INBOX_QUERIES.map((query) => graphql(host, query, variables, parseSearchAnswer)));
-  const searches = answers.flatMap(({ username, pages }) => pages.map(async ([name, first]) => {
-    const mrs = await fromPage(first, (after) => graphql(host, searchPageQuery(name), { ...variables, after }, parseSearchPage));
-    return searchFinds(name, mrs, username, repo, now);
-  }));
-  return (await Promise.all(searches)).flat();
+  const finds = answers.flatMap(({ username, searches }) => searches.map(async (search) => searchFinds(search.name, await allMrs(host, variables, search), username, repo, now)));
+  return (await Promise.all(finds)).flat();
 }
 
 /** The project's open and locked merge requests, every page, and its recently merged ones. */
 async function stackContextOf(repo: Repo): Promise<ForgePr[]> {
   const { host, path } = gitlabProject(repo);
-  const reads = await graphql(host, STACK_CONTEXT_QUERY, { projectPath: path }, parseStackAnswer);
-  const mrs = await Promise.all(reads.map(([name, first]) => fromPage(first, (after) => graphql(host, stackPageQuery(name), { projectPath: path, after }, parseStackPage))));
-  return stackMatesOf(mrs.flat(), repo);
+  const variables = { projectPath: path };
+  const { merged, paged } = await graphql(host, STACK_CONTEXT_QUERY, variables, parseStackAnswer);
+  const open = await Promise.all(paged.map((read) => allMrs(host, variables, read)));
+  return stackMatesOf([...merged, ...open.flat()], repo);
 }
 
-/** The merge requests on `first` and every page after it, each read by `next` from the cursor GitLab gave. */
-async function fromPage(first: Page, next: (after: string) => Promise<Page>): Promise<GitLabMr[]> {
+/** The merge requests on a read's first page and every page after it, each read from the cursor GitLab gave, with the read's own `variables`. */
+async function allMrs(host: string, variables: Record<string, string>, { first, later }: Paged): Promise<GitLabMr[]> {
   const mrs = [...first.mrs];
   for (let cursor = first.next; cursor !== null; ) {
-    const page = await next(cursor);
+    const page = await graphql(host, later.query, { ...variables, after: cursor }, later.parse);
     mrs.push(...page.mrs);
     cursor = page.next;
   }

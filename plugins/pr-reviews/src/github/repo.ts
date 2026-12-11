@@ -1,5 +1,5 @@
 import { parseRepo, repoSchema, type Repo } from "../forge/repo.ts";
-import { GITHUB_HOST, parseRemote, type Remote } from "../forge/remote.ts";
+import { GITHUB_HOST, parseRemote, type Remote } from "../forge/project/remote.ts";
 
 /** The `owner/name` of a github.com remote, or null for any other remote. */
 export function parseGitHubRepo(remoteUrl: string): Repo | null {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import * as hostCommand from "./host-command.ts";
+import * as hostCommand from "../host-command.ts";
 
 // A fake glab: `auth status` answers each host as glab 1.138 does, recorded from its real output.
 // A failure is Node's ExecFileException: exit 1 with glab's JSON still on stdout, or ENOENT.
@@ -20,7 +20,7 @@ const AUTH_STATUS: Record<string, () => string> = {
     throw failed({ code: 1, stdout: JSON.stringify({ hosts: [{ host: "broken.example.com", state: "error", error }] }), stderr: "" });
   },
 };
-mock.module("./host-command.ts", {
+mock.module("../host-command.ts", {
   namedExports: {
     ...hostCommand,
     runHostCommand: async () => assert.fail("only glab runs here: every project has a recorded remote"),

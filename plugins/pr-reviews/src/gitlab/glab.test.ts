@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { repoSchema } from "../forge/repo.ts";
 
 const HOST = "gitlab.example.com";
@@ -37,7 +38,7 @@ mock.module("@get-bb/plugin-sdk/process", {
     },
   },
 });
-const { projectRepo } = await import("../forge/project-repo.ts");
+const { projectRepo } = await import("../forge/project/project-repo.ts");
 const { forgeFor } = await import("../forge/forge.ts");
 
 const REPO = repoSchema.parse(`gitlab:${HOST}/a/b/c`);
@@ -161,4 +162,18 @@ test("each search and the stack-mates are read to their last page, open and lock
   assert.equal(new Set(stackMates.map((pr) => pr.number)).size, 231);
   const cursors = runs.map(({ stdin }) => JSON.parse(stdin ?? "{}").variables?.after).filter((after) => after !== undefined);
   assert.deepEqual(cursors, ["100", "200", "100", "200"], "two later pages of the authored search, then of the project's open merge requests");
+});
+
+test("a page that says more follow but gives no cursor is refused, not read as the last", async () => {
+  const noCursor = { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] };
+  answer = ({ stdin }) => {
+    const { query } = JSON.parse(stdin ?? "{}");
+    const aliases = [...query.matchAll(/(\w+): authoredMergeRequests|(\w+): reviewRequestedMergeRequests/g)].map(([, authored, review]) => authored ?? review);
+    return { data: { currentUser: { username: READER, ...Object.fromEntries(aliases.map((alias) => [alias, noCursor])) } } };
+  };
+
+  await assert.rejects(
+    forgeFor(REPO).readInbox([REPO], NOW),
+    (error) => error instanceof Refusal && /^GitLab at gitlab\.example\.com answered with something PR Reviews can't read: .*more pages follow, but no cursor says where/.test(error.message),
+  );
 });

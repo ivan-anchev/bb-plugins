@@ -1,11 +1,11 @@
 // A bb project's repo: on github.com, or on a GitLab host glab is signed in to. bb records a
 // project's remote when the project is created, so a project created before its `origin` existed
 // has none; for those, read `origin` from the project's default checkout.
-import { githubRepoOf } from "../github/repo.ts";
-import { glabSignIn } from "../gitlab/sign-in.ts";
-import { firstLine, parseHostCommandFailure, runHostCommand } from "./host-command.ts";
+import { githubRepoOf } from "../../github/repo.ts";
+import { glabSignIn } from "../../gitlab/sign-in.ts";
+import { firstLine, parseHostCommandFailure, runHostCommand } from "../host-command.ts";
+import { repoSchema, type Repo } from "../repo.ts";
 import { GITHUB_HOST, parseRemote, type Remote } from "./remote.ts";
-import { repoSchema, type Repo } from "./repo.ts";
 
 /** The fields of a bb project this module reads. */
 interface BbProject {

@@ -8,7 +8,7 @@ import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, 
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
 import { forgeFor } from "../forge/forge.ts";
 import type { PrDiffSnapshot } from "../forge/pr.ts";
-import { projectRepo, type ProjectRepo } from "../forge/project-repo.ts";
+import { projectRepo, type ProjectRepo } from "../forge/project/project-repo.ts";
 import type { Repo } from "../forge/repo.ts";
 import { buildSections, inboxPrs } from "./inbox.ts";
 import { readInboxes } from "./read-inbox.ts";

@@ -13,7 +13,7 @@ const QUIET_ENV = { GH_PROMPT_DISABLED: "1", GH_PAGER: "cat", GIT_TERMINAL_PROMP
  * child's env from its argument alone (adding only PATH and proxies), so without the spread gh and
  * git lose HOME and every config and credential variable, and gh asks for "gh auth login".
  */
-export const hostCommandEnvironment = () => hostToolchain.environment({ ...process.env, ...QUIET_ENV });
+const hostCommandEnvironment = () => hostToolchain.environment({ ...process.env, ...QUIET_ENV });
 
 /** Runs gh or git. glab runs only through runGlab, which binds it to one host. */
 export const runHostCommand = (command: "gh" | "git", args: string[], input?: string): Promise<string> => run(command, args, hostCommandEnvironment(), input);

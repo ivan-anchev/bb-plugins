@@ -28,7 +28,7 @@ const MR_FIELDS = `fragment InboxMr on MergeRequest {
 type Read = { field: string; filter: string; first: number };
 
 const searchNameSchema = z.enum(["authoredOpen", "authoredLocked", "authoredClosed", "authoredMerged", "review", "reviewLocked", "reviewMerged"]);
-export type SearchName = z.infer<typeof searchNameSchema>;
+type SearchName = z.infer<typeof searchNameSchema>;
 
 type Search = Read & {
   section: SectionKey;
@@ -67,6 +67,7 @@ function declarations(projectPath: string, reads: string[], after: boolean): str
   return [`$projectPath: ${projectPath}`, ...(since ? ["$since: Time!"] : []), ...(after ? ["$after: String!"] : [])].join(", ");
 }
 
+/** The searches `names` in one document; `after`: one search's later page, from `$after`, answered as `page`. */
 function searchDocument(names: SearchName[], after: boolean): string {
   const reads = names.map((name) => readField(after ? "page" : name, SEARCHES[name], "projectPath: $projectPath, ", after));
   return `${MR_FIELDS}\nquery(${declarations("String!", reads, after)}) {\n  currentUser {\n    username\n    ${reads.join("\n    ")}\n  }\n}`;
@@ -79,33 +80,43 @@ export const INBOX_QUERIES = [
   searchDocument(["reviewMerged"], false),
 ];
 
-/** A search's later pages: the search alone, from `$after`, answered as `page`. */
-export const searchPageQuery = (name: SearchName): string => searchDocument([name], true);
+// Each search's later pages, one document per search.
+const SEARCH_PAGE_QUERIES: Record<SearchName, string> = {
+  authoredOpen: searchDocument(["authoredOpen"], true),
+  authoredLocked: searchDocument(["authoredLocked"], true),
+  authoredClosed: searchDocument(["authoredClosed"], true),
+  authoredMerged: searchDocument(["authoredMerged"], true),
+  review: searchDocument(["review"], true),
+  reviewLocked: searchDocument(["reviewLocked"], true),
+  reviewMerged: searchDocument(["reviewMerged"], true),
+};
 
-/** INBOX_QUERIES' and searchPageQuery's variables for the project at `path`, at `now` (epoch ms). */
+/** The variables of every search document for the project at `path`, at `now` (epoch ms); a later page adds `after`. */
 export const inboxVariables = (path: string, now: number) => ({ projectPath: path, since: new Date(windowOpensAt(now)).toISOString() });
 
 const stackNameSchema = z.enum(["open", "locked", "merged"]);
-export type StackName = z.infer<typeof stackNameSchema>;
+type StackName = z.infer<typeof stackNameSchema>;
+type PagedStackName = Exclude<StackName, "merged">;
 
-// The project's open and locked merge requests, every page, and its RECENTLY_MERGED most recently
-// merged ones, which are all the stack context reads of them (`paged: false`).
-const STACK_READS: Record<StackName, Read & { paged: boolean }> = {
-  open: { field: "mergeRequests", filter: "state: opened, sort: UPDATED_DESC", first: PAGE, paged: true },
-  locked: { field: "mergeRequests", filter: "state: locked, sort: UPDATED_DESC", first: LOCKED_PAGE, paged: true },
-  merged: { field: "mergeRequests", filter: "state: merged, sort: MERGED_AT_DESC", first: RECENTLY_MERGED, paged: false },
+// The project's open and locked merge requests, every page of them, and its RECENTLY_MERGED most
+// recently merged ones, which are all the stack context reads of those.
+const STACK_READS: Record<StackName, Read> = {
+  open: { field: "mergeRequests", filter: "state: opened, sort: UPDATED_DESC", first: PAGE },
+  locked: { field: "mergeRequests", filter: "state: locked, sort: UPDATED_DESC", first: LOCKED_PAGE },
+  merged: { field: "mergeRequests", filter: "state: merged, sort: MERGED_AT_DESC", first: RECENTLY_MERGED },
 };
 
+/** The project's reads `names` in one document; `after`: one read's later page, from `$after`, answered as `page`. */
 function stackDocument(names: StackName[], after: boolean): string {
   const reads = names.map((name) => readField(after ? "page" : name, STACK_READS[name], "", after));
   return `${MR_FIELDS}\nquery(${declarations("ID!", reads, after)}) {\n  project(fullPath: $projectPath) {\n    ${reads.join("\n    ")}\n  }\n}`;
 }
 
-/** A project's open, locked and recently merged merge requests: their first pages. */
+/** A project's open, locked and recently merged merge requests: their first pages. Its variable is `projectPath`. */
 export const STACK_CONTEXT_QUERY = stackDocument(stackNameSchema.options, false);
 
-/** A later page of the project's open or locked merge requests, answered as `page`. */
-export const stackPageQuery = (name: StackName): string => stackDocument([name], true);
+// The later pages of the project's open and locked merge requests, one document per read.
+const STACK_PAGE_QUERIES: Record<PagedStackName, string> = { open: stackDocument(["open"], true), locked: stackDocument(["locked"], true) };
 
 // GitLab adds pipeline statuses and review states over time, so both stay strings; only the ones the
 // sidebar flags are compared against.
@@ -131,34 +142,47 @@ const mrSchema = z.object({
 export type GitLabMr = z.infer<typeof mrSchema>;
 
 /** A page of merge requests, and the cursor of the next page; null on the last. */
-export type Page = { mrs: GitLabMr[]; next: string | null };
+type Page = { mrs: GitLabMr[]; next: string | null };
 
+/** A read's first page, and how each page after it is read: a constant document, whose answer `parse` reads. */
+export type Paged = { first: Page; later: { query: string; parse(json: unknown): Page } };
+
+// why refuse more pages with no cursor: reading on would be impossible, and stopping would drop
+// merge requests without a word, so the answer is unreadable instead.
 const pageSchema = z
   .object({ pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }), nodes: z.array(mrSchema) })
+  .refine(({ pageInfo }) => !pageInfo.hasNextPage || pageInfo.endCursor !== null, { message: "more pages follow, but no cursor says where", path: ["pageInfo", "endCursor"] })
   .transform(({ pageInfo, nodes }): Page => ({ mrs: nodes, next: pageInfo.hasNextPage ? pageInfo.endCursor : null }));
 
 const searchAnswerSchema = z.object({ data: z.object({ currentUser: z.object({ username: z.string() }).catchall(pageSchema) }) });
+const searchPageSchema = z.object({ data: z.object({ currentUser: z.object({ page: pageSchema }) }) });
+const parseSearchPage = (json: unknown): Page => searchPageSchema.parse(json).data.currentUser.page;
 
-/** An INBOX_QUERIES answer: the reader's username, and each search's first page. */
-export function parseSearchAnswer(json: unknown): { username: string; pages: [SearchName, Page][] } {
-  const { username, ...pages } = searchAnswerSchema.parse(json).data.currentUser;
-  return { username, pages: Object.entries(pages).map(([name, page]) => [searchNameSchema.parse(name), page]) };
+/** An INBOX_QUERIES answer: the reader's username, and each search's first page, with how its later pages are read. */
+export function parseSearchAnswer(json: unknown): { username: string; searches: (Paged & { name: SearchName })[] } {
+  const { username, ...firstPages } = searchAnswerSchema.parse(json).data.currentUser;
+  const searches = Object.entries(firstPages).map(([key, first]) => {
+    const name = searchNameSchema.parse(key);
+    return { name, first, later: { query: SEARCH_PAGE_QUERIES[name], parse: parseSearchPage } };
+  });
+  return { username, searches };
 }
-
-/** A searchPageQuery answer: the search's page. */
-export const parseSearchPage = (json: unknown): Page => z.object({ data: z.object({ currentUser: z.object({ page: pageSchema }) }) }).parse(json).data.currentUser.page;
 
 // A project the reader can no longer see reads as null.
 const stackAnswerSchema = z.object({ data: z.object({ project: z.record(stackNameSchema, pageSchema).nullable() }) });
+const stackPageSchema = z.object({ data: z.object({ project: z.object({ page: pageSchema }) }) });
+const parseStackPage = (json: unknown): Page => stackPageSchema.parse(json).data.project.page;
 
-/** A STACK_CONTEXT_QUERY answer: each read's first page, with whether its later pages are read too. */
-export function parseStackAnswer(json: unknown): [StackName, Page][] {
+/**
+ * A STACK_CONTEXT_QUERY answer: the recently merged merge requests, all of them read, and the open
+ * and locked ones' first pages, with how their later pages are read.
+ */
+export function parseStackAnswer(json: unknown): { merged: GitLabMr[]; paged: Paged[] } {
   const { project } = stackAnswerSchema.parse(json).data;
-  return project === null ? [] : Object.entries(project).map(([name, page]) => [stackNameSchema.parse(name), STACK_READS[stackNameSchema.parse(name)].paged ? page : { ...page, next: null }]);
+  if (project === null) return { merged: [], paged: [] };
+  const paged = (name: PagedStackName): Paged => ({ first: project[name], later: { query: STACK_PAGE_QUERIES[name], parse: parseStackPage } });
+  return { merged: project.merged.mrs, paged: [paged("open"), paged("locked")] };
 }
-
-/** A stackPageQuery answer: the read's page. */
-export const parseStackPage = (json: unknown): Page => z.object({ data: z.object({ project: z.object({ page: pageSchema }) }) }).parse(json).data.project.page;
 
 /**
  * What one search found for the reader `username` in `repo` at `now` (epoch ms), in the section it

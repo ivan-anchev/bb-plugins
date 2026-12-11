@@ -7,7 +7,7 @@ import { after, mock, test } from "node:test";
 
 // glab is signed in to no host here, so a remote off github.com has no project and no glab runs;
 // project-repo-gitlab.test.ts covers GitLab hosts.
-mock.module("../gitlab/sign-in.ts", { namedExports: { glabSignIn: async () => ({ kind: "none" }) } });
+mock.module("../../gitlab/sign-in.ts", { namedExports: { glabSignIn: async () => ({ kind: "none" }) } });
 const { projectRepo } = await import("./project-repo.ts");
 
 // Real checkouts in a temp dir, read through real git.
