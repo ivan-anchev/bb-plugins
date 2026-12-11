@@ -53,8 +53,8 @@ const memoryTags = ({ coordinatorId }: { coordinatorId: CoordinatorId }) => [mem
 /** Every read of one regional manager's board carries it; an issue filed or changed, an agent started or ended, or an agent's thread changing status, invalidates it. */
 export const boardTag = (id: CoordinatorId): string => `board:${id}`;
 
-/** Every read of one regional manager's compaction threshold carries it; setting the threshold invalidates it. */
-export const compactionTag = (id: CoordinatorId): string => `compaction:${id}`;
+/** Every read of one regional manager's settings carries it; setting any of them invalidates it. */
+export const settingsTag = (id: CoordinatorId): string => `settings:${id}`;
 
 /** An agent as the board names it, with the thread it opens (null: none to open). */
 const shownAgentSchema = z.object({ id: agentIdSchema, threadId: z.string().nullable() });
@@ -123,7 +123,7 @@ const issueRowSchema = z.object({
 export type IssueRow = z.infer<typeof issueRowSchema>;
 
 /**
- * The board: whether done handoffs are verified, whether a status with no issues still shows, how many files had changed in the coordinating
+ * The board: whether done handoffs are verified, how many files had changed in the coordinating
  * thread's own working tree when the turn that warned of them ended, and when (null: none, or it
  * was clean again since), why the latest read of an issue's pull request failed (null: none did),
  * every decision put to the user in the order asked, then every issue in the order filed. The board
@@ -132,7 +132,6 @@ export type IssueRow = z.infer<typeof issueRowSchema>;
  */
 const boardSchema = z.object({
   verify: z.boolean(),
-  showEmptyStatuses: z.boolean(),
   ownEdits: z.object({ fileCount: z.number().int().min(1), at: z.number() }).nullable(),
   prUnavailable: prUnavailableSchema.pick({ forge: true, reason: true }).nullable(),
   decisions: z.array(decisionSchema),
@@ -141,13 +140,14 @@ const boardSchema = z.object({
 export type Board = z.infer<typeof boardSchema>;
 
 /**
- * When the regional manager's context is compacted: the threshold set (null: the default) and its
- * model's context window, as bb last measured it (null: not measured yet); the Settings menu works
- * out the tokens each choice comes to (compact-at.ts). why not on the board: the window is bb's, and
- * the board reads again only when the plugin's facts change.
+ * A regional manager's settings, as its Board's Settings menu shows them: when its context is
+ * compacted, the threshold set (null: the default) beside its model's context window, as bb last
+ * measured it (null: not measured yet), from which the menu works out the tokens each choice comes
+ * to (compact-at.ts); and whether its Board shows a status with no issues. why not on the board: the
+ * window is bb's, and the board reads again only when the plugin's facts change.
  */
-const compactionSchema = z.object({ compactAt: compactAtSchema.nullable(), modelContextWindow: z.number().nullable() });
-export type Compaction = z.infer<typeof compactionSchema>;
+const settingsSchema = z.object({ compactAt: compactAtSchema.nullable(), modelContextWindow: z.number().nullable(), showEmptyStatuses: z.boolean() });
+export type Settings = z.infer<typeof settingsSchema>;
 
 type ComposedPart = NewThreadRequest["input"][number];
 // why only a part's type, and a text part's text, checked: bb validates the rest at the spawn, and the plugin reads nothing else of it.
@@ -281,20 +281,20 @@ export const privateContract = defineRpcContract({
     input: z.object({ coordinatorId: coordinatorIdSchema, verify: z.boolean() }),
     output: z.object({}),
   },
-  /** Shows or hides the statuses with no issues on the regional manager's Board, each under its header with a 0 count. */
-  setShowEmptyStatuses: {
-    input: z.object({ coordinatorId: coordinatorIdSchema, show: z.boolean() }),
-    output: z.object({}),
-  },
-  /** When the regional manager's context is compacted (compactionSchema). */
-  compaction: {
+  /** The regional manager's settings (settingsSchema). */
+  settings: {
     input: z.object({ coordinatorId: coordinatorIdSchema }),
-    output: compactionSchema,
-    tags: ({ coordinatorId }) => [compactionTag(coordinatorId)],
+    output: settingsSchema,
+    tags: ({ coordinatorId }) => [settingsTag(coordinatorId)],
   },
   /** Sets when the regional manager's context is compacted (null: back to the default). A percent outside 10 to 90, or fewer than 50,000 tokens, is refused. */
   setCompactAt: {
     input: z.object({ coordinatorId: coordinatorIdSchema, compactAt: compactAtSchema.nullable() }),
+    output: z.object({}),
+  },
+  /** Shows or hides the statuses with no issues on the regional manager's Board, each under its header with a 0 count. */
+  setShowEmptyStatuses: {
+    input: z.object({ coordinatorId: coordinatorIdSchema, show: z.boolean() }),
     output: z.object({}),
   },
   /** Stores the user's answer to a decision and wakes its regional manager. A decision is answered once: a second answer is refused, as is one to the plugin's question at an issue's cap once the issue closed. */

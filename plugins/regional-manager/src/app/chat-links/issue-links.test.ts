@@ -81,7 +81,7 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
   const board = (): Board | Promise<Board> => {
     if (boardState.reading === "fails") throw new Error("bb is restarting");
     if (boardState.reading === "pending") return new Promise<Board>(() => {});
-    return { verify: true, showEmptyStatuses: false, ownEdits: null, prUnavailable: null, decisions: [], issues };
+    return { verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues };
   };
   const view = renderSlot({ component: Window }, chat, {
     pluginId: "regional-manager",

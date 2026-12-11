@@ -1,5 +1,5 @@
 // The Board's RPC, for a started regional manager: its read, what of it needs the user, its verification
-// switch, whether it shows its empty statuses, and the user's answers to its decisions; and its open work, published to other plugins.
+// switch, and the user's answers to its decisions; and its open work, published to other plugins.
 import { experimental_PluginRpcRefusal as Refusal, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract, publishedContract } from "../../contract.ts";
 import { openIssues } from "../../model/board/open-issues.ts";
@@ -10,18 +10,16 @@ import type { Answer } from "./answer.ts";
 import type { BoardReader } from "./board.ts";
 
 type Deps = {
-  store: Pick<Store, "coordinator" | "setShowEmptyStatuses">;
+  store: Pick<Store, "coordinator">;
   board: Pick<BoardReader, "read" | "needsYou" | "openIssues">;
   inbox: Pick<Inbox, "setVerify">;
   /** Stores the user's answer from a question's card (answer.ts). */
   answer: Answer;
-  /** The board reads with boardTag; showing or hiding its empty statuses makes it stale. */
-  refreshBoard(id: CoordinatorId): void;
 };
 
-type BoardMethods = "board" | "needsYou" | "setVerify" | "setShowEmptyStatuses" | "answerDecision";
+type BoardMethods = "board" | "needsYou" | "setVerify" | "answerDecision";
 
-export function boardHandlers({ store, board, inbox, answer, refreshBoard }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
+export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
   // why refuse an unknown id, or one not started: it would read as a board with no issues, and one not started has no board.
   const started = (id: CoordinatorId): boolean => store.coordinator(id) !== null;
   function known(id: CoordinatorId): CoordinatorId {
@@ -37,12 +35,6 @@ export function boardHandlers({ store, board, inbox, answer, refreshBoard }: Dep
 
     setVerify: ({ coordinatorId, verify }) => {
       inbox.setVerify(known(coordinatorId), verify);
-      return {};
-    },
-
-    setShowEmptyStatuses: ({ coordinatorId, show }) => {
-      store.setShowEmptyStatuses(known(coordinatorId), show);
-      refreshBoard(coordinatorId);
       return {};
     },
 

@@ -1185,8 +1185,9 @@ and ends with its [memory](#read-and-edit-memory):
   menu, or under the chip while the menu is closed. **Show empty statuses**,
   checked while it is on and off for every manager at first, shows every lane
   of this regional manager's board, an empty one under its bar counting 0;
-  picking it saves it for this manager alone and closes the menu, and a failed
-  change says why under the chip.
+  picking it closes the menu and changes the board at once, saved for this
+  manager alone; a change that fails to save goes back and says why under the
+  chip.
 - **Files changed in its own environment**: a warning with how many, and
   when its turn ended, while the latest read of its working tree found
   changed files (see [Edits it makes itself](#edits-it-makes-itself)).

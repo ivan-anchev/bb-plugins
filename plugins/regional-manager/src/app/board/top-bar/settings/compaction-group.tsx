@@ -5,7 +5,6 @@ import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { Item, Label, RadioGroup, RadioItem } from "@radix-ui/react-dropdown-menu";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import type { Compaction } from "../../../../contract.ts";
 import type { CompactAt } from "../../../../model/compaction/compact-at.ts";
 import { compactionChoices, parseCustom, type Choices } from "./compaction-choices.ts";
 import { Check, SettingGroup } from "./setting-group.tsx";

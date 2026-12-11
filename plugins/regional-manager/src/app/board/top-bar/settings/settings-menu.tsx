@@ -3,7 +3,7 @@
 // that opens its own submenu, then Show empty statuses, checked while the Board shows a status with
 // no issues. bb's host shims Radix, so the menu shares its overlay layer (focus, dismiss, Escape back
 // to the gear).
-import { experimental_useRpcMutation } from "@get-bb/plugin-sdk/app";
+import { experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { Content, Root, Trigger } from "@radix-ui/react-dropdown-menu";
 import { useState } from "react";
 import { coordinatorContract as contract } from "../../../../contract.ts";
@@ -15,11 +15,10 @@ import { SettingToggle } from "./setting-group.tsx";
 import "./settings-menu.css";
 import { useCompaction } from "./use-compaction.ts";
 
-/** `showEmptyStatuses`, as the board read it. */
-export function SettingsMenu({ coordinatorId, showEmptyStatuses }: { coordinatorId: CoordinatorId; showEmptyStatuses: boolean }) {
+export function SettingsMenu({ coordinatorId }: { coordinatorId: CoordinatorId }) {
   const [open, setOpen] = useState(false);
   const compaction = useCompaction(coordinatorId);
-  const emptyStatuses = useShowEmptyStatusesSave(coordinatorId, showEmptyStatuses);
+  const emptyStatuses = useShowEmptyStatuses(coordinatorId);
   const failures = [compaction.failure, emptyStatuses.failure].filter((failure) => failure !== null);
 
   function openChange(next: boolean) {
@@ -39,7 +38,7 @@ export function SettingsMenu({ coordinatorId, showEmptyStatuses }: { coordinator
         </Trigger>
         <Content className="rmi-settings-menu" aria-label="Settings" align="end" sideOffset={4} collisionPadding={8}>
           <CompactionGroup setting={compaction} onSet={setCompactAt} />
-          <SettingToggle label="Show empty statuses" on={showEmptyStatuses} disabled={emptyStatuses.pending} onChange={emptyStatuses.set} />
+          <SettingToggle label="Show empty statuses" on={emptyStatuses.shown === true} disabled={emptyStatuses.shown === undefined} onChange={emptyStatuses.set} />
           {/* why `open` too: the menu stays mounted while it animates out, and the line under the bar takes over as it starts. */}
           {open &&
             failures.map((failure) => (
@@ -63,16 +62,22 @@ export function SettingsMenu({ coordinatorId, showEmptyStatuses }: { coordinator
 // ------------------------------------------------------------------ layer 2
 
 /**
- * Showing or hiding the Board's empty statuses: the save, and the failure until the next change. why
- * nothing shown while it saves: picking closes the menu, and the Board shows the stored value once
- * it reads it back.
+ * Whether the Board shows its empty statuses, from the settings it reads (undefined: not read), and
+ * the save, with the failure until the next change. why predicted: the Board and this item change as
+ * it is picked, not once the write and the read after it land; a failed write puts them back.
  */
-function useShowEmptyStatusesSave(coordinatorId: CoordinatorId, shown: boolean) {
-  const save = experimental_useRpcMutation({ contract, method: "setShowEmptyStatuses" });
+function useShowEmptyStatuses(coordinatorId: CoordinatorId) {
+  const read = experimental_useRpcQuery({ contract, method: "settings", input: { coordinatorId } });
+  const save = experimental_useRpcMutation({
+    contract,
+    method: "setShowEmptyStatuses",
+    optimistic: ({ coordinatorId: id, show }, cache) => cache.update("settings", { coordinatorId: id }, (current) => ({ ...current, showEmptyStatuses: show })),
+  });
+  const shown = read.data?.showEmptyStatuses;
   return {
-    pending: save.isPending,
-    // why the opposite of the stored value: a failed save leaves the stored one, which it tried to change.
-    failure: save.error === null ? null : `Couldn't ${shown ? "hide" : "show"} empty statuses: ${save.error.message}`,
+    shown,
+    // why the opposite of the value shown: a failed save is rolled back to the stored one, which it tried to change.
+    failure: save.error === null ? null : `Couldn't ${shown === true ? "hide" : "show"} empty statuses: ${save.error.message}`,
     set(show: boolean) {
       // why nothing on failure: save.error says it, and the stored value never moved.
       save.mutate({ coordinatorId, show }).catch(() => {});
