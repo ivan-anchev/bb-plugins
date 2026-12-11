@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { InboxPr, StackPosition } from "../../contract.ts";
+import { repoName } from "../../forge/repo.ts";
 import { STATE_TILES } from "../page/pr-header.tsx";
 import { Avatar } from "../ui/avatar.tsx";
 import { FadingTitle } from "../ui/fading-title.tsx";
@@ -102,7 +103,7 @@ function Trail({ pr, children }: { pr: InboxPr; children: ReactNode }) {
         aria-hidden
         className="hidden max-w-[92px] truncate text-xs leading-4 text-subtle-foreground group-hover/row:block group-focus-visible/row:block group-aria-[current=page]/row:block"
       >
-        {pr.repo.split("/")[1]}
+        {repoName(pr.repo)}
       </span>
       {children}
       <PrStateBadge state={pr.state}>{pr.number}</PrStateBadge>

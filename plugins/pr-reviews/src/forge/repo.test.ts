@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseRepo, repoSchema } from "./repo.ts";
+import { parseRepo, repoName, repoSchema } from "./repo.ts";
 
 const parts = (key: string) => parseRepo(repoSchema.parse(key));
 
@@ -18,4 +18,9 @@ test("a key of neither shape is refused", () => {
   for (const key of ["gitlab:host/project", "gitlab:/a/b", "gitlab:host/a/b/", "owner/name/extra", "gitlab:GitLab.example.com/a/b", "owner", ""]) {
     assert.equal(repoSchema.safeParse(key).success, false, key);
   }
+});
+
+test("a repo's own name is GitHub's name, or a GitLab project's last segment", () => {
+  assert.equal(repoName(repoSchema.parse("owner/name")), "name");
+  assert.equal(repoName(repoSchema.parse("gitlab:gitlab.example.com/a/b/c")), "c");
 });

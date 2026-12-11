@@ -25,6 +25,12 @@ export function parseRepo(repo: Repo): RepoParts {
   return { forge: "github", owner, name };
 }
 
+/** The repo's own name, as a row shows it: GitHub's name, or a GitLab project's last path segment. */
+export function repoName(repo: Repo): string {
+  const parts = parseRepo(repo);
+  return parts.forge === "github" ? parts.name : parts.path.slice(parts.path.lastIndexOf("/") + 1);
+}
+
 function splitAtFirstSlash(text: string): [string, string] {
   const slash = text.indexOf("/");
   return [text.slice(0, slash), text.slice(slash + 1)];

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { SectionKey } from "../contract.ts";
 import type { FoundPr, GitHubPr } from "../forge/pr.ts";
 import { repoSchema, type Repo } from "../forge/repo.ts";
+import { ownerAndName } from "./repo.ts";
 
 // GitHub's largest page. A search past it reads its most recently updated 100.
 const FIRST = 100;
@@ -64,7 +65,7 @@ export function stackContextQuery(repos: Repo[]): string {
   const prs = (states: string, first: number) =>
     `pullRequests(states: ${states}, first: ${first}, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...InboxPr } }`;
   const reads = repos.map((repo, index) => {
-    const [owner, name] = repo.split("/");
+    const { owner, name } = ownerAndName(repo);
     return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { open: ${prs("OPEN", FIRST)} merged: ${prs("MERGED", RECENTLY_MERGED)} }`;
   });
   return `${PR_FIELDS}\nquery {\n  ${reads.join("\n  ")}\n}`;
