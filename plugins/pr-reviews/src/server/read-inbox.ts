@@ -39,14 +39,12 @@ function groupKey(repo: Repo): string {
   return parts.forge === "github" ? "github" : `gitlab:${parts.host}`;
 }
 
-async function readGroup({ repo, projects }: Group, now: number): Promise<InboxRead> {
+function readGroup({ repo, projects }: Group, now: number): Promise<InboxRead> {
   const repos = [...new Set(projects.map((project) => project.repo))];
-  const read = forgeFor(repo).readInbox(repos, now);
-  if (parseRepo(repo).forge === "github") return { ...(await read), unreadable: [] };
-  try {
-    return { ...(await read), unreadable: [] };
-  } catch (error) {
+  const read = forgeFor(repo).readInbox(repos, now).then((found): InboxRead => ({ ...found, unreadable: [] }));
+  if (parseRepo(repo).forge === "github") return read;
+  return read.catch((error: unknown): InboxRead => {
     if (!(error instanceof Refusal)) throw error;
     return { found: [], stackMates: [], unreadable: projects.map(({ id, name }) => ({ id, name, message: error.message })) };
-  }
+  });
 }
