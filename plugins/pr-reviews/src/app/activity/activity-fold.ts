@@ -3,7 +3,9 @@
 // messages, consecutive changes of one kind fold to one line: every commit, or one person's
 // force-pushes, labels, review requests and mentions. A label added then removed in the same run
 // is one line of its own. A review whose threads are all resolved, or that is only a verdict, is a
-// line too. Which lines the reader opened is theirs, kept apart (activity-timeline.tsx). Pure.
+// line too. A thread no review names whose file has left the diff is a message at its time, since
+// nothing else can show it. Which lines the reader opened is theirs, kept apart
+// (activity-timeline.tsx). Pure.
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { timeOf, type TimelineItem } from "../../comments/timeline-schema.ts";
 import type { PrDetail } from "../../contract.ts";
@@ -45,16 +47,25 @@ export type ActivityLine =
   | ({ kind: "review" } & ReviewWithThreads)
   | { kind: "merged"; item: MergedItem };
 
-/** A message on the page: a conversation comment, or a review with an open thread, or a body and no thread. */
-export type ActivityMessage = { kind: "comment"; item: CommentItem } | ({ kind: "review-message" } & ReviewWithThreads);
+/**
+ * A message on the page: a conversation comment, or a review with an open thread, or a body and no
+ * thread; or `thread`, a thread no review names whose file has left the diff, so the Changes tab
+ * can't show it (a GitLab diff discussion on a file a later push reverted).
+ */
+export type ActivityMessage = { kind: "comment"; item: CommentItem } | ({ kind: "review-message" } & ReviewWithThreads) | { kind: "thread"; thread: ReviewThread };
 
 export type ActivityPart = ActivityLine | ActivityMessage;
 
-/** The PR's activity, oldest first, its opened line first. */
-export function activityOf(pr: Pick<PrDetail, "author" | "createdAt" | "state">, timeline: readonly TimelineItem[], threads: readonly ReviewThread[]): ActivityPart[] {
+/** The PR's activity, oldest first, its opened line first. `changedPaths`: the files the PR's diff changes. */
+export function activityOf(
+  pr: Pick<PrDetail, "author" | "createdAt" | "state">,
+  timeline: readonly TimelineItem[],
+  threads: readonly ReviewThread[],
+  changedPaths: ReadonlySet<string>,
+): ActivityPart[] {
   const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
   const opened: ActivityLine = { kind: "opened", author: pr.author, createdAt: pr.createdAt, draft: openedAsDraft(pr.state, timeline) };
-  return [opened, ...partsOf(withoutMergeClose(timeline), threadsById)];
+  return [opened, ...partsOf(withStrandedThreads(withoutMergeClose(timeline), strandedThreadsOf(timeline, threads, changedPaths)), threadsById)];
 }
 
 /** A part's key, its first item's, so a fold keeps it as it grows and a review keeps it in either form. */
@@ -74,6 +85,8 @@ export function keyOf(part: ActivityPart): string {
     case "merged":
     case "comment":
       return part.item.id;
+    case "thread":
+      return part.thread.id;
     case "review":
     case "review-message":
       return part.review.id;
@@ -105,7 +118,7 @@ export function timeOfLine(line: ActivityLine): string {
   }
 }
 
-export const isMessage = (part: ActivityPart): part is ActivityMessage => part.kind === "comment" || part.kind === "review-message";
+export const isMessage = (part: ActivityPart): part is ActivityMessage => part.kind === "comment" || part.kind === "review-message" || part.kind === "thread";
 
 /** Where the connector between glyphs runs past each part: to the line above, to the line below. A message has none and breaks it. */
 export function connectorsOf(parts: readonly ActivityPart[]): ({ up: boolean; down: boolean } | null)[] {
@@ -127,8 +140,33 @@ function withoutMergeClose(timeline: readonly TimelineItem[]): TimelineItem[] {
   return timeline.filter((item, index) => !(item.kind === "status" && item.status === "closed" && timeline[index - 1]?.kind === "merged"));
 }
 
+/** What the activity is drawn from: the timeline's items, and the stranded threads among them. */
+type Entry = TimelineItem | { kind: "thread"; thread: ReviewThread };
+
+// A thread is stranded when no review names it and its file has left the diff: no review's row and
+// no diff can show it. GitHub names every submitted thread in its review.
+function strandedThreadsOf(timeline: readonly TimelineItem[], threads: readonly ReviewThread[], changedPaths: ReadonlySet<string>): ReviewThread[] {
+  const named = new Set(timeline.flatMap((item) => (item.kind === "review" ? item.threadIds : [])));
+  return threads.filter((thread) => !named.has(thread.id) && !changedPaths.has(thread.path));
+}
+
+// Each stranded thread goes in before the first item after its first comment, in the timeline's own
+// order. A thread or comment with no time, a draft, comes after everything that has one.
+function withStrandedThreads(timeline: TimelineItem[], stranded: ReviewThread[]): Entry[] {
+  const waiting = [...stranded].sort((one, other) => momentOf(one.comments[0].createdAt) - momentOf(other.comments[0].createdAt));
+  const entries: Entry[] = [];
+  for (const item of timeline) {
+    const at = momentOf(item.kind === "comment" ? item.comment.createdAt : timeOf(item));
+    while (waiting.length > 0 && momentOf(waiting[0].comments[0].createdAt) < at) entries.push({ kind: "thread", thread: waiting.shift()! });
+    entries.push(item);
+  }
+  return [...entries, ...waiting.map((thread) => ({ kind: "thread" as const, thread }))];
+}
+
+const momentOf = (time: string | null): number => (time === null ? Infinity : Date.parse(time));
+
 // Each item is a message or a line of its own, or joins the run of changes since the last one.
-function partsOf(timeline: TimelineItem[], threadsById: ReadonlyMap<string, ReviewThread>): ActivityPart[] {
+function partsOf(timeline: Entry[], threadsById: ReadonlyMap<string, ReviewThread>): ActivityPart[] {
   const parts: ActivityPart[] = [];
   let run: RunItem[] = [];
   const add = (part: ActivityPart) => {
@@ -139,6 +177,9 @@ function partsOf(timeline: TimelineItem[], threadsById: ReadonlyMap<string, Revi
     switch (item.kind) {
       case "comment":
         add({ kind: "comment", item });
+        break;
+      case "thread":
+        add(item);
         break;
       case "review": {
         const review = { review: item, threads: item.threadIds.flatMap((id) => threadsById.get(id) ?? []) };
@@ -159,6 +200,7 @@ function partsOf(timeline: TimelineItem[], threadsById: ReadonlyMap<string, Revi
       case "base-changed":
       case "referenced":
       case "status":
+      case "system":
         run.push(item);
         break;
       default:
@@ -217,6 +259,7 @@ function foldKeyOf(entry: RunEntry): string | null {
     case "milestoned":
     case "base-changed":
     case "status":
+    case "system":
       return null;
     default:
       return item satisfies never;

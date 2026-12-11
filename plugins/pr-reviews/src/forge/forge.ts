@@ -1,18 +1,21 @@
 // The seam between the server and the forge a PR lives on: the operations the server calls, and
 // the adapter that runs them for a repo key. GitHub's adapter is gh.ts with the fetch of a PR's
-// commits; GitLab's reads the sidebar (gitlab/sidebar/) and a merge request's page, diff and files
-// (gitlab/mr-page/) so far, with the same fetch of its commits.
+// commits; GitLab's reads the sidebar (gitlab/sidebar/), a merge request's page, diff and files
+// (gitlab/mr-page/), and its discussions and drafts (gitlab/discussions/) so far, with the same
+// fetch of its commits.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest } from "../comments/comment-schema.ts";
 import type { ReviewEvent } from "../comments/review-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
 import * as gh from "../github/gh.ts";
-import { fetchPrCommits } from "../github/pr-commits.ts";
+import { prCommitsFetcher } from "../github/pr-commits.ts";
+import * as discussions from "../gitlab/discussions/discussions.ts";
 import * as mrPage from "../gitlab/mr-page/mr-page.ts";
 import * as sidebar from "../gitlab/sidebar/sidebar.ts";
 import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "./pr.ts";
 import { parseRepo, type Repo } from "./repo.ts";
+import { forgeWords } from "./words.ts";
 
 /** Everything the server asks of a forge. Each refuses with words the app can show. */
 export type Forge = {
@@ -42,7 +45,7 @@ const githubForge: Forge = {
   viewPr: gh.viewPr,
   snapshotPrDiff: gh.snapshotPrDiff,
   readFileAt: gh.readFileAt,
-  fetchPrCommits,
+  fetchPrCommits: prCommitsFetcher(forgeWords("github")),
   readPrComments: gh.readPrComments,
   postComment: gh.postComment,
   postReply: gh.postReply,
@@ -72,8 +75,8 @@ const gitlabForge: Forge = {
   snapshotPrDiff: mrPage.snapshotPrDiff,
   readFileAt: mrPage.readFileAt,
   // GitLab serves any commit of the project by its sha.
-  fetchPrCommits,
-  readPrComments: notBuilt,
+  fetchPrCommits: prCommitsFetcher(forgeWords("gitlab")),
+  readPrComments: discussions.readPrComments,
   postComment: notBuilt,
   postReply: notBuilt,
   postConversationComment: notBuilt,

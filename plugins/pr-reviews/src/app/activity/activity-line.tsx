@@ -7,6 +7,7 @@ import { experimental_Icon as Icon, UrlLink } from "@get-bb/plugin-sdk/app";
 import { shortSha } from "../../contract.ts";
 import type { Label } from "../../forge/label.ts";
 import { LINK } from "../ui/link.ts";
+import { Prose } from "../ui/prose.tsx";
 import { daysAgo } from "../relative-time.ts";
 import { timeOfLine, type ActivityLine } from "./activity-fold.ts";
 import { ActivityGlyph, glyphOf } from "./activity-glyph.tsx";
@@ -126,12 +127,18 @@ function WordView({ word }: { word: Word }): ReactNode {
           {word.text}
         </UrlLink>
       );
+    case "markdown":
+      return <Prose text={word.text} className={INLINE_PROSE} />;
     default:
       return word satisfies never;
   }
 }
 
 const MONO = "font-mono text-xs leading-none";
+
+// GitLab's text runs on from the actor's name: its first paragraph in the sentence, anything after it
+// (a list of the commits a push added) under it.
+const INLINE_PROSE = "inline [&>:first-child]:inline";
 
 // The label's own colour as a dot, as the side panel's chips show it.
 function LabelName({ label }: { label: Label }) {

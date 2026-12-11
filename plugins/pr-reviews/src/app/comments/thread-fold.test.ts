@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GitHubComment, ReviewThread } from "../../comments/thread-schema.ts";
+import type { ForgeComment, ReviewThread } from "../../comments/thread-schema.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 
-const comment = (id: number): GitHubComment => ({
+const comment = (id: number): ForgeComment => ({
   id,
   url: `https://github.com/o/r/pull/1#discussion_r${id}`,
   author: { login: "octocat", bot: false },

@@ -3,7 +3,7 @@
 // which the timeline's parse (pr-timeline.ts) shares. gh.ts runs the queries. Pure.
 import { z } from "zod";
 import type { LineRef } from "../comments/comment-schema.ts";
-import type { GitHubComment, LineAnchor, ReviewThread } from "../comments/thread-schema.ts";
+import type { LineAnchor, PublishedComment, ReviewThread } from "../comments/thread-schema.ts";
 import { numberedLines, type NumberedLine } from "../diff/diff-schema.ts";
 import type { Repo } from "../forge/repo.ts";
 import { ownerAndName } from "./repo.ts";
@@ -128,7 +128,7 @@ export function toThread(thread: GhThread, comments: GhReviewComment[]): ReviewT
 export const liveComments = (comments: GhReviewComment[]) => comments.filter((comment) => comment.state !== "PENDING" || comment.pullRequestReview !== null);
 
 /** A comment as read. Only a review comment can be pending, and toThread says which are. */
-export const toComment = (comment: z.infer<typeof ghCommentSchema>): GitHubComment => ({
+export const toComment = (comment: z.infer<typeof ghCommentSchema>): PublishedComment => ({
   id: comment.databaseId,
   url: comment.url,
   author: comment.author === null ? { login: "ghost", bot: false } : { login: comment.author.login, bot: comment.author.__typename === "Bot" },

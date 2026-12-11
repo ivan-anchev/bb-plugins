@@ -115,6 +115,16 @@ test("a deleted account's comment is ghost's, as on GitHub, and an app's is a bo
   );
 });
 
+test("a GitHub comment with no time is refused, pending or not: only a GitLab draft has none", () => {
+  const page = fixture("threads-40") as { data: { repository: { pullRequest: { reviewThreads: { nodes: { comments: { nodes: object[] } }[] } } } } };
+  const timeless = structuredClone(page);
+  const [comment] = timeless.data.repository.pullRequest.reviewThreads.nodes[0].comments.nodes;
+  for (const createdAt of [null, undefined]) {
+    Object.assign(comment, { createdAt, state: "PENDING" });
+    assert.throws(() => parseThreadsPage(timeless), /createdAt/);
+  }
+});
+
 test("allPages reads from the first page on, cursor by cursor, until GitHub says there are no more", async () => {
   const pages = new Map([
     [null, { pageInfo: { hasNextPage: true, endCursor: "a" }, nodes: [1, 2] }],

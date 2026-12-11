@@ -29,7 +29,7 @@ const ATTENTION_LOOK = {
 
 /** A PR listed in the section: `stack` is its place when it is the only one of its stack here. */
 export function ListedRow({ pr, current, onOpen, attention, stack }: RowProps & { attention: Attention | null; stack: StackPosition | null }) {
-  const words = [stack === null ? null : `stacked PR ${stack.index} of ${stack.size}`, attention === null ? null : ATTENTION_LOOK[attention].label];
+  const words = [stack === null ? null : `stacked ${wordsFor(pr.repo).short} ${stack.index} of ${stack.size}`, attention === null ? null : ATTENTION_LOOK[attention].label];
   return (
     <RowButton pr={pr} current={current} onOpen={onOpen} words={words} className="h-8">
       <AttentionAvatar login={pr.author} repo={pr.repo} attention={attention} ring="ring-background" />

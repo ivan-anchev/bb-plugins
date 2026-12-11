@@ -7,14 +7,15 @@ import type { PrDiffSnapshot } from "../../forge/pr.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
 import { allNodes, gitlabProject, glabApi, glabRead, graphql } from "../glab-api.ts";
-import { commitShaSchema } from "./commit-sha.ts";
+import { commitShaSchema } from "../commit-sha.ts";
+import { noSuchMr, stillPreparing } from "../merge-request.ts";
 import { MR_DETAIL_QUERY, parseMrDetailAnswer, toPrDetail } from "./detail.ts";
 
 export async function viewPr(repo: Repo, number: number): Promise<PrDetail> {
   const { host, path } = gitlabProject(repo);
   const variables = { projectPath: path, iid: String(number) };
   const read = await graphql(host, MR_DETAIL_QUERY, variables, parseMrDetailAnswer);
-  if (read === null) throw new Refusal({ code: "not_found", message: `GitLab has no merge request !${number} in ${path} that you can see.` });
+  if (read === null) throw noSuchMr(number, path);
   const { mr, lists } = read;
   if (mr.diffHeadSha === null || mr.diffStatsSummary === null) throw stillPreparing();
   const [labels, reviewers, approvedBy, commits] = await Promise.all([
@@ -25,8 +26,6 @@ export async function viewPr(repo: Repo, number: number): Promise<PrDetail> {
   ]);
   return toPrDetail(host, mr, { labels, reviewers, approvedBy, commits }, mr.diffHeadSha, mr.diffStatsSummary);
 }
-
-const stillPreparing = () => new Refusal({ code: "conflict", message: "GitLab is still preparing this diff. Try again in a moment." });
 
 // The three commits GitLab diffs a merge request by: the base it diffs from, the head, and the
 // target branch's commit when the diff was made.

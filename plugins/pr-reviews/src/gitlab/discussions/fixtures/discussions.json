@@ -1,0 +1,569 @@
+[
+  {
+    "id": "ea7649dcd4b87a220f37dfce9137835905f6dec2",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458853238,
+        "type": "DiffNote",
+        "body": "On an added line: isEmpty is new.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:09.385Z",
+        "updated_at": "2026-12-11T12:52:09.385Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "bf14509df4667d6a322f70fd9bedcdfc98c7713a",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458853433,
+        "type": "DiffNote",
+        "body": "On a context line: sum starts at zero.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:10.814Z",
+        "updated_at": "2026-12-11T12:52:10.814Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": 2,
+          "new_line": 2,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "13ab93a4550874e9a938e9f1bdc068ef7c822097",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": true,
+    "notes": [
+      {
+        "id": 4458853668,
+        "type": "DiffNote",
+        "body": "On a removed line: the old price-only sum.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:12.455Z",
+        "updated_at": "2026-12-11T12:52:19.986Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": 3,
+          "new_line": null,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": true,
+        "resolved_by": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "resolved_at": "2026-12-11T12:52:19.986Z",
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "8734e669a188d3e29e35b5cdf01a0b028708fdc6",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458853836,
+        "type": "DiffNote",
+        "body": "On a range: the whole isEmpty function.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:13.707Z",
+        "updated_at": "2026-12-11T12:52:13.707Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 9,
+          "line_range": {
+            "start": {
+              "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_6_7",
+              "type": "new",
+              "new_line": 7
+            },
+            "end": {
+              "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_6_9",
+              "type": "new",
+              "new_line": 9
+            }
+          }
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "186527cce4fd441511dcc46c823f653069bc9cee",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458854098,
+        "type": "DiffNote",
+        "body": "On the whole file.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:14.849Z",
+        "updated_at": "2026-12-11T12:52:14.849Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "notes.md",
+          "new_path": "notes.md",
+          "position_type": "file"
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "2fc61f52dfc3ef6ca7c6a9b1fbdf271191be1aa1",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458854253,
+        "type": "DiffNote",
+        "body": "A reply chain starts here.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:16.076Z",
+        "updated_at": "2026-12-11T12:52:16.076Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 8,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      },
+      {
+        "id": 4458854491,
+        "type": "DiffNote",
+        "body": "First reply.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:17.355Z",
+        "updated_at": "2026-12-11T12:52:17.355Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 8,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      },
+      {
+        "id": 4458854676,
+        "type": "DiffNote",
+        "body": "Second reply.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:18.690Z",
+        "updated_at": "2026-12-11T12:52:18.690Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "9b2dc55180b467f564eb29b086b9afc39821818d",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 8,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "622840d3fc460b62a204d9a36ba38ddfac67b8d7",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4458855033,
+        "type": "DiscussionNote",
+        "body": "A thread on the conversation, on no file.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:20.950Z",
+        "updated_at": "2026-12-11T12:52:20.950Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      },
+      {
+        "id": 4458855221,
+        "type": "DiscussionNote",
+        "body": "A reply on the conversation.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:22.010Z",
+        "updated_at": "2026-12-11T12:52:22.010Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "cc2445aa30af95e6ab1f4cb4c96c490cd2a42800",
+    "individual_note": true,
+    "resolvable": false,
+    "notes": [
+      {
+        "id": 4458855338,
+        "type": null,
+        "body": "A plain comment on the conversation.",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:23.024Z",
+        "updated_at": "2026-12-11T12:52:23.024Z",
+        "system": false,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": false,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "4983bbfd38ead96184ce73865a7fb1c2a0ed56bc",
+    "individual_note": true,
+    "resolvable": false,
+    "notes": [
+      {
+        "id": 4458855574,
+        "type": null,
+        "body": "marked this merge request as **draft**",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:24.546Z",
+        "updated_at": "2026-12-11T12:52:24.549Z",
+        "system": true,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": false,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "bbb8363e825340b64b5803e6615d3b9d399a707a",
+    "individual_note": true,
+    "resolvable": false,
+    "notes": [
+      {
+        "id": 4458855784,
+        "type": null,
+        "body": "marked this merge request as **ready**",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:25.765Z",
+        "updated_at": "2026-12-11T12:52:25.766Z",
+        "system": true,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": false,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "b1b3621458cfa38795e297079c38720069d01d99",
+    "individual_note": true,
+    "resolvable": false,
+    "notes": [
+      {
+        "id": 4458855952,
+        "type": null,
+        "body": "requested review from @ivan.anchev23",
+        "author": {
+          "id": 45448604,
+          "username": "ivan.anchev23",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-11T12:52:27.139Z",
+        "updated_at": "2026-12-11T12:52:27.143Z",
+        "system": true,
+        "noteable_id": 586511978,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "resolvable": false,
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 5,
+        "commands_changes": {}
+      }
+    ]
+  }
+]

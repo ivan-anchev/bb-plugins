@@ -7,7 +7,8 @@ import type { ActivityLine, ForcePushItem, LabelItem, LoneItem, MentionItem } fr
 
 /**
  * A piece of a sentence: plain words, or `sha` (a commit, a link when it has a page), `code` (a
- * branch), `label`, `title` (a PR's or milestone's) or `link` (another issue or PR).
+ * branch), `label`, `title` (a PR's or milestone's), `link` (another issue or PR) or `markdown`
+ * (the text GitLab wrote for one of its own lines).
  */
 export type Word =
   | string
@@ -15,7 +16,8 @@ export type Word =
   | { kind: "code"; text: string }
   | { kind: "label"; label: Label }
   | { kind: "title"; text: string }
-  | { kind: "link"; text: string; url: string };
+  | { kind: "link"; text: string; url: string }
+  | { kind: "markdown"; text: string };
 
 /** One item a folded line opens to: its words and its time. */
 export type FoldItem = { key: string; words: Word[]; at: string };
@@ -132,6 +134,8 @@ function eventWordsOf(item: LoneItem): Word[] {
       return [item.actor, " changed the base branch from ", { kind: "code", text: item.from }, " to ", { kind: "code", text: item.to }];
     case "status":
       return [item.actor, ` ${STATUS_WORDS[item.status]}`];
+    case "system":
+      return [item.actor, " ", { kind: "markdown", text: item.body }];
     default:
       return item satisfies never;
   }

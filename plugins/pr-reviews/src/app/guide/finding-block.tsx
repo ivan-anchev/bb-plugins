@@ -9,7 +9,7 @@ import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { findingCommentText } from "../../comments/plan-comment.ts";
 import { pickForNextBox } from "../comments/send-as.tsx";
 import type { VisibleFinding } from "../../guide/walkthrough.ts";
-import { COMMENT_INDENT } from "../comments/github-comment.tsx";
+import { COMMENT_INDENT } from "../comments/comment-view.tsx";
 import type { OpenBox } from "../diff/pr-diff.tsx";
 import { Button } from "../ui/button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";

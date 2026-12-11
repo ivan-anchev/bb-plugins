@@ -18,8 +18,8 @@ export function ActivitySection({ target, repo, pr, onShowThread }: ActivitySect
   const comments = useComments(target);
   const composer = useConversationComposer();
   const heading = useId();
-  const parts = useMemo(() => (comments.data === undefined ? null : activityOf(pr, comments.data.timeline, comments.data.threads)), [pr, comments.data]);
   const changedPaths = useMemo(() => new Set(comments.data?.changedPaths), [comments.data]);
+  const parts = useMemo(() => (comments.data === undefined ? null : activityOf(pr, comments.data.timeline, comments.data.threads, changedPaths)), [pr, comments.data, changedPaths]);
   return (
     <section aria-labelledby={heading} className="grid grid-cols-[minmax(0,1fr)]">
       <h2 id={heading} className="text-base leading-6 font-semibold text-foreground">

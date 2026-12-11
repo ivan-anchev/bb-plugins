@@ -2,13 +2,14 @@
 // page, and every other part a line (activity-line.tsx) whose glyph a thin connector joins to the
 // lines next to it. The connector stops at each message, never running behind one. A review line
 // with threads opens to its body, if it has one, and its threads as rows, each opening the Changes
-// tab at its thread. Which lines are open is the reader's one piece of state; everything else
+// tab at its thread. A thread whose file has left the diff, and that no review names, is a message
+// with all its comments. Which lines are open is the reader's one piece of state; everything else
 // comes from the current read (REVIEW.md).
 import { useMemo, useState, type ReactNode, type Ref } from "react";
-import { quoteReplyText, type GitHubComment, type ReviewThread } from "../../comments/thread-schema.ts";
+import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { ReviewVerdict } from "../../comments/timeline-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
-import { firstLineOf, GitHubCommentView } from "../comments/github-comment.tsx";
+import { COMMENT_INDENT, firstLineOf, CommentView } from "../comments/comment-view.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
@@ -66,6 +67,8 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
   switch (part.kind) {
     case "comment":
       return <Message comment={part.item.comment} verb={null} context={context} />;
+    case "thread":
+      return <StrandedThread thread={part.thread} context={context} />;
     case "review":
     case "review-message":
       return <ReviewRow review={part} context={context} />;
@@ -88,10 +91,10 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
 }
 
 /** A message on the page: a conversation comment, or a review with its threads under it. */
-function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElement>; comment: GitHubComment; verb: ReactNode; context: Context; children?: ReactNode }) {
+function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElement>; comment: ForgeComment; verb: ReactNode; context: Context; children?: ReactNode }) {
   return (
     <div className="py-2.5">
-      <GitHubCommentView
+      <CommentView
         ref={ref}
         repo={context.repo}
         comment={comment}
@@ -100,7 +103,41 @@ function Message({ ref, comment, verb, context, children }: { ref?: Ref<HTMLElem
         onQuote={() => context.onQuote(quoteReplyText(comment.body))}
       >
         {children}
-      </GitHubCommentView>
+      </CommentView>
+    </div>
+  );
+}
+
+// A thread no diff can show, its file gone from the diff: a line over it says where it is and how it
+// stands, then its first comment, with the rest of its comments under it, in order. Only the file's
+// name gives way when the line is short of room.
+function StrandedThread({ thread, context }: { thread: ReviewThread; context: Context }) {
+  const [first, ...replies] = thread.comments;
+  const state = ["not in this diff", threadStateOf(thread)].filter((words) => words !== "").join(" · ");
+  const comment = (each: ForgeComment, children?: ReactNode) => (
+    <CommentView repo={context.repo} comment={each} byPrAuthor={each.author.login === context.prAuthor} onQuote={() => context.onQuote(quoteReplyText(each.body))}>
+      {children}
+    </CommentView>
+  );
+  return (
+    <div className="py-2.5">
+      <p className={`${COMMENT_INDENT} mb-1.5 flex min-w-0 items-baseline gap-1 text-xs leading-5 text-muted-foreground`}>
+        <span className="shrink-0">On</span>
+        <span className="min-w-0 truncate font-mono whitespace-pre text-foreground">{threadLocationOf(thread)}</span>
+        <span className="shrink-0">· {state}</span>
+      </p>
+      {comment(
+        first,
+        replies.length > 0 && (
+          <ol aria-label="Replies" className="col-start-2 mt-3 grid gap-3">
+            {replies.map((reply) => (
+              <li key={reply.id} className="grid">
+                {comment(reply)}
+              </li>
+            ))}
+          </ol>
+        ),
+      )}
     </div>
   );
 }

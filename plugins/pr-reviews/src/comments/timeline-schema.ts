@@ -1,13 +1,13 @@
 // The canonical shape of a PR's activity, as GitHub's Conversation tab shows it: its conversation
-// comments, reviews, commits and events, oldest first. Parsed once from gh
-// (github/pr-timeline.ts); pure zod, shared by the server and the app.
+// comments, reviews, commits and events, oldest first. Parsed once from gh (github/pr-timeline.ts)
+// or glab (gitlab/discussions/); pure zod, shared by the server and the app.
 import { z } from "zod";
 import { labelSchema } from "../forge/label.ts";
 import { viewerReviewSchema } from "./review-schema.ts";
-import { githubCommentSchema, reviewThreadSchema } from "./thread-schema.ts";
+import { forgeCommentSchema, publishedCommentSchema, reviewThreadSchema } from "./thread-schema.ts";
 
 // Every event names who did it, as a login ("ghost" for a deleted account), and when, in ISO 8601.
-// `id` is GitHub's node id of the item, unique across the timeline.
+// `id` is the forge's id of the item, unique across the timeline.
 const eventOf = <Kind extends string, Shape extends z.ZodRawShape>(kind: Kind, shape: Shape) =>
   z.object({ kind: z.literal(kind), id: z.string(), actor: z.string(), createdAt: z.string(), ...shape });
 
@@ -21,12 +21,12 @@ export type StatusChange = z.infer<typeof statusSchema>;
 
 export const timelineItemSchema = z.discriminatedUnion("kind", [
   /** A comment on the conversation, on no file. */
-  z.object({ kind: z.literal("comment"), id: z.string(), comment: githubCommentSchema }),
+  z.object({ kind: z.literal("comment"), id: z.string(), comment: forgeCommentSchema }),
   /**
    * A submitted review: its body as a comment (`body` "" for none; `createdAt` when it was
    * submitted) and the review threads it wrote in, by id, in the read's thread order.
    */
-  z.object({ kind: z.literal("review"), id: z.string(), verdict: reviewVerdictSchema, comment: githubCommentSchema, threadIds: z.array(z.string()) }),
+  z.object({ kind: z.literal("review"), id: z.string(), verdict: reviewVerdictSchema, comment: publishedCommentSchema, threadIds: z.array(z.string()) }),
   /** A commit on the PR's branch; `createdAt` is its commit date, and `headline` its message's first line. */
   z.object({ kind: z.literal("commit"), id: z.string(), sha: z.string(), headline: z.string(), url: z.string(), createdAt: z.string() }),
   eventOf("labeled", { added: z.boolean(), label: labelSchema }),
@@ -45,13 +45,14 @@ export const timelineItemSchema = z.discriminatedUnion("kind", [
   /** Another issue or PR mentioned this one; `ref` is "#123", or "owner/name#123" from another repo. */
   eventOf("referenced", { ref: z.string(), title: z.string(), url: z.string() }),
   eventOf("status", { status: statusSchema }),
+  /** A line GitLab wrote itself ("approved this merge request"), its Markdown `body` as GitLab sent it. GitHub has none. */
+  eventOf("system", { body: z.string() }),
 ]);
 export type TimelineItem = z.infer<typeof timelineItemSchema>;
 
-/** When the item happened, in ISO 8601. */
-export function timeOf(item: TimelineItem): string {
+/** When an item that isn't a conversation comment happened, in ISO 8601. */
+export function timeOf(item: Exclude<TimelineItem, { kind: "comment" }>): string {
   switch (item.kind) {
-    case "comment":
     case "review":
       return item.comment.createdAt;
     case "commit":
@@ -66,6 +67,7 @@ export function timeOf(item: TimelineItem): string {
     case "base-changed":
     case "referenced":
     case "status":
+    case "system":
       return item.createdAt;
     default:
       return item satisfies never;

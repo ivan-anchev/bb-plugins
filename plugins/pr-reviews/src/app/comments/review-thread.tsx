@@ -11,7 +11,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { FileThread } from "../../comments/place-threads.ts";
-import { quoteReplyText, type GitHubComment, type ReviewThread } from "../../comments/thread-schema.ts";
+import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 import { Button } from "../ui/button.tsx";
@@ -19,7 +19,7 @@ import { useThreadReveal } from "../changes/thread-reveal.ts";
 import { useFocusHandOff, type FocusHandOff } from "../ui/focus-hand-off.ts";
 import { mergeRefs } from "../ui/merge-refs.ts";
 import type { NumberedLine } from "../../diff/diff-schema.ts";
-import { COMMENT_INDENT, firstLineOf, GitHubCommentView, QUIET_BUTTON } from "./github-comment.tsx";
+import { COMMENT_INDENT, firstLineOf, CommentView, QUIET_BUTTON } from "./comment-view.tsx";
 import { OutdatedCode } from "./outdated-code.tsx";
 import { pickForNextBox } from "./send-as.tsx";
 
@@ -138,14 +138,14 @@ type CommentsProps = {
   /** Why the thread's lines are stale, said by a badge on its first comment, or null. */
   staleness: string | null;
   /** The comments the fold shows, and how many it hides after the first. */
-  shown: GitHubComment[];
+  shown: ForgeComment[];
   hidden: number;
   /** From "N more" to the second comment, the first it hid. */
   focus: FocusHandOff;
   repo: Repo;
   prAuthor: string;
   onShowAll(): void;
-  onQuote(comment: GitHubComment, from: HTMLElement): void;
+  onQuote(comment: ForgeComment, from: HTMLElement): void;
 };
 
 function Comments({ thread, staleness, shown, hidden, focus, repo, prAuthor, onShowAll, onQuote }: CommentsProps) {
@@ -156,7 +156,7 @@ function Comments({ thread, staleness, shown, hidden, focus, repo, prAuthor, onS
         <li key={comment.id} className="relative grid gap-4">
           {/* The timeline, as Zeron draws one: avatar to avatar, a 4px gap at each end. */}
           {index < shown.length - 1 && <span aria-hidden className="absolute top-7 -bottom-3 left-3 w-px -translate-x-1/2 bg-border" />}
-          <GitHubCommentView
+          <CommentView
             ref={comment === second ? focus.to : undefined}
             repo={repo}
             comment={comment}

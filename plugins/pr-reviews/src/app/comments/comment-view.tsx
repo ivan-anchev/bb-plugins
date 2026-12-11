@@ -1,11 +1,11 @@
-// One GitHub comment as the plugin draws it, in a review thread or on the Summary tab's activity,
-// as Zeron draws one: the author's avatar, then one line of their login, "author" for the PR's
-// author, "bot" for an app, "Pending" while it waits in the reader's pending review, an optional
-// verb (a review's "approved", a stale thread's badge), and its time, with Quote and the link to
-// GitHub on the right; under it the markdown in a borderless bubble on the recessed surface. A
-// bot's body folds to three lines.
+// One comment as the plugin draws it, in a review thread or on the Summary tab's activity, as Zeron
+// draws one: the author's avatar, then one line of their login, "author" for the PR's author, "bot"
+// for an app or a bot account, "Pending" while it waits in the reader's pending review, an optional
+// verb (a review's "approved", a stale thread's badge), and its time (none for a GitLab draft, which
+// has none), with Quote and the link to its forge on the right; under it the markdown in a
+// borderless bubble on the recessed surface. A bot's body folds to three lines.
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import type { GitHubComment } from "../../comments/thread-schema.ts";
+import type { ForgeComment } from "../../comments/thread-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { wordsFor } from "../../forge/words.ts";
 import { timeAgo } from "../relative-time.ts";
@@ -21,11 +21,11 @@ export const QUIET_BUTTON =
 /** The avatar's column and its gap: a comment's bubble, and what lines up with it, start here. */
 export const COMMENT_INDENT = "ml-9";
 
-type GitHubCommentViewProps = {
+type CommentViewProps = {
   ref?: Ref<HTMLElement>;
   /** The repo the comment is on, whose forge its author is on. */
   repo: Repo;
-  comment: GitHubComment;
+  comment: ForgeComment;
   byPrAuthor: boolean;
   /** Words after the author, such as a review's verdict or a stale thread's badge. */
   verb?: ReactNode;
@@ -37,7 +37,7 @@ type GitHubCommentViewProps = {
 // Quote and the link to GitHub show on hover or focus, and always where there is no hover. The
 // comment is no tab stop, but can hold focus, so "N more" can hand its focus to it. A comment with
 // no body (a review that only opened threads) has nothing to quote, and no bubble.
-export function GitHubCommentView({ ref, repo, comment, byPrAuthor, verb, onQuote, children }: GitHubCommentViewProps) {
+export function CommentView({ ref, repo, comment, byPrAuthor, verb, onQuote, children }: CommentViewProps) {
   const { author } = comment;
   const hasBody = comment.body.trim() !== "";
   return (
@@ -49,7 +49,7 @@ export function GitHubCommentView({ ref, repo, comment, byPrAuthor, verb, onQuot
         {author.bot && <span className="shrink-0 text-muted-foreground">bot</span>}
         {comment.pending && <PendingBadge />}
         {verb}
-        <TimeAgo at={comment.createdAt} className="shrink-0 text-subtle-foreground" />
+        {comment.createdAt !== null && <TimeAgo at={comment.createdAt} className="shrink-0 text-subtle-foreground" />}
         <div className="-my-1 ml-auto flex shrink-0 items-center opacity-0 transition-opacity duration-150 group-focus-within/comment:opacity-100 group-hover/comment:opacity-100 [@media(hover:none)]:opacity-100">
           {hasBody && (
             <Button variant="ghost" size="sm" aria-label={`Quote reply to ${author.login}`} onClick={(event) => onQuote(event.currentTarget)}>

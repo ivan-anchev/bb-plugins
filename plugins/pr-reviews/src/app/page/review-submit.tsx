@@ -10,7 +10,8 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
 import type { ReviewEvent } from "../../comments/review-schema.ts";
-import { PENDING_TONE } from "../comments/github-comment.tsx";
+import type { PrComments } from "../../comments/timeline-schema.ts";
+import { PENDING_TONE } from "../comments/comment-view.tsx";
 import { isBlank } from "../diff/line-selection.ts";
 import { useLifetime } from "../lifetime.ts";
 import { useComments, useDiscardReview, useSubmitReview, type PrTarget } from "../queries.ts";
@@ -65,7 +66,7 @@ export function ReviewSubmit({ target, focusAfter }: ReviewSubmitProps) {
       </p>
     );
   }
-  const pending = read.threads.flatMap((thread) => thread.comments).filter((comment) => comment.pending).length;
+  const pending = pendingCountOf(read);
   const onDone = (outcome: Done["outcome"]) => {
     focusAfter.current!.focus();
     setDone({ reviewId: pendingReviewId, outcome });
@@ -220,6 +221,12 @@ function SubmitPopover({ target, reviewId, author, pending, panel, onDone }: Sub
       </PopoverContent>
     </Popover>
   );
+}
+
+// Every comment in the pending review: in the threads, and, on GitLab, a draft on the conversation.
+function pendingCountOf({ threads, timeline }: PrComments): number {
+  const conversation = timeline.flatMap((item) => (item.kind === "comment" ? [item.comment] : []));
+  return [...threads.flatMap((thread) => thread.comments), ...conversation].filter((comment) => comment.pending).length;
 }
 
 // A pending review's body sums up its comments; a new review's is the review.
