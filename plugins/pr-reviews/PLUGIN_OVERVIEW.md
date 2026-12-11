@@ -1,18 +1,19 @@
 PR Reviews adds a **PR Reviews** app to bb's left rail. It opens in the main
 pane, keeps bb's thread sidebar visible, and lists your pull requests across
-every GitHub project, in Authored by me, Needs my review and Recently merged,
-with stacked pull requests as trees, and opens each one on a page with its
-whole diff in a file tree and a guided review, written by a review thread, that walks you
-through the change step by step. Its Summary shows the PR's activity, as
-GitHub's Conversation tab does, and every diff shows the PR's GitHub review
-threads where they belong. It posts to GitHub only the review comments,
-replies and conversation comments you write or pick from the guide, on your
-click, on a PR you didn't write batches them into a pending review you submit
-as a comment, approval or request for changes, or submits one with no comments,
-and changes or merges a pull
-request only from the state badge and the Merge button on its page; review
-threads never post to GitHub. A card on the new-thread screen shows the PRs waiting on your review,
-or your own.
+every GitHub project, and your merge requests across every GitLab project on a
+host the GitLab CLI is signed in to, in Authored by me, Needs my review and
+Recently merged, with stacked pull requests as trees, and opens each one on a
+page with its whole diff in a file tree and a guided review, written by a
+review thread, that walks you through the change step by step. Its Summary
+shows the PR's activity, as GitHub's Conversation tab does, and every diff
+shows the PR's review threads where they belong. It posts only the review
+comments, replies and conversation comments you write or pick from the guide,
+on your click, on a PR you didn't write batches them into a pending review
+(GitLab's drafts) you submit as a comment, approval or request for changes, or
+submits one with no comments, and changes or merges a pull request only from
+the state badge and the Merge button on its page; merge requests merge on
+GitLab, and review threads never post. A card on the new-thread screen shows
+the PRs waiting on your review, or your own.
 
 ## What you get
 
@@ -128,6 +129,16 @@ or your own.
   commits and hand in a complete guide for the new head.
 - **View options**: switches to show tests and mocks (hidden by default) and
   findings (shown by default).
+- **GitLab merge requests too**: every bb project whose remote is on a GitLab
+  host the GitLab CLI (`glab`) is signed in to lists its merge requests in the
+  same sections, shown as `group/project !number`, and opens them on the same
+  page, with the same diff, guide, threads and comment box. Your drafts are
+  your pending review, and GitLab still takes a comment at once beside them.
+  Approve is offered when GitLab lets you approve, Request changes when you
+  are a listed reviewer; an approval is of the head the page shows. A comment
+  holding a line GitLab would run as a quick action (`/approve`, `/merge`) is
+  refused before it is sent. Merge on GitLab: its page has the approvals,
+  pipelines and merge train a merge needs.
 - **Errors beside your data**: if GitHub can't be read, the error shows above
   the sidebar you already had. Refresh, or click the open PR again, to retry.
 
@@ -143,3 +154,12 @@ never reach GitHub at all: before one starts, PR Reviews fetches the PR's commit
 into the project's repository with `git fetch`, and the thread reads them
 there. So Start review needs the project's default checkout on the machine
 that runs bb.
+
+GitLab merge requests are read and written with the GitLab CLI (`glab api`)
+in the same way, as your `glab` account. A host is read only once `glab auth
+login --hostname <host>` has signed in to it: that sign-in is what makes a
+host trusted, and there is no setting. Every request is pinned to that host
+over verified https. glab follows a redirect the signed-in instance sends.
+Images uploaded to a private project don't render, since bb fetches nothing
+from GitLab with your credentials, and a project whose remote is https with a
+port isn't read.
