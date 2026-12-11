@@ -41,6 +41,12 @@ export function repoPath(repo: Repo): string {
   return parts.forge === "github" ? repo : parts.path;
 }
 
+/** Where the repo's forge serves its pages: GitHub's, or the GitLab host's, always over https. */
+export function webOriginOf(repo: Repo): string {
+  const parts = parseRepo(repo);
+  return parts.forge === "github" ? "https://github.com" : `https://${parts.host}`;
+}
+
 function splitAtFirstSlash(text: string): [string, string] {
   const slash = text.indexOf("/");
   return [text.slice(0, slash), text.slice(slash + 1)];
