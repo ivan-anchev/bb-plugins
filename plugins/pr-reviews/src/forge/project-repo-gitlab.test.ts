@@ -23,10 +23,9 @@ const AUTH_STATUS: Record<string, () => string> = {
 mock.module("./host-command.ts", {
   namedExports: {
     ...hostCommand,
-    runHostCommand: async (command: string, args: string[]) => {
-      assert.equal(command, "glab", "only glab runs here: every project has a recorded remote");
-      glabRuns.push(args);
-      const host = args[args.indexOf("--hostname") + 1] ?? "";
+    runHostCommand: async () => assert.fail("only glab runs here: every project has a recorded remote"),
+    runGlab: async (subcommand: string[], host: string, args: string[]) => {
+      glabRuns.push([...subcommand, "--hostname", host, ...args]);
       const answer = AUTH_STATUS[host];
       if (answer === undefined) assert.fail(`no fake answer for ${host}`);
       return answer();

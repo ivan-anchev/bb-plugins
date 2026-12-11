@@ -6,7 +6,7 @@ test("the command inherits our environment, with the quiet overrides on top", ()
   const pager = process.env.GH_PAGER;
   process.env.GH_PAGER = "less";
   try {
-    const env = hostCommandEnvironment("gh");
+    const env = hostCommandEnvironment();
     assert.ok(process.env.HOME);
     assert.equal(env.HOME, process.env.HOME);
     assert.equal(env.GH_PAGER, "cat");

@@ -2,7 +2,7 @@
 // avatar and name, with the stand named for screen readers after the name. A team shows a team
 // glyph, and is always awaiting review: its members review as users.
 import type { Reviewer, ReviewerStatus } from "../../contract.ts";
-import { Avatar } from "../ui/avatar.tsx";
+import { GitHubAvatar } from "../ui/avatar.tsx";
 import { StatusGlyph, type StatusGlyphName } from "./status-glyph.tsx";
 
 const STATUS_LOOKS = {
@@ -27,7 +27,7 @@ function ReviewerRow({ reviewer }: { reviewer: Reviewer }) {
   return (
     <li className="flex min-h-7 items-center gap-2 text-xs">
       <StatusGlyph name={status.glyph} />
-      {reviewer.kind === "user" ? <Avatar login={reviewer.login} size={20} /> : <TeamGlyph />}
+      {reviewer.kind === "user" ? <GitHubAvatar login={reviewer.login} size={20} /> : <TeamGlyph />}
       <span className="min-w-0 truncate">{nameOf(reviewer)}</span>
       <span className="sr-only">, {status.word}</span>
     </li>

@@ -17,6 +17,9 @@ export function graphqlRefusalOf(json: unknown): Refusal | null {
   return answer.success ? invalid(`GitLab refused it: ${answer.data.errors.map((error) => error.message).join(" ")}`) : null;
 }
 
+/** An answer from GitLab at `host` that isn't what the plugin reads, as a proxy's HTML page or a changed schema. */
+export const unreadableAnswerRefusal = (host: string, why: string): Refusal => invalid(`GitLab at ${host} answered with something PR Reviews can't read: ${why}.`);
+
 const invalid = (message: string) => new Refusal({ code: "invalid", message });
 
 const graphqlErrorsSchema = z.object({ errors: z.array(z.object({ message: z.string() })).min(1) });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { prsOf, type ForgeProject, type InboxPr, type Section } from "../contract.ts";
 import { repoSchema } from "../forge/repo.ts";
 import { buildSections, inboxPrs } from "../server/inbox.ts";
-import { parseInboxSearch, parseStackContext } from "./inbox.ts";
+import { parseSearchAnswer, parseStackAnswer, searchFinds, stackMatesOf } from "./inbox.ts";
 
 // GitLab's answers to the inbox documents, shaped as gitlab.com serves them.
 const REPO = repoSchema.parse("gitlab:gitlab.com/group/app");
@@ -48,12 +48,21 @@ function mr(iid: number, fields: Fields = {}) {
 }
 
 type Nodes = ReturnType<typeof mr>[];
-const searches = (found: Record<string, Nodes>) => ({ data: { currentUser: { username: "reader", ...Object.fromEntries(Object.entries(found).map(([name, nodes]) => [name, { nodes }])) } } });
-const stackContext = (open: Nodes, merged: Nodes = []) => ({ data: { project: { open: { nodes: open }, merged: { nodes: merged } } } });
+// A last page: GitLab says there is no next one.
+const lastPage = (nodes: Nodes) => ({ pageInfo: { hasNextPage: false, endCursor: null }, nodes });
+const searches = (found: Record<string, Nodes>) => ({ data: { currentUser: { username: "reader", ...Object.fromEntries(Object.entries(found).map(([name, nodes]) => [name, lastPage(nodes)])) } } });
+const stackContext = (open: Nodes, merged: Nodes = []) => ({ data: { project: { open: lastPage(open), locked: lastPage([]), merged: lastPage(merged) } } });
 
-function sectionsOf(authored: Record<string, Nodes>, review: Record<string, Nodes>, stackMates = stackContext([])): Section[] {
-  const found = [...parseInboxSearch(searches(authored), REPO, NOW), ...parseInboxSearch(searches(review), REPO, NOW)];
-  return buildSections(inboxPrs(found, parseStackContext(stackMates, REPO), PROJECTS));
+/** What the searches in one answer find for the reader. */
+function findsIn(answer: unknown) {
+  const { username, pages } = parseSearchAnswer(answer);
+  return pages.flatMap(([name, page]) => searchFinds(name, page.mrs, username, REPO, NOW));
+}
+
+function sectionsOf(authored: Record<string, Nodes>, review: Record<string, Nodes>, stack = stackContext([])): Section[] {
+  const found = [...findsIn(searches(authored)), ...findsIn(searches(review))];
+  const stackMates = stackMatesOf(parseStackAnswer(stack).flatMap(([, page]) => page.mrs), REPO);
+  return buildSections(inboxPrs(found, stackMates, PROJECTS));
 }
 
 /** The PR numbered `number` wherever the sections list it. */
@@ -63,19 +72,19 @@ const prIn = (sections: Section[], number: number): InboxPr | undefined => secti
 const listing = (sections: Section[]) =>
   Object.fromEntries(sections.map(({ key, items }) => [key, items.map((item) => (item.kind === "pr" ? item.pr.number : item.members.map((pr) => pr.number)))]));
 
-test("Authored by me lists open merge requests, and closed ones only when they closed in the window", () => {
+test("Authored by me lists open and locked merge requests, and closed ones only when they closed in the window", () => {
   const sections = sectionsOf(
-    { authoredOpen: [mr(1), mr(2, { draft: true })], authoredClosed: [mr(3, { state: "closed", closedAt: DAYS_AGO(2) }), mr(4, { state: "closed", closedAt: DAYS_AGO(9), updatedAt: DAYS_AGO(3) })], authoredMerged: [] },
+    { authoredOpen: [mr(1), mr(2, { draft: true })], authoredLocked: [mr(5, { state: "locked" })], authoredClosed: [mr(3, { state: "closed", closedAt: DAYS_AGO(2) }), mr(4, { state: "closed", closedAt: DAYS_AGO(9), updatedAt: DAYS_AGO(3) })], authoredMerged: [] },
     { review: [], reviewMerged: [] },
   );
-  assert.deepEqual(listing(sections).authored?.sort(), [1, 2, 3]);
-  assert.deepEqual([1, 2, 3].map((number) => prIn(sections, number)?.state), ["OPEN", "DRAFT", "CLOSED"]);
+  assert.deepEqual(listing(sections).authored?.sort(), [1, 2, 3, 5]);
+  assert.deepEqual([1, 2, 3, 5].map((number) => prIn(sections, number)?.state), ["OPEN", "DRAFT", "CLOSED", "OPEN"]);
 });
 
-test("Needs my review leaves out drafts and the reader's own merge requests", () => {
+test("Needs my review lists open and locked merge requests, leaving out drafts and the reader's own", () => {
   const sections = sectionsOf(
     { authoredOpen: [], authoredClosed: [], authoredMerged: [] },
-    { review: [mr(5), mr(6, { draft: true }), mr(7, { author: "reader" }), mr(8, { state: "locked" })], reviewMerged: [] },
+    { review: [mr(5), mr(6, { draft: true }), mr(7, { author: "reader" })], reviewLocked: [mr(8, { state: "locked" }), mr(9, { state: "locked", draft: true })], reviewMerged: [] },
   );
   assert.deepEqual(listing(sections).review?.sort(), [5, 8]);
   assert.equal(prIn(sections, 8)?.state, "OPEN");
@@ -105,11 +114,7 @@ test("a fork's head reads <project>:<branch>, so it is never another merge reque
 });
 
 test("a failed head pipeline flags CI, and a reviewer's request for changes flags changes requested", () => {
-  const found = parseInboxSearch(
-    searches({ review: [mr(12, { pipeline: "FAILED" }), mr(13, { pipeline: "SUCCESS", reviewStates: ["APPROVED", "REQUESTED_CHANGES"] }), mr(14, { reviewStates: ["UNREVIEWED"] })] }),
-    REPO,
-    NOW,
-  );
+  const found = findsIn(searches({ review: [mr(12, { pipeline: "FAILED" }), mr(13, { pipeline: "SUCCESS", reviewStates: ["APPROVED", "REQUESTED_CHANGES"] }), mr(14, { reviewStates: ["UNREVIEWED"] })] }));
   assert.deepEqual(
     found.map(({ pr }) => [pr.number, pr.ciFailing, pr.changesRequested]),
     [

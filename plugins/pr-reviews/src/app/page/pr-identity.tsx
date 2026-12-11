@@ -1,15 +1,16 @@
-// The PR header's identity row: the author's GitHub avatar and login, and the branches GitHub's way
+// The PR header's identity row: the author's avatar and login, and the branches GitHub's way
 // round, `base ← head`. The PR's number is beside the state badge above it.
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { PrDetail } from "../../contract.ts";
+import type { Repo } from "../../forge/repo.ts";
 import { Avatar } from "../ui/avatar.tsx";
 
-export function PrIdentity({ pr }: { pr: PrDetail }) {
+export function PrIdentity({ repo, pr }: { repo: Repo; pr: PrDetail }) {
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-muted-foreground">
       <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-        <Avatar login={pr.author} size={16} />
+        <Avatar login={pr.author} repo={repo} size={16} />
         {pr.author}
       </span>
       {/* The arrow stays with the head branch, so a wrapped pair reads `base` over `← head`. */}

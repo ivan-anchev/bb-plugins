@@ -4,44 +4,50 @@ import { experimental_execHostFile as execHostFile, experimental_hostToolchain a
 import type { ChildProcess } from "node:child_process";
 import { z } from "zod";
 
-export type HostCommand = "gh" | "git" | "glab";
-
 // Keeps the command from ever waiting on a prompt or a pager, and keeps its messages in English
 // so callers can classify stderr.
 const QUIET_ENV = { GH_PROMPT_DISABLED: "1", GH_PAGER: "cat", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1", LC_ALL: "C" };
 
-// glab reads its settings from the environment before its config, a GLAB_ name first, so these
-// outrank anything the user or a checkout set: TLS is always verified, the API is always HTTPS,
-// and CI auto-login, which takes its protocol from CI_SERVER_PROTOCOL instead, stays off. The
-// rest keep it from prompting, checking for updates or sending telemetry.
-const GLAB_ENV = {
-  GLAB_SKIP_TLS_VERIFY: "false",
-  GLAB_API_PROTOCOL: "https",
-  GLAB_ENABLE_CI_AUTOLOGIN: "false",
-  GLAB_NO_PROMPT: "1",
-  GLAB_CHECK_UPDATE: "false",
-  GLAB_SEND_TELEMETRY: "false",
-};
+/**
+ * gh's and git's environment: ours with QUIET_ENV on top. hostToolchain.environment builds the
+ * child's env from its argument alone (adding only PATH and proxies), so without the spread gh and
+ * git lose HOME and every config and credential variable, and gh asks for "gh auth login".
+ */
+export const hostCommandEnvironment = () => hostToolchain.environment({ ...process.env, ...QUIET_ENV });
+
+/** Runs gh or git. glab runs only through runGlab, which binds it to one host. */
+export const runHostCommand = (command: "gh" | "git", args: string[], input?: string): Promise<string> => run(command, args, hostCommandEnvironment(), input);
 
 /**
- * The command's environment: ours with QUIET_ENV on top, and GLAB_ENV for glab. hostToolchain.environment
- * builds the child's env from its argument alone (adding only PATH and proxies), so without the spread
- * gh and git lose HOME and every config and credential variable, and gh asks for "gh auth login".
+ * Runs `glab <subcommand> --hostname <host> <args>`, bound to `host`. glab reads a setting from the
+ * environment before its config, a GLAB_ name first, so these outrank anything the user, a CI job
+ * or a checkout set (glab 1.138 internal/config/schema.go): its API requests go to `host` itself,
+ * never an api_host elsewhere that would get the host's credentials (GITLAB_API_HOST); TLS is
+ * always verified; the API is always HTTPS; and CI auto-login, which takes its protocol from
+ * CI_SERVER_PROTOCOL instead, stays off. The rest keep it from prompting, checking for updates or
+ * sending telemetry.
  */
-export const hostCommandEnvironment = (command: HostCommand) =>
-  hostToolchain.environment({ ...process.env, ...QUIET_ENV, ...(command === "glab" ? GLAB_ENV : {}) });
+export function runGlab(subcommand: readonly string[], host: string, args: readonly string[], input?: string): Promise<string> {
+  const env = hostToolchain.environment({
+    ...process.env,
+    ...QUIET_ENV,
+    GITLAB_API_HOST: host,
+    GLAB_SKIP_TLS_VERIFY: "false",
+    GLAB_API_PROTOCOL: "https",
+    GLAB_ENABLE_CI_AUTOLOGIN: "false",
+    GLAB_NO_PROMPT: "1",
+    GLAB_CHECK_UPDATE: "false",
+    GLAB_SEND_TELEMETRY: "false",
+  });
+  return run("glab", [...subcommand, "--hostname", host, ...args], env, input);
+}
 
 // execHostFile resolves the command on the login-shell PATH, which a GUI-launched bb would
 // otherwise lack. `input`: written to the child's stdin, which is then closed.
-export async function runHostCommand(command: HostCommand, args: string[], input?: string): Promise<string> {
-  const run = execHostFile(command, args, {
-    encoding: "utf8",
-    env: hostCommandEnvironment(command),
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: 60_000,
-  });
-  if (input !== undefined) writeStdin(run.child, input);
-  const { stdout } = await run;
+async function run(command: string, args: string[], env: NodeJS.ProcessEnv, input: string | undefined): Promise<string> {
+  const child = execHostFile(command, args, { encoding: "utf8", env, maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
+  if (input !== undefined) writeStdin(child.child, input);
+  const { stdout } = await child;
   return stdout;
 }
 

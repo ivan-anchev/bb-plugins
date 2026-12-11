@@ -4,7 +4,7 @@
 // a host the reader didn't sign in to. glab 1.122 and later prints {"hosts":[{host, state, error}]}
 // on stdout, exiting 0 when signed in, and 1 with the JSON still on stdout when its check failed.
 import { z } from "zod";
-import { firstLine, jsonOrNull, parseHostCommandFailure, runHostCommand, type HostCommandFailure } from "../forge/host-command.ts";
+import { firstLine, jsonOrNull, parseHostCommandFailure, runGlab, type HostCommandFailure } from "../forge/host-command.ts";
 import { glabRefusalFor } from "./glab-refusal.ts";
 
 /** glab is signed in to the host; it isn't, or glab isn't installed, which stays quiet; or its check of the sign-in failed, in its words. */
@@ -29,7 +29,7 @@ export function glabSignIn(host: string): Promise<HostSignIn> {
 
 async function askGlab(host: string): Promise<HostSignIn> {
   try {
-    return fromAnswer(host, await runHostCommand("glab", ["auth", "status", "--hostname", host, "--output", "json"]));
+    return fromAnswer(host, await runGlab(["auth", "status"], host, ["--output", "json"]));
   } catch (error) {
     return fromFailure(host, parseHostCommandFailure(error));
   }
