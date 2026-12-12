@@ -77,6 +77,7 @@ async function mount(data: Read) {
         served = current;
         return { verify: true, ownEdits: null, prUnavailable: null, ...current };
       },
+      settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),
       setVerify: () => ({}),
       coordinators: () => ({ coordinators: [MANAGER], notStarted: [] }),
     },

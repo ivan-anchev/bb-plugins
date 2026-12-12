@@ -46,6 +46,7 @@ async function mount(verify: boolean, server: Server = {}) {
     experimental_rpcContract: coordinatorContract,
     rpc: {
       board: () => ({ verify: stored, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+      settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),
       setVerify: async (input: unknown) => {
         const asked = coordinatorContract.setVerify.input.parse(input);
         saves.push(asked);

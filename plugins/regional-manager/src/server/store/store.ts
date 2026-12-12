@@ -125,6 +125,16 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       })();
     },
 
+    /** Whether the regional manager's Board shows its empty statuses. why throw: callers check the id first. */
+    showsEmptyStatuses(id: CoordinatorId): boolean {
+      return showEmptyStatusesRowSchema.parse(db().prepare("SELECT show_empty_statuses AS show FROM coordinators WHERE id = ?").get(id)).show === 1;
+    },
+
+    /** Shows or hides the empty statuses on the regional manager's Board. Nothing else reads it, so nothing is recorded for the manager. */
+    setShowEmptyStatuses(id: CoordinatorId, show: boolean): void {
+      db().prepare("UPDATE coordinators SET show_empty_statuses = ? WHERE id = ?").run(Number(show), id);
+    },
+
     /** What the plugin knows of its own last compaction of the manager (null: it never compacted it), which the loop guard reads (compactionDue). */
     afterCompaction,
 
@@ -301,6 +311,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
 
 const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchema.extend({ avatar: z.string() }).parse(row));
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
+const showEmptyStatusesRowSchema = z.object({ show: z.number() });
 const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });

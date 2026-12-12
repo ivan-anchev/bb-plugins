@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { compactionTag, coordinatorContract, type Compaction } from "../../../../contract.ts";
+import { coordinatorContract, settingsTag, type Settings } from "../../../../contract.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../../test-sidebar.ts";
 
@@ -32,19 +32,35 @@ afterEach(cleanup);
 type Server = {
   /** What a save does: stores the value and marks the read stale (the default), or what the test makes it. */
   save?(store: () => Promise<void>): Promise<void>;
-  /** What a read answers: the stored threshold (the default), or what the test makes it. */
-  read?(stored: Compaction): Compaction;
+  /** What a read answers: the stored settings (the default), or what the test makes it. */
+  read?(stored: Settings): Settings;
+  /** What showing or hiding the empty statuses does: stores it and marks the read stale (the default), or what the test makes it. */
+  toggle?(store: () => Promise<void>): Promise<void>;
 };
 
-/** The Board on a manager whose model's window is `window`, with `compactAt` stored; each setCompactAt in `saves`, each compaction read counted in `reads`. */
-async function mount(stored: Compaction, server: Server = {}) {
-  const saves: Compaction["compactAt"][] = [];
+/** The Board on a manager whose model's window is `window`, with `compactAt` stored and empty statuses hidden; each setCompactAt in `saves`, each setShowEmptyStatuses in `toggles`, each settings read counted in `reads`. */
+async function mount(threshold: Pick<Settings, "compactAt" | "modelContextWindow">, server: Server = {}) {
+  let stored: Settings = { ...threshold, showEmptyStatuses: false };
+  const saves: Settings["compactAt"][] = [];
+  const toggles: boolean[] = [];
+  const toggling: Promise<unknown>[] = [];
   let reads = 0;
   const view = renderSlot({ component: Board }, { coordinatorId: COORDINATOR }, {
     experimental_rpcContract: coordinatorContract,
     rpc: {
       board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
-      compaction: () => {
+      setShowEmptyStatuses: async (input: unknown) => {
+        const { show } = coordinatorContract.setShowEmptyStatuses.input.parse(input);
+        toggles.push(show);
+        const saved = (server.toggle ?? ((store) => store()))(async () => {
+          stored = { ...stored, showEmptyStatuses: show };
+          await view.experimental_invalidateRpc([settingsTag(COORDINATOR)]);
+        });
+        toggling.push(saved.catch(() => {}));
+        await saved;
+        return {};
+      },
+      settings: () => {
         reads += 1;
         return (server.read ?? ((current) => current))(stored);
       },
@@ -53,7 +69,7 @@ async function mount(stored: Compaction, server: Server = {}) {
         saves.push(compactAt);
         await (server.save ?? ((store) => store()))(async () => {
           stored = { ...stored, compactAt };
-          await view.experimental_invalidateRpc([compactionTag(COORDINATOR)]);
+          await view.experimental_invalidateRpc([settingsTag(COORDINATOR)]);
         });
         return {};
       },
@@ -62,7 +78,9 @@ async function mount(stored: Compaction, server: Server = {}) {
     sidebarThreads: { status: "ready", threads: [sidebarThread(MANAGER.threadId, "Webhook retries")], projects: [PROJECT] },
   });
   const gear = await view.findByRole("button", { name: "Settings" });
-  return { view, gear, saves, reads: () => reads };
+  /** Waits for every setShowEmptyStatuses so far to land or fail, so none outlives its test. */
+  const toggled = async () => void (await Promise.all(toggling));
+  return { view, gear, saves, toggles, toggled, reads: () => reads };
 }
 
 /** Opens the Settings menu from its gear, as a key press does, and waits for Compaction to show its value. */
@@ -96,14 +114,15 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const menuOpen = () => document.querySelector("[role=menu][aria-label=Settings]") !== null;
 
-test("the gear sits after the verification chip; opening it reads the threshold, and Compaction names the default and opens its presets, each with its tokens, then Custom…", async () => {
+test("the gear sits after the verification chip; the Board reads the settings as it opens and the menu again as it opens, and Compaction names the default and opens its presets, each with its tokens, then Custom…", async () => {
   const { view, gear, reads } = await mount({ compactAt: null, modelContextWindow: CODEX_WINDOW });
   const chip = view.getByRole("button", { name: /^Verification on\./ });
   assert.equal(chip.compareDocumentPosition(gear) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING, "the gear follows the chip");
-  assert.equal(reads(), 0, "nothing read before the menu opens");
+  const atOpen = reads();
+  assert.ok(atOpen >= 1, "read as the Board opened");
 
   const entry = await openSettings(gear, "Default (40%)");
-  assert.equal(reads(), 1);
+  await waitFor(() => assert.equal(reads(), atOpen + 1, "read again as the menu opened"));
   const submenu = await openCompaction(entry);
   assert.match(submenu.textContent ?? "", /^Compact context at/);
   assert.doesNotMatch(submenu.textContent ?? "", /window unknown/);
@@ -121,7 +140,7 @@ test("the gear sits after the verification chip; opening it reads the threshold,
   await act(async () => fireEvent.keyDown(document.activeElement ?? gear, { key: "Escape" }));
   await waitFor(() => assert.equal(menuOpen(), false));
   await openSettings(gear, "Default (40%)");
-  assert.equal(reads(), 2, "read again as it opened again");
+  await waitFor(() => assert.equal(reads(), atOpen + 2, "read again as it opened again"));
 });
 
 test("picking 30% saves it and closes the menu, which names 30% when it opens again; Default sets null", async () => {
@@ -251,4 +270,52 @@ test("a read that fails says why in the submenu with Retry, which reads again an
   await act(async () => fireEvent.click(retry));
   await waitFor(() => assert.equal(rows(submenu).length, 7));
   assert.ok(reads() > before);
+});
+
+/** Show empty statuses in the open Settings menu, a checkbox. */
+const showEmpty = () => document.querySelector<HTMLElement>("[role=menu][aria-label=Settings] [role=menuitemcheckbox]") ?? assert.fail("Show empty statuses");
+
+/** The Board's lane headers, as they read. */
+const lanes = () => Array.from(document.querySelectorAll("h2"), (heading) => heading.textContent);
+
+test("Show empty statuses starts off; picking it closes the menu and shows every status at once, before the save lands; it reads checked when the menu opens again, and picking it again hides them", async () => {
+  let land = (): void => assert.fail("no save held");
+  const held = new Promise<void>((resolve) => (land = resolve));
+  let holds = true;
+  const { gear, toggles, toggled } = await mount({ compactAt: null, modelContextWindow: CODEX_WINDOW }, { toggle: async (store) => (holds ? held.then(store) : store()) });
+  await openSettings(gear, "Default (40%)");
+  assert.equal(showEmpty().textContent, "Show empty statuses");
+  assert.equal(showEmpty().getAttribute("aria-checked"), "false");
+  assert.deepEqual(lanes(), [], "no issue, so no status shows");
+
+  await act(async () => fireEvent.click(showEmpty()));
+  assert.deepEqual(toggles, [true]);
+  assert.deepEqual(lanes(), EVERY_LANE, "shown while the save is still held");
+  await waitFor(() => assert.equal(menuOpen(), false, "the menu closes"));
+  holds = false;
+  land();
+  await waitFor(() => assert.deepEqual(lanes(), EVERY_LANE, "and still once it lands"));
+
+  await openSettings(gear, "Default (40%)");
+  assert.equal(showEmpty().getAttribute("aria-checked"), "true");
+  await act(async () => fireEvent.click(showEmpty()));
+  assert.deepEqual(toggles, [true, false]);
+  assert.deepEqual(lanes(), []);
+  await toggled();
+  await waitFor(() => assert.deepEqual(lanes(), []));
+});
+
+const EVERY_LANE = ["Needs you0", "In review0", "Verifying0", "Reviewing0", "In progress0", "Todo0", "Backlog0", "Done0", "Canceled0"];
+
+test("showing empty statuses that fails to save says why under the bar, and the Board goes back as it was", async () => {
+  const { view, gear, toggled } = await mount({ compactAt: null, modelContextWindow: CODEX_WINDOW }, { toggle: () => Promise.reject(new Error("bb is restarting")) });
+  await openSettings(gear, "Default (40%)");
+  await act(async () => fireEvent.click(showEmpty()));
+  const alert = await view.findByRole("alert");
+  assert.equal(alert.textContent, "Couldn't show empty statuses: bb is restarting");
+  assert.equal(alert.closest("[role=menu]"), null, "under the bar, with the menu closed");
+  await toggled();
+  await waitFor(() => assert.deepEqual(lanes(), [], "the prediction is taken back"));
+  await openSettings(gear, "Default (40%)");
+  assert.equal(showEmpty().getAttribute("aria-checked"), "false");
 });

@@ -32,6 +32,7 @@ function mount() {
   const rpc = {
     coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
     board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: [] }),
+    settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),
     memoryList: () => ({ files: [{ file: "NOTES.md", preview: "# Notes\n\n1. Inventory the endpoints\n", modifiedAt: 1_000 }] }),
   };
   return renderSlot({ component: boardTab.component }, { threadId: "thr_1", projectId: PROJECT.id, environment: null }, { experimental_rpcContract: contract, rpc });

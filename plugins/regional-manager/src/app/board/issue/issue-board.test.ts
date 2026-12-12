@@ -62,8 +62,8 @@ const ISSUES: IssueRow[] = [
 const Page = (props: ComponentProps<typeof IssueBoard>) => createElement("div", { tabIndex: 0, "aria-label": "Board tab" }, createElement(IssueBoard, props));
 
 /** The board of COORDINATOR in a side panel that accepts every tab it is asked to open, in the regional manager's thread as bb lists it. */
-function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QUESTION]) {
-  const props = (rows: readonly IssueRow[], shown: readonly Decision[]) => ({ coordinatorId: COORDINATOR.id, decisions: shown, issues: rows });
+function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QUESTION], { showEmptyStatuses = false } = {}) {
+  const props = (rows: readonly IssueRow[], shown: readonly Decision[]) => ({ coordinatorId: COORDINATOR.id, decisions: shown, issues: rows, showEmptyStatuses });
   const view = renderSlot({ component: Page }, props(issues, decisions), {
     experimental_panel: { openTab: () => true },
     experimental_rpcContract: coordinatorContract,
@@ -120,6 +120,22 @@ test("Needs you leads with a question on no issue, then the flagged issue with N
   for (const name of [/^Backlog/, /^Done/]) assert.equal(laneHeader(view, name).getAttribute("aria-expanded"), "false");
   assert.equal(view.queryByRole("button", { name: /^WEB-6:/ }), null);
   assert.equal(view.queryByRole("button", { name: /^WEB-7:/ }), null);
+});
+
+test("with empty statuses hidden, as every manager starts, a status with no issues has no header", () => {
+  const { view } = mount([issue("WEB-5", { status: "todo" })], []);
+  assert.deepEqual(view.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent), ["Todo1"]);
+});
+
+test("with empty statuses shown, every status the board knows has its header in order, an empty one counting 0 with nothing under it", () => {
+  const { view } = mount([issue("WEB-5", { status: "todo" })], [], { showEmptyStatuses: true });
+  assert.deepEqual(
+    view.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
+    ["Needs you0", "In review0", "Verifying0", "Reviewing0", "In progress0", "Todo1", "Backlog0", "Done0", "Canceled0"],
+  );
+  assert.deepEqual(lane(view, /^Reviewing/).queryAllByRole("listitem"), []);
+  assert.equal(lane(view, /^Reviewing/).getByRole("list").textContent, "", "no placeholder in an empty lane");
+  assert.equal(lane(view, /^Todo/).getAllByRole("listitem").length, 1);
 });
 
 test("a row is one line: its status's glyph, its id apart from its title, its title, and its pull request; no kind, no agent, no headline, which its label says", () => {

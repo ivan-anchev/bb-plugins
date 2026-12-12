@@ -2,13 +2,12 @@
 // value, opening a submenu of presets (compaction-choices.ts), each beside the tokens it comes to,
 // then Custom…, which turns into a field in its row: Enter sets what it holds, Escape backs out.
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
-import { Item, ItemIndicator, Label, RadioGroup, RadioItem } from "@radix-ui/react-dropdown-menu";
+import { Item, Label, RadioGroup, RadioItem } from "@radix-ui/react-dropdown-menu";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import type { Compaction } from "../../../../contract.ts";
 import type { CompactAt } from "../../../../model/compaction/compact-at.ts";
 import { compactionChoices, parseCustom, type Choices } from "./compaction-choices.ts";
-import { SettingGroup } from "./setting-group.tsx";
+import { Check, SettingGroup } from "./setting-group.tsx";
 import type { CompactionSetting } from "./use-compaction.ts";
 
 const CUSTOM = "custom";
@@ -167,16 +166,5 @@ function ReadFailed({ message, onRetry }: { message: string; onRetry(): void }) 
         <span className="rmi-settings-label">Retry</span>
       </Item>
     </>
-  );
-}
-
-/** The chosen row's check, in a slot every row keeps so the values line up. */
-function Check() {
-  return (
-    <span className="rmi-settings-check">
-      <ItemIndicator>
-        <Icon name="Check" aria-hidden />
-      </ItemIndicator>
-    </span>
   );
 }
