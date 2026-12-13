@@ -12,7 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { FileThread } from "../../comments/place-threads.ts";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
-import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
+import { parseRepo, type Repo } from "../../forge/repo.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 import { Button } from "../ui/button.tsx";
 import { useThreadReveal } from "../changes/thread-reveal.ts";
@@ -21,6 +21,7 @@ import { mergeRefs } from "../ui/merge-refs.ts";
 import type { NumberedLine } from "../../diff/diff-schema.ts";
 import { COMMENT_INDENT, firstLineOf, CommentView, QUIET_BUTTON } from "./comment-view.tsx";
 import { OutdatedCode } from "./outdated-code.tsx";
+import { takesReplies } from "./box-actions.ts";
 import { pickForNextBox } from "./send-as.tsx";
 
 /** Reply, Ask about this, or a comment's Quote (`quote` "" for none), from its button. */
@@ -201,10 +202,3 @@ function ResolvedRow({ thread, focus, onOpen }: { thread: ReviewThread; focus: F
     </section>
   );
 }
-
-// GitHub takes a reply in a thread of the reader's pending review into that review. A thread of
-// GitLab drafts is no discussion until the review is published, so nothing can reply in it yet.
-const REPLIES_TO_PENDING_THREADS = { github: true, gitlab: false } as const satisfies Record<ForgeName, boolean>;
-
-/** Whether the thread takes a reply now: it is published, or its forge takes replies in a pending one. */
-const takesReplies = (thread: ReviewThread, forge: ForgeName): boolean => !thread.comments[0].pending || REPLIES_TO_PENDING_THREADS[forge];

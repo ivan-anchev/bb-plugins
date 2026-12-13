@@ -9,11 +9,10 @@ import type { Repo } from "../../forge/repo.ts";
 import { commitShaSchema } from "../commit-sha.ts";
 import { draftIdsOf } from "../draft-set.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
-import { allPages, gitlabProject, glabApi, glabWrite } from "../glab-api.ts";
-import type { WriteWords } from "../glab-refusal.ts";
+import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome } from "../glab-api.ts";
 import { mrSegments } from "../merge-request.ts";
 import { refuseQuickActionDrafts } from "./quick-actions.ts";
-import { outcomeWords } from "./review-outcome.ts";
+import { outcomeWords, unsureWords } from "./review-outcome.ts";
 
 /**
  * Publishes the reader's drafts, as GitLab's own Submit review does, with `body` as the review's
@@ -41,9 +40,14 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
     await glabWrite(host, { method: "POST", endpoint: restEndpoint([...mr, "approve"]), body: { sha: sha.data } }, ignoreAnswer);
     if (shown.length === 0 && body === "") return;
   }
-  const failure = await publish(host, mr, { ...summary, ...REVIEWER_STATE[event] });
+  const approved = event === "APPROVE";
+  const published = await glabWriteOutcome(host, { method: "POST", endpoint: restEndpoint([...mr, "draft_notes", "bulk_publish"]), body: { ...summary, ...REVIEWER_STATE[event] } }, ignoreAnswer);
+  // why no read-back of a publish that didn't answer: GitLab may still be publishing, so drafts it
+  // still lists say nothing of what it will do.
+  if (published.kind === "unsure") throw new Refusal({ code: "invalid", message: unsureWords(approved) });
+  const failure = published.kind === "refused" ? published.refusal.message : null;
   const left = (await draftsOf(host, mr)).filter((draft) => shown.includes(draft.id)).length;
-  const words = outcomeWords({ approved: event === "APPROVE", submitted: shown.length, left, failure, summary: body !== "" });
+  const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
   if (words !== null) throw new Refusal({ code: "invalid", message: words });
   if (event === "REQUEST_CHANGES") await confirmChangesRequested(host, mr, shown.length);
 }
@@ -63,19 +67,6 @@ const REVIEWER_STATE = {
   REQUEST_CHANGES: { reviewer_state: "requested_changes" },
   APPROVE: {},
 } as const satisfies Record<ReviewEvent, object>;
-
-/** Publishes the drafts and the summary: null when GitLab said it did, else its words or that it didn't answer, which the caller reconciles. Never sent twice. */
-async function publish(host: string, mr: Segment[], body: object): Promise<string | null> {
-  try {
-    await glabWrite(host, { method: "POST", endpoint: restEndpoint([...mr, "draft_notes", "bulk_publish"]), body }, ignoreAnswer, PUBLISH);
-    return null;
-  } catch (error) {
-    if (error instanceof Refusal) return error.message;
-    throw error;
-  }
-}
-
-const PUBLISH: WriteWords = { unsure: "GitLab didn't answer in time" };
 
 /** Reads back the reader's state as a reviewer: GitLab answers a request for changes it didn't record as if it had. */
 async function confirmChangesRequested(host: string, mr: Segment[], published: number): Promise<void> {
@@ -97,7 +88,7 @@ const sameIds = (ids: readonly number[], shown: readonly number[]) => ids.length
 
 const draftsChanged = () => new Refusal({ code: "conflict", message: "Your drafts on GitLab changed since the page read them. Refresh to see them, then submit." });
 
-const DISCARD: WriteWords = { unsure: "GitLab didn't answer in time, so discarding a draft may have happened anyway. Refresh to see what is left of your review." };
+const DISCARD = "GitLab didn't answer in time, so discarding a draft may have happened anyway. Refresh to see what is left of your review.";
 
 // A write whose answer says nothing the reader needs: GitLab has it.
 const ignoreAnswer = (): void => {};

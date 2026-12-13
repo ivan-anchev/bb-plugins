@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ViewerReview } from "../../comments/review-schema.ts";
+import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
 import { wordsFor } from "../../forge/words.ts";
-import { boxActionsOf, descriptionOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions, type SendOption } from "./box-actions.ts";
+import { boxActionsOf, descriptionOf, replyActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions, type SendOption } from "./box-actions.ts";
 
 const EVENTS = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
 const REVIEWER: ViewerReview = { author: false, pendingReviewId: null, events: [...EVENTS] };
@@ -141,4 +142,30 @@ test("on GitLab, a box with drafts pending sends as Review until the reader pick
   assert.match(descriptionOf("review", actions, GITLAB), /^Joins your pending review/);
   const olderCommit = sendOptionsOf("lines", actions, true, false, GITLAB);
   assert.equal(reasonOf(olderCommit, "review"), "Your review takes comments on the MR's latest commit only. Refresh, then comment from the Changes tab.");
+});
+
+const draftThread = (pending: boolean): ReviewThread => ({
+  id: pending ? "draft_301" : "6a9c1a",
+  path: "cart.js",
+  resolvedBy: null,
+  outdated: false,
+  subject: { kind: "file" },
+  comments: [{ id: 301, url: "https://gitlab.com/group/app/-/merge_requests/5", author: { login: "ivan.anchev23", bot: false }, body: "Why?", ...(pending ? { createdAt: null, pending: true } : { createdAt: "2026-12-11T09:00:00Z", pending: false }) }],
+});
+
+test("a reply box in a thread of GitLab drafts, opened by Quote or Ask, only asks: GitLab takes no reply there until the review is published", () => {
+  const actions = replyActionsOf(draftThread(true), "gitlab", boxActionsOf("reply", DRAFTS, true, "gitlab"));
+  assert.deepEqual(actions, { kind: "none" });
+  const options = sendOptionsOf("reply", actions, true, true, GITLAB);
+  assert.deepEqual(shown(options), ["ask", "comment!", "review!"]);
+  assert.equal(reasonOf(options, "comment"), "GitLab takes a reply in this thread once your review is published.");
+  assert.equal(selectedOf(options, actions, "comment").mode, "ask", "a pick of Comment gives way to Ask");
+  assert.equal(selectedOf(options, actions, "review").mode, "ask");
+});
+
+test("a published GitLab thread, and a thread of GitHub's pending review, take replies as before", () => {
+  const published = boxActionsOf("reply", DRAFTS, true, "gitlab");
+  assert.equal(replyActionsOf(draftThread(false), "gitlab", published), published);
+  const pending = boxActionsOf("reply", PENDING, true, "github");
+  assert.equal(replyActionsOf(draftThread(true), "github", pending), pending);
 });

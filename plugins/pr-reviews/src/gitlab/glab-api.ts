@@ -7,7 +7,8 @@ import { z } from "zod";
 import { parseHostCommandFailure, runGlab } from "../forge/host-command.ts";
 import { parseRepo, type Repo } from "../forge/repo.ts";
 import { restEndpoint, type Segment } from "./endpoint.ts";
-import { glabRefusalFor, glabWriteRefusalFor, graphqlRefusalOf, unreadableAnswerRefusal, type WriteWords } from "./glab-refusal.ts";
+import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
+import { glabRefusalFor, graphqlRefusalOf, UNSURE, unreadableAnswerRefusal, writeFailureOf, type WriteFailure } from "./glab-refusal.ts";
 import type { Paged } from "./graphql-page.ts";
 
 // GitLab's largest page.
@@ -70,18 +71,36 @@ type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?
 
 /**
  * `glab api --method <method>` on `host`, GitLab's answer read by `decode` (null for an answer with
- * no content). A failed write is a refusal in `words`; one the timeout stopped may have reached
- * GitLab, so it says so and is never sent again.
+ * no content). A failed write is a refusal; one the timeout stopped may have reached GitLab, so it
+ * says so (`unsure`) and is never sent again.
  */
-export async function glabWrite<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T, words?: WriteWords): Promise<T> {
+export async function glabWrite<T>(host: string, request: WriteRequest, decode: (json: unknown) => T, unsure = UNSURE): Promise<T> {
+  const outcome = await glabWriteOutcome(host, request, decode);
+  switch (outcome.kind) {
+    case "done":
+      return outcome.answer;
+    case "refused":
+      throw outcome.refusal;
+    case "unsure":
+      throw new Refusal({ code: "invalid", message: unsure });
+    default:
+      return outcome satisfies never;
+  }
+}
+
+/**
+ * A write as glabWrite sends it, its outcome returned for a caller that reconciles it: GitLab's
+ * answer, its refusal, or no answer in time, which may yet have happened. Never sent twice.
+ */
+export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<{ kind: "done"; answer: T } | WriteFailure> {
   const input = body === undefined ? [] : ["--input", "-"];
   let stdout: string;
   try {
     stdout = await runGlab(["api"], host, ["--method", method, endpoint, ...input], body === undefined ? undefined : JSON.stringify(body));
   } catch (error) {
-    throw glabWriteRefusalFor(parseHostCommandFailure(error), words);
+    return writeFailureOf(parseHostCommandFailure(error));
   }
-  return decodeJson(host, stdout.trim() === "" ? null : jsonOf(host, stdout), decode);
+  return { kind: "done", answer: decodeJson(host, stdout.trim() === "" ? null : jsonOf(host, stdout), decode) };
 }
 
 /** `glab api` on `host`: what GitLab answered, as it sent it. A failed run is a refusal. */

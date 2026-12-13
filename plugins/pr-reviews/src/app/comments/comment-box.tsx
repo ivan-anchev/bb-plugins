@@ -32,7 +32,7 @@ import { IconButton } from "../ui/icon-button.tsx";
 import { Prose, READING_TYPE } from "../ui/prose.tsx";
 import { parseRepo, type Repo } from "../../forge/repo.ts";
 import { wordsFor, type ForgeWords } from "../../forge/words.ts";
-import { boxActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions } from "./box-actions.ts";
+import { boxActionsOf, placeholderOf, replyActionsOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions } from "./box-actions.ts";
 import { problemsOf, type Action, type Failure } from "./box-problems.ts";
 import { BOX_SHELL, DoneBox, SentNote } from "./done-box.tsx";
 import { markdownShortcut } from "./markdown-keys.ts";
@@ -125,7 +125,8 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const check = postOf(subject, pr, draft);
   const post = "blocked" in check ? null : check;
   const atHead = subject.kind !== "lines" || subject.span.commit === pr.headSha;
-  const actions = boxActionsOf(subject.kind, viewer, atHead, parseRepo(repo).forge);
+  const forge = parseRepo(repo).forge;
+  const actions = subject.kind === "reply" ? replyActionsOf(subject.thread, forge, boxActionsOf(subject.kind, viewer, atHead, forge)) : boxActionsOf(subject.kind, viewer, atHead, forge);
   const options = sendOptionsOf(subject.kind, actions, reviewThreadOf(review) !== null, atHead, words);
   const selected = selectedOf(options, actions, picked);
   const write = reviewWriteOf(actions, post);
@@ -326,7 +327,7 @@ function postOf(subject: BoxSubject, pr: PrDetail, draft: string): Post | Blocke
 type ReviewWrite = { kind: "comment"; request: CommentRequest; reviewId: string | null } | { kind: "reply"; request: ReplyRequest; reviewId: string };
 
 function reviewWriteOf(actions: BoxActions, post: Post | null): ReviewWrite | null {
-  if (post === null || actions.kind === "publish") return null;
+  if (post === null || actions.kind === "publish" || actions.kind === "none") return null;
   const { reviewId } = actions;
   switch (post.kind) {
     case "comment":

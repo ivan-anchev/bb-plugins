@@ -3,6 +3,7 @@
 // submit it; the Send as modes those make, with Ask; the one the box sends with; and the words
 // each mode puts in the box and its menu. Pure.
 import type { ViewerReview } from "../../comments/review-schema.ts";
+import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { ForgeName } from "../../forge/repo.ts";
 import type { ForgeWords } from "../../forge/words.ts";
 import type { Action } from "./box-problems.ts";
@@ -13,9 +14,9 @@ export type Subject = "lines" | "reply" | "conversation";
  * `publish`: Comment or Reply alone. `both`: comment at once, or add to the pending review
  * `reviewId`, or start one (null). `review`: with a pending review open on GitHub, Review alone,
  * into `reviewId`: GitHub refuses a comment or reply on its own then, as GitHub.com offers only the
- * review.
+ * review. `none`: nothing goes to the forge, as in a thread it takes no reply in yet (takesReplies).
  */
-export type BoxActions = { kind: "publish" } | { kind: "both"; reviewId: string | null } | { kind: "review"; reviewId: string };
+export type BoxActions = { kind: "publish" } | { kind: "both"; reviewId: string | null } | { kind: "review"; reviewId: string } | { kind: "none" };
 
 /**
  * `viewer`: the reader's review, from the comments read; undefined until it is read, when the box
@@ -33,8 +34,18 @@ export function boxActionsOf(subject: Subject, viewer: ViewerReview | undefined,
 
 const HOLDS_COMMENTS_WHILE_PENDING = { github: true, gitlab: false } as const satisfies Record<ForgeName, boolean>;
 
+// GitHub takes a reply in a thread of the reader's pending review into that review. A thread of
+// GitLab drafts is no discussion until the review is published, so nothing can reply in it yet.
+const REPLIES_TO_PENDING_THREADS = { github: true, gitlab: false } as const satisfies Record<ForgeName, boolean>;
+
+/** Whether the thread takes a reply now: it is published, or its forge takes replies in a pending one. */
+export const takesReplies = (thread: ReviewThread, forge: ForgeName): boolean => !thread.comments[0].pending || REPLIES_TO_PENDING_THREADS[forge];
+
+/** A reply's actions: `actions`, or none in a thread that takes no reply yet, where the box only asks. */
+export const replyActionsOf = (thread: ReviewThread, forge: ForgeName, actions: BoxActions): BoxActions => (takesReplies(thread, forge) ? actions : { kind: "none" });
+
 /** The pending review a Review joins, or null when it starts one or there is none. */
-const pendingOf = (actions: BoxActions): string | null => (actions.kind === "publish" ? null : actions.reviewId);
+const pendingOf = (actions: BoxActions): string | null => (actions.kind === "publish" || actions.kind === "none" ? null : actions.reviewId);
 
 /** A Send as option: what it sends as, and why it can't now (said in its menu), or null when it can. */
 export type SendOption = { mode: Action; reason: string | null };
@@ -58,6 +69,10 @@ export function sendOptionsOf(subject: Subject, actions: BoxActions, hasThread: 
       return [ask, comment, review];
     case "review":
       return [ask, cant("comment", `${words.name} holds new comments while your review is pending. Add this to the review instead.`), review];
+    case "none": {
+      const later = `${words.name} takes a reply in this thread once your review is published.`;
+      return [ask, cant("comment", later), cant("review", later)];
+    }
     default:
       return actions satisfies never;
   }

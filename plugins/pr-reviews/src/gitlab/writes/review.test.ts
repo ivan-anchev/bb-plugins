@@ -119,16 +119,22 @@ test("a publish GitLab answers as done while keeping a draft says which are stil
   await assert.rejects(adapter.submitReview(REPO, 2, submission({})), refusedWith("1 of your 2 comments weren't published and are still drafts. Submit them again."));
 });
 
-test("a publish that doesn't answer in time is read back, never sent again", async () => {
-  const state = gitlab({ drafts: [...DRAFTS] });
-  state.failing.set("POST P/draft_notes/bulk_publish", timedOut());
-  answerFrom(state);
-  await assert.rejects(
-    adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })),
-    refusedWith("Your comments were published, but GitLab answered: GitLab didn't answer in time. Refresh to check whether your summary reached it."),
-  );
-  assert.equal(requests().filter((request) => request.args.includes(PUBLISH)).length, 1);
-});
+for (const [left, keeps] of [["still listed", [301, 302]], ["gone", []]] as const) {
+  test(`a publish that doesn't answer in time may have happened, whatever the drafts (${left}): it is never sent again, nor read back as not published`, async () => {
+    for (const event of ["COMMENT", "APPROVE"] as const) {
+      const state = gitlab({ drafts: [...DRAFTS], keeps: [...keeps] });
+      state.failing.set("POST P/draft_notes/bulk_publish", timedOut());
+      answerFrom(state);
+      const approved = event === "APPROVE" ? "Approved. " : "";
+      await assert.rejects(
+        adapter.submitReview(REPO, 2, submission({ event, body: "Looks fine." })),
+        refusedWith(`${approved}GitLab didn't answer in time as it published your review, so it may have happened anyway. Refresh to check before submitting again.`),
+      );
+      assert.equal(requests().filter((request) => request.args.includes(PUBLISH)).length, 1, "sent once");
+      assert.deepEqual(requests().at(-1), write("POST", PUBLISH, event === "APPROVE" ? { note: "Looks fine." } : { note: "Looks fine.", reviewer_state: "reviewed" }), "nothing after it");
+    }
+  });
+}
 
 test("discarding deletes only the drafts the reader confirmed; one written since stays", async () => {
   const state = gitlab({ drafts: [...DRAFTS, { id: 303, note: "Written since." }] });

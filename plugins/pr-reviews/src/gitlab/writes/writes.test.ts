@@ -161,3 +161,27 @@ test("a write that times out may have happened, so it says so and is never sent 
   );
   assert.equal(runCount(), 1);
 });
+
+// Criterion 8, for every write: each route that doesn't answer in time.
+const timedOutWrites: [string, string, () => Promise<unknown>][] = [
+  ["a line comment", "POST P/discussions", () => adapter.postComment(REPO, 2, lineComment(null, line("new", 7)))],
+  ["a reply", "POST P/discussions/6a9c1a/notes", () => adapter.postReply(REPO, 2, { threadId: "6a9c1a", commentId: 101, body: "Because." })],
+  ["a draft", "POST P/draft_notes", () => adapter.addReviewComment(REPO, 2, lineComment(null, line("new", 7)), null)],
+  ["a drafted reply", "POST P/draft_notes", () => adapter.addReviewReply(REPO, 2, "6a9c1a", "drafts:301", "And this?")],
+  ["an approval", "POST P/approve", () => adapter.submitReview(REPO, 2, { reviewId: "drafts:301", event: "APPROVE", body: "", headSha: HEAD })],
+  ["a publish", "POST P/draft_notes/bulk_publish", () => adapter.submitReview(REPO, 2, { reviewId: "drafts:301", event: "COMMENT", body: "", headSha: HEAD })],
+  ["a discard", "DELETE P/draft_notes/301", () => adapter.discardReview(REPO, 2, "drafts:301")],
+  ["a close", "PUT P", () => adapter.changePrState(REPO, 2, "close")],
+  ["a draft change", "POST graphql", () => adapter.changePrState(REPO, 2, "draft")],
+];
+
+for (const [what, route, send] of timedOutWrites) {
+  test(`${what} that doesn't answer in time says it may have happened, sent once`, async () => {
+    const state = gitlab({ drafts: [{ id: 301, note: "Why?" }] });
+    state.failing.set(route, timedOut());
+    answerFrom(state);
+    await assert.rejects(send(), (error) => error instanceof Refusal && error.message.includes("may have happened"));
+    const [method, endpoint] = route.split(" ");
+    assert.equal(requests().filter((request) => request.args[0] === "--method" && request.args[1] === method && request.args[2] === endpoint.replace("P", P)).length, 1);
+  });
+}
