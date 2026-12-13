@@ -10,7 +10,7 @@ import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { PrDetail, PrState, StateChange } from "../../contract.ts";
 import { parseRepo, repoPath, type ForgeName, type Repo } from "../../forge/repo.ts";
 import { wordsFor } from "../../forge/words.ts";
-import { useChangePrState, type PrTarget } from "../queries.ts";
+import { useChangePrState, type PrTarget, type PrWriteTarget } from "../queries.ts";
 import { ReviewChatIconButton } from "../review-chat/review-chat-button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/menu.tsx";
@@ -27,11 +27,12 @@ type PrHeaderProps = { target: PrTarget; repo: Repo; pr: PrDetail; hasReviewThre
 
 export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderProps) {
   const { name, item, sigil } = wordsFor(repo);
+  const writeTarget = { ...target, repo };
   return (
     <>
       {/* .pr-pane-header (app.css): bb's pane header height and seam; px-6 is the page's content edge. */}
       <div className="pr-pane-header gap-2.5 px-6">
-        <StateBadge target={target} state={pr.state} item={item} />
+        <StateBadge target={writeTarget} state={pr.state} item={item} />
         <span className="min-w-0 truncate text-xs text-muted-foreground">
           {repoPath(repo)}{" "}
           <span className="font-medium tabular-nums">
@@ -42,7 +43,7 @@ export function PrHeader({ target, repo, pr, hasReviewThread, title }: PrHeaderP
         {/* -mr-1.5 lines the last glyph, not its hit area, up with the bar's right edge. */}
         <div className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
           <ReviewSubmit target={target} repo={repo} headSha={pr.headSha} focusAfter={title} />
-          <MergeButton target={target} pr={pr} focusAfter={title} />
+          <MergeButton target={writeTarget} pr={pr} focusAfter={title} />
           {hasReviewThread && <ReviewChatIconButton />}
           <IconLink icon={FORGE_ICON[parseRepo(repo).forge]} label={`Open on ${name}`} href={pr.url} />
         </div>
@@ -85,7 +86,7 @@ const CHANGES = {
 
 // The sidebar's state badge at the header's size, naming the state. It stays at every width, since
 // it is the header's only mark of the state. `item`: the forge's word for a PR.
-function StateBadge({ target, state, item }: { target: PrTarget; state: PrState; item: string }) {
+function StateBadge({ target, state, item }: { target: PrWriteTarget; state: PrState; item: string }) {
   if (state === "MERGED") {
     const { label } = STATE_TILES.MERGED;
     return (
@@ -103,7 +104,7 @@ function StateBadge({ target, state, item }: { target: PrTarget; state: PrState;
 // While it runs, the chosen row says so and the menu stays open; once the forge has the change the menu
 // closes, and the badge shows the new state when the re-read PR arrives. A refusal shows under the
 // rows until the menu closes.
-function StateMenu({ target, state }: { target: PrTarget; state: keyof typeof CHANGES_FROM }) {
+function StateMenu({ target, state }: { target: PrWriteTarget; state: keyof typeof CHANGES_FROM }) {
   const changeState = useChangePrState();
   const [open, setOpen] = useState(false);
   const running = changeState.pendingInputs[0]?.change ?? null;

@@ -12,7 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { FileThread } from "../../comments/place-threads.ts";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
-import type { Repo } from "../../forge/repo.ts";
+import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 import { Button } from "../ui/button.tsx";
 import { useThreadReveal } from "../changes/thread-reveal.ts";
@@ -80,16 +80,18 @@ export function ReviewThreadCard({ thread, atFile, repo, prAuthor, box, onReply 
       />
       {box === null ? (
         <div className={`${COMMENT_INDENT} -ml-3 flex items-center gap-1 px-3`}>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(event) => {
-              pickForNextBox("github");
-              onReply({ quote: "", from: event.currentTarget });
-            }}
-          >
-            Reply
-          </Button>
+          {takesReplies(thread, parseRepo(repo).forge) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(event) => {
+                pickForNextBox("github");
+                onReply({ quote: "", from: event.currentTarget });
+              }}
+            >
+              Reply
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -199,3 +201,10 @@ function ResolvedRow({ thread, focus, onOpen }: { thread: ReviewThread; focus: F
     </section>
   );
 }
+
+// GitHub takes a reply in a thread of the reader's pending review into that review. A thread of
+// GitLab drafts is no discussion until the review is published, so nothing can reply in it yet.
+const REPLIES_TO_PENDING_THREADS = { github: true, gitlab: false } as const satisfies Record<ForgeName, boolean>;
+
+/** Whether the thread takes a reply now: it is published, or its forge takes replies in a pending one. */
+const takesReplies = (thread: ReviewThread, forge: ForgeName): boolean => !thread.comments[0].pending || REPLIES_TO_PENDING_THREADS[forge];

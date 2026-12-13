@@ -6,6 +6,7 @@ import type { ForgeComment, ReviewThread } from "../../comments/thread-schema.ts
 import type { PrComments, TimelineItem } from "../../comments/timeline-schema.ts";
 import type { GitLabUser } from "./comments-query.ts";
 import type { Discussion, DraftNote, Note, Position } from "./notes.ts";
+import { draftSetHandle } from "../draft-set.ts";
 import type { DiffRefs } from "../pinned-diff.ts";
 import { isOutdated, pathOf, subjectOf } from "./position.ts";
 
@@ -43,22 +44,20 @@ export function toPrComments(discussions: readonly Discussion[], drafts: readonl
       ...ordered.filter((draft) => onConversation(draft, threads)).map((draft) => draftItem(draftComment(draft, context))),
     ],
     changedPaths: context.changedPaths,
-    viewer: { author: context.author === context.reader.username, pendingReviewId: drafts.length > 0 ? PENDING_REVIEW : null, events: reviewEventsOf(context) },
+    viewer: { author: context.author === context.reader.username, pendingReviewId: draftSetHandle(drafts.map((draft) => draft.id)), events: reviewEventsOf(context) },
   };
 }
 
 /**
  * How the reader may submit a review: always as a comment; as an approval when GitLab lets them
- * approve; and as a request for changes when they are a listed reviewer who didn't write it, since
- * GitLab records one from anyone else as nothing, without an error.
+ * approve; and as a request for changes when they are a listed reviewer who didn't write it and may
+ * approve, as GitLab records one from no one else. GitLab answers any other request for changes
+ * without an error and records the reader as having reviewed, so it is never offered.
  */
 function reviewEventsOf({ author, reader, canApprove, reviewers }: CommentsContext): ReviewEvent[] {
-  const reviewer = reviewers.has(reader.username) && author !== reader.username;
-  return reviewEventSchema.options.filter((event) => event === "COMMENT" || (event === "APPROVE" ? canApprove : reviewer));
+  const requestsChanges = canApprove && reviewers.has(reader.username) && author !== reader.username;
+  return reviewEventSchema.options.filter((event) => event === "COMMENT" || (event === "APPROVE" ? canApprove : requestsChanges));
 }
-
-// why a constant handle: GitLab keeps a reader's drafts on the merge request, not in a review with an id.
-const PENDING_REVIEW = "drafts";
 
 type Replies = ReadonlyMap<string, ForgeComment[]>;
 

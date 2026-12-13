@@ -12,6 +12,21 @@ const OPTIONS = {
 /** The options for `events`, the ways the reader's forge lets them submit (the comments read's viewer). */
 export const reviewEventOptions = (events: readonly ReviewEvent[]): readonly ReviewEventOption[] => events.map((event) => OPTIONS[event]);
 
+/** A way to submit, as the reader chose it, and the head the page showed when they did. */
+export type Choice = { event: ReviewEvent; at: string };
+
+/**
+ * What the reader's choice submits as now: their choice while their forge still allows it
+ * (`events`) and, where an approval is of the head it names (`approvalPinsHead`), while an
+ * approval's head is still the one the page shows (`headSha`); else nothing, and why, so they
+ * choose again rather than submit something they didn't see.
+ */
+export function choiceNow(choice: Choice, events: readonly ReviewEvent[], headSha: string, approvalPinsHead: boolean): { event: ReviewEvent } | { lost: string } {
+  if (!events.includes(choice.event)) return { lost: "You can't submit as that any more. Choose again." };
+  if (approvalPinsHead && choice.event === "APPROVE" && choice.at !== headSha) return { lost: "New commits were pushed since you chose Approve. Choose it again to approve them." };
+  return { event: choice.event };
+}
+
 /**
  * GitHub refuses a new review, with no pending comments, as a comment with no body, and says
  * nothing of why; an approval or a request for changes needs none, nor does a pending review.

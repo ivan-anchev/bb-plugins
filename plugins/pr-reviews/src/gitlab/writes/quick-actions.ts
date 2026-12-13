@@ -7,10 +7,31 @@ import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 
 const QUICK_ACTION = /^(\/[\p{L}\p{N}\p{M}_-]+)(?: |\s*$)/mu;
 
+/** The command GitLab would run from a line of `body`, or null when it would run none. */
+export const quickActionIn = (body: string): string | null => QUICK_ACTION.exec(body.replaceAll("\r", ""))?.[1] ?? null;
+
+// why backticks, not indenting: the comment box trims the text it sends, so an indent on the first
+// line never reaches GitLab.
 /** Refuses `body` when GitLab would run a line of it as a quick action, naming the command. */
 export function refuseQuickActions(body: string): void {
-  const command = QUICK_ACTION.exec(body.replaceAll("\r", ""))?.[1];
-  if (command !== undefined) {
-    throw new Refusal({ code: "invalid", message: `GitLab would run \`${command}\` as a quick action. Indent the line or put it in backticks.` });
+  const command = quickActionIn(body);
+  if (command !== null) throw quickActionRefusal(`GitLab would run \`${command}\` as a quick action. Put it in backticks to post it as text.`);
+}
+
+/** Refuses a review whose saved draft, written anywhere, GitLab would run as a quick action when it publishes the review. */
+export function refuseQuickActionDrafts(drafts: readonly { note: string }[]): void {
+  for (const { note } of drafts) {
+    const command = quickActionIn(note);
+    if (command !== null) {
+      throw quickActionRefusal(`Your draft “${excerptOf(note)}” holds \`${command}\`, which GitLab would run as a quick action when it publishes your review. Nothing was submitted: edit or delete that draft on GitLab, then submit.`);
+    }
   }
+}
+
+const quickActionRefusal = (message: string) => new Refusal({ code: "invalid", message });
+
+// The draft's first line with text, cut to 40 characters.
+function excerptOf(note: string): string {
+  const line = note.split("\n").find((text) => text.trim() !== "")?.trim() ?? "";
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line;
 }

@@ -8,9 +8,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import { reviewThreadOf, type PrDetail, type ReviewState } from "../../contract.ts";
-import type { CommentRequest } from "../../comments/comment-schema.ts";
+import type { CommentRequest, ReplyRequest } from "../../comments/comment-schema.ts";
 import { quoteOf, type LineSpan } from "../../comments/line-span.ts";
-import { checkComment, checkConversationComment, checkReply, type BlockedComment, type ConversationRequest, type ReplyRequest } from "../../comments/plan-comment.ts";
+import { checkComment, checkConversationComment, checkReply, type BlockedComment, type ConversationRequest } from "../../comments/plan-comment.ts";
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { isBlank, type BoxOutcome, type BoxStage } from "../diff/line-selection.ts";
 import { useLifetime } from "../lifetime.ts";
@@ -112,6 +112,8 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const addToReview = useAddToReview();
   const addReplyToReview = useAddReplyToReview();
   const target = { projectId: head.projectId, number: head.number };
+  // A write names the repo this page shows, which the server checks before writing.
+  const writeTarget = { ...target, repo };
   // The same cache entry as the diff's threads: the reader's review comes with them.
   const viewer = useComments(target).data?.viewer;
   // why a latch beside `sending`: the state arrives with the next render, so a quick second click
@@ -183,9 +185,9 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const addToTheReview = (write: ReviewWrite) => {
     switch (write.kind) {
       case "comment":
-        return addToReview.mutate({ ...target, request: write.request, reviewId: write.reviewId });
+        return addToReview.mutate({ ...writeTarget, request: write.request, reviewId: write.reviewId });
       case "reply":
-        return addReplyToReview.mutate({ ...target, threadId: write.threadId, reviewId: write.reviewId, body: write.body });
+        return addReplyToReview.mutate({ ...writeTarget, threadId: write.request.threadId, reviewId: write.reviewId, body: write.request.body });
       default:
         return write satisfies never;
     }
@@ -193,11 +195,11 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const publish = (post: Post) => {
     switch (post.kind) {
       case "comment":
-        return postComment.mutate({ ...target, request: post.request });
+        return postComment.mutate({ ...writeTarget, request: post.request });
       case "reply":
-        return reply.mutate({ ...target, ...post.request });
+        return reply.mutate({ ...writeTarget, ...post.request });
       case "conversation":
-        return postConversationComment.mutate({ ...target, ...post.request });
+        return postConversationComment.mutate({ ...writeTarget, ...post.request });
       default:
         return post satisfies never;
     }
@@ -292,10 +294,10 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   );
 }
 
-/** What Comment posts: a review comment on the lines, a reply in the thread (`threadId`, its id on the forge), or a comment on the conversation. */
+/** What Comment posts: a review comment on the lines, a reply in the thread, or a comment on the conversation. */
 type Post =
   | { kind: "comment"; request: CommentRequest; note: string | null }
-  | { kind: "reply"; request: ReplyRequest; threadId: string; note: null }
+  | { kind: "reply"; request: ReplyRequest; note: null }
   | { kind: "conversation"; request: ConversationRequest; note: null };
 
 function postOf(subject: BoxSubject, pr: PrDetail, draft: string): Post | BlockedComment {
@@ -306,7 +308,7 @@ function postOf(subject: BoxSubject, pr: PrDetail, draft: string): Post | Blocke
     }
     case "reply": {
       const check = checkReply(subject.thread, draft);
-      return "blocked" in check ? check : { kind: "reply", request: check.request, threadId: subject.thread.id, note: null };
+      return "blocked" in check ? check : { kind: "reply", request: check.request, note: null };
     }
     case "conversation": {
       const check = checkConversationComment(draft);
@@ -321,7 +323,7 @@ function postOf(subject: BoxSubject, pr: PrDetail, draft: string): Post | Blocke
  * What Review writes: a comment in the pending review, or in one the forge starts (null); or a
  * reply, which joins only a pending review, since without one GitHub would publish it.
  */
-type ReviewWrite = { kind: "comment"; request: CommentRequest; reviewId: string | null } | { kind: "reply"; threadId: string; reviewId: string; body: string };
+type ReviewWrite = { kind: "comment"; request: CommentRequest; reviewId: string | null } | { kind: "reply"; request: ReplyRequest; reviewId: string };
 
 function reviewWriteOf(actions: BoxActions, post: Post | null): ReviewWrite | null {
   if (post === null || actions.kind === "publish") return null;
@@ -330,7 +332,7 @@ function reviewWriteOf(actions: BoxActions, post: Post | null): ReviewWrite | nu
     case "comment":
       return { kind: "comment", request: post.request, reviewId };
     case "reply":
-      return reviewId === null ? null : { kind: "reply", threadId: post.threadId, reviewId, body: post.request.body };
+      return reviewId === null ? null : { kind: "reply", request: post.request, reviewId };
     case "conversation":
       return null;
     default:

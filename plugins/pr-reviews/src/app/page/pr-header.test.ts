@@ -67,7 +67,7 @@ test("a GitHub pull request's header names its repo, #12 and GitHub, as it alway
 });
 
 const renderMerge = (pr: PrDetail) =>
-  renderSlot({ component: MergeButton }, { target: TARGET, pr, focusAfter: createRef<HTMLElement>() }, { experimental_rpcContract: prReviewsContract, rpc: {} });
+  renderSlot({ component: MergeButton }, { target: { ...TARGET, repo: repoSchema.parse("gitlab:gitlab.com/group/app") }, pr, focusAfter: createRef<HTMLElement>() }, { experimental_rpcContract: prReviewsContract, rpc: {} });
 
 test("Merge renders nothing for a PR with no merge method, as every GitLab merge request has", () => {
   assert.equal(renderMerge(PR).container.innerHTML, "");

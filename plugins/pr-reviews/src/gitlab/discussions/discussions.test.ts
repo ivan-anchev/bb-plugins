@@ -138,13 +138,13 @@ test("drafts are the reader's pending review: a positioned one a new thread, a r
   });
   assert.deepEqual(threadOf(threads, "On a context line: sum starts at zero.").comments.at(-1), draft(92282930, "Pending reply on the context thread."), "after the published comments");
   assert.deepEqual(timeline.at(-1), { kind: "comment", id: "draft_92282932", comment: draft(92282932, "Pending conversation comment.") });
-  assert.deepEqual(viewer, { author: true, pendingReviewId: "drafts", events: ["COMMENT"] }, "its author, who may not approve, comments");
+  assert.deepEqual(viewer, { author: true, pendingReviewId: "drafts:92282926,92282930,92282932", events: ["COMMENT"] }, "its author, who may not approve, comments; the review names its drafts");
 
   answerWith({ drafts: [] });
   assert.equal((await gitlab.readPrComments(REPO, 5)).viewer.pendingReviewId, null, "no draft, no pending review");
 });
 
-test("the reader submits as GitLab lets them: approve when it allows, request changes as a listed reviewer who didn't write it", async () => {
+test("the reader submits as GitLab lets them: approve when it allows, request changes as a listed reviewer who didn't write it and may approve", async () => {
   const eventsFor = async ({ author, canApprove, reviewers }: { author: string; canApprove: boolean; reviewers: string[] }) => {
     const mr = { ...ANSWER.data.project.mergeRequest, author: { username: author }, userPermissions: { canApprove }, reviewers: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: reviewers.map((username) => ({ username })) } };
     answerWith({ graphql: { data: { ...ANSWER.data, project: { mergeRequest: mr } } } });
@@ -154,6 +154,7 @@ test("the reader submits as GitLab lets them: approve when it allows, request ch
   assert.deepEqual(await eventsFor({ author: "kakbemomche", canApprove: true, reviewers: [] }), ["COMMENT", "APPROVE"], "a reader who can approve");
   assert.deepEqual(await eventsFor({ author: "kakbemomche", canApprove: true, reviewers: ["ivan.anchev23"] }), ["COMMENT", "APPROVE", "REQUEST_CHANGES"], "a listed reviewer");
   assert.deepEqual(await eventsFor({ author: "kakbemomche", canApprove: false, reviewers: ["kakbemomche"] }), ["COMMENT"], "a reader who is neither");
+  assert.deepEqual(await eventsFor({ author: "kakbemomche", canApprove: false, reviewers: ["ivan.anchev23"] }), ["COMMENT"], "a listed reviewer who may not approve, whose request GitLab wouldn't record");
 });
 
 test("only GitLab's bot flag makes an author a bot, read for the authors the notes name", async () => {

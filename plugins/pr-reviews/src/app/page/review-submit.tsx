@@ -11,18 +11,18 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
 import type { ReviewEvent } from "../../comments/review-schema.ts";
-import type { Repo } from "../../forge/repo.ts";
+import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
 import { wordsFor, type ForgeWords } from "../../forge/words.ts";
 import type { PrComments } from "../../comments/timeline-schema.ts";
 import { PENDING_TONE } from "../comments/comment-view.tsx";
 import { isBlank } from "../diff/line-selection.ts";
 import { useLifetime } from "../lifetime.ts";
-import { useComments, useDiscardReview, useSubmitReview, type PrTarget } from "../queries.ts";
+import { useComments, useDiscardReview, useSubmitReview, type PrTarget, type PrWriteTarget } from "../queries.ts";
 import { Button } from "../ui/button.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { useHoldEscape } from "../ui/hold-escape.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover.tsx";
-import { bodyRequired, reviewEventOptions } from "./review-events.ts";
+import { bodyRequired, choiceNow, reviewEventOptions, type Choice } from "./review-events.ts";
 
 /**
  * `headSha`: the head the page shows, which an approval is of. `focusAfter`: where focus goes when
@@ -59,6 +59,12 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
     const timer = setTimeout(() => setDone(null), NEW_REVIEW_DONE_MS);
     return () => clearTimeout(timer);
   }, [done]);
+  // Once a read no longer has the review the forge took, the word that it went retires, so it can
+  // never stand for a later review.
+  const readReviewId = comments.data?.viewer.pendingReviewId;
+  useEffect(() => {
+    if (done !== null && done.reviewId !== null && readReviewId !== undefined && readReviewId !== done.reviewId) setDone(null);
+  }, [done, readReviewId]);
   const read = comments.data;
   if (read === undefined) return null;
   const { pendingReviewId, author, events } = read.viewer;
@@ -79,15 +85,31 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
   };
   return (
     <div ref={handOff}>
-      <SubmitPopover key={pendingReviewId} target={target} words={wordsFor(repo)} headSha={headSha} reviewId={pendingReviewId} events={events} pending={pending} panel={panel} onDone={onDone} />
+      <SubmitPopover
+        key={pendingReviewId === null ? "new" : "pending"}
+        target={{ ...target, repo }}
+        words={wordsFor(repo)}
+        approvalPinsHead={APPROVAL_PINS_HEAD[parseRepo(repo).forge]}
+        headSha={headSha}
+        reviewId={pendingReviewId}
+        events={events}
+        pending={pending}
+        panel={panel}
+        onDone={onDone}
+      />
     </div>
   );
 }
 
-/** `panel`: takes the open popover's panel. */
+// GitLab approves the head an approval names, so an approval stands for the head the reader chose it
+// at; GitHub approves the PR as it is.
+const APPROVAL_PINS_HEAD = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
+
+/** `approvalPinsHead`: Approve is of the head it was chosen at, and a new head needs it chosen again. `panel`: takes the open popover's panel. */
 type SubmitPopoverProps = {
-  target: PrTarget;
+  target: PrWriteTarget;
   words: ForgeWords;
+  approvalPinsHead: boolean;
   headSha: string;
   reviewId: string | null;
   events: readonly ReviewEvent[];
@@ -96,13 +118,18 @@ type SubmitPopoverProps = {
   onDone(outcome: Done["outcome"]): void;
 };
 
-// The body, the chosen event and a failure stay while the popover closes and opens again; a new
-// pending review, or none after a new review went, is a new popover (keyed, or drawn again). A
-// reply that lands after the control has gone changes nothing.
-function SubmitPopover({ target, words, headSha, reviewId, events, pending, panel, onDone }: SubmitPopoverProps) {
+// The body, the chosen event and a failure stay while the popover closes and opens again, and while
+// a pending review's comments change, as when GitLab published some of them before refusing the
+// rest; a review pending where none was, or none after one went, is a new popover (keyed, or drawn
+// again). A choice the reader's forge no longer allows, or an approval of a head since replaced,
+// is no choice: they choose again. A reply that lands after the control has gone changes nothing.
+function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, events, pending, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
-  const [event, setEvent] = useState<ReviewEvent>("COMMENT");
+  const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
+  const now = choiceNow(chosen, events, headSha, approvalPinsHead);
+  const event = "event" in now ? now.event : null;
+  const choiceLost = "lost" in now ? now.lost : null;
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const submit = useSubmitReview();
@@ -117,7 +144,7 @@ function SubmitPopover({ target, words, headSha, reviewId, events, pending, pane
   const sending = submit.isPending || discard.isPending;
   const tooLong = body.length > GITHUB_BODY_LIMIT;
   const finishing = reviewId !== null;
-  const required = bodyRequired(event, finishing);
+  const required = event !== null && bodyRequired(event, finishing);
   const needsBody = required && isBlank(body);
   const options = reviewEventOptions(events);
   const title = finishing ? "Finish your review" : `Review this ${words.item}`;
@@ -132,12 +159,12 @@ function SubmitPopover({ target, words, headSha, reviewId, events, pending, pane
     );
   };
   const onSubmit = () => {
-    if (tooLong || needsBody) return;
-    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha }), "submitted");
+    if (tooLong || needsBody || event === null) return;
+    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at }), "submitted");
   };
   const onDiscard = (reviewId: string) => run(() => discard.mutate({ ...target, reviewId }), "discarded");
   const submitButton = (
-    <Button variant="default" size="sm" aria-disabled={sending || tooLong || needsBody} onClick={onSubmit}>
+    <Button variant="default" size="sm" aria-disabled={sending || tooLong || needsBody || event === null} onClick={onSubmit}>
       {submit.isPending ? "Submitting…" : "Submit review"}
     </Button>
   );
@@ -194,7 +221,7 @@ function SubmitPopover({ target, words, headSha, reviewId, events, pending, pane
                   key={option.event}
                   className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 ease-out hover:bg-state-hover hover:duration-0 has-checked:bg-state-active"
                 >
-                  <input type="radio" name="event" value={option.event} checked={event === option.event} onChange={() => setEvent(option.event)} className="mt-[3px] accent-foreground" />
+                  <input type="radio" name="event" value={option.event} checked={event === option.event} onChange={() => choose({ event: option.event, at: headSha })} className="mt-[3px] accent-foreground" />
                   <span className="grid">
                     <span className="text-[13px] leading-5 font-medium">{option.label}</span>
                     <span className="text-xs leading-[18px] text-muted-foreground">{option.description}</span>
@@ -203,10 +230,10 @@ function SubmitPopover({ target, words, headSha, reviewId, events, pending, pane
               ))}
             </fieldset>
           )}
-          {(failure !== null || tooLong) && (
+          {(failure !== null || tooLong || choiceLost !== null) && (
             <p id={ids.error} role="alert" className={`flex items-start gap-1.5 text-xs text-destructive-text`}>
               <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : failure}</span>
+              <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : (choiceLost ?? failure)}</span>
             </p>
           )}
           {/* why Discard on the left, away from Submit: the two must never be one slip apart. Keyed:

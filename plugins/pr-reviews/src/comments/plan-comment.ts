@@ -5,7 +5,7 @@
 // Pure.
 import { commitsSince, shortSha, type PrDetail } from "../contract.ts";
 import type { Finding } from "../guide/guide-schema.ts";
-import { GITHUB_BODY_LIMIT, type CodeQuote, type CommentRequest } from "./comment-schema.ts";
+import { GITHUB_BODY_LIMIT, type CodeQuote, type CommentRequest, type ReplyRequest } from "./comment-schema.ts";
 import { inOneHunk, linesLabel, quoteOf, type LineSpan } from "./line-span.ts";
 import type { ReviewThread } from "./thread-schema.ts";
 
@@ -52,9 +52,6 @@ export function checkComment(span: LineSpan, pr: PrDetail, text: string): Commen
   const note = notes.filter((line) => line !== null).join(" ");
   return { request, note: note === "" ? null : note };
 }
-
-/** A reply exactly as the forge is asked to post it: in the thread `threadId`, whose first comment is `commentId`. */
-export type ReplyRequest = { threadId: string; commentId: number; body: string };
 
 /** What Reply would post in the thread with this text, trimmed; or why it can't be posted. */
 export function checkReply(thread: ReviewThread, text: string): { request: ReplyRequest } | BlockedComment {

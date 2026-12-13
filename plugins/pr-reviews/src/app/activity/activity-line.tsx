@@ -18,15 +18,15 @@ type LineProps = {
   /** Holds focus, without being a tab stop, for the form of a review it replaced (activity-timeline.tsx). */
   ref?: RefCallback<HTMLElement>;
   line: ActivityLine;
-  /** Where the PR's forge serves its pages, which a relative link in its own words points at. */
-  origin: string;
+  /** The PR's page on its forge, which a relative link in the forge's own words is relative to. */
+  pageUrl: string;
   /** What the line opens to, or null for a line that does not open. */
   fold: ReactNode;
   open: boolean;
   onToggle(): void;
 };
 
-export function Line({ ref, line, origin, fold, open, onToggle }: LineProps) {
+export function Line({ ref, line, pageUrl, fold, open, onToggle }: LineProps) {
   const foldId = useId();
   const words = (
     <>
@@ -34,7 +34,7 @@ export function Line({ ref, line, origin, fold, open, onToggle }: LineProps) {
         <ActivityGlyph name={glyphOf(line)} />
       </span>
       <span className="min-w-0">
-        <Words words={wordsOf(line)} origin={origin} />
+        <Words words={wordsOf(line)} pageUrl={pageUrl} />
         {" "}
         <span className="whitespace-nowrap text-subtle-foreground">
           {"· "}
@@ -75,13 +75,13 @@ const LINE = "grid min-h-9 grid-cols-[24px_minmax(0,1fr)] items-start gap-x-3 py
 const FOCUS_RING = "focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none";
 
 /** A folded line's items: each one's words and its clock time, under the line's words. */
-export function FoldItems({ items, origin }: { items: FoldItem[]; origin: string }) {
+export function FoldItems({ items, pageUrl }: { items: FoldItem[]; pageUrl: string }) {
   return (
     <ul className="grid pb-1.5">
       {items.map((item) => (
         <li key={item.key} className="grid grid-cols-[24px_minmax(0,1fr)_auto] gap-x-3 py-0.5 text-xs leading-5 text-muted-foreground">
           <span className="col-start-2 min-w-0">
-            <Words words={item.words} origin={origin} />
+            <Words words={item.words} pageUrl={pageUrl} />
           </span>
           <time dateTime={item.at} title={new Date(item.at).toLocaleString()} className="text-subtle-foreground tabular-nums">
             {new Date(item.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -101,11 +101,11 @@ function LineTime({ at }: { at: string }) {
   );
 }
 
-function Words({ words, origin }: { words: Word[]; origin: string }) {
-  return words.map((word, index) => <WordView key={index} word={word} origin={origin} />);
+function Words({ words, pageUrl }: { words: Word[]; pageUrl: string }) {
+  return words.map((word, index) => <WordView key={index} word={word} pageUrl={pageUrl} />);
 }
 
-function WordView({ word, origin }: { word: Word; origin: string }): ReactNode {
+function WordView({ word, pageUrl }: { word: Word; pageUrl: string }): ReactNode {
   if (typeof word === "string") return word;
   switch (word.kind) {
     case "sha": {
@@ -131,7 +131,7 @@ function WordView({ word, origin }: { word: Word; origin: string }): ReactNode {
         </UrlLink>
       );
     case "markdown":
-      return <ForgeMarkdown text={word.text} origin={origin} />;
+      return <ForgeMarkdown text={word.text} pageUrl={pageUrl} />;
     default:
       return word satisfies never;
   }
@@ -143,10 +143,10 @@ const MONO = "font-mono text-xs leading-none";
 // (a list of the commits a push added) under it.
 const INLINE_PROSE = "inline [&>:first-child]:inline";
 
-// Text the forge wrote, as bb draws Markdown, its relative links pointed at the forge (host-links.ts).
+// Text the forge wrote, as bb draws Markdown, its relative links pointed at the PR's page (host-links.ts).
 // why `contents`: the span holds the ref, and lays out nothing of its own.
-function ForgeMarkdown({ text, origin }: { text: string; origin: string }) {
-  const links = useMemo(() => hostLinks(origin), [origin]);
+function ForgeMarkdown({ text, pageUrl }: { text: string; pageUrl: string }) {
+  const links = useMemo(() => hostLinks(pageUrl), [pageUrl]);
   return (
     <span ref={links} className="contents">
       <Prose text={text} className={INLINE_PROSE} />

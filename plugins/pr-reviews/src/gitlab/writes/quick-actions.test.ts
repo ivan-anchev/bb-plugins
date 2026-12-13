@@ -17,7 +17,7 @@ for (const [body, command] of refused) {
   test(`${JSON.stringify(body)} is refused, naming ${command}`, () => {
     assert.throws(
       () => refuseQuickActions(body),
-      (error) => error instanceof Refusal && error.message === `GitLab would run \`${command}\` as a quick action. Indent the line or put it in backticks.`,
+      (error) => error instanceof Refusal && error.message === `GitLab would run \`${command}\` as a quick action. Put it in backticks to post it as text.`,
     );
   });
 }

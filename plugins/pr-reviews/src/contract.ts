@@ -2,7 +2,7 @@
 // Shared by server.ts and app.tsx: pure zod, no SDK runtime beyond defineRpcContract.
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { codeQuoteSchema, commentBodySchema, commentRequestSchema } from "./comments/comment-schema.ts";
+import { codeQuoteSchema, commentBodySchema, commentRequestSchema, replyRequestSchema } from "./comments/comment-schema.ts";
 import { reviewSubmissionSchema } from "./comments/review-schema.ts";
 import { reviewThreadSchema } from "./comments/thread-schema.ts";
 import { prCommentsSchema } from "./comments/timeline-schema.ts";
@@ -165,6 +165,13 @@ export type PrRow = z.infer<typeof prRowSchema>;
 
 const prRefSchema = z.object({ projectId: z.string(), number: prNumberSchema });
 
+/**
+ * The PR a write is for: its project and number, and the repo the page showed it in. The server
+ * writes only while the project still resolves to that repo, so a remote changed since the page
+ * loaded never sends the write to another repo's PR of that number.
+ */
+const writeTargetSchema = prRefSchema.extend({ repo: repoSchema });
+
 /** The sidebar's sections, in the order it shows them. */
 export const SECTION_KEYS = ["authored", "review", "merged"] as const;
 const sectionKeySchema = z.enum(SECTION_KEYS);
@@ -303,39 +310,39 @@ export const prReviewsContract = defineRpcContract({
    */
   comments: { input: prRefSchema, output: prCommentsSchema, tags: (input) => [commentsTag(input)] },
   /** Posts one review comment to the project's PR exactly as requested, on the reader's click. Resolves to the comment's page on GitHub. */
-  postComment: { input: prRefSchema.extend({ request: commentRequestSchema }), output: postedSchema },
+  postComment: { input: writeTargetSchema.extend({ request: commentRequestSchema }), output: postedSchema },
   /**
    * Posts a reply in the review thread `threadId`, whose first comment is `commentId`: GitHub replies
    * to that comment, GitLab in the discussion.
    */
-  replyToThread: { input: prRefSchema.extend({ threadId: z.string(), commentId: z.number().int(), body: commentBodySchema }), output: postedSchema },
+  replyToThread: { input: writeTargetSchema.extend(replyRequestSchema.shape), output: postedSchema },
   /** Posts a comment on the PR's conversation, on no file: what a quote reply to a conversation comment posts. */
-  postConversationComment: { input: prRefSchema.extend({ body: commentBodySchema }), output: postedSchema },
+  postConversationComment: { input: writeTargetSchema.extend({ body: commentBodySchema }), output: postedSchema },
   /**
    * Changes the PR's state on GitHub, on the reader's choice. Re-reads the PR's repo and the
    * sidebar, so the page header and the sidebar row show the new state, and the sidebar again
    * once GitHub's search lists it.
    */
-  changePrState: { input: prRefSchema.extend({ change: stateChangeSchema }), output: empty },
+  changePrState: { input: writeTargetSchema.extend({ change: stateChangeSchema }), output: empty },
   /**
    * Merges the PR on GitHub by `method`, on the reader's choice, only while its head is still
    * `headSha`, the head the page shows. Re-reads as a state change does.
    */
-  mergePr: { input: prRefSchema.extend({ method: mergeMethodSchema, headSha: z.string() }), output: empty },
+  mergePr: { input: writeTargetSchema.extend({ method: mergeMethodSchema, headSha: z.string() }), output: empty },
   /**
    * Adds a review comment to the reader's pending review `reviewId` (the comments read's), or to
    * one GitHub starts for it when null. Nothing is published until the review is submitted.
    */
-  addToReview: { input: prRefSchema.extend({ request: commentRequestSchema, reviewId: z.string().nullable() }), output: empty },
+  addToReview: { input: writeTargetSchema.extend({ request: commentRequestSchema, reviewId: z.string().nullable() }), output: empty },
   /** Adds a reply in the review thread `threadId` (its node id) to the pending review `reviewId`. */
-  addReplyToReview: { input: prRefSchema.extend({ threadId: z.string(), reviewId: z.string(), body: commentBodySchema }), output: empty },
+  addReplyToReview: { input: writeTargetSchema.extend({ threadId: z.string(), reviewId: z.string(), body: commentBodySchema }), output: empty },
   /**
    * Submits the reader's pending review `reviewId`, publishing its comments, with an optional
    * summary (`body` "" for none); with none pending (null), submits a review with no comments,
    * which GitHub takes as a comment only with a body. An approval is of `headSha`, the head the
    * page shows.
    */
-  submitReview: { input: prRefSchema.extend(reviewSubmissionSchema.shape), output: empty },
+  submitReview: { input: writeTargetSchema.extend(reviewSubmissionSchema.shape), output: empty },
   /** Deletes the pending review and every comment in it. */
-  discardReview: { input: prRefSchema.extend({ reviewId: z.string() }), output: empty },
+  discardReview: { input: writeTargetSchema.extend({ reviewId: z.string() }), output: empty },
 });

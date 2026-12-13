@@ -5,8 +5,7 @@
 // and state changes (gitlab/writes/), and fetches its commits as GitHub's does. Merging stays on
 // GitLab.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
-import type { CommentRequest } from "../comments/comment-schema.ts";
-import type { ReplyRequest } from "../comments/plan-comment.ts";
+import type { CommentRequest, ReplyRequest } from "../comments/comment-schema.ts";
 import type { ReviewSubmission } from "../comments/review-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
@@ -17,6 +16,7 @@ import * as mrPage from "../gitlab/mr-page/mr-page.ts";
 import * as sidebar from "../gitlab/sidebar/sidebar.ts";
 import * as comments from "../gitlab/writes/comments.ts";
 import * as review from "../gitlab/writes/review.ts";
+import { refuseQuickActions } from "../gitlab/writes/quick-actions.ts";
 import * as state from "../gitlab/writes/state.ts";
 import type { FoundPr, ForgePr, PrCommits, PrDiffSnapshot } from "./pr.ts";
 import { parseRepo, type Repo } from "./repo.ts";
@@ -24,6 +24,8 @@ import { forgeWords } from "./words.ts";
 
 /** Everything the server asks of a forge. Each refuses with words the app can show. */
 export type Forge = {
+  /** Refuses text the forge would do more with than post, before anything runs; the RPCs that send text check each. */
+  checkText(text: string): void;
   listOpenPrs(repo: Repo): Promise<PrSummary[]>;
   /** The PRs the sidebar's searches find in `repos` at `now` (epoch ms), and their stack-mates. */
   readInbox(repos: Repo[], now: number): Promise<{ found: FoundPr[]; stackMates: ForgePr[] }>;
@@ -45,6 +47,7 @@ export type Forge = {
 };
 
 const githubForge: Forge = {
+  checkText: () => {},
   listOpenPrs: gh.listOpenPrs,
   readInbox: gh.readInbox,
   viewPr: gh.viewPr,
@@ -69,6 +72,7 @@ const mergeOnGitLab = async (): Promise<never> => {
 };
 
 const gitlabForge: Forge = {
+  checkText: refuseQuickActions,
   listOpenPrs: sidebar.listOpenPrs,
   readInbox: sidebar.readInbox,
   viewPr: mrPage.viewPr,
@@ -84,7 +88,7 @@ const gitlabForge: Forge = {
   addReviewComment: (repo, number, request) => comments.addReviewComment(repo, number, request),
   addReviewReply: (repo, number, threadId, _reviewId, body) => comments.addReviewReply(repo, number, threadId, body),
   submitReview: review.submitReview,
-  discardReview: (repo, number) => review.discardReview(repo, number),
+  discardReview: review.discardReview,
   changePrState: state.changePrState,
   mergePr: mergeOnGitLab,
 };

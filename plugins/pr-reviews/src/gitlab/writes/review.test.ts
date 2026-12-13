@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
+import type { ReviewSubmission } from "../../comments/review-schema.ts";
+import { repoSchema } from "../../forge/repo.ts";
+import { answerFrom, failed, gitlab, HEAD, P, read, requests, timedOut, write, type Draft } from "./test-glab.ts";
+
+// The reader's GitLab review, submitted and discarded through a fake glab that keeps their drafts
+// (test-glab.ts): every write acts on the drafts the page showed, and what GitLab did is read back.
+const { forgeFor } = await import("../../forge/forge.ts");
+const { outcomeWords } = await import("./review-outcome.ts");
+
+const REPO = repoSchema.parse("gitlab:gitlab.com/test-group1121950/bb-pr-reviews-sandbox");
+const adapter = forgeFor(REPO);
+
+const DRAFTS: Draft[] = [
+  { id: 301, note: "Why sum here?" },
+  { id: 302, note: "Name this total." },
+];
+// The handle the comments read gives these drafts.
+const SHOWN = "drafts:301,302";
+
+const LIST = read(`${P}/draft_notes?per_page=100&page=1`);
+const PUBLISH = `${P}/draft_notes/bulk_publish`;
+const submission = (fields: Partial<ReviewSubmission>): ReviewSubmission => ({ reviewId: SHOWN, event: "COMMENT", body: "", headSha: HEAD, ...fields });
+const refusedWith = (message: string | RegExp) => (error: unknown) => error instanceof Refusal && (typeof message === "string" ? error.message === message : message.test(error.message));
+
+test("a comment is one bulk_publish marking the reader reviewed, with the summary, between two reads of the drafts", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS] }));
+  await adapter.submitReview(REPO, 2, submission({ body: "Looks fine." }));
+  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Looks fine.", reviewer_state: "reviewed" }), LIST]);
+});
+
+test("a request for changes publishes, then reads back that GitLab recorded it", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS], reviewerState: "requested_changes" }));
+  await adapter.submitReview(REPO, 2, submission({ event: "REQUEST_CHANGES" }));
+  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { reviewer_state: "requested_changes" }), LIST, read("user"), read(`${P}/reviewers`)]);
+});
+
+test("a request for changes GitLab answered without recording says the comments went but the verdict didn't", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS], reviewerState: "reviewed" }));
+  await assert.rejects(
+    adapter.submitReview(REPO, 2, submission({ event: "REQUEST_CHANGES" })),
+    refusedWith("Your comments were published, but GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab."),
+  );
+});
+
+test("an approval approves the head the reader viewed, then publishes the drafts and the summary", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS] }));
+  await adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." }));
+  assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD }), write("POST", PUBLISH, { note: "Ship it." }), LIST]);
+});
+
+test("an approval with no drafts and no summary only approves", async () => {
+  answerFrom(gitlab());
+  await adapter.submitReview(REPO, 2, submission({ reviewId: null, event: "APPROVE" }));
+  assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD })]);
+});
+
+test("an approval of something that isn't a full commit sha is refused before anything is written", async () => {
+  for (const headSha of ["da16e76", "HEAD", `${HEAD}\n`, "g".repeat(40)]) {
+    answerFrom(gitlab({ drafts: [...DRAFTS] }));
+    await assert.rejects(adapter.submitReview(REPO, 2, submission({ event: "APPROVE", headSha })), refusedWith("That isn't a commit's full sha."));
+    assert.deepEqual(requests(), [LIST]);
+  }
+});
+
+test("an approval GitLab refuses, as on a head that moved, publishes nothing", async () => {
+  const state = gitlab({ drafts: [...DRAFTS] });
+  state.failing.set("POST P/approve", failed(409, "SHA does not match HEAD of source branch"));
+  answerFrom(state);
+  await assert.rejects(adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })), refusedWith("SHA does not match HEAD of source branch"));
+  assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD })]);
+});
+
+// Drafts saved on GitLab, or by any other client, publish with the review: GitLab would run them.
+for (const event of ["COMMENT", "REQUEST_CHANGES", "APPROVE"] as const) {
+  test(`a ${event} review whose draft, saved outside bb, holds /merge is refused, and nothing is written`, async () => {
+    answerFrom(gitlab({ drafts: [DRAFTS[0], { id: 302, note: "Ready.\n/merge" }] }));
+    await assert.rejects(
+      adapter.submitReview(REPO, 2, submission({ event })),
+      refusedWith("Your draft “Ready.” holds `/merge`, which GitLab would run as a quick action when it publishes your review. Nothing was submitted: edit or delete that draft on GitLab, then submit."),
+    );
+    assert.deepEqual(requests(), [LIST], "only the read of the drafts ran");
+  });
+}
+
+test("drafts added or removed since the page read them refuse the review: it publishes only what the reader saw", async () => {
+  for (const drafts of [[...DRAFTS, { id: 303, note: "Added on GitLab." }], [DRAFTS[0]]]) {
+    answerFrom(gitlab({ drafts }));
+    await assert.rejects(adapter.submitReview(REPO, 2, submission({})), refusedWith(/changed since the page read them/));
+    assert.deepEqual(requests(), [LIST]);
+  }
+});
+
+test("a publish that fails after the approval, with every draft still a draft, says the approval stands and the comments didn't go", async () => {
+  const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(500, "Unable to publish draft note."));
+  answerFrom(state);
+  await assert.rejects(
+    adapter.submitReview(REPO, 2, submission({ event: "APPROVE" })),
+    refusedWith("Approved. Your comments were not published: Unable to publish draft note. Submit them as a comment."),
+  );
+  assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD }), write("POST", PUBLISH, {}), LIST]);
+});
+
+test("a summary GitLab refuses after it published the drafts says the comments went and the summary may not have", async () => {
+  const state = gitlab({ drafts: [...DRAFTS] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Note can't be blank"));
+  answerFrom(state);
+  await assert.rejects(
+    adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })),
+    refusedWith("Approved. Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it."),
+  );
+});
+
+test("a publish GitLab answers as done while keeping a draft says which are still drafts", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS], keeps: [302] }));
+  await assert.rejects(adapter.submitReview(REPO, 2, submission({})), refusedWith("1 of your 2 comments weren't published and are still drafts. Submit them again."));
+});
+
+test("a publish that doesn't answer in time is read back, never sent again", async () => {
+  const state = gitlab({ drafts: [...DRAFTS] });
+  state.failing.set("POST P/draft_notes/bulk_publish", timedOut());
+  answerFrom(state);
+  await assert.rejects(
+    adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })),
+    refusedWith("Your comments were published, but GitLab answered: GitLab didn't answer in time. Refresh to check whether your summary reached it."),
+  );
+  assert.equal(requests().filter((request) => request.args.includes(PUBLISH)).length, 1);
+});
+
+test("discarding deletes only the drafts the reader confirmed; one written since stays", async () => {
+  const state = gitlab({ drafts: [...DRAFTS, { id: 303, note: "Written since." }] });
+  answerFrom(state);
+  await adapter.discardReview(REPO, 2, SHOWN);
+  assert.deepEqual(requests(), [write("DELETE", `${P}/draft_notes/301`), write("DELETE", `${P}/draft_notes/302`)]);
+  assert.deepEqual(state.drafts.map((draft) => draft.id), [303]);
+});
+
+test("a review handle this adapter didn't make is refused before anything runs", async () => {
+  answerFrom(gitlab());
+  await assert.rejects(adapter.discardReview(REPO, 2, "drafts"), refusedWith(/isn't a GitLab review this page read/));
+  assert.deepEqual(requests(), []);
+});
+
+test("what a partly taken review tells the reader", () => {
+  const outcome = { approved: false, submitted: 3, left: 0, failure: null, summary: false };
+  assert.equal(outcomeWords(outcome), null, "all published");
+  assert.equal(outcomeWords({ ...outcome, left: 1 }), "1 of your 3 comments weren't published and are still drafts. Submit them again.");
+  assert.equal(outcomeWords({ ...outcome, left: 3, failure: "Boom." }), "Your comments were not published: Boom. Submit them again.");
+  assert.equal(outcomeWords({ ...outcome, left: 2, failure: "Boom" }), "1 of your 3 comments were published, and 2 are still drafts: Boom. Submit them again.");
+  assert.equal(outcomeWords({ ...outcome, submitted: 0, failure: "Boom", summary: true }), "GitLab answered: Boom. Refresh to check whether your summary reached it.");
+  assert.equal(outcomeWords({ ...outcome, approved: true, left: 3, failure: "Boom" }), "Approved. Your comments were not published: Boom. Submit them as a comment.");
+});

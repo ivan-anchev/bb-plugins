@@ -1,11 +1,11 @@
 // The comments a reader writes on a merge request: on lines or a file, a reply in a thread, or on the
-// conversation, posted at once or added to their pending review as GitLab drafts. Every text passes
-// the quick-action rule before anything runs, and a note on the diff is placed on the diff GitLab
-// holds now, only while its head is still the one the reader commented on.
+// conversation, posted at once or added to their pending review as GitLab drafts. The RPC has
+// checked every text for quick actions before anything ran (the forge's checkText), and a note on
+// the diff is placed on the diff GitLab holds now, only while its head is still the one the reader
+// commented on.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { CommentRequest } from "../../comments/comment-schema.ts";
-import type { ReplyRequest } from "../../comments/plan-comment.ts";
+import type { CommentRequest, ReplyRequest } from "../../comments/comment-schema.ts";
 import { parsePrDiff } from "../../diff/parse-pr-diff.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
@@ -13,11 +13,9 @@ import { gitlabProject, glabWrite } from "../glab-api.ts";
 import { mrSegments, mrWebUrl } from "../merge-request.ts";
 import { pinnedDiffOf } from "../pinned-diff.ts";
 import { positionOf, type NotePosition } from "./note-position.ts";
-import { refuseQuickActions } from "./quick-actions.ts";
 
 /** POST P/discussions: a new thread on lines or a file. Resolves to its first note's page. */
 export async function postComment(repo: Repo, number: number, request: CommentRequest): Promise<{ url: string }> {
-  refuseQuickActions(request.body);
   const mr = mergeRequest(repo, number);
   const position = await positionOnHead(mr, request);
   const discussion = await glabWrite(mr.host, { method: "POST", endpoint: endpoint(mr, "discussions"), body: { body: request.body, position } }, discussionSchema.parse);
@@ -26,7 +24,6 @@ export async function postComment(repo: Repo, number: number, request: CommentRe
 
 /** POST P/discussions/<id>/notes: a reply in the thread `threadId`, a discussion's id. */
 export async function postReply(repo: Repo, number: number, { threadId, body }: ReplyRequest): Promise<{ url: string }> {
-  refuseQuickActions(body);
   const mr = mergeRequest(repo, number);
   const note = await glabWrite(mr.host, { method: "POST", endpoint: endpoint(mr, "discussions", threadId, "notes"), body: { body } }, noteSchema.parse);
   return { url: noteUrl(mr, note.id) };
@@ -34,7 +31,6 @@ export async function postReply(repo: Repo, number: number, { threadId, body }: 
 
 /** POST P/notes: a comment on the merge request's conversation. */
 export async function postConversationComment(repo: Repo, number: number, body: string): Promise<{ url: string }> {
-  refuseQuickActions(body);
   const mr = mergeRequest(repo, number);
   const note = await glabWrite(mr.host, { method: "POST", endpoint: endpoint(mr, "notes"), body: { body } }, noteSchema.parse);
   return { url: noteUrl(mr, note.id) };
@@ -44,7 +40,6 @@ export async function postConversationComment(repo: Repo, number: number, body: 
 
 /** POST P/draft_notes: a draft on lines or a file, in the reader's pending review. */
 export async function addReviewComment(repo: Repo, number: number, request: CommentRequest): Promise<void> {
-  refuseQuickActions(request.body);
   const mr = mergeRequest(repo, number);
   const position = await positionOnHead(mr, request);
   await glabWrite(mr.host, { method: "POST", endpoint: endpoint(mr, "draft_notes"), body: { note: request.body, position } }, noteSchema.parse);
@@ -52,7 +47,6 @@ export async function addReviewComment(repo: Repo, number: number, request: Comm
 
 /** POST P/draft_notes: a drafted reply in the thread `threadId`, a discussion's id. */
 export async function addReviewReply(repo: Repo, number: number, threadId: string, body: string): Promise<void> {
-  refuseQuickActions(body);
   const mr = mergeRequest(repo, number);
   await glabWrite(mr.host, { method: "POST", endpoint: endpoint(mr, "draft_notes"), body: { note: body, in_reply_to_discussion_id: threadId } }, noteSchema.parse);
 }
