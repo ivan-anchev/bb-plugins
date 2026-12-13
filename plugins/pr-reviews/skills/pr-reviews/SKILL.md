@@ -743,23 +743,32 @@ What differs:
 - **Your pending review is your GitLab drafts.** Review adds a draft; Finish
   review counts every draft you have on the merge request, those on the
   conversation too, and publishes all of them, as GitLab's own Submit review
-  does. A draft shows as Pending, with no time, since GitLab keeps none. While
-  you have drafts, Comment still posts at once, as GitLab allows; the box
-  starts on Review.
+  does. A draft shows as Pending, with no time, since GitLab keeps none, and
+  a thread of drafts has no Reply until it is published. While you have
+  drafts, Comment still posts at once, as GitLab allows; the box starts on
+  Review. If your drafts changed on GitLab since the page read them, Submit
+  review is refused until you Refresh, so it publishes only what you saw.
+  Discard review deletes the drafts you saw, and keeps any written since.
 - **Submitting:** Comment marks you as having reviewed. Approve is offered when
-  GitLab lets you approve, and approves the head the page shows: after a push,
-  GitLab refuses it and nothing is published. If the approval goes through but
-  publishing your drafts fails, it says "Approved. Your comments were not
-  published: …" and your drafts stay. Request changes is offered only when you
-  are a listed reviewer who didn't write the merge request, since GitLab
-  records it from no one else.
+  GitLab lets you approve, and approves the head the page showed when you
+  chose it: after a push, choose it again; GitLab refuses an approval of an
+  older head and nothing is published. Request changes is offered only when
+  you are a listed reviewer who didn't write the merge request and may
+  approve, since GitLab records it from no one else, and PR Reviews checks
+  afterwards that GitLab recorded it. When GitLab takes only part of a review
+  (it approved but didn't publish, published but refused the summary, or kept
+  a draft), the popover says which part, and the page re-reads.
 - **Comments go on the diff GitLab holds now.** A line, range or file comment
-  is placed by PR Reviews' own reading of that diff, and is refused once new
-  commits have been pushed: Refresh, then comment.
+  is placed by PR Reviews' own reading of that diff, a range within one hunk,
+  and is refused once new commits have been pushed: Refresh, then comment.
 - **Quick actions are refused.** GitLab runs a comment line that starts with
   `/` and a word (`/approve`, `/merge`) as a command. Any comment, reply,
-  draft or review summary holding such a line is refused before it is sent,
-  naming the command: indent the line or put it in backticks.
+  draft or review summary holding such a line is refused before anything
+  runs, naming the command: put it in backticks. A review is refused too when
+  one of your saved drafts, written on GitLab or anywhere else, holds one,
+  naming the draft: edit or delete it on GitLab first.
+- **A write goes to the merge request the page shows.** If the project's
+  remote now points elsewhere, the write is refused: Refresh.
 - GitLab's own lines (`marked this merge request as draft`, `added 1 commit`)
   show in the Summary's activity, their links pointed at the host; a thread on
   a file a later push dropped from the diff shows there too. A bot is an

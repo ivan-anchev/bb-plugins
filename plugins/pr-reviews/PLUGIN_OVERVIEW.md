@@ -135,9 +135,10 @@ the PRs waiting on your review, or your own.
   page, with the same diff, guide, threads and comment box. Your drafts are
   your pending review, and GitLab still takes a comment at once beside them.
   Approve is offered when GitLab lets you approve, Request changes when you
-  are a listed reviewer; an approval is of the head the page shows. A comment
-  holding a line GitLab would run as a quick action (`/approve`, `/merge`) is
-  refused before it is sent. Merge on GitLab: its page has the approvals,
+  are a listed reviewer who may approve; an approval is of the head the page
+  showed when you chose it. A comment holding a line GitLab would run as a
+  quick action (`/approve`, `/merge`) is refused before it is sent, and so is
+  a review whose saved drafts hold one. Merge on GitLab: its page has the approvals,
   pipelines and merge train a merge needs.
 - **Errors beside your data**: if GitHub can't be read, the error shows above
   the sidebar you already had. Refresh, or click the open PR again, to retry.
