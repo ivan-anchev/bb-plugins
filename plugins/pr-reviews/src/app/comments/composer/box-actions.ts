@@ -2,13 +2,16 @@
 // (Comment or Reply) or adding to their pending review, which the forge publishes only when they
 // submit it; the Send as modes those make, with Ask; the one the box sends with; and the words
 // each mode puts in the box and its menu. Pure.
-import type { ViewerReview } from "../../comments/review-schema.ts";
-import type { ReviewThread } from "../../comments/thread-schema.ts";
-import type { ForgeName } from "../../forge/repo.ts";
-import type { ForgeWords } from "../../forge/words.ts";
+import type { ViewerReview } from "../../../comments/review-schema.ts";
+import type { ReviewThread } from "../../../comments/thread-schema.ts";
+import type { ForgeName } from "../../../forge/repo.ts";
+import type { ForgeWords } from "../../../forge/words.ts";
 import type { Action } from "./box-problems.ts";
 
 export type Subject = "lines" | "reply" | "conversation";
+
+/** What a box's actions depend on: its subject, and for a reply, the thread it replies in. */
+export type ActionSubject = { kind: "lines" | "conversation" } | { kind: "reply"; thread: ReviewThread };
 
 /**
  * `publish`: Comment or Reply alone. `both`: comment at once, or add to the pending review
@@ -21,15 +24,17 @@ export type BoxActions = { kind: "publish" } | { kind: "both"; reviewId: string 
 /**
  * `viewer`: the reader's review, from the comments read; undefined until it is read, when the box
  * posts as it always has. `atHead`: the box's lines are on the PR's latest commit, where a review
- * comment goes. A reviewer on lines can start a review. With one pending, lines and replies join it,
- * whoever the reader is; GitHub then holds back a comment on its own, while GitLab posts one beside
- * the reader's drafts, as its own page does.
+ * comment goes. A reply in a thread that takes none yet (takesReplies) sends nothing to the forge.
+ * A reviewer on lines can start a review. With one pending, lines and replies join it, whoever the
+ * reader is; GitHub then holds back a comment on its own, while GitLab posts one beside the
+ * reader's drafts, as its own page does.
  */
-export function boxActionsOf(subject: Subject, viewer: ViewerReview | undefined, atHead: boolean, forge: ForgeName): BoxActions {
-  if (subject === "conversation" || viewer === undefined) return { kind: "publish" };
+export function boxActionsOf(subject: ActionSubject, viewer: ViewerReview | undefined, atHead: boolean, forge: ForgeName): BoxActions {
+  if (subject.kind === "reply" && !takesReplies(subject.thread, forge)) return { kind: "none" };
+  if (subject.kind === "conversation" || viewer === undefined) return { kind: "publish" };
   const { pendingReviewId: reviewId } = viewer;
   if (reviewId !== null) return HOLDS_COMMENTS_WHILE_PENDING[forge] ? { kind: "review", reviewId } : { kind: "both", reviewId };
-  return subject === "lines" && !viewer.author && atHead ? { kind: "both", reviewId: null } : { kind: "publish" };
+  return subject.kind === "lines" && !viewer.author && atHead ? { kind: "both", reviewId: null } : { kind: "publish" };
 }
 
 const HOLDS_COMMENTS_WHILE_PENDING = { github: true, gitlab: false } as const satisfies Record<ForgeName, boolean>;
@@ -40,9 +45,6 @@ const REPLIES_TO_PENDING_THREADS = { github: true, gitlab: false } as const sati
 
 /** Whether the thread takes a reply now: it is published, or its forge takes replies in a pending one. */
 export const takesReplies = (thread: ReviewThread, forge: ForgeName): boolean => !thread.comments[0].pending || REPLIES_TO_PENDING_THREADS[forge];
-
-/** A reply's actions: `actions`, or none in a thread that takes no reply yet, where the box only asks. */
-export const replyActionsOf = (thread: ReviewThread, forge: ForgeName, actions: BoxActions): BoxActions => (takesReplies(thread, forge) ? actions : { kind: "none" });
 
 /** The pending review a Review joins, or null when it starts one or there is none. */
 const pendingOf = (actions: BoxActions): string | null => (actions.kind === "publish" || actions.kind === "none" ? null : actions.reviewId);

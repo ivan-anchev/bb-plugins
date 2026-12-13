@@ -1,14 +1,14 @@
 // What a GitLab review submission tells the reader when GitLab didn't take all of it, from what was
 // read back afterwards: an approval stands whatever follows it, GitLab publishes the drafts before it
 // posts the summary, and it can answer that all went well while keeping a draft it couldn't publish.
-// A publish it didn't answer in time may yet happen, so it is never read back as not having. Pure.
+// A publish whose outcome no one can tell may yet happen, so it is never read back as not having. Pure.
 
 /**
  * `approved`: an approval went through first. `submitted`: the drafts the review published, and
  * `left`: how many of them are still drafts afterwards. `failure`: GitLab's words refusing the
  * publish; null when it answered that it published. `summary`: the review had one.
  */
-export type PublishOutcome = { approved: boolean; submitted: number; left: number; failure: string | null; summary: boolean };
+type PublishOutcome = { approved: boolean; submitted: number; left: number; failure: string | null; summary: boolean };
 
 /** What to tell the reader, or null when everything was published. */
 export function outcomeWords({ approved, submitted, left, failure, summary }: PublishOutcome): string | null {
@@ -21,8 +21,8 @@ export function outcomeWords({ approved, submitted, left, failure, summary }: Pu
   return `${lead}${published}GitLab answered: ${said}. Refresh to check whether ${summary ? "your summary" : "your review"} reached it.`;
 }
 
-/** What to tell the reader when the publish got no answer in time: it may still happen, so it is never sent again. */
+/** What to tell the reader when no one can tell whether the publish happened: it may still happen, so it is never sent again. */
 export const unsureWords = (approved: boolean): string =>
-  `${approved ? "Approved. " : ""}GitLab didn't answer in time as it published your review, so it may have happened anyway. Refresh to check before submitting again.`;
+  `${approved ? "Approved. " : ""}PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.`;
 
 const countOf = (count: number) => (count === 1 ? "1 comment" : `${count} comments`);

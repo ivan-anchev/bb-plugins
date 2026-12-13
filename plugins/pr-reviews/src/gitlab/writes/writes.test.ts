@@ -157,7 +157,7 @@ test("a write that times out may have happened, so it says so and is never sent 
   answerFrom(state);
   await assert.rejects(
     adapter.postConversationComment(REPO, 2, "Thanks"),
-    (error) => error instanceof Refusal && error.message === "GitLab didn't answer in time, so it may have happened anyway. Refresh to check before trying again.",
+    (error) => error instanceof Refusal && error.message === "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.",
   );
   assert.equal(runCount(), 1);
 });

@@ -1,5 +1,5 @@
-// A merge request's comments: its discussions and the reader's draft notes from GitLab's REST API,
-// every page, then one GraphQL read for what the notes don't say (the diff's commits and files, who
+// A merge request's comments: its discussions, every page, and the reader's draft notes from GitLab's
+// REST API, then one GraphQL read for what the notes don't say (the diff's commits and files, who
 // wrote and who reviews the merge request, who is reading and whether they may approve it, and which
 // authors are bots).
 import type { PrComments } from "../../comments/timeline-schema.ts";
@@ -7,13 +7,14 @@ import type { Repo } from "../../forge/repo.ts";
 import { allNodes, allPages, gitlabProject, graphql } from "../glab-api.ts";
 import { mrSegments, noSuchMr, stillPreparing } from "../merge-request.ts";
 import { COMMENTS_QUERY, parseCommentsAnswer } from "./comments-query.ts";
-import { discussionSchema, draftNoteSchema, type Discussion } from "./notes.ts";
+import { readDraftNotes } from "./draft-notes.ts";
+import { discussionSchema, type Discussion } from "./notes.ts";
 import { toPrComments } from "./to-comments.ts";
 
 export async function readPrComments(repo: Repo, number: number): Promise<PrComments> {
   const { host, path } = gitlabProject(repo);
   const mr = mrSegments(path, number);
-  const [discussions, drafts] = await Promise.all([allPages(host, [...mr, "discussions"], {}, discussionSchema), allPages(host, [...mr, "draft_notes"], {}, draftNoteSchema)]);
+  const [discussions, drafts] = await Promise.all([allPages(host, [...mr, "discussions"], {}, discussionSchema), readDraftNotes(host, mr)]);
   const usernames = authorsOf(discussions);
   const { reader, mr: facts, authors } = await graphql(host, COMMENTS_QUERY, { projectPath: path, iid: String(number), usernames }, parseCommentsAnswer);
   if (facts === null) throw noSuchMr(number, path);

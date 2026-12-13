@@ -6,11 +6,11 @@
 // changed its text.
 import { useEffect, useRef } from "react";
 import { experimental_Icon as Icon, UrlLink } from "@get-bb/plugin-sdk/app";
-import type { BoxOutcome } from "../diff/line-selection.ts";
-import { useForgeWords } from "../forge-words.tsx";
-import { useOpenReviewChat } from "../review-chat/review-chat-button.tsx";
-import { Button, buttonClass } from "../ui/button.tsx";
-import { LINK } from "../ui/link.ts";
+import type { BoxOutcome } from "../../diff/line-selection.ts";
+import { useForgeWords } from "../../forge-words.tsx";
+import { useOpenReviewChat } from "../../review-chat/review-chat-button.tsx";
+import { Button, buttonClass } from "../../ui/button.tsx";
+import { LINK } from "../../ui/link.ts";
 
 /**
  * The box's shell, writing or done: bb's composer, class for class, and marked as bb marks its own

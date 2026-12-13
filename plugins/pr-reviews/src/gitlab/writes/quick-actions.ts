@@ -8,7 +8,7 @@ import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 const QUICK_ACTION = /^(\/[\p{L}\p{N}\p{M}_-]+)(?: |\s*$)/mu;
 
 /** The command GitLab would run from a line of `body`, or null when it would run none. */
-export const quickActionIn = (body: string): string | null => QUICK_ACTION.exec(body.replaceAll("\r", ""))?.[1] ?? null;
+const quickActionIn = (body: string): string | null => QUICK_ACTION.exec(body.replaceAll("\r", ""))?.[1] ?? null;
 
 // why backticks, not indenting: the comment box trims the text it sends, so an indent on the first
 // line never reaches GitLab.

@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { prReviewsContract as contract, type FileAtCommit } from "../contract.ts";
-import type { Repo } from "../forge/repo.ts";
 
 /** The sidebar's sections across every project. */
 export const useInbox = () => experimental_useRpcQuery({ contract, method: "inbox", input: {} });
@@ -20,9 +19,6 @@ export const usePullRequest = (projectId: string, number: number) =>
 
 /** The PR a page or action is about. */
 export type PrTarget = { projectId: string; number: number };
-
-/** A write's PR, with the repo the page shows it in: the server writes only while the project still resolves to it. */
-export type PrWriteTarget = PrTarget & { repo: Repo };
 
 /** A PR at one head commit: the commit a guide is for, or the one the Changes tab's diff was read at. */
 export type PrHeadTarget = PrTarget & { headSha: string };

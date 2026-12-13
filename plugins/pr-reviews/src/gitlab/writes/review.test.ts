@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { ReviewSubmission } from "../../comments/review-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
-import { answerFrom, failed, gitlab, HEAD, P, read, requests, timedOut, write, type Draft } from "./test-glab.ts";
+import { answerFrom, failed, gatewayFailed, gitlab, HEAD, P, read, requests, timedOut, write, type Draft } from "./test-glab.ts";
 
 // The reader's GitLab review, submitted and discarded through a fake glab that keeps their drafts
 // (test-glab.ts): every write acts on the drafts the page showed, and what GitLab did is read back.
@@ -20,7 +20,8 @@ const DRAFTS: Draft[] = [
 // The handle the comments read gives these drafts.
 const SHOWN = "drafts:301,302";
 
-const LIST = read(`${P}/draft_notes?per_page=100&page=1`);
+const LIST = read(`${P}/draft_notes`);
+const REVIEWERS = read(`${P}/reviewers?per_page=100&page=1`);
 const PUBLISH = `${P}/draft_notes/bulk_publish`;
 const submission = (fields: Partial<ReviewSubmission>): ReviewSubmission => ({ reviewId: SHOWN, event: "COMMENT", body: "", headSha: HEAD, ...fields });
 const refusedWith = (message: string | RegExp) => (error: unknown) => error instanceof Refusal && (typeof message === "string" ? error.message === message : message.test(error.message));
@@ -34,7 +35,7 @@ test("a comment is one bulk_publish marking the reader reviewed, with the summar
 test("a request for changes publishes, then reads back that GitLab recorded it", async () => {
   answerFrom(gitlab({ drafts: [...DRAFTS], reviewerState: "requested_changes" }));
   await adapter.submitReview(REPO, 2, submission({ event: "REQUEST_CHANGES" }));
-  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { reviewer_state: "requested_changes" }), LIST, read("user"), read(`${P}/reviewers`)]);
+  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { reviewer_state: "requested_changes" }), LIST, read("user"), REVIEWERS]);
 });
 
 test("a request for changes GitLab answered without recording says the comments went but the verdict didn't", async () => {
@@ -128,13 +129,50 @@ for (const [left, keeps] of [["still listed", [301, 302]], ["gone", []]] as cons
       const approved = event === "APPROVE" ? "Approved. " : "";
       await assert.rejects(
         adapter.submitReview(REPO, 2, submission({ event, body: "Looks fine." })),
-        refusedWith(`${approved}GitLab didn't answer in time as it published your review, so it may have happened anyway. Refresh to check before submitting again.`),
+        refusedWith(`${approved}PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.`),
       );
       assert.equal(requests().filter((request) => request.args.includes(PUBLISH)).length, 1, "sent once");
       assert.deepEqual(requests().at(-1), write("POST", PUBLISH, event === "APPROVE" ? { note: "Looks fine." } : { note: "Looks fine.", reviewer_state: "reviewed" }), "nothing after it");
     }
   });
 }
+
+test("a publish a gateway answers 504 for may have happened, though GitLab still lists the drafts: it is sent once and not read back", async () => {
+  for (const [status, reason] of [[504, "Gateway Timeout"], [502, "Bad Gateway"], [503, "Service Unavailable"]] as const) {
+    const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
+    state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(status, reason));
+    answerFrom(state);
+    await assert.rejects(
+      adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })),
+      refusedWith("PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."),
+    );
+    assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Looks fine.", reviewer_state: "reviewed" })], `${status}: bulk_publish ran once, and nothing read the drafts back`);
+  }
+});
+
+test("an approval whose publish succeeds with a page that isn't JSON keeps Approved. and says the publish couldn't be confirmed", async () => {
+  const state = gitlab({ drafts: [...DRAFTS] });
+  state.answers.set("POST P/draft_notes/bulk_publish", "<!DOCTYPE html><html><body>Signed in</body></html>");
+  answerFrom(state);
+  await assert.rejects(
+    adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })),
+    refusedWith("Approved. PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."),
+  );
+  assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD }), write("POST", PUBLISH, { note: "Ship it." })]);
+});
+
+test("a reader with 150 drafts submits them: GitLab lists them all at once, so they are read once, never paged", async () => {
+  const drafts = Array.from({ length: 150 }, (_, index) => ({ id: 1000 + index, note: `Draft ${index}.` }));
+  answerFrom(gitlab({ drafts }));
+  await adapter.submitReview(REPO, 2, submission({ reviewId: `drafts:${drafts.map((draft) => draft.id).join(",")}` }));
+  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { reviewer_state: "reviewed" }), LIST]);
+});
+
+test("a request for changes by the 25th reviewer reads every page of reviewers and finds it recorded", async () => {
+  answerFrom(gitlab({ drafts: [...DRAFTS], reviewerState: "requested_changes", otherReviewers: 24 }));
+  await adapter.submitReview(REPO, 2, submission({ event: "REQUEST_CHANGES" }));
+  assert.deepEqual(requests().at(-1), REVIEWERS);
+});
 
 test("discarding deletes only the drafts the reader confirmed; one written since stays", async () => {
   const state = gitlab({ drafts: [...DRAFTS, { id: 303, note: "Written since." }] });

@@ -4,7 +4,7 @@
 // where the text was, and Done gives back an empty box. The posted comment shows in the
 // activity, which its post re-reads.
 import { useState } from "react";
-import { CommentBox } from "../comments/comment-box.tsx";
+import { CommentBox } from "../comments/composer/comment-box.tsx";
 import { stageAfter, withQuote, WRITING, type BoxOutcome, type BoxStage } from "../diff/line-selection.ts";
 import type { PrHeadTarget } from "../queries.ts";
 

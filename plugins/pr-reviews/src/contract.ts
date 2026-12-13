@@ -171,6 +171,7 @@ const prRefSchema = z.object({ projectId: z.string(), number: prNumberSchema });
  * loaded never sends the write to another repo's PR of that number.
  */
 const writeTargetSchema = prRefSchema.extend({ repo: repoSchema });
+export type PrWriteKey = z.infer<typeof writeTargetSchema>;
 
 /** The sidebar's sections, in the order it shows them. */
 export const SECTION_KEYS = ["authored", "review", "merged"] as const;

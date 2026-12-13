@@ -4,7 +4,7 @@
 // sent. Each answer is decoded here, so every failure, a bad answer included, is a refusal the app
 // can show, and a write that may have happened says so. The GitLab adapter's features run through it.
 import { z } from "zod";
-import { parseHostCommandFailure, runGlab } from "../forge/host-command.ts";
+import { jsonOrNull, parseHostCommandFailure, runGlab } from "../forge/host-command.ts";
 import { parseRepo, type Repo } from "../forge/repo.ts";
 import { restEndpoint, type Segment } from "./endpoint.ts";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
@@ -71,8 +71,8 @@ type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?
 
 /**
  * `glab api --method <method>` on `host`, GitLab's answer read by `decode` (null for an answer with
- * no content). A failed write is a refusal; one the timeout stopped may have reached GitLab, so it
- * says so (`unsure`) and is never sent again.
+ * no content). A failed write is a refusal; one whose outcome no one can tell may have reached
+ * GitLab, so it says so (`unsure`) and is never sent again.
  */
 export async function glabWrite<T>(host: string, request: WriteRequest, decode: (json: unknown) => T, unsure = UNSURE): Promise<T> {
   const outcome = await glabWriteOutcome(host, request, decode);
@@ -90,7 +90,8 @@ export async function glabWrite<T>(host: string, request: WriteRequest, decode: 
 
 /**
  * A write as glabWrite sends it, its outcome returned for a caller that reconciles it: GitLab's
- * answer, its refusal, or no answer in time, which may yet have happened. Never sent twice.
+ * answer, its refusal, or an outcome no one can tell (writeFailureOf), as an answer in no JSON,
+ * which may yet have happened. Never sent twice.
  */
 export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<{ kind: "done"; answer: T } | WriteFailure> {
   const input = body === undefined ? [] : ["--input", "-"];
@@ -100,7 +101,11 @@ export async function glabWriteOutcome<T>(host: string, { method, endpoint, body
   } catch (error) {
     return writeFailureOf(parseHostCommandFailure(error));
   }
-  return { kind: "done", answer: decodeJson(host, stdout.trim() === "" ? null : jsonOf(host, stdout), decode) };
+  if (stdout.trim() === "") return { kind: "done", answer: decodeJson(host, null, decode) };
+  // why unsure: a success that isn't JSON, as a proxy's page, isn't GitLab's answer, so it says
+  // nothing of whether GitLab took the write.
+  const json = jsonOrNull(stdout);
+  return json === null ? { kind: "unsure" } : { kind: "done", answer: decodeJson(host, json, decode) };
 }
 
 /** `glab api` on `host`: what GitLab answered, as it sent it. A failed run is a refusal. */

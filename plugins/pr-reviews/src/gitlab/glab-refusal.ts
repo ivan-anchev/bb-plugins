@@ -11,13 +11,21 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
   return invalid(gitlabWordsOf(failure.stdout) ?? firstLine(failure.stderr)?.replace(/^glab: /, "") ?? "The GitLab CLI failed.");
 }
 
-/** A write GitLab refused, in its words; or one the timeout stopped, which may have reached GitLab. */
+/**
+ * A write GitLab refused, in its words; or one whose outcome no one can tell (`unsure`), which may
+ * have reached GitLab: the timeout stopped it, or a gateway in front of GitLab answered for it.
+ */
 export type WriteFailure = { kind: "refused"; refusal: Refusal } | { kind: "unsure" };
 
-export const writeFailureOf = (failure: HostCommandFailure): WriteFailure => (failure.killed ? { kind: "unsure" } : { kind: "refused", refusal: glabRefusalFor(failure) });
+export const writeFailureOf = (failure: HostCommandFailure): WriteFailure => (failure.killed || GATEWAY.test(failure.stderr) ? { kind: "unsure" } : { kind: "refused", refusal: glabRefusalFor(failure) });
 
-/** What a write the timeout stopped says by default: sending it again could do it twice, so it isn't. */
-export const UNSURE = "GitLab didn't answer in time, so it may have happened anyway. Refresh to check before trying again.";
+// why a gateway's answer is no refusal: a 502, 503 or 504 comes from whatever stands in front of
+// GitLab, which may have passed the request on before it gave up waiting for GitLab's answer.
+// glab names the status last on its stderr line, as "glab: 504 Gateway Timeout (HTTP 504)".
+const GATEWAY = /\(HTTP 50[234]\)$/m;
+
+/** What an unsure write says by default: sending it again could do it twice, so it isn't. */
+export const UNSURE = "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.";
 
 /** A GraphQL answer that carries `errors`, as a refusal in GitLab's words; null when it carries none. */
 export function graphqlRefusalOf(json: unknown): Refusal | null {

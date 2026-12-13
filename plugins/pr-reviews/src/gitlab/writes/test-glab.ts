@@ -33,20 +33,48 @@ export const BASE = "1775349936b77c6cb83a99d22e42c9c3e9efc4f9";
 export const HEAD = "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0";
 export const RAW_DIFF = readFileSync(new URL("./fixtures/raw-diff-2.patch", import.meta.url), "utf8");
 
-/** A draft note as GitLab lists it. */
+/** A draft note: its id and text. */
 export type Draft = { id: number; note: string };
+
+// A draft as GitLab lists it: on the conversation, with the position GitLab gives an unpositioned one.
+const listed = ({ id, note }: Draft) => ({ id, note, discussion_id: null, position: { base_sha: null, start_sha: null, head_sha: null, old_path: null, new_path: null, position_type: "text" } });
 
 /**
  * gitlab.com as the adapter meets it: the merge request's head and diff, the reader's drafts, which
- * a publish or a delete removes, and the reader's state as a reviewer. `failing` answers a route
- * ("POST P/approve") with a failure instead; `keeps` names drafts a publish leaves behind;
- * `setDraftErrors` are the reasons a draft change is refused for, in the mutation's answer.
+ * a publish or a delete removes, and the reader's state as a reviewer, after `otherReviewers` others
+ * in the reviewers list. `failing` answers a route ("POST P/approve") with a failure instead, and
+ * `answers` with a success's stdout; `keeps` names drafts a publish leaves behind; `setDraftErrors`
+ * are the reasons a draft change is refused for, in the mutation's answer.
  */
-export type GitLab = { head: string; diff: string; drafts: Draft[]; reviewerState: string; failing: Map<string, Error>; keeps: number[]; setDraftErrors: string[] };
+export type GitLab = {
+  head: string;
+  diff: string;
+  drafts: Draft[];
+  reviewerState: string;
+  otherReviewers: number;
+  failing: Map<string, Error>;
+  answers: Map<string, string>;
+  keeps: number[];
+  setDraftErrors: string[];
+};
 
 export function gitlab(state: Partial<GitLab> = {}): GitLab {
-  return { head: HEAD, diff: RAW_DIFF, drafts: [], reviewerState: "reviewed", failing: new Map(), keeps: [], setDraftErrors: [], ...state };
+  return { head: HEAD, diff: RAW_DIFF, drafts: [], reviewerState: "reviewed", otherReviewers: 0, failing: new Map(), answers: new Map(), keeps: [], setDraftErrors: [], ...state };
 }
+
+// GitLab's default page, for a list read with no per_page.
+const DEFAULT_PER_PAGE = 20;
+
+/** The page of `items` an endpoint's `page` and `per_page` ask for, as GitLab serves a paginated list. */
+function pageOf<T>(items: readonly T[], endpoint: string): T[] {
+  const query = new URLSearchParams(endpoint.split("?")[1] ?? "");
+  const perPage = Number(query.get("per_page") ?? DEFAULT_PER_PAGE);
+  const page = Number(query.get("page") ?? 1);
+  return items.slice((page - 1) * perPage, page * perPage);
+}
+
+// More runs than any one write makes: a read that pages forever stops here and fails its test.
+const RUN_LIMIT = 50;
 
 /** Answers every run from `state`, recording the runs from none. */
 export function answerFrom(state: GitLab): void {
@@ -54,10 +82,17 @@ export function answerFrom(state: GitLab): void {
   answer = ({ args }) => {
     const [method, endpoint] = args.includes("--method") ? [args[args.indexOf("--method") + 1], args[args.indexOf("--method") + 2]] : ["GET", args.at(-1)!];
     const route = `${method} ${endpoint.replace(P, "P")}`;
+    if (runs.length > RUN_LIMIT) return assert.fail(`over ${RUN_LIMIT} runs, the last ${route}`);
     const failure = state.failing.get(route);
-    if (failure !== undefined) {
-      if (route === "POST P/draft_notes/bulk_publish") state.drafts = state.drafts.filter((draft) => state.keeps.includes(draft.id));
-      return failure;
+    const published = state.answers.get(route);
+    if (route === "POST P/draft_notes/bulk_publish" && (failure !== undefined || published !== undefined)) state.drafts = state.drafts.filter((draft) => state.keeps.includes(draft.id));
+    if (failure !== undefined) return failure;
+    if (published !== undefined) return published;
+    // GitLab's draft_notes list isn't paginated: it answers every draft, whatever page it is asked for.
+    if (route.startsWith("GET P/draft_notes")) return JSON.stringify(state.drafts.map(listed));
+    if (route.startsWith("GET P/reviewers")) {
+      const others = Array.from({ length: state.otherReviewers }, (_, index) => ({ user: { username: `reviewer${index + 1}` }, state: "unreviewed" }));
+      return JSON.stringify(pageOf([...others, { user: { username: "ivan.anchev23" }, state: state.reviewerState }], route));
     }
     switch (route) {
       case "GET P":
@@ -77,12 +112,8 @@ export function answerFrom(state: GitLab): void {
         return "";
       case "POST P/approve":
         return JSON.stringify({ id: 9, approved: true });
-      case "GET P/draft_notes?per_page=100&page=1":
-        return JSON.stringify(state.drafts);
       case "GET user":
         return JSON.stringify({ username: "ivan.anchev23" });
-      case "GET P/reviewers":
-        return JSON.stringify([{ user: { username: "ivan.anchev23" }, state: state.reviewerState }]);
       case "PUT P":
         return JSON.stringify({ iid: 2 });
       case "POST graphql":
@@ -104,6 +135,8 @@ export const firstArgs = () => runs[0].args;
 export const read = (endpoint: string) => ({ args: [endpoint], body: null });
 export const write = (method: string, endpoint: string, body: object | null = null) => ({ args: ["--method", method, endpoint, ...(body === null ? [] : ["--input", "-"])], body });
 
-/** A failed glab run: GitLab's REST error with `status`, or (`killed`) one the timeout stopped. */
+/** A failed glab run: GitLab's REST error with `status`, a gateway's page with its status, or (`killed`) one the timeout stopped. */
 export const failed = (status: number, message: string) => Object.assign(new Error("Command failed"), { code: 1, stdout: JSON.stringify({ message }), stderr: `glab: ${message} (HTTP ${status})\n` });
+export const gatewayFailed = (status: number, reason: string) =>
+  Object.assign(new Error("Command failed"), { code: 1, stdout: `<html><body><h1>${status} ${reason}</h1></body></html>`, stderr: `glab: ${status} ${reason} (HTTP ${status})\n` });
 export const timedOut = () => Object.assign(new Error("Command failed"), { code: null, killed: true, signal: "SIGTERM", stdout: "", stderr: "" });

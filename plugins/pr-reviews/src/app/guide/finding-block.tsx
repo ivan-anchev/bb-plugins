@@ -7,7 +7,7 @@
 // draws only its bottom edge: the diff's note draws the top (pr-diff.tsx).
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { findingCommentText } from "../../comments/plan-comment.ts";
-import { pickForNextBox } from "../comments/send-as.tsx";
+import { pickForNextBox } from "../comments/composer/send-as.tsx";
 import type { VisibleFinding } from "../../guide/walkthrough.ts";
 import { COMMENT_INDENT } from "../comments/comment-view.tsx";
 import type { OpenBox } from "../diff/pr-diff.tsx";

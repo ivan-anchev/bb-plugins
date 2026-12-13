@@ -14,7 +14,7 @@ import type { FileThread, LineThread, PlacedThreads } from "../../comments/place
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import { diffRowsOf } from "../../diff/diff-rows.ts";
 import type { DiffFile } from "../../diff/diff-schema.ts";
-import { CommentBox, type BoxSubject } from "../comments/comment-box.tsx";
+import { CommentBox, type BoxSubject } from "../comments/composer/comment-box.tsx";
 import { ReviewThreadCard } from "../comments/review-thread.tsx";
 import { usePullRequest, type PrHeadTarget } from "../queries.ts";
 import { DiffErrorBoundary } from "./diff-error-boundary.tsx";

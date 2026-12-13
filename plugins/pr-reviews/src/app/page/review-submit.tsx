@@ -9,6 +9,7 @@
 // it pending, or a moment for a review that never was.
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
+import type { PrWriteKey } from "../../contract.ts";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
 import type { ReviewEvent } from "../../comments/review-schema.ts";
 import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
@@ -17,7 +18,7 @@ import type { PrComments } from "../../comments/timeline-schema.ts";
 import { PENDING_TONE } from "../comments/comment-view.tsx";
 import { isBlank } from "../diff/line-selection.ts";
 import { useLifetime } from "../lifetime.ts";
-import { useComments, useDiscardReview, useSubmitReview, type PrTarget, type PrWriteTarget } from "../queries.ts";
+import { useComments, useDiscardReview, useSubmitReview, type PrTarget } from "../queries.ts";
 import { Button } from "../ui/button.tsx";
 import { useFocusHandOff } from "../ui/focus-hand-off.ts";
 import { useHoldEscape } from "../ui/hold-escape.ts";
@@ -86,7 +87,6 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
   return (
     <div ref={handOff}>
       <SubmitPopover
-        key={pendingReviewId === null ? "new" : "pending"}
         target={{ ...target, repo }}
         words={wordsFor(repo)}
         approvalPinsHead={APPROVAL_PINS_HEAD[parseRepo(repo).forge]}
@@ -107,7 +107,7 @@ const APPROVAL_PINS_HEAD = { github: false, gitlab: true } as const satisfies Re
 
 /** `approvalPinsHead`: Approve is of the head it was chosen at, and a new head needs it chosen again. `panel`: takes the open popover's panel. */
 type SubmitPopoverProps = {
-  target: PrWriteTarget;
+  target: PrWriteKey;
   words: ForgeWords;
   approvalPinsHead: boolean;
   headSha: string;
@@ -119,10 +119,13 @@ type SubmitPopoverProps = {
 };
 
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
-// a pending review's comments change, as when GitLab published some of them before refusing the
-// rest; a review pending where none was, or none after one went, is a new popover (keyed, or drawn
-// again). A choice the reader's forge no longer allows, or an approval of a head since replaced,
-// is no choice: they choose again. A reply that lands after the control has gone changes nothing.
+// the pending review changes under it, as when GitLab published the drafts before refusing the
+// summary, which leaves none pending: the unsent summary and the refusal stay. Only a review the
+// forge took starts a new popover, as the control shows it went in its place. A choice the
+// reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
+// choose again from the options, shown then even when one is left. A discard confirmed is of the
+// pending review it was asked about: once the comments read has another, the reader asks again.
+// A reply that lands after the control has gone changes nothing.
 function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, events, pending, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
@@ -130,7 +133,9 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
   const now = choiceNow(chosen, events, headSha, approvalPinsHead);
   const event = "event" in now ? now.event : null;
   const choiceLost = "lost" in now ? now.lost : null;
-  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  // The pending review the reader asked to discard, or null.
+  const [discardAsked, askDiscard] = useState<string | null>(null);
+  const confirmingDiscard = discardAsked !== null && discardAsked === reviewId;
   const [failure, setFailure] = useState<string | null>(null);
   const submit = useSubmitReview();
   const discard = useDiscardReview();
@@ -174,7 +179,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        setConfirmingDiscard(false);
+        askDiscard(null);
       }}
     >
       <PopoverTrigger asChild>
@@ -213,7 +218,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
             aria-describedby={failure === null ? undefined : ids.error}
             className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
           />
-          {options.length > 1 && (
+          {(options.length > 1 || event === null) && (
             <fieldset className="grid gap-0.5">
               <legend className="sr-only">Submit as</legend>
               {options.map((option) => (
@@ -244,7 +249,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
           ) : confirmingDiscard ? (
             <div key="confirm" ref={toAsk.from} className="flex items-center gap-1.5">
               <p className="mr-auto text-xs text-foreground">{discardQuestion(pending)}</p>
-              <Button ref={toConfirm.to} variant="ghost" size="sm" onClick={() => setConfirmingDiscard(false)}>
+              <Button ref={toConfirm.to} variant="ghost" size="sm" onClick={() => askDiscard(null)}>
                 Keep
               </Button>
               <Button variant="destructive" size="sm" aria-disabled={sending} onClick={() => onDiscard(reviewId)}>
@@ -253,7 +258,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
             </div>
           ) : (
             <div key="ask" ref={toConfirm.from} className="flex items-center justify-between gap-1.5">
-              <Button ref={toAsk.to} variant="ghost" size="sm" aria-disabled={sending} onClick={() => setConfirmingDiscard(true)}>
+              <Button ref={toAsk.to} variant="ghost" size="sm" aria-disabled={sending} onClick={() => askDiscard(reviewId)}>
                 Discard review
               </Button>
               {submitButton}
