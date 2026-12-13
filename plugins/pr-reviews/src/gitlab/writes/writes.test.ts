@@ -182,6 +182,6 @@ for (const [what, route, send] of timedOutWrites) {
     answerFrom(state);
     await assert.rejects(send(), (error) => error instanceof Refusal && error.message.includes("may have happened"));
     const [method, endpoint] = route.split(" ");
-    assert.equal(requests().filter((request) => request.args[0] === "--method" && request.args[1] === method && request.args[2] === endpoint.replace("P", P)).length, 1);
+    assert.equal(requests().filter((request) => request.args[0] === "--include" && request.args[2] === method && request.args[3] === endpoint.replace("P", P)).length, 1);
   });
 }

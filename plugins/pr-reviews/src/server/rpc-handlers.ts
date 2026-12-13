@@ -111,11 +111,10 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
   // The PR's comments, and the PR with its reviewers' states, re-read once the forge has submitted
   // or discarded the review, and after a refusal too: GitLab may have published part of a review
   // before refusing the rest, and the refusal says which.
-  async function reviewed(target: PrWriteKey, texts: readonly string[], write: (repo: Repo) => Promise<void>): Promise<Record<string, never>> {
+  async function reviewed<Result>(target: PrWriteKey, texts: readonly string[], write: (repo: Repo) => Promise<Result>): Promise<Result> {
     const repo = await writeRepo(target, texts);
     try {
-      await write(repo);
-      return {};
+      return await write(repo);
     } finally {
       bb.rpc.experimental_invalidate([commentsTag(target), repoTag(repo)]);
     }
@@ -233,7 +232,11 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
     submitReview: ({ reviewId, event, body, headSha, ...target }) => reviewed(target, [body], (repo) => forgeFor(repo).submitReview(repo, target.number, { reviewId, event, body, headSha })),
 
-    discardReview: ({ reviewId, ...target }) => reviewed(target, [], (repo) => forgeFor(repo).discardReview(repo, target.number, reviewId)),
+    discardReview: ({ reviewId, ...target }) =>
+      reviewed(target, [], async (repo) => {
+        await forgeFor(repo).discardReview(repo, target.number, reviewId);
+        return {};
+      }),
   };
 }
 

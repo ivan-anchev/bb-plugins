@@ -1,6 +1,8 @@
-// What a failed glab run tells the reader: a refusal the app shows beside its data. Pure. glab
-// prints GitLab's error response on stdout, `{"message": …}` from REST or `{"errors": […]}` from
-// GraphQL, and its own one-line summary on stderr, as "glab: 404 Project Not Found (HTTP 404)".
+// What a failed glab run tells the reader: a refusal the app shows beside its data, or for a write
+// whose outcome no one can tell, that it may have happened. Pure. glab prints GitLab's error
+// response on stdout, `{"message": …}` from REST or `{"errors": […]}` from GraphQL, and its own
+// summary on stderr, as "glab: 404 Project Not Found (HTTP 404)". A write's status comes from the
+// response's status line (glab-api.ts), since that summary names it only for some answers.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { firstLine, jsonOrNull, type HostCommandFailure } from "../forge/host-command.ts";
@@ -17,13 +19,18 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
  */
 export type WriteFailure = { kind: "refused"; refusal: Refusal } | { kind: "unsure" };
 
-export const writeFailureOf = (failure: HostCommandFailure): WriteFailure => (failure.killed || GATEWAY.test(failure.stderr) ? { kind: "unsure" } : { kind: "refused", refusal: glabRefusalFor(failure) });
+/** A write's HTTP response, as `glab api --include` printed it: its status and its body. */
+export type WriteResponse = { status: number; body: string };
+
+/** What a failed write's run says: `response` is the one glab printed, null when no response came. */
+export function writeFailureOf(failure: HostCommandFailure, response: WriteResponse | null): WriteFailure {
+  if (failure.killed || (response !== null && GATEWAY.includes(response.status))) return { kind: "unsure" };
+  return { kind: "refused", refusal: glabRefusalFor(response === null ? failure : { ...failure, stdout: response.body }) };
+}
 
 // why a gateway's answer is no refusal: a 502, 503 or 504 comes from whatever stands in front of
 // GitLab, which may have passed the request on before it gave up waiting for GitLab's answer.
-// glab 1.138 names the status on its stderr line in one of two ways: "glab: HTTP 504" for an
-// answer that isn't JSON (a gateway's page), "glab: 503 Service Unavailable (HTTP 503)" for one that is.
-const GATEWAY = /^glab: (?:HTTP 50[234]|.* \(HTTP 50[234]\))$/m;
+const GATEWAY: readonly number[] = [502, 503, 504];
 
 /** What an unsure write says by default: sending it again could do it twice, so it isn't. */
 export const UNSURE = "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.";

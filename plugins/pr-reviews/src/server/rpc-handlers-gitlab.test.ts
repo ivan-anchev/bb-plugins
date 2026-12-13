@@ -12,9 +12,11 @@ mock.module("@get-bb/plugin-sdk/process", {
     experimental_hostToolchain: { environment: (env: Record<string, string | undefined>) => ({ ...env }) },
     experimental_execHostFile: (command: string, args: string[]) => {
       processes.push([command, ...args]);
-      const signedIn = args[0] === "auth" ? { hosts: [{ host: "gitlab.com", state: "success" }] } : { id: 103 };
+      const answer = JSON.stringify(args[0] === "auth" ? { hosts: [{ host: "gitlab.com", state: "success" }] } : { id: 103 });
+      // A write asks for the response's status line and headers ahead of its body (--include).
+      const stdout = args.includes("--include") ? `HTTP/1.1 201 Created\nContent-Type: application/json\r\n\r\n${answer}` : answer;
       const stdin = { on: () => stdin, end: () => {} };
-      return Object.assign(Promise.resolve({ stdout: JSON.stringify(signedIn), stderr: "" }), { child: { stdin } });
+      return Object.assign(Promise.resolve({ stdout, stderr: "" }), { child: { stdin } });
     },
   },
 });
@@ -77,5 +79,5 @@ test("a write for the repo the page showed goes to it", async () => {
   processes.length = 0;
   const posted = await call(handlers.postConversationComment, { ...TARGET, body: "Thanks" });
   assert.deepEqual(posted, { url: "https://gitlab.com/test-group1121950/bb-pr-reviews-sandbox/-/merge_requests/2#note_103" });
-  assert.deepEqual(processes.at(-1)?.slice(0, 7), ["glab", "api", "--hostname", "gitlab.com", "--method", "POST", "projects/test-group1121950%2Fbb-pr-reviews-sandbox/merge_requests/2/notes"]);
+  assert.deepEqual(processes.at(-1)?.slice(0, 8), ["glab", "api", "--hostname", "gitlab.com", "--include", "--method", "POST", "projects/test-group1121950%2Fbb-pr-reviews-sandbox/merge_requests/2/notes"]);
 });

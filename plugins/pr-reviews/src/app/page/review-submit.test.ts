@@ -98,12 +98,7 @@ for (const author of [false, true]) {
     const refusal = "Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
     const view = renderSlot({ component: ReviewSubmit }, PROPS, {
       experimental_rpcContract: prReviewsContract,
-      rpc: {
-        comments: async () => comments,
-        submitReview: async () => {
-          throw new Error(refusal);
-        },
-      },
+      rpc: { comments: async () => comments, submitReview: async () => ({ summaryRefusal: refusal }) },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
@@ -118,26 +113,79 @@ for (const author of [false, true]) {
   });
 }
 
-test("on GitHub, a pending review finished elsewhere starts the form afresh: its summary and Approve are never sent as a new review", async () => {
-  const github = repoSchema.parse("owner/name");
-  const events = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
-  let comments: PrComments = { ...withDrafts([1]), viewer: { author: false, pendingReviewId: "PRR_1", events: [...events] } };
-  const submitted: unknown[] = [];
-  const view = renderSlot({ component: ReviewSubmit }, { ...PROPS, repo: github }, {
+test("drafts published but the summary refused, with the comments read landing before the submission's answer: the summary and the refusal still stay", async () => {
+  let comments = withDrafts([1, 2]);
+  const refusal = "Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
+  let answer = (_submitted: { summaryRefusal: string }) => {};
+  const view = renderSlot({ component: ReviewSubmit }, PROPS, {
     experimental_rpcContract: prReviewsContract,
-    rpc: { comments: async () => comments, submitReview: async (input: unknown) => void submitted.push(input) },
+    rpc: { comments: async () => comments, submitReview: () => new Promise((resolve) => (answer = resolve)) },
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 1 pending comment" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await screen.findByRole("button", { name: "Submitting…" });
+
+  comments = withDrafts([]);
+  await view.behavior.experimental_invalidateRpc(null);
+  await screen.findByRole("button", { name: "Review" });
+  answer({ summaryRefusal: refusal });
+  assert.equal((await screen.findByRole("alert")).textContent, refusal);
+  assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "Ship it.");
+});
+
+const GITHUB = repoSchema.parse("owner/name");
+const GITHUB_EVENTS = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
+const githubComments = (pendingReviewId: string | null): PrComments => ({ ...withDrafts([]), viewer: { author: false, pendingReviewId, events: [...GITHUB_EVENTS] } });
+
+/** On GitHub, opens Finish review on pending review PRR_1, chooses Approve and types a summary; `refuse`: GitHub refuses the submission. */
+async function approveOnGitHub(refuse: boolean) {
+  let comments = githubComments("PRR_1");
+  const submitted: unknown[] = [];
+  const view = renderSlot({ component: ReviewSubmit }, { ...PROPS, repo: GITHUB }, {
+    experimental_rpcContract: prReviewsContract,
+    rpc: {
+      comments: async () => comments,
+      submitReview: async (input: unknown) => {
+        submitted.push(input);
+        if (refuse) throw new Error("GitHub refused it: Could not resolve to a node with the global id of 'PRR_1'");
+        return { summaryRefusal: null };
+      },
+    },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 0 pending comments" }));
   fireEvent.click(screen.getByRole("radio", { name: /Approve/ }));
   fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Looks good." } });
+  // The reader finishes the pending review on github.com; the comments read then has none.
+  const finishedElsewhere = async () => {
+    comments = githubComments(null);
+    await view.behavior.experimental_invalidateRpc(null);
+  };
+  return { submitted, finishedElsewhere };
+}
 
-  comments = { ...withDrafts([]), viewer: { author: false, pendingReviewId: null, events: [...events] } };
-  await view.behavior.experimental_invalidateRpc(null);
+/** Opens the form again and checks that it is a fresh one, which sends nothing of the old review. */
+async function assertFreshForm(submitted: unknown[], before: number) {
   fireEvent.click(await screen.findByRole("button", { name: "Review" }));
   assert.equal((screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement).value, "");
   assert.equal((screen.getByRole("radio", { name: /Comment/ }) as HTMLInputElement).checked, true);
+  assert.equal(screen.queryByRole("alert"), null);
   fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-  assert.deepEqual(submitted, [], "a new comment review needs its own body");
+  assert.equal(submitted.length, before, "a new comment review needs its own body");
+}
+
+test("on GitHub, a pending review finished elsewhere starts the form afresh: its summary and Approve are never sent as a new review", async () => {
+  const { submitted, finishedElsewhere } = await approveOnGitHub(false);
+  await finishedElsewhere();
+  await assertFreshForm(submitted, 0);
+});
+
+test("on GitHub, a submission GitHub refused, then the review finished elsewhere: the form starts afresh, refusal and all", async () => {
+  const { submitted, finishedElsewhere } = await approveOnGitHub(true);
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  assert.match((await screen.findByRole("alert")).textContent ?? "", /GitHub refused it/);
+  await finishedElsewhere();
+  await assertFreshForm(submitted, 1);
 });
 
 test("Approve chosen, then the forge allows only Comment: Comment is there to choose, and Submit sends it", async () => {

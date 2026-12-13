@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { ReviewSubmission } from "../../comments/review-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
-import { answerFrom, failed, gatewayFailed, gitlab, HEAD, P, read, requests, timedOut, write, type Draft } from "./test-glab.ts";
+import { answerFrom, failed, gatewayFailed, gitlab, glabFailed, HEAD, P, read, requests, timedOut, write, type Draft } from "./test-glab.ts";
 
 // The reader's GitLab review, submitted and discarded through a fake glab that keeps their drafts
 // (test-glab.ts): every write acts on the drafts the page showed, and what GitLab did is read back.
@@ -105,14 +105,13 @@ test("a publish that fails after the approval, with every draft still a draft, s
   assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD }), write("POST", PUBLISH, {}), LIST]);
 });
 
-test("a summary GitLab refuses after it published the drafts says the comments went and the summary may not have", async () => {
+test("a summary GitLab refuses after it published the drafts took the review but not the summary, which comes back refused", async () => {
   const state = gitlab({ drafts: [...DRAFTS] });
   state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Note can't be blank"));
   answerFrom(state);
-  await assert.rejects(
-    adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })),
-    refusedWith("Approved. Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it."),
-  );
+  assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })), {
+    summaryRefusal: "Approved. Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.",
+  });
 });
 
 test("a publish GitLab answers as done while keeping a draft says which are still drafts", async () => {
@@ -138,8 +137,17 @@ for (const [left, keeps] of [["still listed", [301, 302]], ["gone", []]] as cons
 }
 
 test("a publish a gateway answers 504 for may have happened, though GitLab still lists the drafts: it is sent once and not read back", async () => {
-  // A gateway's HTML page, and GitLab's own JSON 503, as glab reports each.
-  for (const [status, failure] of [[504, gatewayFailed(504)], [502, gatewayFailed(502)], [503, failed(503, "503 Service Unavailable")]] as const) {
+  // Each as glab 1.138 reports it, recorded against a loopback server: a gateway's HTML page, a
+  // one-line JSON message, a multiline one, and an object message, for which glab names no status.
+  const failures = [
+    gatewayFailed(504),
+    gatewayFailed(502),
+    failed(503, "503 Service Unavailable"),
+    glabFailed(502, '{"message":"upstream\\nfailed"}', "glab: upstream\nfailed (HTTP 502)\n"),
+    glabFailed(503, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n"),
+    glabFailed(504, '{"message":"gateway\\ntimed out"}', "glab: gateway\ntimed out (HTTP 504)\n"),
+  ];
+  for (const failure of failures) {
     const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
     state.failing.set("POST P/draft_notes/bulk_publish", failure);
     answerFrom(state);
@@ -147,7 +155,7 @@ test("a publish a gateway answers 504 for may have happened, though GitLab still
       adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })),
       refusedWith("PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."),
     );
-    assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Looks fine.", reviewer_state: "reviewed" })], `${status}: bulk_publish ran once, and nothing read the drafts back`);
+    assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Looks fine.", reviewer_state: "reviewed" })], `${failure.stderr}: bulk_publish ran once, and nothing read the drafts back`);
   }
 });
 

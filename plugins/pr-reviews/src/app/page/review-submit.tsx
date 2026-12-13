@@ -125,9 +125,9 @@ type SubmitPopoverProps = {
 
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
 // a pending review's comments change. A review pending where none was, or none after one went, is
-// another review, so the form starts afresh, closed, unless it shows the refusal of its own
-// submission: GitLab can publish the drafts before it refuses the summary, which leaves none
-// pending, and the unsent summary and the refusal stay, for the PR's author too. A choice the
+// another review, so the form starts afresh, closed, refusal or not, unless the review that went is
+// the one the reader's own submission took without its summary (GitLab publishes the drafts before
+// it posts the summary): the unsent summary and why it was refused stay, for the PR's author too. A choice the
 // reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
 // choose again from the options, shown then even when one is left. A discard confirmed is of the
 // pending review it was asked about: once the comments read has another, the reader asks again.
@@ -137,15 +137,21 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
   const [failure, setFailure] = useState<string | null>(null);
+  // The reader's own write: under way, or done having taken their pending review but not its summary.
+  const [write, setWrite] = useState<"none" | "sending" | "tookReview">("none");
   // why state set while rendering: the form must start afresh in the same render that shows the
-  // other review, or Submit could send the old body and choice as that review.
+  // other review, or Submit could send the old body and choice as that review. why not while a write
+  // is under way: the comments read can land before its answer, and only the answer says whether the
+  // review that went is the one the reader's submission took.
   const [formPending, setFormPending] = useState(reviewId !== null);
-  if (formPending !== (reviewId !== null)) {
+  if (formPending !== (reviewId !== null) && write !== "sending") {
     setFormPending(reviewId !== null);
-    if (failure === null) {
+    setWrite("none");
+    if (write !== "tookReview") {
       setOpen(false);
       setBody("");
       choose({ event: "COMMENT", at: headSha });
+      setFailure(null);
     }
   }
   const now = choiceNow(chosen, events, headSha, approvalPinsHead);
@@ -172,19 +178,32 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const title = finishing ? "Finish your review" : `Review this ${words.item}`;
   const bodyName = finishing ? "summary" : "comment";
 
-  const run = (write: () => Promise<unknown>, outcome: Done["outcome"]) => {
+  // `send` answers with why the forge refused the summary of a review it otherwise took, or null when it took all.
+  const run = (send: () => Promise<string | null>, outcome: Done["outcome"]) => {
     if (sending) return;
     setFailure(null);
-    void write().then(
-      life.bind(() => onDone(outcome)),
-      life.bind((error: unknown) => setFailure(RpcCallError.from(error).message)),
+    setWrite("sending");
+    void send().then(
+      life.bind((summaryRefusal: string | null) => {
+        if (summaryRefusal === null) return onDone(outcome);
+        setWrite("tookReview");
+        setFailure(summaryRefusal);
+      }),
+      life.bind((error: unknown) => {
+        setWrite("none");
+        setFailure(RpcCallError.from(error).message);
+      }),
     );
   };
   const onSubmit = () => {
     if (tooLong || needsBody || event === null) return;
-    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at }), "submitted");
+    run(async () => (await submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at })).summaryRefusal, "submitted");
   };
-  const onDiscard = (reviewId: string) => run(() => discard.mutate({ ...target, reviewId }), "discarded");
+  const onDiscard = (reviewId: string) =>
+    run(async () => {
+      await discard.mutate({ ...target, reviewId });
+      return null;
+    }, "discarded");
   const submitButton = (
     <Button variant="default" size="sm" aria-disabled={sending || tooLong || needsBody || event === null} onClick={onSubmit}>
       {submit.isPending ? "Submitting…" : "Submit review"}

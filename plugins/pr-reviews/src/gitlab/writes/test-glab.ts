@@ -20,13 +20,21 @@ mock.module("@get-bb/plugin-sdk/process", {
       // why a microtask: the runner writes stdin after the call returns, and the answer reads it.
       const settled = Promise.resolve().then(() => {
         const stdout = answer(run);
-        if (stdout instanceof Error) throw stdout;
-        return { stdout, stderr: "" };
+        const included = args.includes("--include");
+        if (stdout instanceof Error) throw included ? withStatusLine(stdout) : stdout;
+        return { stdout: included ? includedOf(200, stdout) : stdout, stderr: "" };
       });
       return Object.assign(settled, { child: { stdin } });
     },
   },
 });
+
+/** `body` as `glab api --include` prints a response with `status`: its status line, headers with CRLFs, a blank line, the body (recorded from glab 1.138). */
+const includedOf = (status: number, body: string) => `HTTP/1.1 ${status} Status\nContent-Type: application/json\r\nDate: Sun, 13 Dec 2026 19:40:36 GMT\r\n\r\n${body}`;
+
+/** A failure GitLab or a gateway answered (glabFailed), printed with its status line as --include prints it; any other as it is. */
+const withStatusLine = (failure: Error) =>
+  "status" in failure && "stdout" in failure ? Object.assign(new Error(failure.message), { ...failure, stdout: includedOf(Number(failure.status), String(failure.stdout)) }) : failure;
 
 export const P = "projects/test-group1121950%2Fbb-pr-reviews-sandbox/merge_requests/2";
 export const BASE = "1775349936b77c6cb83a99d22e42c9c3e9efc4f9";
@@ -133,13 +141,18 @@ export const requests = () => runs.map(({ args, stdin }) => ({ args: args.slice(
 export const runCount = () => runs.length;
 export const firstArgs = () => runs[0].args;
 export const read = (endpoint: string) => ({ args: [endpoint], body: null });
-export const write = (method: string, endpoint: string, body: object | null = null) => ({ args: ["--method", method, endpoint, ...(body === null ? [] : ["--input", "-"])], body });
+export const write = (method: string, endpoint: string, body: object | null = null) => ({ args: ["--include", "--method", method, endpoint, ...(body === null ? [] : ["--input", "-"])], body });
 
 /**
- * A failed glab run as glab 1.138 reports it: GitLab's REST error with `status`; a gateway's HTML
- * page with `status`, of which glab says only the status; or (`killed`) one the timeout stopped.
+ * A run of glab that GitLab, or a gateway in front of it, answered with HTTP `status`: `body` is the
+ * response's body and `stderr` glab's summary of it. The fake glab prints the status line too when
+ * the run asked for it (--include).
  */
-export const failed = (status: number, message: string) => Object.assign(new Error("Command failed"), { code: 1, stdout: JSON.stringify({ message }), stderr: `glab: ${message} (HTTP ${status})\n` });
-export const gatewayFailed = (status: number) =>
-  Object.assign(new Error("Command failed"), { code: 1, stdout: `<html><body><h1>${status} Gateway Time-out</h1></body></html>\n`, stderr: `glab: HTTP ${status}\n` });
+export const glabFailed = (status: number, body: string, stderr: string) => Object.assign(new Error("Command failed"), { code: 1, status, stdout: body, stderr });
+
+/** GitLab's REST error `message` with `status`, as glab 1.138 reports it. */
+export const failed = (status: number, message: string) => glabFailed(status, JSON.stringify({ message }), `glab: ${message} (HTTP ${status})\n`);
+
+/** A gateway's HTML page with `status`, of which glab 1.138 says only the status. */
+export const gatewayFailed = (status: number) => glabFailed(status, `<html><body><h1>${status} Gateway Time-out</h1></body></html>\n`, `glab: HTTP ${status}\n`);
 export const timedOut = () => Object.assign(new Error("Command failed"), { code: null, killed: true, signal: "SIGTERM", stdout: "", stderr: "" });

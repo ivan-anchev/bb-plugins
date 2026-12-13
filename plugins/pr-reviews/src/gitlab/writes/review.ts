@@ -4,7 +4,7 @@
 // the reader (draft-set.ts), and what GitLab did is read back before the reader is told.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { ReviewEvent, ReviewSubmission } from "../../comments/review-schema.ts";
+import { REVIEW_TAKEN, type ReviewEvent, type ReviewSubmission, type ReviewSubmitted } from "../../comments/review-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { commitShaSchema } from "../commit-sha.ts";
 import { readDraftNotes } from "../discussions/draft-notes.ts";
@@ -26,8 +26,11 @@ import { outcomeWords, unsureWords } from "./review-outcome.ts";
  * set that changed since the page read it, or a draft GitLab would run as a quick action, refuses
  * the whole submission. A draft edited elsewhere between that read and the publish is the reader's
  * own text on GitLab, not anything bb wrote, and is left to GitLab.
+ *
+ * A publish GitLab refused after it published every draft took the pending review but not the
+ * summary: that is the result, its words the summary's refusal, so the reader keeps the summary.
  */
-export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<void> {
+export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<ReviewSubmitted> {
   const { host, path } = gitlabProject(repo);
   const mr = mrSegments(path, number);
   const shown = draftIdsOf(reviewId);
@@ -39,7 +42,7 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
     const sha = commitShaSchema.safeParse(headSha);
     if (!sha.success) throw new Refusal({ code: "invalid", message: "That isn't a commit's full sha." });
     await glabWrite(host, { method: "POST", endpoint: restEndpoint([...mr, "approve"]), body: { sha: sha.data } }, ignoreAnswer);
-    if (shown.length === 0 && body === "") return;
+    if (shown.length === 0 && body === "") return REVIEW_TAKEN;
   }
   const approved = event === "APPROVE";
   const published = await glabWriteOutcome(host, { method: "POST", endpoint: restEndpoint([...mr, "draft_notes", "bulk_publish"]), body: { ...summary, ...REVIEWER_STATE[event] } }, ignoreAnswer);
@@ -50,8 +53,12 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
   const failure = published.kind === "refused" ? published.refusal.message : null;
   const left = (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
   const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
+  // GitLab published every draft, so the pending review is gone, and then refused the summary.
+  const tookAllButSummary = failure !== null && shown.length > 0 && left === 0 && body !== "";
+  if (words !== null && tookAllButSummary) return { summaryRefusal: words };
   if (words !== null) throw new Refusal({ code: "invalid", message: words });
   if (event === "REQUEST_CHANGES") await confirmChangesRequested(host, mr, shown.length);
+  return REVIEW_TAKEN;
 }
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */

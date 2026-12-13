@@ -8,7 +8,7 @@ import { jsonOrNull, parseHostCommandFailure, runGlab } from "../forge/host-comm
 import { parseRepo, type Repo } from "../forge/repo.ts";
 import { restEndpoint, type Segment } from "./endpoint.ts";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
-import { glabRefusalFor, graphqlRefusalOf, UNSURE, unreadableAnswerRefusal, writeFailureOf, type WriteFailure } from "./glab-refusal.ts";
+import { glabRefusalFor, graphqlRefusalOf, UNSURE, unreadableAnswerRefusal, writeFailureOf, type WriteFailure, type WriteResponse } from "./glab-refusal.ts";
 import type { Paged } from "./graphql-page.ts";
 
 // GitLab's largest page.
@@ -90,22 +90,41 @@ export async function glabWrite<T>(host: string, request: WriteRequest, decode: 
 
 /**
  * A write as glabWrite sends it, its outcome returned for a caller that reconciles it: GitLab's
- * answer, its refusal, or an outcome no one can tell (writeFailureOf), as an answer in no JSON,
- * which may yet have happened. Never sent twice.
+ * answer, its refusal, or an outcome no one can tell, which may yet have happened: no answer in
+ * time, a gateway's 502, 503 or 504 (writeFailureOf), or a success in no JSON. Never sent twice.
  */
 export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<{ kind: "done"; answer: T } | WriteFailure> {
   const input = body === undefined ? [] : ["--input", "-"];
   let stdout: string;
   try {
-    stdout = await runGlab(["api"], host, ["--method", method, endpoint, ...input], body === undefined ? undefined : JSON.stringify(body));
+    stdout = await runGlab(["api"], host, ["--include", "--method", method, endpoint, ...input], body === undefined ? undefined : JSON.stringify(body));
   } catch (error) {
-    return writeFailureOf(parseHostCommandFailure(error));
+    const failure = parseHostCommandFailure(error);
+    return writeFailureOf(failure, includedResponseOf(failure.stdout));
   }
-  if (stdout.trim() === "") return { kind: "done", answer: decodeJson(host, null, decode) };
-  // why unsure: a success that isn't JSON, as a proxy's page, isn't GitLab's answer, so it says
-  // nothing of whether GitLab took the write.
-  const json = jsonOrNull(stdout);
+  const response = includedResponseOf(stdout);
+  // why unsure: a run that printed no response, or a success whose body isn't JSON, as a proxy's
+  // page, isn't GitLab's answer, so it says nothing of whether GitLab took the write.
+  if (response === null) return { kind: "unsure" };
+  if (response.body.trim() === "") return { kind: "done", answer: decodeJson(host, null, decode) };
+  const json = jsonOrNull(response.body);
   return json === null ? { kind: "unsure" } : { kind: "done", answer: decodeJson(host, json, decode) };
+}
+
+/**
+ * The response `glab api --include` printed: its status line, as "HTTP/1.1 504 Gateway Timeout",
+ * then its headers, a blank line, and its body. Null when it printed none, as when no response came.
+ *
+ * why --include on a write: the status decides whether a failed write may have happened, and glab's
+ * stderr names it only for some answers (an error whose message is an object reads "glab:
+ * map[message:…]", with no status), so it is read from the response's own status line. The
+ * headers are read for nothing; the token goes in the request's, never the response's.
+ */
+function includedResponseOf(stdout: string): WriteResponse | null {
+  const status = /^HTTP\/[\d.]+ (\d{3})\b/.exec(stdout);
+  const headEnd = /\r?\n\r?\n/.exec(stdout);
+  if (status === null || headEnd === null) return null;
+  return { status: Number(status[1]), body: stdout.slice(headEnd.index + headEnd[0].length) };
 }
 
 /** `glab api` on `host`: what GitLab answered, as it sent it. A failed run is a refusal. */
