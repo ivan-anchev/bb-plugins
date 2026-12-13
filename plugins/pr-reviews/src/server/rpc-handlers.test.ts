@@ -77,6 +77,8 @@ const handlersWith = (projects: (typeof PROJECT)[], list: () => Promise<(typeof 
 const handlers = handlersWith([PROJECT]);
 
 const TARGET = { projectId: "proj_1", number: 40 };
+// A write's target: the PR, and the repo the page showed it in.
+const WRITE = { ...TARGET, repo: repoSchema.parse("ivan-anchev/bb-plugins") };
 // The target PR as GitHub's search reports it.
 const pullRequest40 = {
   repo: repoSchema.parse("ivan-anchev/bb-plugins"),
@@ -92,7 +94,7 @@ const pullRequest40 = {
   changesRequested: false,
 } as const satisfies FoundPr["pr"];
 // The tag the comments read carries for this PR: what each post must invalidate for it to show.
-const READ_TAGS = prReviewsContract.comments.tags!(TARGET, { threads: [], timeline: [], changedPaths: [], viewer: { author: false, pendingReviewId: null } });
+const READ_TAGS = prReviewsContract.comments.tags!(TARGET, { threads: [], timeline: [], changedPaths: [], viewer: { author: false, pendingReviewId: null, events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"] } });
 // The tag the PR read, which carries its reviewers' states, has for the project's repo.
 const PR_TAG = repoTag(repoSchema.parse("ivan-anchev/bb-plugins"));
 // The app calling, as the Changes tab and the guide do.
@@ -133,9 +135,9 @@ test("a review comment, a reply and a conversation comment each post to the proj
   events.length = 0;
 
   const results = [
-    await call(handlers.postComment, { ...TARGET, request }),
-    await call(handlers.replyToThread, { ...TARGET, commentId: 4523511788, body: "> Why?\n\nBecause." }),
-    await call(handlers.postConversationComment, { ...TARGET, body: "> test\n\nThanks" }),
+    await call(handlers.postComment, { ...WRITE, request }),
+    await call(handlers.replyToThread, { ...WRITE, threadId: "PRRT_kwDOQ", commentId: 4523511788, body: "> Why?\n\nBecause." }),
+    await call(handlers.postConversationComment, { ...WRITE, body: "> test\n\nThanks" }),
   ];
 
   assert.deepEqual(events, [
@@ -155,7 +157,7 @@ test("a review comment, a reply and a conversation comment each post to the proj
 test("a project with no GitHub remote posts nothing and re-reads nothing", async () => {
   events.length = 0;
 
-  await assert.rejects(call(handlersWith([]).replyToThread, { ...TARGET, commentId: 1, body: "x" }), /no GitHub remote/);
+  await assert.rejects(call(handlersWith([]).replyToThread, { ...WRITE, threadId: "PRRT_1", commentId: 1, body: "x" }), /no GitHub remote/);
   assert.deepEqual(events, []);
 });
 
@@ -170,7 +172,7 @@ test("a state change runs in the project's repo, re-reads the repo's PRs and the
   events.length = 0;
   searchFinds = searchLists("OPEN");
 
-  await call(plugin.changePrState, { ...TARGET, change: "draft" });
+  await call(plugin.changePrState, { ...WRITE, change: "draft" });
   assert.deepEqual(events, [`state ${JSON.stringify(["ivan-anchev/bb-plugins", 40, "draft"])}`, `invalidate ${repoTag(repoSchema.parse("ivan-anchev/bb-plugins"))},${INBOX_TAG}`]);
 
   await nextRead();
@@ -188,7 +190,7 @@ test("a merge runs in the project's repo by the chosen method at the page's head
   events.length = 0;
   searchFinds = [{ section: "merged", pr: { ...pullRequest40, state: "MERGED" } }];
 
-  await call(plugin.mergePr, { ...TARGET, method: "squash", headSha: "abc123" });
+  await call(plugin.mergePr, { ...WRITE, method: "squash", headSha: "abc123" });
   assert.deepEqual(events, [`merge ${JSON.stringify(["ivan-anchev/bb-plugins", 40, "squash", "abc123"])}`, `invalidate ${repoTag(repoSchema.parse("ivan-anchev/bb-plugins"))},${INBOX_TAG}`]);
 
   t.mock.timers.tick(3_000);
@@ -203,7 +205,7 @@ test("disposing the plugin stops a state change's sidebar re-reads", async (t) =
   events.length = 0;
   searchFinds = [{ section: "authored", pr: { ...pullRequest40, state: "CLOSED" } }];
 
-  await call(plugin.changePrState, { ...TARGET, change: "close" });
+  await call(plugin.changePrState, { ...WRITE, change: "close" });
   await Promise.all(disposeHooks.map((hook) => hook()));
   t.mock.timers.tick(3_000);
   await new Promise(setImmediate);
@@ -215,7 +217,7 @@ test("disposing the plugin stops a state change's sidebar re-reads", async (t) =
 test("a state change GitHub refuses re-reads nothing", async () => {
   events.length = 0;
 
-  await assert.rejects(call(handlers.changePrState, { ...TARGET, number: REFUSED_PR, change: "close" }), /doesn't have permission/);
+  await assert.rejects(call(handlers.changePrState, { ...WRITE, number: REFUSED_PR, change: "close" }), /doesn't have permission/);
   assert.deepEqual(events, [`state ${JSON.stringify(["ivan-anchev/bb-plugins", REFUSED_PR, "close"])}`]);
 });
 
@@ -262,11 +264,11 @@ test("a comment and a reply go into the pending review, each then re-reading the
   events.length = 0;
 
   const results = [
-    await call(handlers.addToReview, { ...TARGET, request, reviewId: null }),
-    await call(handlers.addReplyToReview, { ...TARGET, threadId: "PRRT_1", reviewId: "PRR_1", body: "And this?" }),
-    await call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "REQUEST_CHANGES", body: "" }),
-    await call(handlers.submitReview, { ...TARGET, reviewId: null, event: "APPROVE", body: "" }),
-    await call(handlers.discardReview, { ...TARGET, reviewId: "PRR_2" }),
+    await call(handlers.addToReview, { ...WRITE, request, reviewId: null }),
+    await call(handlers.addReplyToReview, { ...WRITE, threadId: "PRRT_1", reviewId: "PRR_1", body: "And this?" }),
+    await call(handlers.submitReview, { ...WRITE, reviewId: "PRR_1", event: "REQUEST_CHANGES", body: "", headSha: "ff2bc97" }),
+    await call(handlers.submitReview, { ...WRITE, reviewId: null, event: "APPROVE", body: "", headSha: "ff2bc97" }),
+    await call(handlers.discardReview, { ...WRITE, reviewId: "PRR_2" }),
   ];
 
   assert.deepEqual(events, [
@@ -284,14 +286,14 @@ test("a comment and a reply go into the pending review, each then re-reading the
   assert.deepEqual(results, [{}, {}, {}, {}, {}]);
 });
 
-test("a comment GitHub refuses still re-reads the PR's comments, since a review may have gone pending elsewhere; a refused submit does not", async () => {
+test("a comment GitHub refuses still re-reads the PR's comments, since a review may have gone pending elsewhere; a refused submit re-reads the comments and the PR, since part of it may have gone", async () => {
   const request: CommentRequest = { kind: "line", commit: "ff2bc97", path: "src/a.ts", start: null, end: { side: "new", line: 12 }, body: "Why?" };
   events.length = 0;
   refusing = new Refusal({ code: "invalid", message: "GitHub refused it: Could not resolve to a node with the global id of 'PRR_1'" });
 
   try {
-    await assert.rejects(call(handlers.addToReview, { ...TARGET, request, reviewId: "PRR_1" }), /Could not resolve to a node/);
-    await assert.rejects(call(handlers.submitReview, { ...TARGET, reviewId: "PRR_1", event: "COMMENT", body: "Looks good" }), /Could not resolve to a node/);
+    await assert.rejects(call(handlers.addToReview, { ...WRITE, request, reviewId: "PRR_1" }), /Could not resolve to a node/);
+    await assert.rejects(call(handlers.submitReview, { ...WRITE, reviewId: "PRR_1", event: "COMMENT", body: "Looks good", headSha: "ff2bc97" }), /Could not resolve to a node/);
   } finally {
     refusing = null;
   }
@@ -299,5 +301,16 @@ test("a comment GitHub refuses still re-reads the PR's comments, since a review 
     `add-to-review ${JSON.stringify(["ivan-anchev/bb-plugins", 40, request, "PRR_1"])}`,
     `invalidate ${READ_TAGS.join(",")}`,
     `submit ${JSON.stringify(["ivan-anchev/bb-plugins", 40, "PRR_1", "COMMENT", "Looks good"])}`,
+    `invalidate ${[...READ_TAGS, PR_TAG].join(",")}`,
   ]);
+});
+
+test("a write whose project resolves to another repo than the page showed is refused before it is sent", async () => {
+  events.length = 0;
+  const elsewhere = { ...WRITE, repo: repoSchema.parse("octo-org/widgets") };
+
+  await assert.rejects(call(handlers.postConversationComment, { ...elsewhere, body: "Thanks" }), /remote has changed since the page loaded/);
+  await assert.rejects(call(handlers.changePrState, { ...elsewhere, change: "close" }), /remote has changed/);
+  await assert.rejects(call(handlers.submitReview, { ...elsewhere, reviewId: "PRR_1", event: "COMMENT", body: "Looks good", headSha: "ff2bc97" }), /remote has changed/);
+  assert.deepEqual(events, []);
 });

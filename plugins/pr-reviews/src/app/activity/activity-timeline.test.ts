@@ -28,7 +28,7 @@ function renderActivity(timeline: TimelineItem[]) {
   const parts = activityOf(PR, timeline, [], new Set());
   return renderSlot(
     { component: ActivityTimeline },
-    { parts, repo: REPO, prAuthor: PR.author, changedPaths: new Set<string>(), onQuote: () => {}, onShowThread: () => {} },
+    { parts, repo: REPO, prAuthor: PR.author, prUrl: URL, changedPaths: new Set<string>(), onQuote: () => {}, onShowThread: () => {} },
   );
 }
 
@@ -38,6 +38,53 @@ test("a system note is one activity line: its actor, then GitLab's Markdown as s
   const line = screen.getByText("ivan.anchev23", { exact: false }).closest("div") ?? assert.fail("no line");
   assert.equal(line.querySelector("article"), null, "a line, not a message");
   assert.match(line.textContent ?? "", /^ivan\.anchev23 marked this merge request as \*\*draft\*\* · /, "the body, unchanged, through bb's Markdown");
+});
+
+test("a relative link in GitLab's own line resolves against the merge request's page, only onto its host; others, images and the text stay as sent", async () => {
+  const body = "added 1 commit\n\n[Compare with previous version](/group/app/-/merge_requests/5/diffs?diff_id=7&start_sha=abc)";
+  const item: TimelineItem = { kind: "system", id: "note_2", actor: "ivan.anchev23", createdAt: "2026-12-11T09:00:00Z", body };
+  renderActivity([item]);
+  const markdown = screen.getByTestId("bb-markdown");
+  assert.equal(markdown.textContent, body, "bb's Markdown is given GitLab's text unchanged");
+
+  // bb's Markdown draws the links and images; the test double draws only the text, so draw them as bb does.
+  const hrefs = [
+    "/group/app/-/merge_requests/5/diffs?diff_id=7&start_sha=abc",
+    "#note_9",
+    "diffs?diff_id=7",
+    "https://example.com/x",
+    "//elsewhere.example/y",
+    "\\\\elsewhere.example/z",
+    " //elsewhere.example/w",
+    "\\\\[bad",
+  ];
+  const linkTo = (href: string) => {
+    const link = document.createElement("a");
+    link.setAttribute("href", href);
+    link.textContent = "link";
+    return link;
+  };
+  const image = document.createElement("img");
+  image.setAttribute("src", "/uploads/a.png");
+  markdown.replaceChildren(...hrefs.map(linkTo), image);
+  await new Promise(setImmediate);
+
+  assert.deepEqual(
+    [...markdown.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+    [
+      "https://gitlab.com/group/app/-/merge_requests/5/diffs?diff_id=7&start_sha=abc",
+      `${URL}#note_9`,
+      "https://gitlab.com/group/app/-/merge_requests/diffs?diff_id=7",
+      "https://example.com/x",
+      "//elsewhere.example/y",
+      "\\\\elsewhere.example/z",
+      " //elsewhere.example/w",
+      "\\\\[bad",
+    ],
+    "root- and page-relative links resolve; links to elsewhere, ones the parser reads as elsewhere, and unreadable ones stay",
+  );
+  assert.equal(markdown.querySelector("img")?.getAttribute("src"), "/uploads/a.png");
+  assert.equal(item.body, body);
 });
 
 test("a bot's note folds, as a GitHub app's does; a person's doesn't", () => {
@@ -74,7 +121,7 @@ test("a thread whose file has left the diff shows whole in the activity: where i
   };
   renderSlot(
     { component: ActivityTimeline },
-    { parts: activityOf(PR, [], [thread], new Set(["cart.js"])), repo: REPO, prAuthor: PR.author, changedPaths: new Set(["cart.js"]), onQuote: () => {}, onShowThread: () => {} },
+    { parts: activityOf(PR, [], [thread], new Set(["cart.js"])), repo: REPO, prAuthor: PR.author, prUrl: URL, changedPaths: new Set(["cart.js"]), onQuote: () => {}, onShowThread: () => {} },
   );
 
   const [first, ...replies] = screen.getAllByRole("article");

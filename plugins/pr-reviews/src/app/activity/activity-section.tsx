@@ -27,7 +27,7 @@ export function ActivitySection({ target, repo, pr, onShowThread }: ActivitySect
       </h2>
       <ReadError read={comments} what="the activity" />
       {comments.isLoading && <Notice>Loading activity…</Notice>}
-      {parts !== null && <ActivityTimeline parts={parts} repo={repo} prAuthor={pr.author} changedPaths={changedPaths} onQuote={composer.quote} onShowThread={onShowThread} />}
+      {parts !== null && <ActivityTimeline parts={parts} repo={repo} prAuthor={pr.author} prUrl={pr.url} changedPaths={changedPaths} onQuote={composer.quote} onShowThread={onShowThread} />}
       <div className="mt-6">
         <ConversationComposer head={{ ...target, headSha: pr.headSha }} composer={composer} />
       </div>

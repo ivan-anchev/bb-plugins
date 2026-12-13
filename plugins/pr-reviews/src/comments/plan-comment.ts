@@ -5,7 +5,7 @@
 // Pure.
 import { commitsSince, shortSha, type PrDetail } from "../contract.ts";
 import type { Finding } from "../guide/guide-schema.ts";
-import { GITHUB_BODY_LIMIT, type CodeQuote, type CommentRequest } from "./comment-schema.ts";
+import { GITHUB_BODY_LIMIT, type CodeQuote, type CommentRequest, type ReplyRequest } from "./comment-schema.ts";
 import { inOneHunk, linesLabel, quoteOf, type LineSpan } from "./line-span.ts";
 import type { ReviewThread } from "./thread-schema.ts";
 
@@ -53,13 +53,10 @@ export function checkComment(span: LineSpan, pr: PrDetail, text: string): Commen
   return { request, note: note === "" ? null : note };
 }
 
-/** A reply exactly as GitHub is asked to post it: in the thread that its first comment, `commentId`, opens. */
-export type ReplyRequest = { commentId: number; body: string };
-
 /** What Reply would post in the thread with this text, trimmed; or why it can't be posted. */
 export function checkReply(thread: ReviewThread, text: string): { request: ReplyRequest } | BlockedComment {
   const checked = bodyOf(text);
-  return "blocked" in checked ? checked : { request: { commentId: thread.comments[0].id, body: checked.body } };
+  return "blocked" in checked ? checked : { request: { threadId: thread.id, commentId: thread.comments[0].id, body: checked.body } };
 }
 
 /** A comment on the PR's conversation exactly as GitHub is asked to post it. */
@@ -76,7 +73,8 @@ function bodyOf(text: string): ConversationRequest | BlockedComment {
   return body.length > GITHUB_BODY_LIMIT ? { blocked: `${tooLong(body)} Shorten it.` } : { body };
 }
 
-const tooLong = (body: string) => `This comment is ${body.length.toLocaleString("en")} characters, and GitHub takes at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.`;
+// why the same limit on GitLab, which takes more: one rule for both forges, GitHub's.
+const tooLong = (body: string) => `This comment is ${body.length.toLocaleString("en")} characters, and a comment can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.`;
 
 /** A finding as a comment: its title in bold, then its body. The guide's priority stays out. */
 export const findingCommentText = (finding: Finding): string => `**${finding.title}**\n\n${finding.body}`;

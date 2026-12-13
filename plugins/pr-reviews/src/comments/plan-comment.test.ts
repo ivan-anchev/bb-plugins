@@ -164,7 +164,7 @@ test("a body over GitHub's limit blocks the comment and says by how much, the qu
 
   assert.ok(!("blocked" in atLimit));
   assert.ok("blocked" in quoted);
-  assert.deepEqual(quoted, { blocked: "This comment is 65,608 characters, and GitHub takes at most 65,536. Shorten it, or select fewer lines." });
+  assert.deepEqual(quoted, { blocked: "This comment is 65,608 characters, and a comment can have at most 65,536. Shorten it, or select fewer lines." });
 });
 
 const THREAD: ReviewThread = {
@@ -179,15 +179,15 @@ const THREAD: ReviewThread = {
   ],
 };
 
-test("a reply goes to the thread's first comment, with the reader's words trimmed", () => {
-  assert.deepEqual(checkReply(THREAD, "\n> Because.\n\nAgreed. \n"), { request: { commentId: 41, body: "> Because.\n\nAgreed." } });
+test("a reply goes to the thread, named by its id and its first comment's, with the reader's words trimmed", () => {
+  assert.deepEqual(checkReply(THREAD, "\n> Because.\n\nAgreed. \n"), { request: { threadId: "PRRT_1", commentId: 41, body: "> Because.\n\nAgreed." } });
 });
 
 test("a reply over GitHub's limit is blocked, not sent", () => {
-  assert.deepEqual(checkReply(THREAD, "x".repeat(GITHUB_BODY_LIMIT + 1)), { blocked: "This comment is 65,537 characters, and GitHub takes at most 65,536. Shorten it." });
+  assert.deepEqual(checkReply(THREAD, "x".repeat(GITHUB_BODY_LIMIT + 1)), { blocked: "This comment is 65,537 characters, and a comment can have at most 65,536. Shorten it." });
 });
 
 test("a conversation comment is the reader's words trimmed, a quote included, and one over GitHub's limit is blocked", () => {
   assert.deepEqual(checkConversationComment("> Why?\n\nBecause. \n"), { request: { body: "> Why?\n\nBecause." } });
-  assert.deepEqual(checkConversationComment("x".repeat(GITHUB_BODY_LIMIT + 1)), { blocked: "This comment is 65,537 characters, and GitHub takes at most 65,536. Shorten it." });
+  assert.deepEqual(checkConversationComment("x".repeat(GITHUB_BODY_LIMIT + 1)), { blocked: "This comment is 65,537 characters, and a comment can have at most 65,536. Shorten it." });
 });

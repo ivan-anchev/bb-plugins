@@ -1,8 +1,16 @@
-// What every read of a merge request makes of its state and its source branch, the same in the
-// sidebar and on its page, and the refusals of a read of one that isn't there or isn't ready. Pure.
+// Where a merge request is, what every read of one makes of its state and its source branch, the
+// same in the sidebar and on its page, and the refusals of a read of one that isn't there or isn't
+// ready. Pure.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { PrState } from "../contract.ts";
+import type { Segment } from "./endpoint.ts";
+
+/** The REST endpoint of merge request !`number` in project `path`, as segments. */
+export const mrSegments = (path: string, number: number): Segment[] => ["projects", path, "merge_requests", number];
+
+/** Its page on `host`, where GitLab shows it: a note's page is this with `#note_<id>`. */
+export const mrWebUrl = (host: string, path: string, number: number): string => `https://${host}/${path}/-/merge_requests/${number}`;
 
 /** GitLab lists a merge request that is being merged as `locked`, apart from `opened`; both are open. */
 export const mrStateSchema = z.enum(["opened", "locked", "closed", "merged"]);

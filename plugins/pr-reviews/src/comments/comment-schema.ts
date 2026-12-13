@@ -39,5 +39,9 @@ export const commentRequestSchema = z.discriminatedUnion("kind", [
 ]);
 export type CommentRequest = z.infer<typeof commentRequestSchema>;
 
+/** A reply exactly as the forge is asked to post it: in the thread `threadId`, whose first comment is `commentId`. */
+export const replyRequestSchema = z.object({ threadId: z.string(), commentId: z.number().int(), body: commentBodySchema });
+export type ReplyRequest = z.infer<typeof replyRequestSchema>;
+
 /** GitHub's name for a side of the diff. */
 export const githubSideOf = (side: DiffSide): "LEFT" | "RIGHT" => (side === "old" ? "LEFT" : "RIGHT");

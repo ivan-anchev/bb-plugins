@@ -12,7 +12,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import type { FileThread } from "../../comments/place-threads.ts";
 import { quoteReplyText, type ForgeComment, type ReviewThread } from "../../comments/thread-schema.ts";
-import type { Repo } from "../../forge/repo.ts";
+import { parseRepo, type Repo } from "../../forge/repo.ts";
 import { foldOf, type Opened } from "./thread-fold.ts";
 import { Button } from "../ui/button.tsx";
 import { useThreadReveal } from "../changes/thread-reveal.ts";
@@ -21,6 +21,7 @@ import { mergeRefs } from "../ui/merge-refs.ts";
 import type { NumberedLine } from "../../diff/diff-schema.ts";
 import { COMMENT_INDENT, firstLineOf, CommentView, QUIET_BUTTON } from "./comment-view.tsx";
 import { OutdatedCode } from "./outdated-code.tsx";
+import { takesReplies } from "./box-actions.ts";
 import { pickForNextBox } from "./send-as.tsx";
 
 /** Reply, Ask about this, or a comment's Quote (`quote` "" for none), from its button. */
@@ -80,16 +81,18 @@ export function ReviewThreadCard({ thread, atFile, repo, prAuthor, box, onReply 
       />
       {box === null ? (
         <div className={`${COMMENT_INDENT} -ml-3 flex items-center gap-1 px-3`}>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={(event) => {
-              pickForNextBox("github");
-              onReply({ quote: "", from: event.currentTarget });
-            }}
-          >
-            Reply
-          </Button>
+          {takesReplies(thread, parseRepo(repo).forge) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(event) => {
+                pickForNextBox("github");
+                onReply({ quote: "", from: event.currentTarget });
+              }}
+            >
+              Reply
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"

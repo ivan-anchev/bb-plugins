@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { problemsOf, type Failure } from "./box-problems.ts";
 
 const REFUSED: Failure = { action: "comment", message: "GitHub has no such pull request, or your account can't see it.", draft: "Ship it" };
-const TOO_LONG = "This comment is 66,000 characters, and GitHub takes at most 65,536. Shorten it, or select fewer lines.";
+const TOO_LONG = "This comment is 66,000 characters, and a comment can have at most 65,536. Shorten it, or select fewer lines.";
 const GONE = "Commit 055a799 is no longer in the PR (force-pushed).";
 
 test("a failure shows while its draft is the draft, and goes once the draft changes", () => {

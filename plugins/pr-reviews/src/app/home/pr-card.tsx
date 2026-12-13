@@ -5,7 +5,7 @@
 // the two agree.
 import { experimental_Icon as Icon, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { prsOf, SECTION_KEYS, type InboxPr, type Section, type SectionKey } from "../../contract.ts";
-import { parseRepo } from "../../forge/repo.ts";
+import { parseRepo, repoPath } from "../../forge/repo.ts";
 import { STATE_TILES } from "../page/pr-header.tsx";
 import { useInbox, useVisits } from "../queries.ts";
 import { timeAgo } from "../relative-time.ts";
@@ -94,7 +94,7 @@ function Row({ pr, section, visits }: { pr: InboxPr; section: SectionKey; visits
       <span className="truncate">{pr.title}</span>
       <PrStateBadge state={pr.state}>{pr.number}</PrStateBadge>
       <span className="col-span-2 flex min-w-0 items-center gap-1 text-xs leading-4 whitespace-nowrap text-muted-foreground">
-        <span className="truncate">{pr.repo}</span>
+        <span className="truncate">{repoPath(pr.repo)}</span>
         <span aria-hidden>·</span>
         <AttentionAvatar login={pr.author} repo={pr.repo} attention={attention} ring="ring-(--card)" />
         <span className="truncate">{pr.author}</span>

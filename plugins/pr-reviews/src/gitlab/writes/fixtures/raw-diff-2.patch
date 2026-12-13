@@ -1,0 +1,17 @@
+diff --git a/cart.js b/cart.js
+index c8d7315d088933d74b39c7b81f847fabff8ff2da..7ed1af1cc2d4a1233f6f6c1ec8bceb44d68cef9d 100644
+--- a/cart.js
++++ b/cart.js
+@@ -1,5 +1,7 @@
+ export function total(items) {
+   let sum = 0;
+-  for (const item of items) sum += item.price;
++  for (const item of items) sum += item.price * item.quantity;
+   return sum;
+ }
++
++export const isEmpty = (items) => items.length === 0;
+diff --git a/notes.md b/journal.md
+similarity index 100%
+rename from notes.md
+rename to journal.md

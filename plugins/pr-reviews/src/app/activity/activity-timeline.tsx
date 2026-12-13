@@ -22,6 +22,8 @@ type TimelineProps = {
   /** The repo the PR is on, whose forge its comments' authors are on. */
   repo: Repo;
   prAuthor: string;
+  /** The PR's page on its forge, which a relative link in the forge's own lines is relative to. */
+  prUrl: string;
   /** The paths the PR's diff changes: a thread on any other file has no Changes tab to open. */
   changedPaths: ReadonlySet<string>;
   /** Quote on a message: its text as a quote for the composer. */
@@ -30,7 +32,7 @@ type TimelineProps = {
   onShowThread(thread: ReviewThread): void;
 };
 
-/** What a part needs besides its own data: the PR's repo and who wrote it, the diff's paths, what is open, and the actions. */
+/** What a part needs besides its own data: the PR's repo, page and who wrote it, the diff's paths, what is open, and the actions. */
 type Context = Omit<TimelineProps, "parts"> & { opened: ReadonlySet<string>; onToggle(key: string): void };
 
 export function ActivityTimeline({ parts, ...actions }: TimelineProps) {
@@ -83,7 +85,7 @@ function Part({ part, context }: { part: ActivityPart; context: Context }) {
     case "merged": {
       const items = foldItemsOf(part);
       const key = keyOf(part);
-      return <Line line={part} fold={items === null ? null : <FoldItems items={items} />} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />;
+      return <Line line={part} pageUrl={context.prUrl} fold={items === null ? null : <FoldItems items={items} pageUrl={context.prUrl} />} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />;
     }
     default:
       return part satisfies never;
@@ -153,7 +155,7 @@ function ReviewRow({ review, context }: { review: Extract<ActivityPart, { kind: 
     const fold = review.threads.length === 0 ? null : <ReviewFold review={review} context={context} />;
     return (
       <div key={review.kind} ref={focus.from} className="grid grid-cols-[minmax(0,1fr)]">
-        <Line ref={focus.to} line={review} fold={fold} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />
+        <Line ref={focus.to} line={review} pageUrl={context.prUrl} fold={fold} open={context.opened.has(key)} onToggle={() => context.onToggle(key)} />
       </div>
     );
   }

@@ -1,10 +1,8 @@
 // Where a GitLab diff note sits, in the canonical thread's terms: its file, its lines at one
 // commit, and whether it is outdated, each by GitLab's own rule. Pure.
 import type { ReviewThread } from "../../comments/thread-schema.ts";
+import type { DiffRefs } from "../pinned-diff.ts";
 import type { Position } from "./notes.ts";
-
-/** The three commits GitLab diffs a merge request by, as it holds them now. */
-export type DiffRefs = { baseSha: string; startSha: string; headSha: string };
 
 /** The file a note is on: GitLab's own `file_path`, the new path, or the old one when it has none. */
 export const pathOf = (position: Position): string => position.new_path || position.old_path;

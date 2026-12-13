@@ -17,6 +17,11 @@ for (const name of Object.getOwnPropertyNames(window)) {
   if (name in globalThis) continue;
   Object.defineProperty(globalThis, name, { configurable: true, get: () => window[name as keyof typeof window] });
 }
+// why the DOM's events over node's own: a component dispatches them on DOM nodes (Radix's popover
+// does as it opens), and jsdom takes only its own.
+for (const name of ["Event", "CustomEvent"] as const) {
+  Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: window[name] });
+}
 // why: jsdom lays nothing out, so it has no ResizeObserver; components that measure what they draw
 // (a fading title, a bot's folded body) observe it, and here it never changes size.
 globalThis.ResizeObserver = class {
