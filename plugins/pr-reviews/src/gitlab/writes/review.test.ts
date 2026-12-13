@@ -138,9 +138,10 @@ for (const [left, keeps] of [["still listed", [301, 302]], ["gone", []]] as cons
 }
 
 test("a publish a gateway answers 504 for may have happened, though GitLab still lists the drafts: it is sent once and not read back", async () => {
-  for (const [status, reason] of [[504, "Gateway Timeout"], [502, "Bad Gateway"], [503, "Service Unavailable"]] as const) {
+  // A gateway's HTML page, and GitLab's own JSON 503, as glab reports each.
+  for (const [status, failure] of [[504, gatewayFailed(504)], [502, gatewayFailed(502)], [503, failed(503, "503 Service Unavailable")]] as const) {
     const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
-    state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(status, reason));
+    state.failing.set("POST P/draft_notes/bulk_publish", failure);
     answerFrom(state);
     await assert.rejects(
       adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })),

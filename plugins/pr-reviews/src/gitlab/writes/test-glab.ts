@@ -135,8 +135,11 @@ export const firstArgs = () => runs[0].args;
 export const read = (endpoint: string) => ({ args: [endpoint], body: null });
 export const write = (method: string, endpoint: string, body: object | null = null) => ({ args: ["--method", method, endpoint, ...(body === null ? [] : ["--input", "-"])], body });
 
-/** A failed glab run: GitLab's REST error with `status`, a gateway's page with its status, or (`killed`) one the timeout stopped. */
+/**
+ * A failed glab run as glab 1.138 reports it: GitLab's REST error with `status`; a gateway's HTML
+ * page with `status`, of which glab says only the status; or (`killed`) one the timeout stopped.
+ */
 export const failed = (status: number, message: string) => Object.assign(new Error("Command failed"), { code: 1, stdout: JSON.stringify({ message }), stderr: `glab: ${message} (HTTP ${status})\n` });
-export const gatewayFailed = (status: number, reason: string) =>
-  Object.assign(new Error("Command failed"), { code: 1, stdout: `<html><body><h1>${status} ${reason}</h1></body></html>`, stderr: `glab: ${status} ${reason} (HTTP ${status})\n` });
+export const gatewayFailed = (status: number) =>
+  Object.assign(new Error("Command failed"), { code: 1, stdout: `<html><body><h1>${status} Gateway Time-out</h1></body></html>\n`, stderr: `glab: HTTP ${status}\n` });
 export const timedOut = () => Object.assign(new Error("Command failed"), { code: null, killed: true, signal: "SIGTERM", stdout: "", stderr: "" });

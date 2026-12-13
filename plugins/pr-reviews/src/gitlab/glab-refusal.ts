@@ -21,8 +21,9 @@ export const writeFailureOf = (failure: HostCommandFailure): WriteFailure => (fa
 
 // why a gateway's answer is no refusal: a 502, 503 or 504 comes from whatever stands in front of
 // GitLab, which may have passed the request on before it gave up waiting for GitLab's answer.
-// glab names the status last on its stderr line, as "glab: 504 Gateway Timeout (HTTP 504)".
-const GATEWAY = /\(HTTP 50[234]\)$/m;
+// glab 1.138 names the status on its stderr line in one of two ways: "glab: HTTP 504" for an
+// answer that isn't JSON (a gateway's page), "glab: 503 Service Unavailable (HTTP 503)" for one that is.
+const GATEWAY = /^glab: (?:HTTP 50[234]|.* \(HTTP 50[234]\))$/m;
 
 /** What an unsure write says by default: sending it again could do it twice, so it isn't. */
 export const UNSURE = "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.";

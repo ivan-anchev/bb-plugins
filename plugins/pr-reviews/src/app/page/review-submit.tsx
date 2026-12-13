@@ -69,7 +69,6 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
   const read = comments.data;
   if (read === undefined) return null;
   const { pendingReviewId, author, events } = read.viewer;
-  if (pendingReviewId === null && author) return null;
   // The read still has the review the forge took: say so until the next read drops it.
   if (done?.reviewId === pendingReviewId) {
     return (
@@ -85,19 +84,19 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
     setDone({ reviewId: pendingReviewId, outcome });
   };
   return (
-    <div ref={handOff}>
-      <SubmitPopover
-        target={{ ...target, repo }}
-        words={wordsFor(repo)}
-        approvalPinsHead={APPROVAL_PINS_HEAD[parseRepo(repo).forge]}
-        headSha={headSha}
-        reviewId={pendingReviewId}
-        events={events}
-        pending={pending}
-        panel={panel}
-        onDone={onDone}
-      />
-    </div>
+    <SubmitPopover
+      target={{ ...target, repo }}
+      words={wordsFor(repo)}
+      approvalPinsHead={APPROVAL_PINS_HEAD[parseRepo(repo).forge]}
+      headSha={headSha}
+      reviewId={pendingReviewId}
+      author={author}
+      events={events}
+      pending={pending}
+      control={handOff}
+      panel={panel}
+      onDone={onDone}
+    />
   );
 }
 
@@ -105,38 +104,56 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
 // at; GitHub approves the PR as it is.
 const APPROVAL_PINS_HEAD = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
 
-/** `approvalPinsHead`: Approve is of the head it was chosen at, and a new head needs it chosen again. `panel`: takes the open popover's panel. */
+/**
+ * `approvalPinsHead`: Approve is of the head it was chosen at, and a new head needs it chosen again.
+ * `author`: the reader wrote the PR, so with no pending review they have nothing to submit.
+ * `control`: takes the control's element. `panel`: takes the open popover's panel.
+ */
 type SubmitPopoverProps = {
   target: PrWriteKey;
   words: ForgeWords;
   approvalPinsHead: boolean;
   headSha: string;
   reviewId: string | null;
+  author: boolean;
   events: readonly ReviewEvent[];
   pending: number;
+  control: (element: HTMLElement | null) => void;
   panel: RefObject<HTMLDivElement | null>;
   onDone(outcome: Done["outcome"]): void;
 };
 
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
-// the pending review changes under it, as when GitLab published the drafts before refusing the
-// summary, which leaves none pending: the unsent summary and the refusal stay. Only a review the
-// forge took starts a new popover, as the control shows it went in its place. A choice the
+// a pending review's comments change. A review pending where none was, or none after one went, is
+// another review, so the form starts afresh, closed, unless it shows the refusal of its own
+// submission: GitLab can publish the drafts before it refuses the summary, which leaves none
+// pending, and the unsent summary and the refusal stay, for the PR's author too. A choice the
 // reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
 // choose again from the options, shown then even when one is left. A discard confirmed is of the
 // pending review it was asked about: once the comments read has another, the reader asks again.
 // A reply that lands after the control has gone changes nothing.
-function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, events, pending, panel, onDone }: SubmitPopoverProps) {
+function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, author, events, pending, control, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
+  const [failure, setFailure] = useState<string | null>(null);
+  // why state set while rendering: the form must start afresh in the same render that shows the
+  // other review, or Submit could send the old body and choice as that review.
+  const [formPending, setFormPending] = useState(reviewId !== null);
+  if (formPending !== (reviewId !== null)) {
+    setFormPending(reviewId !== null);
+    if (failure === null) {
+      setOpen(false);
+      setBody("");
+      choose({ event: "COMMENT", at: headSha });
+    }
+  }
   const now = choiceNow(chosen, events, headSha, approvalPinsHead);
   const event = "event" in now ? now.event : null;
   const choiceLost = "lost" in now ? now.lost : null;
   // The pending review the reader asked to discard, or null.
   const [discardAsked, askDiscard] = useState<string | null>(null);
   const confirmingDiscard = discardAsked !== null && discardAsked === reviewId;
-  const [failure, setFailure] = useState<string | null>(null);
   const submit = useSubmitReview();
   const discard = useDiscardReview();
   const life = useLifetime();
@@ -174,99 +191,103 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, eve
     </Button>
   );
 
+  // The PR's author has nothing to submit with no pending review, unless the form holds a refusal of theirs.
+  if (reviewId === null && author && failure === null) return null;
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        askDiscard(null);
-      }}
-    >
-      <PopoverTrigger asChild>
-        {reviewId === null ? (
-          <Button variant="ghost" size="toolbar">
-            Review
-          </Button>
-        ) : (
-          <Button variant="ghost" size="toolbar" aria-label={`Finish review, ${pending} pending ${pending === 1 ? "comment" : "comments"}`}>
-            Finish review
-            {pending > 0 && <span className={`min-w-4 rounded-full px-1 text-center text-[11px] leading-4 tabular-nums ${PENDING_TONE}`}>{pending}</span>}
-          </Button>
-        )}
-      </PopoverTrigger>
-      <PopoverContent label={title} width="w-[22rem]">
-        <div
-          ref={panel}
-          className="grid gap-2.5 p-1"
-          onKeyDown={(keyEvent) => {
-            if (keyEvent.key !== "Enter" || !(keyEvent.metaKey || keyEvent.ctrlKey)) return;
-            keyEvent.preventDefault();
-            // The shortcut is Submit review's, so it does nothing while the discard confirmation hides that button.
-            if (!confirmingDiscard) onSubmit();
-          }}
-        >
-          <p className="text-[13px] font-semibold">{title}</p>
-          <label htmlFor={ids.body} className="sr-only">
-            {finishing ? "Summary" : "Comment"}
-          </label>
-          <textarea
-            id={ids.body}
-            rows={3}
-            value={body}
-            onChange={(change) => setBody(change.target.value)}
-            placeholder={placeholderOf(finishing, required)}
-            aria-describedby={failure === null ? undefined : ids.error}
-            className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
-          />
-          {(options.length > 1 || event === null) && (
-            <fieldset className="grid gap-0.5">
-              <legend className="sr-only">Submit as</legend>
-              {options.map((option) => (
-                <label
-                  key={option.event}
-                  className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 ease-out hover:bg-state-hover hover:duration-0 has-checked:bg-state-active"
-                >
-                  <input type="radio" name="event" value={option.event} checked={event === option.event} onChange={() => choose({ event: option.event, at: headSha })} className="mt-[3px] accent-foreground" />
-                  <span className="grid">
-                    <span className="text-[13px] leading-5 font-medium">{option.label}</span>
-                    <span className="text-xs leading-[18px] text-muted-foreground">{option.description}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-          )}
-          {(failure !== null || tooLong || choiceLost !== null) && (
-            <p id={ids.error} role="alert" className={`flex items-start gap-1.5 text-xs text-destructive-text`}>
-              <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : (choiceLost ?? failure)}</span>
-            </p>
-          )}
-          {/* why Discard on the left, away from Submit: the two must never be one slip apart. Keyed:
-              each footer is its own element, so React lets go of one, focus still in it, before
-              it removes it (focus-hand-off.ts). A new review has nothing to discard. */}
+    <div ref={control}>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          askDiscard(null);
+        }}
+      >
+        <PopoverTrigger asChild>
           {reviewId === null ? (
-            <div className="flex justify-end">{submitButton}</div>
-          ) : confirmingDiscard ? (
-            <div key="confirm" ref={toAsk.from} className="flex items-center gap-1.5">
-              <p className="mr-auto text-xs text-foreground">{discardQuestion(pending)}</p>
-              <Button ref={toConfirm.to} variant="ghost" size="sm" onClick={() => askDiscard(null)}>
-                Keep
-              </Button>
-              <Button variant="destructive" size="sm" aria-disabled={sending} onClick={() => onDiscard(reviewId)}>
-                {discard.isPending ? "Discarding…" : "Discard"}
-              </Button>
-            </div>
+            <Button variant="ghost" size="toolbar">
+              Review
+            </Button>
           ) : (
-            <div key="ask" ref={toConfirm.from} className="flex items-center justify-between gap-1.5">
-              <Button ref={toAsk.to} variant="ghost" size="sm" aria-disabled={sending} onClick={() => askDiscard(reviewId)}>
-                Discard review
-              </Button>
-              {submitButton}
-            </div>
+            <Button variant="ghost" size="toolbar" aria-label={`Finish review, ${pending} pending ${pending === 1 ? "comment" : "comments"}`}>
+              Finish review
+              {pending > 0 && <span className={`min-w-4 rounded-full px-1 text-center text-[11px] leading-4 tabular-nums ${PENDING_TONE}`}>{pending}</span>}
+            </Button>
           )}
-        </div>
-      </PopoverContent>
-    </Popover>
+        </PopoverTrigger>
+        <PopoverContent label={title} width="w-[22rem]">
+          <div
+            ref={panel}
+            className="grid gap-2.5 p-1"
+            onKeyDown={(keyEvent) => {
+              if (keyEvent.key !== "Enter" || !(keyEvent.metaKey || keyEvent.ctrlKey)) return;
+              keyEvent.preventDefault();
+              // The shortcut is Submit review's, so it does nothing while the discard confirmation hides that button.
+              if (!confirmingDiscard) onSubmit();
+            }}
+          >
+            <p className="text-[13px] font-semibold">{title}</p>
+            <label htmlFor={ids.body} className="sr-only">
+              {finishing ? "Summary" : "Comment"}
+            </label>
+            <textarea
+              id={ids.body}
+              rows={3}
+              value={body}
+              onChange={(change) => setBody(change.target.value)}
+              placeholder={placeholderOf(finishing, required)}
+              aria-describedby={failure === null ? undefined : ids.error}
+              className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
+            />
+            {(options.length > 1 || event === null) && (
+              <fieldset className="grid gap-0.5">
+                <legend className="sr-only">Submit as</legend>
+                {options.map((option) => (
+                  <label
+                    key={option.event}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-150 ease-out hover:bg-state-hover hover:duration-0 has-checked:bg-state-active"
+                  >
+                    <input type="radio" name="event" value={option.event} checked={event === option.event} onChange={() => choose({ event: option.event, at: headSha })} className="mt-[3px] accent-foreground" />
+                    <span className="grid">
+                      <span className="text-[13px] leading-5 font-medium">{option.label}</span>
+                      <span className="text-xs leading-[18px] text-muted-foreground">{option.description}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {(failure !== null || tooLong || choiceLost !== null) && (
+              <p id={ids.error} role="alert" className={`flex items-start gap-1.5 text-xs text-destructive-text`}>
+                <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : (choiceLost ?? failure)}</span>
+              </p>
+            )}
+            {/* why Discard on the left, away from Submit: the two must never be one slip apart. Keyed:
+                each footer is its own element, so React lets go of one, focus still in it, before
+                it removes it (focus-hand-off.ts). A new review has nothing to discard. */}
+            {reviewId === null ? (
+              <div className="flex justify-end">{submitButton}</div>
+            ) : confirmingDiscard ? (
+              <div key="confirm" ref={toAsk.from} className="flex items-center gap-1.5">
+                <p className="mr-auto text-xs text-foreground">{discardQuestion(pending)}</p>
+                <Button ref={toConfirm.to} variant="ghost" size="sm" onClick={() => askDiscard(null)}>
+                  Keep
+                </Button>
+                <Button variant="destructive" size="sm" aria-disabled={sending} onClick={() => onDiscard(reviewId)}>
+                  {discard.isPending ? "Discarding…" : "Discard"}
+                </Button>
+              </div>
+            ) : (
+              <div key="ask" ref={toConfirm.from} className="flex items-center justify-between gap-1.5">
+                <Button ref={toAsk.to} variant="ghost" size="sm" aria-disabled={sending} onClick={() => askDiscard(reviewId)}>
+                  Discard review
+                </Button>
+                {submitButton}
+              </div>
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
   );
 }
 

@@ -60,12 +60,12 @@ test("on GitLab, Approve chosen before new commits arrive must be chosen again, 
 
 const PROPS = { target: { projectId: "proj_app", number: 5 }, repo: REPO, headSha: "a".repeat(40), focusAfter: createRef<HTMLElement>() };
 
-/** Comments with `ids` as the reader's drafts on the conversation, and `events` the ways they may submit. */
-const withDrafts = (ids: readonly number[], events: PrComments["viewer"]["events"] = ["COMMENT", "APPROVE"]): PrComments => ({
+/** Comments with `ids` as the reader's drafts on the conversation, `events` the ways they may submit, and whether they wrote the MR. */
+const withDrafts = (ids: readonly number[], events: PrComments["viewer"]["events"] = ["COMMENT", "APPROVE"], author = false): PrComments => ({
   threads: [],
   timeline: ids.map((id) => ({ kind: "comment", id: `draft_${id}`, comment: draft(id) })),
   changedPaths: ["cart.js"],
-  viewer: { author: false, pendingReviewId: ids.length === 0 ? null : `drafts:${ids.join(",")}`, events },
+  viewer: { author, pendingReviewId: ids.length === 0 ? null : `drafts:${ids.join(",")}`, events },
 });
 
 test("a discard confirmed for one set of drafts deletes nothing once the comments read has another, until the reader confirms again", async () => {
@@ -92,28 +92,52 @@ test("a discard confirmed for one set of drafts deletes nothing once the comment
   assert.deepEqual(discarded[0], { projectId: "proj_app", number: 5, repo: REPO, reviewId: "drafts:3" });
 });
 
-test("drafts published but the summary refused: once the read has no pending review, the popover keeps the unsent summary and the refusal", async () => {
-  let comments = withDrafts([1, 2]);
-  const refusal = "Approved. Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
-  const view = renderSlot({ component: ReviewSubmit }, PROPS, {
-    experimental_rpcContract: prReviewsContract,
-    rpc: {
-      comments: async () => comments,
-      submitReview: async () => {
-        throw new Error(refusal);
+for (const author of [false, true]) {
+  test(`drafts published but the summary refused: once the read has no pending review, the popover keeps the unsent summary and the refusal (${author ? "the MR's author" : "a reviewer"})`, async () => {
+    let comments = withDrafts([1, 2], ["COMMENT"], author);
+    const refusal = "Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
+    const view = renderSlot({ component: ReviewSubmit }, PROPS, {
+      experimental_rpcContract: prReviewsContract,
+      rpc: {
+        comments: async () => comments,
+        submitReview: async () => {
+          throw new Error(refusal);
+        },
       },
-    },
-  });
-  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
-  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-  assert.equal((await screen.findByRole("alert")).textContent, refusal);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+    assert.equal((await screen.findByRole("alert")).textContent, refusal);
 
-  comments = withDrafts([]);
+    comments = withDrafts([], ["COMMENT"], author);
+    await view.behavior.experimental_invalidateRpc(null);
+    await screen.findByRole("button", { name: "Review" });
+    assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "Ship it.");
+    assert.equal(screen.getByRole("alert").textContent, refusal);
+  });
+}
+
+test("on GitHub, a pending review finished elsewhere starts the form afresh: its summary and Approve are never sent as a new review", async () => {
+  const github = repoSchema.parse("owner/name");
+  const events = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
+  let comments: PrComments = { ...withDrafts([1]), viewer: { author: false, pendingReviewId: "PRR_1", events: [...events] } };
+  const submitted: unknown[] = [];
+  const view = renderSlot({ component: ReviewSubmit }, { ...PROPS, repo: github }, {
+    experimental_rpcContract: prReviewsContract,
+    rpc: { comments: async () => comments, submitReview: async (input: unknown) => void submitted.push(input) },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 1 pending comment" }));
+  fireEvent.click(screen.getByRole("radio", { name: /Approve/ }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Looks good." } });
+
+  comments = { ...withDrafts([]), viewer: { author: false, pendingReviewId: null, events: [...events] } };
   await view.behavior.experimental_invalidateRpc(null);
-  await screen.findByRole("button", { name: "Review" });
-  assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "Ship it.");
-  assert.equal(screen.getByRole("alert").textContent, refusal);
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  assert.equal((screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement).value, "");
+  assert.equal((screen.getByRole("radio", { name: /Comment/ }) as HTMLInputElement).checked, true);
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  assert.deepEqual(submitted, [], "a new comment review needs its own body");
 });
 
 test("Approve chosen, then the forge allows only Comment: Comment is there to choose, and Submit sends it", async () => {

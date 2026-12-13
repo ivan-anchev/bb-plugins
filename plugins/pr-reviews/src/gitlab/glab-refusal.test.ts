@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHostCommandFailure } from "../forge/host-command.ts";
-import { glabRefusalFor, graphqlRefusalOf } from "./glab-refusal.ts";
+import { glabRefusalFor, graphqlRefusalOf, writeFailureOf } from "./glab-refusal.ts";
 
 // Failures as glab 1.138 prints them, recorded from gitlab.com.
 const failure = (fields: object) => parseHostCommandFailure(Object.assign(new Error("Command failed"), fields));
@@ -30,4 +30,15 @@ test("a GraphQL answer with errors is a refusal in GitLab's words", () => {
 
 test("anything else shows glab's first stderr line", () => {
   assert.equal(messageOf({ code: 1, stdout: "", stderr: "\nglab: dial tcp: lookup gitlab.example.com: no such host\nmore\n" }), "dial tcp: lookup gitlab.example.com: no such host");
+});
+
+// Recorded from glab 1.138 against a loopback server: an HTML answer gets only its status.
+test("a write a gateway answered 502, 503 or 504 is unsure, whether its page is HTML or JSON; any other failure is refused", () => {
+  const kindOf = (fields: object) => writeFailureOf(failure(fields)).kind;
+  assert.equal(kindOf({ code: 1, stdout: "<html><body><h1>504 Gateway Time-out</h1></body></html>", stderr: "glab: HTTP 504\n" }), "unsure");
+  assert.equal(kindOf({ code: 1, stdout: "<html>Bad Gateway</html>", stderr: "glab: HTTP 502\n" }), "unsure");
+  assert.equal(kindOf({ code: 1, stdout: '{"message":"503 Service Unavailable"}', stderr: "glab: 503 Service Unavailable (HTTP 503)\n" }), "unsure");
+  assert.equal(kindOf({ code: 1, stdout: "<html>Internal Server Error</html>", stderr: "glab: HTTP 500\n" }), "refused");
+  assert.equal(kindOf({ code: 1, stdout: '{"message":"404 Project Not Found"}', stderr: "glab: 404 Project Not Found (HTTP 404)\n" }), "refused");
+  assert.equal(kindOf({ code: 1, stdout: '{"message":"HTTP 504 in a note"}', stderr: "glab: HTTP 504 in a note (HTTP 422)\n" }), "refused");
 });
