@@ -8,10 +8,11 @@ import type { ForgeName } from "../../../forge/repo.ts";
 import type { ForgeWords } from "../../../forge/words.ts";
 import type { Action } from "./box-problems.ts";
 
-export type Subject = "lines" | "reply" | "conversation";
-
 /** What a box's actions depend on: its subject, and for a reply, the thread it replies in. */
-export type ActionSubject = { kind: "lines" | "conversation" } | { kind: "reply"; thread: ReviewThread };
+type ActionSubject = { kind: "lines" | "conversation" } | { kind: "reply"; thread: ReviewThread };
+
+/** What a box comments on: lines, a thread it replies in, or the conversation. */
+export type Subject = ActionSubject["kind"];
 
 /**
  * `publish`: Comment or Reply alone. `both`: comment at once, or add to the pending review

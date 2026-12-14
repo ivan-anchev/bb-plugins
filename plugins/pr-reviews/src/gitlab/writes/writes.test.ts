@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest, LineRef } from "../../comments/comment-schema.ts";
+import { reviewSubmittedSchema } from "../../comments/review-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
 import { answerFrom, BASE, failed, firstArgs, gitlab, HEAD, P, read, requests, runCount, timedOut, write } from "./test-glab.ts";
 
@@ -175,12 +176,22 @@ const timedOutWrites: [string, string, () => Promise<unknown>][] = [
   ["a draft change", "POST graphql", () => adapter.changePrState(REPO, 2, "draft")],
 ];
 
+// What a write tells the reader: its refusal, or the caveat of a review the forge may have taken, which a publish answers with.
+const toldOf = (send: () => Promise<unknown>): Promise<string | null> =>
+  send().then(
+    (result) => {
+      const submitted = reviewSubmittedSchema.parse(result);
+      return submitted.kind === "taken" ? null : submitted.caveat;
+    },
+    (error: unknown) => (error instanceof Refusal ? error.message : null),
+  );
+
 for (const [what, route, send] of timedOutWrites) {
   test(`${what} that doesn't answer in time says it may have happened, sent once`, async () => {
     const state = gitlab({ drafts: [{ id: 301, note: "Why?" }] });
     state.failing.set(route, timedOut());
     answerFrom(state);
-    await assert.rejects(send(), (error) => error instanceof Refusal && error.message.includes("may have happened"));
+    assert.match((await toldOf(send)) ?? "no words", /may have happened/);
     const [method, endpoint] = route.split(" ");
     assert.equal(requests().filter((request) => request.args[0] === "--include" && request.args[2] === method && request.args[3] === endpoint.replace("P", P)).length, 1);
   });

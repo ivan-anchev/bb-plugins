@@ -185,8 +185,34 @@ test("the discussions are read whole, page by page, until a short page", async (
   );
 });
 
+/** A draft note on the conversation as GitLab's draft_notes list returns it, wire fields and all, with the position it gives an unpositioned one. */
+type ConversationDraftRow = {
+  id: number;
+  author_id: number;
+  merge_request_id: number;
+  resolve_discussion: boolean;
+  discussion_id: string | null;
+  note: string;
+  commit_id: string | null;
+  line_code: string | null;
+  position: { base_sha: null; start_sha: null; head_sha: null; old_path: null; new_path: null; position_type: "text"; old_line: null; new_line: null; line_range: null };
+};
+
+// The sandbox's draft on the conversation, as draft-notes.json recorded it.
+const CONVERSATION_DRAFT: ConversationDraftRow = {
+  id: 92282932,
+  author_id: 45448604,
+  merge_request_id: 586511978,
+  resolve_discussion: false,
+  discussion_id: null,
+  note: "Pending conversation comment.",
+  commit_id: null,
+  line_code: null,
+  position: { base_sha: null, start_sha: null, head_sha: null, old_path: null, new_path: null, position_type: "text", old_line: null, new_line: null, line_range: null },
+};
+
 test("a reader's 150 drafts are read in one request, since GitLab lists them all at once, each once", async () => {
-  const drafts = Array.from({ length: 150 }, (_, index) => ({ ...(DRAFTS[1] as object), id: 9000 + index, note: `Draft ${index}.` }));
+  const drafts = Array.from({ length: 150 }, (_, index): ConversationDraftRow => ({ ...CONVERSATION_DRAFT, id: 9000 + index, note: `Draft ${index}.` }));
   answerWith({ drafts });
 
   const { timeline, viewer } = await gitlab.readPrComments(REPO, 5);
