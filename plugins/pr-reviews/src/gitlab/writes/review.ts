@@ -8,7 +8,7 @@ import { REVIEW_TAKEN, type ReviewEvent, type ReviewSubmission, type ReviewSubmi
 import type { Repo } from "../../forge/repo.ts";
 import { commitShaSchema } from "../commit-sha.ts";
 import { readDraftNotes } from "../discussions/draft-notes.ts";
-import { draftIdsOf } from "../draft-set.ts";
+import { draftIdsOf, draftSetHandle } from "../draft-set.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
 import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome, type WriteOutcome } from "../glab-api.ts";
 import { mrSegments } from "../merge-request.ts";
@@ -51,32 +51,35 @@ type SentReview = { event: ReviewEvent; shown: readonly number[]; summary: boole
 
 /**
  * What a submission came to once its bulk_publish was sent, the one place that decides it, from
- * facts alone: whether GitLab answered, refused (a 4xx, given before it acts) or left it unsure, how
- * many drafts are left, the event, and the reader's state as a reviewer. GitLab may have posted the
+ * facts alone: whether GitLab answered, refused or left it unsure, which drafts are left, the event,
+ * and the reader's state as a reviewer. A refusal may follow drafts GitLab published (it can publish
+ * them, then answer 422), so the drafts are read back after one too. GitLab may have posted the
  * summary whatever followed, short of refusing the publish with every draft still a draft, so from
- * here the summary counts as sent: the result tells the form to clear it, and anything short of the
- * whole review is the result's caveat, a read back that failed included. Only that refusal published
- * nothing, so it alone is refused, and the reader keeps the summary to send again.
+ * here the summary counts as sent: the result tells the form to take it out of the box, and anything
+ * short of the whole review is the result's caveat, a read back that failed included, with the
+ * drafts the submission left, or may have. Only that refusal published nothing, so it alone is
+ * refused, and the reader keeps the summary to send again.
  */
 async function settlePublish(host: string, mr: Segment[], published: WriteOutcome<void>, { event, shown, summary }: SentReview): Promise<ReviewSubmitted> {
   const approved = event === "APPROVE";
   // why no read-back of a publish whose outcome no one can tell: GitLab may still be publishing, so
   // drafts it still lists say nothing of what it will do.
-  if (published.kind === "unsure") return summarySent(unsureWords(approved));
+  if (published.kind === "unsure") return summarySent(unsureWords(approved), sentOrNone(shown));
   const left = await readBack(() => draftsLeft(host, mr, shown));
   if (published.kind === "refused") {
     const said = published.refusal.message;
     // A refused publish whose drafts can't be read back may still have published some of them.
-    if (left.kind === "failed") return summarySent(unsureWords(approved));
-    if (left.value === shown.length) throw new Refusal({ code: "invalid", message: notPublishedWords(approved, shown.length, said) });
-    return summarySent(left.value > 0 ? partlyPublishedWords(approved, shown.length, left.value, said) : restRefusedWords(approved, said, summary));
+    if (left.kind === "failed") return summarySent(unsureWords(approved), sentOrNone(shown));
+    if (left.value.length === shown.length) throw new Refusal({ code: "invalid", message: notPublishedWords(approved, shown.length, said) });
+    const caveat = left.value.length > 0 ? partlyPublishedWords(approved, shown.length, left.value.length, said) : restRefusedWords(approved, said, summary);
+    return summarySent(caveat, leaving(left.value));
   }
-  if (left.kind === "failed") return summarySent(uncheckedWords(approved, left.message));
-  if (left.value > 0) return summarySent(draftsKeptWords(approved, shown.length, left.value));
+  if (left.kind === "failed") return summarySent(uncheckedWords(approved, left.message), sentOrNone(shown));
+  if (left.value.length > 0) return summarySent(draftsKeptWords(approved, shown.length, left.value.length), leaving(left.value));
   if (event !== "REQUEST_CHANGES") return REVIEW_TAKEN;
   const state = await readBack(() => reviewerState(host, mr));
-  if (state.kind === "failed") return summarySent(uncheckedWords(approved, state.message));
-  return state.value === "requested_changes" ? REVIEW_TAKEN : summarySent(unrecordedWords(shown.length, state.value));
+  if (state.kind === "failed") return summarySent(uncheckedWords(approved, state.message), leaving([]));
+  return state.value === "requested_changes" ? REVIEW_TAKEN : summarySent(unrecordedWords(shown.length, state.value), leaving([]));
 }
 
 /** What a read after the publish found, or the words of its failure. */
@@ -92,14 +95,23 @@ async function readBack<T>(read: () => Promise<T>): Promise<ReadBack<T>> {
   }
 }
 
-/** How many of the `shown` drafts are still drafts. With none shown none can be, so nothing is read. */
-async function draftsLeft(host: string, mr: Segment[], shown: readonly number[]): Promise<number> {
-  if (shown.length === 0) return 0;
-  return (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
+/** Which of the `shown` drafts are still drafts. With none shown none can be, so nothing is read. */
+async function draftsLeft(host: string, mr: Segment[], shown: readonly number[]): Promise<number[]> {
+  if (shown.length === 0) return [];
+  return (await readDraftNotes(host, mr)).map((draft) => draft.id).filter((id) => shown.includes(id));
 }
 
-/** A submission GitLab took the summary of, or may have, with `caveat` saying what else it didn't take or confirm. */
-const summarySent = (caveat: string): ReviewSubmitted => ({ kind: "summarySent", caveat });
+/**
+ * A submission GitLab took the summary of, or may have, with `caveat` saying what else it didn't
+ * take or confirm, and `left` the pending reviews it may have left, by the comments read's handles.
+ */
+const summarySent = (caveat: string, left: (string | null)[]): ReviewSubmitted => ({ kind: "summarySent", caveat, left });
+
+/** The pending review a submission read back left: the drafts `ids`, none when empty. */
+const leaving = (ids: readonly number[]) => [draftSetHandle(ids)];
+
+/** The pending reviews a publish no one could read back may have left: every draft it sent, or none. */
+const sentOrNone = (shown: readonly number[]) => [...new Set([draftSetHandle(shown), null])];
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */
 export async function discardReview(repo: Repo, number: number, reviewId: string): Promise<void> {

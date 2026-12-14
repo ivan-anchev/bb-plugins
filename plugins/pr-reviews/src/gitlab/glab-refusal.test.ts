@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHostCommandFailure } from "../forge/host-command.ts";
-import { glabRefusalFor, graphqlRefusalOf, writeFailureOf } from "./glab-refusal.ts";
+import { glabRefusalFor, graphqlRefusalOf, writeFailureOf, type WriteFailure } from "./glab-refusal.ts";
 
 // Failures as glab 1.138 prints them, recorded from gitlab.com.
 const failure = (fields: object) => parseHostCommandFailure(Object.assign(new Error("Command failed"), fields));
@@ -60,7 +60,20 @@ test("a write answered with a 5xx, whatever its body, or with no response is uns
   assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure", "unsure", "unsure", "unsure"]);
 });
 
-test("a write glab couldn't start sent nothing, so it is refused", () => {
-  const missing = writeFailureOf(failure({ code: "ENOENT" }), null);
+// Each as Node's execFile reports it (Node 22): a spawn error names its syscall, "spawn glab", or
+// "spawn" for one thrown at once (E2BIG); a failure once glab ran names none.
+test("a write glab never started sent nothing, so it is refused; one that failed once glab ran may have reached GitLab", () => {
+  const cases: [string, object, WriteFailure["kind"]][] = [
+    ["glab not installed", { code: "ENOENT", syscall: "spawn glab", errno: -2, path: "glab" }, "refused"],
+    ["glab not executable", { code: "EACCES", syscall: "spawn glab", errno: -13, path: "glab" }, "refused"],
+    ["an argument over the OS's limit", { code: "E2BIG", syscall: "spawn", errno: -7 }, "refused"],
+    ["output over maxBuffer", { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, "unsure"],
+    ["stdin closed early", { code: "EPIPE", syscall: "write", errno: -32 }, "unsure"],
+    ["the timeout stopped it", { code: null, killed: true, signal: "SIGTERM" }, "unsure"],
+    ["glab exited 1 with no response", { code: 1, stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }, "unsure"],
+  ];
+  const kinds = cases.map(([why, fields]) => [why, writeFailureOf(failure(fields), null).kind]);
+  assert.deepEqual(kinds, cases.map(([why, , kind]) => [why, kind]));
+  const missing = writeFailureOf(failure(cases[0][1]), null);
   assert.equal(missing.kind === "refused" && missing.refusal.message, "PR Reviews needs the GitLab CLI. Install glab and make sure it is on your PATH, then Refresh.");
 });

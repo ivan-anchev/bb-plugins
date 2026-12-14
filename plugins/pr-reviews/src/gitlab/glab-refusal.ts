@@ -5,7 +5,7 @@
 // response's status line (glab-api.ts), since that summary names it only for some answers.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { firstLine, jsonOrNull, type HostCommandFailure } from "../forge/host-command.ts";
+import { firstLine, jsonOrNull, neverStarted, type HostCommandFailure } from "../forge/host-command.ts";
 
 export function glabRefusalFor(failure: HostCommandFailure): Refusal {
   if (failure.code === "ENOENT") return invalid("PR Reviews needs the GitLab CLI. Install glab and make sure it is on your PATH, then Refresh.");
@@ -14,9 +14,9 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
 }
 
 /**
- * A write GitLab refused (a 4xx), in its words where it gave them; or one whose outcome no one can
- * tell (`unsure`), which may have reached GitLab: the timeout stopped it, no response came, or the
- * answer was a 5xx.
+ * A write GitLab refused (a 4xx), in its words where it gave them, or one glab never started; or one
+ * whose outcome no one can tell (`unsure`), which may have reached GitLab: glab failed once it ran,
+ * the timeout stopped it, no response came, or the answer was a 5xx.
  */
 export type WriteFailure = { kind: "refused"; refusal: Refusal } | { kind: "unsure" };
 
@@ -25,12 +25,14 @@ export type WriteResponse = { status: number; body: string };
 
 /**
  * What a failed write's run says, by the class of its status: `response` is the one glab printed,
- * null when no response came. A 4xx is GitLab's refusal, which it gives before it acts; anything
- * else may have reached GitLab, which may have acted before it failed, whatever the body says. A
- * glab that couldn't start (a spawn error, as ENOENT for one not installed) sent nothing.
+ * null when no response came. A 4xx is GitLab's refusal, though it may have acted before it
+ * refused (it can publish drafts, then answer 422), so a caller whose write does several things
+ * reads back what it did. Anything else may have reached GitLab, whatever the body says. Only a
+ * glab that never started (a spawn error, as ENOENT for one not installed) surely sent nothing; one
+ * that failed once it ran, as on output over the limit, may have sent the write.
  */
 export function writeFailureOf(failure: HostCommandFailure, response: WriteResponse | null): WriteFailure {
-  if (typeof failure.code === "string") return { kind: "refused", refusal: glabRefusalFor(failure) };
+  if (neverStarted(failure)) return { kind: "refused", refusal: glabRefusalFor(failure) };
   if (response === null || !isClientError(response.status)) return { kind: "unsure" };
   return { kind: "refused", refusal: glabRefusalFor({ ...failure, stdout: response.body }) };
 }

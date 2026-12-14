@@ -30,12 +30,17 @@ export type ReviewSubmission = z.infer<typeof reviewSubmissionSchema>;
  * the review, summary and all, and took it, or may have, but not all of it, or not confirmably, and
  * `caveat` says what. Once GitLab may have acted on the publish (it answered, or no one can tell
  * whether it did, as after a 5xx or a timeout), the summary counts as sent, since sending it again
- * could post it twice, so the reader's form clears it; the pending review may be gone, so the form
- * keeps the caveat once the comments read drops it. A submission refused before anything was
- * published (a refusal before the publish, or a 4xx to it that left every draft a draft) is a
- * refusal instead, and the form keeps the reader's summary to send again. GitHub takes a review whole.
+ * could post it twice: the reader's form moves it out of the box, where they can put it back. `left`:
+ * each pending review the submission may have left, the handle the comments read gives it (null for
+ * none), so the form keeps the caveat while the read shows one of them and drops it once the drafts
+ * move on. A submission refused with every draft still a draft (a refusal before the publish, or one
+ * to it) is a refusal instead, and the form keeps the reader's summary to send again. GitHub takes a
+ * review whole.
  */
-export const reviewSubmittedSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("taken") }), z.object({ kind: z.literal("summarySent"), caveat: z.string() })]);
+export const reviewSubmittedSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("taken") }),
+  z.object({ kind: z.literal("summarySent"), caveat: z.string(), left: z.array(z.string().nullable()).min(1) }),
+]);
 export type ReviewSubmitted = z.infer<typeof reviewSubmittedSchema>;
 
 /** A review the forge took whole. */

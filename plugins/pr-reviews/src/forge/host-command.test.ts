@@ -33,11 +33,12 @@ test("the command inherits our environment, with the quiet overrides on top", as
 test("a failure carries the exit code and output; killed says whether the timeout stopped it", () => {
   assert.deepEqual(parseHostCommandFailure(Object.assign(new Error("Command failed"), { code: 1, stdout: "{}", stderr: "gh: Not Found (HTTP 404)\n" })), {
     code: 1,
+    syscall: "",
     stdout: "{}",
     stderr: "gh: Not Found (HTTP 404)\n",
     killed: false,
   });
   assert.equal(parseHostCommandFailure(Object.assign(new Error("Command failed"), { code: null, killed: true, signal: "SIGTERM", stdout: "", stderr: "" })).killed, true);
-  // A spawn error has no output at all.
-  assert.deepEqual(parseHostCommandFailure(Object.assign(new Error("spawn E2BIG"), { code: "E2BIG" })), { code: "E2BIG", stdout: "", stderr: "", killed: false });
+  // A spawn error has no output at all, and names the call that failed.
+  assert.deepEqual(parseHostCommandFailure(Object.assign(new Error("spawn E2BIG"), { code: "E2BIG", syscall: "spawn" })), { code: "E2BIG", syscall: "spawn", stdout: "", stderr: "", killed: false });
 });
