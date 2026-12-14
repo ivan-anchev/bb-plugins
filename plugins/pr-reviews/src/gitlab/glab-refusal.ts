@@ -15,21 +15,29 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
 
 /**
  * A write GitLab refused, in its words; or one whose outcome no one can tell (`unsure`), which may
- * have reached GitLab: the timeout stopped it, or a gateway in front of GitLab answered for it.
+ * have reached GitLab: the timeout stopped it, a gateway in front of GitLab answered for it, or the
+ * answer carries no words of GitLab's.
  */
 export type WriteFailure = { kind: "refused"; refusal: Refusal } | { kind: "unsure" };
 
 /** A write's HTTP response, as `glab api --include` printed it: its status and its body. */
 export type WriteResponse = { status: number; body: string };
 
-/** What a failed write's run says: `response` is the one glab printed, null when no response came. */
+/**
+ * What a failed write's run says: `response` is the one glab printed, null when no response came,
+ * as when glab couldn't reach the host, which refuses it in glab's words.
+ */
 export function writeFailureOf(failure: HostCommandFailure, response: WriteResponse | null): WriteFailure {
-  if (failure.killed || (response !== null && GATEWAY.includes(response.status))) return { kind: "unsure" };
-  return { kind: "refused", refusal: glabRefusalFor(response === null ? failure : { ...failure, stdout: response.body }) };
+  if (failure.killed) return { kind: "unsure" };
+  if (response === null) return { kind: "refused", refusal: glabRefusalFor(failure) };
+  const words = GATEWAY.includes(response.status) ? null : gitlabWordsOf(response.body);
+  return words === null ? { kind: "unsure" } : { kind: "refused", refusal: invalid(words) };
 }
 
 // why a gateway's answer is no refusal: a 502, 503 or 504 comes from whatever stands in front of
-// GitLab, which may have passed the request on before it gave up waiting for GitLab's answer.
+// GitLab, which may have passed the request on before it gave up waiting for GitLab's answer. Nor
+// is any other status without GitLab's error in its body, as an HTML 500: whoever wrote that page,
+// GitLab or a proxy, it says nothing of whether GitLab did the write before it failed.
 const GATEWAY: readonly number[] = [502, 503, 504];
 
 /** What an unsure write says by default: sending it again could do it twice, so it isn't. */

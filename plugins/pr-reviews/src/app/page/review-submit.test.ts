@@ -10,7 +10,7 @@ import { reviewSubmissionSchema, type ReviewSubmitted } from "../../comments/rev
 import type { PrComments } from "../../comments/timeline-schema.ts";
 import { prReviewsContract } from "../../contract.ts";
 import { repoSchema } from "../../forge/repo.ts";
-import { answerFrom, gatewayFailed, gitlab, HEAD, P, requests, write, type GitLab } from "../../gitlab/writes/test-glab.ts";
+import { answerFrom, gatewayFailed, gitlab, glabFailed, HEAD, P, requests, write, type GitLab } from "../../gitlab/writes/test-glab.ts";
 
 // Finish review counts every comment in the reader's pending review: GitLab's drafts on the
 // conversation as well as those in threads.
@@ -256,6 +256,7 @@ const typist = () => userEvent.setup({ skipHover: true });
 const UNCHECKED = "GitLab published your review, but PR Reviews couldn't check that all of it went through: HTTP 504. Refresh to check it.";
 const afterPublish: [string, (state: GitLab) => void, (comments: string) => string][] = [
   ["a gateway answers the publish 504", (state) => state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(504)), () => UNSURE],
+  ["the publish is answered with an HTML 500", (state) => state.failing.set("POST P/draft_notes/bulk_publish", glabFailed(500, "<html><body><h1>500 Internal Server Error</h1></body></html>\n", "glab: HTTP 500\n")), () => UNSURE],
   ["the read of the reader fails", (state) => state.failing.set("GET user", gatewayFailed(504)), () => UNCHECKED],
   ["the read of the reviewers fails", (state) => state.failing.set("GET P/reviewers?per_page=100&page=1", gatewayFailed(504)), () => UNCHECKED],
   ["GitLab doesn't record it", (state) => void (state.reviewerState = "reviewed"), (comments) => `${comments}GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.`],

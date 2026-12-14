@@ -94,7 +94,8 @@ export async function glabWrite<T>(host: string, request: WriteRequest, decode: 
 /**
  * A write as glabWrite sends it, its outcome returned for a caller that reconciles it: GitLab's
  * answer, its refusal, or an outcome no one can tell, which may yet have happened: no answer in
- * time, a gateway's 502, 503 or 504 (writeFailureOf), or a success in no JSON. Never sent twice.
+ * time, a gateway's 502, 503 or 504, a failure without GitLab's error in it (writeFailureOf), or a
+ * success in no JSON. Never sent twice.
  */
 export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<WriteOutcome<T>> {
   const input = body === undefined ? [] : ["--input", "-"];

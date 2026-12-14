@@ -33,4 +33,10 @@ export const unsureWords = (approved: boolean): string =>
 export const uncheckedWords = (approved: boolean, failure: string): string =>
   `${approved ? "Approved. " : ""}GitLab published your review, but PR Reviews couldn't check that all of it went through: ${failure.replace(/\.$/, "")}. Refresh to check it.`;
 
+/** What to tell the reader when GitLab lists them as `state`, not as requesting changes, after a publish that took `published` drafts. */
+export function unrecordedWords(published: number, state: string): string {
+  const comments = published > 0 ? "Your comments were published, but " : "";
+  return `${comments}GitLab didn't record your request for changes: it lists you as ${state.replaceAll("_", " ")}. Request changes on GitLab.`;
+}
+
 const countOf = (count: number) => (count === 1 ? "1 comment" : `${count} comments`);

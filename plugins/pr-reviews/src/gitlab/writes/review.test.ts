@@ -186,9 +186,12 @@ test("an approval whose publish succeeds with a page that isn't JSON keeps Appro
 // The rule after a publish is sent: GitLab may have posted the summary, so it counts as sent whatever
 // follows, drafts or none, and the caveat says what isn't confirmed. Only a refusal before the publish,
 // or a publish GitLab refused outright, is refused (the tests above and below).
+// A 500 whose body is a page, not GitLab's error: nothing says GitLab refused the publish.
+const HTML_500 = glabFailed(500, "<html><body><h1>500 Internal Server Error</h1></body></html>\n", "glab: HTTP 500\n");
 const UNCHECKED = "GitLab published your review, but PR Reviews couldn't check that all of it went through: HTTP 504. Refresh to check it.";
 const afterPublish: [string, (state: GitLab) => void, (comments: string) => string][] = [
   ["a 504 on the publish", (state) => state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(504)), () => "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."],
+  ["an HTML 500 on the publish", (state) => state.failing.set("POST P/draft_notes/bulk_publish", HTML_500), () => "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."],
   ["a failed read of the reader", (state) => state.failing.set("GET user", gatewayFailed(504)), () => UNCHECKED],
   ["a failed read of the reviewers", (state) => state.failing.set("GET P/reviewers?per_page=100&page=1", gatewayFailed(504)), () => UNCHECKED],
   ["an unrecorded request for changes", (state) => void (state.reviewerState = "reviewed"), (comments) => `${comments}GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.`],

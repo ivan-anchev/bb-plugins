@@ -34,7 +34,7 @@ test("anything else shows glab's first stderr line", () => {
 
 // Recorded from glab 1.138 against a loopback server: what a write's response says on stderr
 // depends on its body, and for an object message names no status at all.
-test("a write a gateway answered 502, 503 or 504 is unsure, whatever its body and glab's words; any other status is refused in GitLab's words", () => {
+test("a write a gateway answered 502, 503 or 504 is unsure, whatever its body and glab's words; any other status is refused in GitLab's words, or unsure without them", () => {
   const outcome = (status: number, body: string, stderr: string) => writeFailureOf(failure({ code: 1, stdout: "unused: the response's body is", stderr }), { status, body });
   const kinds = [
     outcome(504, "<html><body><h1>504 Gateway Time-out</h1></body></html>", "glab: HTTP 504\n"),
@@ -45,7 +45,9 @@ test("a write a gateway answered 502, 503 or 504 is unsure, whatever its body an
   assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure"]);
   const refused = outcome(422, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n");
   assert.equal(refused.kind === "refused" && refused.refusal.message, "base first line, second line");
-  assert.equal(outcome(500, "<html>Internal Server Error</html>", "glab: HTTP 500\n").kind, "refused");
+  assert.equal(outcome(500, "<html>Internal Server Error</html>", "glab: HTTP 500\n").kind, "unsure", "an HTML 500 carries no refusal of GitLab's");
+  const gitlab500 = outcome(500, '{"message":"500 Internal Server Error"}', "glab: 500 Internal Server Error (HTTP 500)\n");
+  assert.equal(gitlab500.kind === "refused" && gitlab500.refusal.message, "500 Internal Server Error");
 });
 
 test("a write with no response is unsure only when the timeout stopped it", () => {
