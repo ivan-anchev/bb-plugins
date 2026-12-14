@@ -189,6 +189,7 @@ export async function mount(
       rpc: {
         coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
         board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: currentIssues }),
+        settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),
         issueFeed: (input: unknown) => {
           feedReads.push(input);
           return currentFeed(coordinatorContract.issueFeed.input.parse(input).issueId);

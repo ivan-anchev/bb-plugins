@@ -1,8 +1,9 @@
-// One entry of the Board's Settings menu: a setting group's name and its current value, which opens
+// The entries of the Board's Settings menu: a setting group's name and its current value, which opens
 // the submenu holding its choices, in bb's submenu idiom (a chevron at the row's end, the submenu
-// beside the menu). A new setting is one more of these in settings-menu.tsx.
+// beside the menu); or a setting's name that turns it on or off, checked while it is on. A new
+// setting is one more of these in settings-menu.tsx.
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
-import { Sub, SubContent, SubTrigger } from "@radix-ui/react-dropdown-menu";
+import { CheckboxItem, ItemIndicator, Sub, SubContent, SubTrigger } from "@radix-ui/react-dropdown-menu";
 import type { ReactNode } from "react";
 
 type SettingGroupProps = {
@@ -31,5 +32,26 @@ export function SettingGroup({ label, value, warn = false, onEscapeKeyDown, chil
         {children}
       </SubContent>
     </Sub>
+  );
+}
+
+/** A setting turned on or off by picking it, which closes the menu, as picking any entry does. */
+export function SettingToggle({ label, on, disabled, onChange }: { label: string; on: boolean; disabled: boolean; onChange(on: boolean): void }) {
+  return (
+    <CheckboxItem className="rmi-settings-item" checked={on} disabled={disabled} onCheckedChange={onChange}>
+      <span className="rmi-settings-label">{label}</span>
+      <Check />
+    </CheckboxItem>
+  );
+}
+
+/** A chosen or checked row's check, in a slot every row keeps so the values line up. */
+export function Check() {
+  return (
+    <span className="rmi-settings-check">
+      <ItemIndicator>
+        <Icon name="Check" aria-hidden />
+      </ItemIndicator>
+    </span>
   );
 }

@@ -48,7 +48,7 @@ const ISSUES: IssueRow[] = [
 ];
 
 function mount(issues: readonly IssueRow[] = ISSUES) {
-  const view = renderSlot({ component: IssueBoard }, { decisions: [], issues, coordinatorId: COORDINATOR }, { experimental_panel: { openTab: () => true } });
+  const view = renderSlot({ component: IssueBoard }, { decisions: [], issues, coordinatorId: COORDINATOR, showEmptyStatuses: false }, { experimental_panel: { openTab: () => true } });
   const row = (raw: string, lane: RegExp) => within(view.getByRole("region", { name: lane })).getByRole("button", { name: new RegExp(`^${raw}:`) });
   /** The card shown, as its lines read; null: none. */
   const card = () => {
@@ -128,7 +128,7 @@ test("a focused row that leaves the board takes its card's hold with it: hoverin
   assert.equal(card()?.on, "WEB-4");
 
   const without = ISSUES.filter(({ id: issueId }) => issueId !== "WEB-4").map((row) => (row.id === "WEB-5" ? { ...row, blockedBy: [] } : row));
-  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: without, coordinatorId: COORDINATOR }));
+  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: without, coordinatorId: COORDINATOR, showEmptyStatuses: false }));
   assert.equal(card(), null, "its card went with it");
 
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -146,7 +146,7 @@ test("a hovered row that moves lanes leaves its card behind for good: blurring a
   assert.equal(card()?.on, "WEB-5");
 
   const moved = ISSUES.map((issue) => (issue.id === "WEB-5" ? { ...issue, status: "in-progress" as const } : issue));
-  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: moved, coordinatorId: COORDINATOR }));
+  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: moved, coordinatorId: COORDINATOR, showEmptyStatuses: false }));
   act(() => row("WEB-4", /^In review/).focus());
   act(() => row("WEB-4", /^In review/).blur());
   act(() => mock.timers.tick(5_000));
@@ -159,7 +159,7 @@ test("a focused row that moves lanes keeps its card in its new lane", async () =
   assert.equal(card()?.on, "WEB-5");
 
   const moved = ISSUES.map((issue) => (issue.id === "WEB-5" ? { ...issue, status: "in-progress" as const } : issue));
-  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: moved, coordinatorId: COORDINATOR }));
+  view.lifecycle.rerender(createElement(IssueBoard, { decisions: [], issues: moved, coordinatorId: COORDINATOR, showEmptyStatuses: false }));
   await act(async () => {});
   assert.ok(document.activeElement === row("WEB-5", /^In progress/), "focus landed on the row in its new lane");
   assert.equal(card()?.on, "WEB-5", "and its card with it");
@@ -212,7 +212,7 @@ function laidOut({ panel, row, height }: { panel: { top: number; bottom: number 
 
 /** The board inside a panel that scrolls, as the Board tab mounts it. */
 function mountInPanel() {
-  const Panel = () => createElement("div", { "data-panel": "", style: { overflowY: "auto" } }, createElement(IssueBoard, { decisions: [], issues: ISSUES, coordinatorId: COORDINATOR }));
+  const Panel = () => createElement("div", { "data-panel": "", style: { overflowY: "auto" } }, createElement(IssueBoard, { decisions: [], issues: ISSUES, coordinatorId: COORDINATOR, showEmptyStatuses: false }));
   const view = renderSlot({ component: Panel }, {}, { experimental_panel: { openTab: () => true } });
   const shown = () => {
     const card = view.container.querySelector<HTMLElement>(".rmi-card");

@@ -335,6 +335,11 @@ export const MIGRATIONS: readonly string[] = [
   // AfterCompaction), as JSON; null: it never compacted it. why JSON: a reading is one fact, the
   // turn it was taken of with its figure, never half written.
   `ALTER TABLE coordinators ADD COLUMN after_compaction TEXT`,
+
+  // Whether the regional manager's Board shows a status with no issues, under its header with a 0
+  // count; off for every manager until the user turns it on in the Board's Settings. why beside
+  // verify: both are the user's settings for one manager.
+  `ALTER TABLE coordinators ADD COLUMN show_empty_statuses INTEGER NOT NULL DEFAULT 0`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

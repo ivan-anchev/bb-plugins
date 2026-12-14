@@ -37,6 +37,7 @@ async function board(issues: readonly IssueRow[], decisions: readonly Decision[]
     sidebarThreads: { status: "ready", threads: [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)], projects: [PROJECT] },
     rpc: {
       board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions, issues }),
+      settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),
       coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
       setVerify: () => ({}),
     },

@@ -1,5 +1,5 @@
 // The board's lanes (board-groups.ts): Needs you on top, then a lane per status, each under a header
-// that folds it. Backlog, Done and Canceled start folded. A parent's sub-issues hang under its row on
+// that folds it; a lane with no rows shows, with its 0, only while the Settings menu shows empty statuses. Backlog, Done and Canceled start folded. A parent's sub-issues hang under its row on
 // rails (row/sub-issue-tree.tsx), in its lane, folded until its count on its row unfolds them
 // (row/pills.tsx). A flagged sub-issue sits under Needs
 // you as well, with what it waits on the user for under its title, and a canceled one under Canceled
@@ -27,15 +27,15 @@ import type { SubIssueToggle } from "./row/pills.tsx";
 import { SubIssueTree } from "./row/sub-issue-tree.tsx";
 import { UnfiledQuestionRow } from "./unfiled-question-row.tsx";
 
-type IssueBoardProps = { coordinatorId: CoordinatorId; decisions: readonly Decision[]; issues: readonly Row[] };
+type IssueBoardProps = { coordinatorId: CoordinatorId; decisions: readonly Decision[]; issues: readonly Row[]; showEmptyStatuses: boolean };
 
-export function IssueBoard({ coordinatorId, decisions, issues }: IssueBoardProps) {
+export function IssueBoard({ coordinatorId, decisions, issues, showEmptyStatuses }: IssueBoardProps) {
   // why: each header labels its lane by id, and a page may show more than one board.
   const ids = useId();
   const [folded, toggleLane] = useToggledSet(FOLDED_AT_FIRST);
   const [parentsOpen, toggleParent] = useToggledSet<IssueId>(NONE);
   const [completedShown, toggleCompleted] = useToggledSet<IssueId>(NONE);
-  const groups = boardGroups(decisions, issues);
+  const groups = boardGroups(decisions, issues, { showEmpty: showEmptyStatuses });
   // why only the rows an issue lives in: a flagged sub-issue's copy under Needs you is not where it lives, its parent's lane is.
   const laneOfKey = (key: string): Lane | null => groups.find(({ rows }) => rows.some((entry) => livesIn(entry).includes(key)))?.lane ?? null;
   const focus = useFocusKeptAcrossGroups(laneOfKey);
