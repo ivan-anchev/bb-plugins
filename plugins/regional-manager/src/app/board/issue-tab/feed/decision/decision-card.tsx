@@ -13,6 +13,7 @@ import { stillWaits } from "../../../../../model/verdict/rounds/cap.ts";
 import type { CoordinatorId } from "../../../../../model/role.ts";
 import { firstSentence } from "../../../../ui/tab-markdown/first-sentence.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
+import { centerInTabPage } from "../../../../ui/tab-page.tsx";
 import { useAnswer } from "../../../use-answer.ts";
 import { ManagerName, When } from "../byline.tsx";
 import { Clamp } from "../clamp.tsx";
@@ -78,10 +79,11 @@ function Question({ coordinatorId, decision, status, onRevealed }: Omit<Decision
 }
 
 /**
- * The card's ref, which shows it once `onRevealed` asks: scrolled to the middle of the tab, ringed
- * (decision.css), focus on its first row, the one numbered 1; then `onRevealed` is called. why an
- * effect and the DOM's own attribute: scrolling and focus are the browser's, and the ring goes when
- * its animation ends (ringGone), with no render between.
+ * The card's ref, which shows it once `onRevealed` asks: scrolled to the middle of the tab, by the
+ * tab's own page alone (tab-page.tsx), ringed (decision.css), focus on its first row, the one
+ * numbered 1; then `onRevealed` is called. why an effect and the DOM's own attribute: scrolling and
+ * focus are the browser's, and the ring goes when its animation ends (ringGone), with no render
+ * between.
  */
 function useRevealed(onRevealed: (() => void) | null) {
   const card = useRef<HTMLElement>(null);
@@ -89,7 +91,7 @@ function useRevealed(onRevealed: (() => void) | null) {
     function reveal() {
       const shown = card.current;
       if (onRevealed === null || shown === null) return;
-      shown.scrollIntoView({ block: "center" });
+      centerInTabPage(shown);
       shown.dataset.revealed = "";
       (shown.querySelector<HTMLElement>("[aria-keyshortcuts]") ?? shown).focus(FOCUS_SHOWN);
       onRevealed();
