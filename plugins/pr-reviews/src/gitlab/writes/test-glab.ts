@@ -49,7 +49,7 @@ const listed = ({ id, note }: Draft) => ({ id, note, discussion_id: null, positi
 
 /**
  * gitlab.com as the adapter meets it: the merge request's head and diff, the reader's drafts, which
- * a publish or a delete removes, and the reader's state as a reviewer, after `otherReviewers` others
+ * a draft adds to (as 201) and a publish or a delete removes, and the reader's state as a reviewer, after `otherReviewers` others
  * in the reviewers list. `failing` answers a route ("POST P/approve") with a failure instead, and
  * `answers` with a success's stdout; `keeps` names drafts a publish leaves behind; `setDraftErrors`
  * are the reasons a draft change is refused for, in the mutation's answer.
@@ -87,7 +87,7 @@ const RUN_LIMIT = 50;
 /** Answers every run from `state`, recording the runs from none. */
 export function answerFrom(state: GitLab): void {
   runs.length = 0;
-  answer = ({ args }) => {
+  answer = ({ args, stdin }) => {
     const [method, endpoint] = args.includes("--method") ? [args[args.indexOf("--method") + 1], args[args.indexOf("--method") + 2]] : ["GET", args.at(-1)!];
     const route = `${method} ${endpoint.replace(P, "P")}`;
     if (runs.length > RUN_LIMIT) return assert.fail(`over ${RUN_LIMIT} runs, the last ${route}`);
@@ -114,6 +114,7 @@ export function answerFrom(state: GitLab): void {
       case "POST P/notes":
         return JSON.stringify({ id: 103 });
       case "POST P/draft_notes":
+        state.drafts.push({ id: 201, note: JSON.parse(stdin!).note });
         return JSON.stringify({ id: 201 });
       case "POST P/draft_notes/bulk_publish":
         state.drafts = state.drafts.filter((draft) => state.keeps.includes(draft.id));

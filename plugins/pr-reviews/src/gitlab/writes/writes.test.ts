@@ -5,7 +5,7 @@ import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest, LineRef } from "../../comments/comment-schema.ts";
 import { reviewSubmittedSchema } from "../../comments/review-schema.ts";
 import { repoSchema } from "../../forge/repo.ts";
-import { answerFrom, BASE, failed, firstArgs, gitlab, HEAD, P, read, requests, runCount, timedOut, write } from "./test-glab.ts";
+import { answerFrom, BASE, failed, firstArgs, gatewayFailed, gitlab, glabFailed, HEAD, P, read, requests, runCount, timedOut, write, type GitLab } from "./test-glab.ts";
 
 // The GitLab adapter's comments and state changes, through a fake glab that records each run's argv
 // and stdin. The merge request is the sandbox's !2 as gitlab.com served it: cart.js changed (a
@@ -151,6 +151,32 @@ test("a draft change GitLab refuses in the mutation's errors is refused in its w
   answerFrom(gitlab({ setDraftErrors: ["Only open merge requests can be marked as draft"] }));
   await assert.rejects(adapter.changePrState(REPO, 2, "draft"), (error) => error instanceof Refusal && error.message === "GitLab refused it: Only open merge requests can be marked as draft");
 });
+
+// How every write's failure is classed, by its status: a 4xx is GitLab's refusal, given before it
+// acts; a 5xx of any body, a timeout, or a success that isn't JSON may have happened.
+const MAY_HAVE_HAPPENED = "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.";
+const answered: [string, (state: GitLab) => void, string][] = [
+  ["a 400", (state) => state.failing.set("POST P/notes", failed(400, "note is missing")), "note is missing"],
+  ["a 403", (state) => state.failing.set("POST P/notes", failed(403, "403 Forbidden")), "403 Forbidden"],
+  ["a 404", (state) => state.failing.set("POST P/notes", failed(404, "404 Not found")), "404 Not found"],
+  ["a 422", (state) => state.failing.set("POST P/notes", failed(422, "Note can't be blank")), "Note can't be blank"],
+  ["an HTML 500", (state) => state.failing.set("POST P/notes", glabFailed(500, "<html><body>500</body></html>", "glab: HTTP 500\n")), MAY_HAVE_HAPPENED],
+  ["a JSON 500", (state) => state.failing.set("POST P/notes", failed(500, "500 Internal Server Error")), MAY_HAVE_HAPPENED],
+  ["a 502", (state) => state.failing.set("POST P/notes", gatewayFailed(502)), MAY_HAVE_HAPPENED],
+  ["a 503", (state) => state.failing.set("POST P/notes", failed(503, "503 Service Unavailable")), MAY_HAVE_HAPPENED],
+  ["a 504", (state) => state.failing.set("POST P/notes", gatewayFailed(504)), MAY_HAVE_HAPPENED],
+  ["a timeout", (state) => state.failing.set("POST P/notes", timedOut()), MAY_HAVE_HAPPENED],
+  ["a 2xx that isn't JSON", (state) => state.answers.set("POST P/notes", "<html><body>Signed in</body></html>"), MAY_HAVE_HAPPENED],
+];
+for (const [what, answer, told] of answered) {
+  test(`a write answered with ${what} tells the reader: ${told === MAY_HAVE_HAPPENED ? "it may have happened" : "GitLab's refusal"}, and is sent once`, async () => {
+    const state = gitlab();
+    answer(state);
+    answerFrom(state);
+    await assert.rejects(adapter.postConversationComment(REPO, 2, "Thanks"), (error) => error instanceof Refusal && error.message === told);
+    assert.equal(runCount(), 1);
+  });
+}
 
 test("a write that times out may have happened, so it says so and is never sent again", async () => {
   const state = gitlab();

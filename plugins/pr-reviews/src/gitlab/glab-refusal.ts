@@ -14,23 +14,28 @@ export function glabRefusalFor(failure: HostCommandFailure): Refusal {
 }
 
 /**
- * A write GitLab refused, in its words; or one whose outcome no one can tell (`unsure`), which may
- * have reached GitLab: the timeout stopped it, or a gateway in front of GitLab answered for it.
+ * A write GitLab refused (a 4xx), in its words where it gave them; or one whose outcome no one can
+ * tell (`unsure`), which may have reached GitLab: the timeout stopped it, no response came, or the
+ * answer was a 5xx.
  */
 export type WriteFailure = { kind: "refused"; refusal: Refusal } | { kind: "unsure" };
 
 /** A write's HTTP response, as `glab api --include` printed it: its status and its body. */
 export type WriteResponse = { status: number; body: string };
 
-/** What a failed write's run says: `response` is the one glab printed, null when no response came. */
+/**
+ * What a failed write's run says, by the class of its status: `response` is the one glab printed,
+ * null when no response came. A 4xx is GitLab's refusal, which it gives before it acts; anything
+ * else may have reached GitLab, which may have acted before it failed, whatever the body says. A
+ * glab that couldn't start (a spawn error, as ENOENT for one not installed) sent nothing.
+ */
 export function writeFailureOf(failure: HostCommandFailure, response: WriteResponse | null): WriteFailure {
-  if (failure.killed || (response !== null && GATEWAY.includes(response.status))) return { kind: "unsure" };
-  return { kind: "refused", refusal: glabRefusalFor(response === null ? failure : { ...failure, stdout: response.body }) };
+  if (typeof failure.code === "string") return { kind: "refused", refusal: glabRefusalFor(failure) };
+  if (response === null || !isClientError(response.status)) return { kind: "unsure" };
+  return { kind: "refused", refusal: glabRefusalFor({ ...failure, stdout: response.body }) };
 }
 
-// why a gateway's answer is no refusal: a 502, 503 or 504 comes from whatever stands in front of
-// GitLab, which may have passed the request on before it gave up waiting for GitLab's answer.
-const GATEWAY: readonly number[] = [502, 503, 504];
+const isClientError = (status: number) => status >= 400 && status < 500;
 
 /** What an unsure write says by default: sending it again could do it twice, so it isn't. */
 export const UNSURE = "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.";
