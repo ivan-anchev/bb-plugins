@@ -26,13 +26,14 @@ export const reviewSubmissionSchema = z.object({ reviewId: z.string().nullable()
 export type ReviewSubmission = z.infer<typeof reviewSubmissionSchema>;
 
 /**
- * What the forge did with a submitted review: took all of it (`summaryRefusal` null), or took the
- * pending review's comments, so the review is gone, but refused its summary, in its words, so the
- * reader still holds the summary to send. GitHub takes a review whole; GitLab publishes the drafts
- * before it posts the summary.
+ * What the forge did with a submitted review: took all of it (`caveat` null), or took the pending
+ * review's comments, or may have, but not all of the review: the words say what, and the reader
+ * still holds the summary. The pending review may be gone either way, so the reader's form keeps
+ * them once the comments read drops it. GitHub takes a review whole; GitLab publishes the drafts
+ * before it posts the summary, and a publish it didn't confirm may have happened.
  */
-export const reviewSubmittedSchema = z.object({ summaryRefusal: z.string().nullable() });
+export const reviewSubmittedSchema = z.object({ caveat: z.string().nullable() });
 export type ReviewSubmitted = z.infer<typeof reviewSubmittedSchema>;
 
 /** A review the forge took whole. */
-export const REVIEW_TAKEN: ReviewSubmitted = { summaryRefusal: null };
+export const REVIEW_TAKEN: ReviewSubmitted = { caveat: null };

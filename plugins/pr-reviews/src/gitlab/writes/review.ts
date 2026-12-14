@@ -27,8 +27,8 @@ import { outcomeWords, unsureWords } from "./review-outcome.ts";
  * the whole submission. A draft edited elsewhere between that read and the publish is the reader's
  * own text on GitLab, not anything bb wrote, and is left to GitLab.
  *
- * A publish GitLab refused after it published every draft took the pending review but not the
- * summary: that is the result, its words the summary's refusal, so the reader keeps the summary.
+ * A publish that took every draft but not all of the review, or one GitLab didn't confirm, may
+ * have taken the pending review: its words are the result's caveat, which the reader keeps.
  */
 export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<ReviewSubmitted> {
   const { host, path } = gitlabProject(repo);
@@ -49,16 +49,26 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
   // why no read-back of a publish whose outcome no one can tell (it didn't answer in time, or a
   // gateway or a proxy answered for it): GitLab may still be publishing, so drafts it still lists
   // say nothing of what it will do.
-  if (published.kind === "unsure") throw new Refusal({ code: "invalid", message: unsureWords(approved) });
+  if (published.kind === "unsure") return mayHaveTaken(shown, unsureWords(approved));
   const failure = published.kind === "refused" ? published.refusal.message : null;
   const left = (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
-  const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
-  // GitLab published every draft, so the pending review is gone, and then refused the summary.
-  const tookAllButSummary = failure !== null && shown.length > 0 && left === 0 && body !== "";
-  if (words !== null && tookAllButSummary) return { summaryRefusal: words };
-  if (words !== null) throw new Refusal({ code: "invalid", message: words });
-  if (event === "REQUEST_CHANGES") await confirmChangesRequested(host, mr, shown.length);
-  return REVIEW_TAKEN;
+  const words =
+    outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" }) ??
+    (event === "REQUEST_CHANGES" ? await changesUnrecorded(host, mr, shown.length) : null);
+  if (words === null) return REVIEW_TAKEN;
+  // GitLab published every draft, so the pending review is gone, and then refused the rest.
+  if (left === 0) return mayHaveTaken(shown, words);
+  throw new Refusal({ code: "invalid", message: words });
+}
+
+/**
+ * `words` on a publish that took the reader's drafts, or may have: the result, since their pending
+ * review may be gone and the form must keep the words past it. With no drafts nothing pending can
+ * go, and the words refuse the review.
+ */
+function mayHaveTaken(shown: readonly number[], words: string): ReviewSubmitted {
+  if (shown.length === 0) throw new Refusal({ code: "invalid", message: words });
+  return { caveat: words };
 }
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */
@@ -77,13 +87,16 @@ const REVIEWER_STATE = {
   APPROVE: {},
 } as const satisfies Record<ReviewEvent, object>;
 
-/** Reads back the reader's state as a reviewer: GitLab answers a request for changes it didn't record as if it had. */
-async function confirmChangesRequested(host: string, mr: Segment[], published: number): Promise<void> {
+/**
+ * Reads back the reader's state as a reviewer, since GitLab answers a request for changes it didn't
+ * record as if it had: null once it is recorded, or words saying it isn't.
+ */
+async function changesUnrecorded(host: string, mr: Segment[], published: number): Promise<string | null> {
   const [{ username }, reviewers] = await Promise.all([glabApi(host, ["user"], userSchema.parse), allPages(host, [...mr, "reviewers"], {}, reviewerSchema)]);
   const state = reviewers.find((reviewer) => reviewer.user.username === username)?.state ?? "not a reviewer";
-  if (state === "requested_changes") return;
+  if (state === "requested_changes") return null;
   const comments = published > 0 ? "Your comments were published, but " : "";
-  throw new Refusal({ code: "invalid", message: `${comments}GitLab didn't record your request for changes: it lists you as ${state.replaceAll("_", " ")}. Request changes on GitLab.` });
+  return `${comments}GitLab didn't record your request for changes: it lists you as ${state.replaceAll("_", " ")}. Request changes on GitLab.`;
 }
 
 const userSchema = z.object({ username: z.string() });

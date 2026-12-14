@@ -126,8 +126,9 @@ type SubmitPopoverProps = {
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
 // a pending review's comments change. A review pending where none was, or none after one went, is
 // another review, so the form starts afresh, closed, refusal or not, unless the review that went is
-// the one the reader's own submission took without its summary (GitLab publishes the drafts before
-// it posts the summary): the unsent summary and why it was refused stay, for the PR's author too. A choice the
+// one the reader's own submission took, or may have, with a caveat (GitLab publishes the drafts
+// before it posts the summary, and a publish it didn't confirm may have happened): the summary and
+// the caveat stay, for the PR's author too, until the reader submits again. A choice the
 // reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
 // choose again from the options, shown then even when one is left. A discard confirmed is of the
 // pending review it was asked about: once the comments read has another, the reader asks again.
@@ -137,8 +138,8 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
   const [failure, setFailure] = useState<string | null>(null);
-  // The reader's own write: under way, or done having taken their pending review but not its summary.
-  const [write, setWrite] = useState<"none" | "sending" | "tookReview">("none");
+  // The reader's own write: under way, or answered with a caveat, having taken their pending review or maybe so.
+  const [write, setWrite] = useState<"none" | "sending" | "mayHaveTakenReview">("none");
   // why state set while rendering: the form must start afresh in the same render that shows the
   // other review, or Submit could send the old body and choice as that review. why not while a write
   // is under way: the comments read can land before its answer, and only the answer says whether the
@@ -147,7 +148,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   if (formPending !== (reviewId !== null) && write !== "sending") {
     setFormPending(reviewId !== null);
     setWrite("none");
-    if (write !== "tookReview") {
+    if (write !== "mayHaveTakenReview") {
       setOpen(false);
       setBody("");
       choose({ event: "COMMENT", at: headSha });
@@ -178,16 +179,16 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const title = finishing ? "Finish your review" : `Review this ${words.item}`;
   const bodyName = finishing ? "summary" : "comment";
 
-  // `send` answers with why the forge refused the summary of a review it otherwise took, or null when it took all.
+  // `send` answers with the caveat of a review the forge took, or may have, but not all of, or null when it took all.
   const run = (send: () => Promise<string | null>, outcome: Done["outcome"]) => {
     if (sending) return;
     setFailure(null);
     setWrite("sending");
     void send().then(
-      life.bind((summaryRefusal: string | null) => {
-        if (summaryRefusal === null) return onDone(outcome);
-        setWrite("tookReview");
-        setFailure(summaryRefusal);
+      life.bind((caveat: string | null) => {
+        if (caveat === null) return onDone(outcome);
+        setWrite("mayHaveTakenReview");
+        setFailure(caveat);
       }),
       life.bind((error: unknown) => {
         setWrite("none");
@@ -197,7 +198,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   };
   const onSubmit = () => {
     if (tooLong || needsBody || event === null) return;
-    run(async () => (await submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at })).summaryRefusal, "submitted");
+    run(async () => (await submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at })).caveat, "submitted");
   };
   const onDiscard = (reviewId: string) =>
     run(async () => {
