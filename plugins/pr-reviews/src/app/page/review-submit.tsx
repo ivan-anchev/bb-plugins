@@ -88,6 +88,7 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
       target={{ ...target, repo }}
       words={wordsFor(repo)}
       approvalPinsHead={APPROVAL_PINS_HEAD[parseRepo(repo).forge]}
+      summarySentAlone={SUMMARY_SENT_ALONE[parseRepo(repo).forge]}
       headSha={headSha}
       reviewId={pendingReviewId}
       author={author}
@@ -104,8 +105,13 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
 // at; GitHub approves the PR as it is.
 const APPROVAL_PINS_HEAD = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
 
+// GitLab can post the summary without recording the rest of the review (a summarySent answer);
+// GitHub takes a review whole.
+const SUMMARY_SENT_ALONE = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
+
 /**
  * `approvalPinsHead`: Approve is of the head it was chosen at, and a new head needs it chosen again.
+ * `summarySentAlone`: a submission can post the summary without the rest of the review.
  * `author`: the reader wrote the PR, so with no pending review they have nothing to submit.
  * `control`: takes the control's element. `panel`: takes the open popover's panel.
  */
@@ -113,6 +119,7 @@ type SubmitPopoverProps = {
   target: PrWriteKey;
   words: ForgeWords;
   approvalPinsHead: boolean;
+  summarySentAlone: boolean;
   headSha: string;
   reviewId: string | null;
   author: boolean;
@@ -129,12 +136,12 @@ type SubmitPopoverProps = {
 // one the reader's own submission took, or may have, with a caveat (GitLab publishes the drafts
 // before it posts the summary, and a publish it didn't confirm may have happened): the caveat stays,
 // shown whatever the choice, for the PR's author too, until the reader submits again, and so does
-// the summary, unless the forge took it. The body is read-only while a write is under way, so what
-// the forge took is all it holds. A choice the reader's forge no longer allows, or an approval of a
+// the summary, unless the forge took it. Where the forge can take the summary alone, the body is
+// read-only while a submission is under way, so what the forge took is all it holds. A choice the reader's forge no longer allows, or an approval of a
 // head since replaced, is no choice: they choose again from the options, shown then even when one
 // is left. A discard confirmed is of the pending review it was asked about: once the comments read
 // has another, the reader asks again. A reply that lands after the control has gone changes nothing.
-function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, author, events, pending, control, panel, onDone }: SubmitPopoverProps) {
+function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, headSha, reviewId, author, events, pending, control, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
@@ -194,7 +201,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
         setWrite("mayHaveTakenReview");
         setCaveat(submitted.caveat);
         // why clear it: the forge has the summary, so sending the form again must not post it twice.
-        // The box was read-only while the write was under way, so it holds only what was sent.
+        // The box was read-only while the submission was under way, so it holds only what was sent.
         if (submitted.kind === "summarySent") setBody("");
       }),
       life.bind((error: unknown) => {
@@ -262,7 +269,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
               id={ids.body}
               rows={3}
               value={body}
-              readOnly={sending}
+              readOnly={summarySentAlone && submit.isPending}
               onChange={(change) => setBody(change.target.value)}
               placeholder={placeholderOf(finishing, required)}
               aria-describedby={[caveat === null ? null : ids.caveat, invalid ? ids.error : null].filter((id) => id !== null).join(" ") || undefined}

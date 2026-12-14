@@ -320,6 +320,21 @@ test("on GitHub, a submission GitHub refused, then the review finished elsewhere
   await assertFreshForm(submitted, 1);
 });
 
+test("on GitHub, which takes a review whole, the summary stays editable while the review sends", async () => {
+  let answer = (_submitted: ReviewSubmitted) => {};
+  renderSlot({ component: ReviewSubmit }, { ...PROPS, repo: GITHUB }, {
+    experimental_rpcContract: prReviewsContract,
+    rpc: { comments: async () => githubComments("PRR_1"), submitReview: () => new Promise((resolve) => (answer = resolve)) },
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 0 pending comments" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Looks good." } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await screen.findByRole("button", { name: "Submitting…" });
+  assert.equal((screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement).readOnly, false);
+  answer({ kind: "taken" });
+  assert.ok(await screen.findByText("Review submitted"));
+});
+
 test("Approve chosen, then the forge allows only Comment: Comment is there to choose, and Submit sends it", async () => {
   let comments = withDrafts([1, 2]);
   const submitted: unknown[] = [];
