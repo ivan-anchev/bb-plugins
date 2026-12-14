@@ -105,8 +105,8 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
 // at; GitHub approves the PR as it is.
 const APPROVAL_PINS_HEAD = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
 
-// GitLab can post the summary without recording the rest of the review (a summarySent answer);
-// GitHub takes a review whole.
+// GitLab can post the summary without the rest of the review (a summarySent answer); GitHub takes
+// a review whole.
 const SUMMARY_SENT_ALONE = { github: false, gitlab: true } as const satisfies Record<ForgeName, boolean>;
 
 /**
@@ -132,15 +132,16 @@ type SubmitPopoverProps = {
 
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
 // a pending review's comments change. A review pending where none was, or none after one went, is
-// another review, so the form starts afresh, closed, refusal or not, unless the review that went is
-// one the reader's own submission took, or may have, with a caveat (GitLab publishes the drafts
-// before it posts the summary, and a publish it didn't confirm may have happened): the caveat stays,
-// shown whatever the choice, for the PR's author too, until the reader submits again, and so does
-// the summary, unless the forge took it. Where the forge can take the summary alone, the body is
-// read-only while a submission is under way, so what the forge took is all it holds. A choice the reader's forge no longer allows, or an approval of a
-// head since replaced, is no choice: they choose again from the options, shown then even when one
-// is left. A discard confirmed is of the pending review it was asked about: once the comments read
-// has another, the reader asks again. A reply that lands after the control has gone changes nothing.
+// another review, so the form starts afresh, closed, refusal or not. One exception: a pending review
+// gone after the reader's own submission answered with a caveat, which the submission took, or may
+// have: the form stays as it is, the caveat shown whatever the choice, for the PR's author too,
+// until the reader submits again or a new pending review starts the form afresh. A caveat's answer
+// means the forge has the summary, or may have, so the form clears it, and where the forge can take
+// the summary alone, the body is read-only while a submission is under way, so what the forge took
+// is all it held. A choice the reader's forge no longer allows, or an approval of a head since
+// replaced, is no choice: they choose again from the options, shown then even when one is left. A
+// discard confirmed is of the pending review it was asked about: once the comments read has
+// another, the reader asks again. A reply that lands after the control has gone changes nothing.
 function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, headSha, reviewId, author, events, pending, control, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
@@ -148,17 +149,17 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
   const [failure, setFailure] = useState<string | null>(null);
   // What the reader's last submission's answer says of a review the forge took, or may have, but not all of.
   const [caveat, setCaveat] = useState<string | null>(null);
-  // The reader's own write: under way, or answered with a caveat, having taken their pending review or maybe so.
-  const [write, setWrite] = useState<"none" | "sending" | "mayHaveTakenReview">("none");
+  // The reader's own write is under way, from the click until its answer is in the form.
+  const [writing, setWriting] = useState(false);
   // why state set while rendering: the form must start afresh in the same render that shows the
   // other review, or Submit could send the old body and choice as that review. why not while a write
   // is under way: the comments read can land before its answer, and only the answer says whether the
   // review that went is the one the reader's submission took.
   const [formPending, setFormPending] = useState(reviewId !== null);
-  if (formPending !== (reviewId !== null) && write !== "sending") {
+  if (formPending !== (reviewId !== null) && !writing) {
     setFormPending(reviewId !== null);
-    setWrite("none");
-    if (write !== "mayHaveTakenReview") {
+    const submissionTookIt = reviewId === null && caveat !== null;
+    if (!submissionTookIt) {
       setOpen(false);
       setBody("");
       choose({ event: "COMMENT", at: headSha });
@@ -194,18 +195,19 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
     if (sending) return;
     setFailure(null);
     setCaveat(null);
-    setWrite("sending");
+    setWriting(true);
     void send().then(
       life.bind((submitted: ReviewSubmitted) => {
+        setWriting(false);
         if (submitted.kind === "taken") return onDone(outcome);
-        setWrite("mayHaveTakenReview");
         setCaveat(submitted.caveat);
-        // why clear it: the forge has the summary, so sending the form again must not post it twice.
-        // The box was read-only while the submission was under way, so it holds only what was sent.
-        if (submitted.kind === "summarySent") setBody("");
+        // why clear it: the forge has the summary, or may have, so sending the form again must not
+        // post it twice. The box was read-only while the submission was under way, so it holds only
+        // what was sent.
+        setBody("");
       }),
       life.bind((error: unknown) => {
-        setWrite("none");
+        setWriting(false);
         setFailure(RpcCallError.from(error).message);
       }),
     );
@@ -227,7 +229,7 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
 
   // The PR's author has nothing to submit with no pending review, unless the form holds their own
   // write: one under way, or its refusal or caveat.
-  if (reviewId === null && author && write !== "sending" && failure === null && caveat === null) return null;
+  if (reviewId === null && author && !writing && failure === null && caveat === null) return null;
   const invalid = failure !== null || tooLong || choiceLost !== null;
   return (
     <div ref={control}>

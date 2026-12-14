@@ -66,6 +66,9 @@ const graphqlAnswer =
     return decode(json);
   };
 
+/** A write's outcome: GitLab's answer, or its failure (glab-refusal.ts). */
+export type WriteOutcome<T> = { kind: "done"; answer: T } | WriteFailure;
+
 /** A write: its HTTP method, its endpoint, and its body, sent as JSON on stdin; none for a delete. */
 type WriteRequest = { method: "POST" | "PUT" | "DELETE"; endpoint: string; body?: object };
 
@@ -93,7 +96,7 @@ export async function glabWrite<T>(host: string, request: WriteRequest, decode: 
  * answer, its refusal, or an outcome no one can tell, which may yet have happened: no answer in
  * time, a gateway's 502, 503 or 504 (writeFailureOf), or a success in no JSON. Never sent twice.
  */
-export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<{ kind: "done"; answer: T } | WriteFailure> {
+export async function glabWriteOutcome<T>(host: string, { method, endpoint, body }: WriteRequest, decode: (json: unknown) => T): Promise<WriteOutcome<T>> {
   const input = body === undefined ? [] : ["--input", "-"];
   let stdout: string;
   try {

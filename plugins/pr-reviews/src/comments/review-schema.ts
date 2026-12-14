@@ -26,18 +26,14 @@ export const reviewSubmissionSchema = z.object({ reviewId: z.string().nullable()
 export type ReviewSubmission = z.infer<typeof reviewSubmissionSchema>;
 
 /**
- * What the forge did with a submitted review. `taken`: all of it. Otherwise it took the pending
- * review's comments, or may have, but not all of the review, and `caveat` says what: the pending
- * review may be gone, so the reader's form keeps the caveat once the comments read drops it.
- * `summaryHeld`: the forge didn't confirm the summary, so the reader still holds it to send (GitLab
- * publishes the drafts before it posts the summary, and a publish it didn't confirm may have
- * happened). `summarySent`: the summary went with the comments, so the reader no longer holds it.
- * GitHub takes a review whole.
+ * What the forge did with a submitted review. `taken`: all of it. `summarySent`: the forge was sent
+ * the review, summary and all, and took it, or may have, but not all of it, or not confirmably, and
+ * `caveat` says what. The summary counts as sent, since sending it again could post it twice, so the
+ * reader's form clears it; the pending review may be gone, so the form keeps the caveat once the
+ * comments read drops it. A submission that published nothing is refused instead, and the form
+ * keeps the reader's summary to send again. GitHub takes a review whole.
  */
-export const reviewSubmittedSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("taken") }),
-  z.object({ kind: z.literal(["summaryHeld", "summarySent"]), caveat: z.string() }),
-]);
+export const reviewSubmittedSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("taken") }), z.object({ kind: z.literal("summarySent"), caveat: z.string() })]);
 export type ReviewSubmitted = z.infer<typeof reviewSubmittedSchema>;
 
 /** A review the forge took whole. */

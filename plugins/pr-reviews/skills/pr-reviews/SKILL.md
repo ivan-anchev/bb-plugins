@@ -756,8 +756,12 @@ What differs:
   you are a listed reviewer who didn't write the merge request and may
   approve, since GitLab records it from no one else, and PR Reviews checks
   afterwards that GitLab recorded it. When GitLab takes only part of a review
-  (it approved but didn't publish, published but refused the summary, or kept
-  a draft), the popover says which part, and the page re-reads.
+  (it approved but didn't publish, published but refused the summary, kept a
+  draft, or didn't record the request for changes), or PR Reviews couldn't
+  confirm what it took, the popover says so, and the page re-reads. Once the
+  publish was sent, your summary counts as sent and the field clears, so
+  submitting again never posts it twice; only a publish GitLab refused with
+  nothing published keeps it. A new pending review starts the popover afresh.
 - **Comments go on the diff GitLab holds now.** A line, range or file comment
   is placed by PR Reviews' own reading of that diff, a range within one hunk,
   and is refused once new commits have been pushed: Refresh, then comment.

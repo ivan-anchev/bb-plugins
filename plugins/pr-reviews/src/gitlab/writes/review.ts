@@ -10,10 +10,10 @@ import { commitShaSchema } from "../commit-sha.ts";
 import { readDraftNotes } from "../discussions/draft-notes.ts";
 import { draftIdsOf } from "../draft-set.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
-import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome } from "../glab-api.ts";
+import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome, type WriteOutcome } from "../glab-api.ts";
 import { mrSegments } from "../merge-request.ts";
 import { refuseQuickActionDrafts } from "./quick-actions.ts";
-import { outcomeWords, unsureWords } from "./review-outcome.ts";
+import { notPublishedWords, outcomeWords, uncheckedWords, unsureWords } from "./review-outcome.ts";
 
 /**
  * Publishes the reader's drafts, as GitLab's own Submit review does, with `body` as the review's
@@ -25,12 +25,8 @@ import { outcomeWords, unsureWords } from "./review-outcome.ts";
  * GitLab publishes every draft the reader has, so before any write the drafts are read again: a
  * set that changed since the page read it, or a draft GitLab would run as a quick action, refuses
  * the whole submission. A draft edited elsewhere between that read and the publish is the reader's
- * own text on GitLab, not anything bb wrote, and is left to GitLab.
- *
- * A publish that took every draft but not all of the review, or one GitLab didn't confirm, may
- * have taken the pending review: its words are the result's caveat, which the reader keeps, and
- * the summary is the reader's still. A confirmed publish whose request for changes GitLab didn't
- * record took the summary, drafts or none, so the result says the reader no longer holds it.
+ * own text on GitLab, not anything bb wrote, and is left to GitLab. Once the publish is sent,
+ * settlePublish alone decides what the submission came to.
  */
 export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<ReviewSubmitted> {
   const { host, path } = gitlabProject(repo);
@@ -46,32 +42,57 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
     await glabWrite(host, { method: "POST", endpoint: restEndpoint([...mr, "approve"]), body: { sha: sha.data } }, ignoreAnswer);
     if (shown.length === 0 && body === "") return REVIEW_TAKEN;
   }
-  const approved = event === "APPROVE";
   const published = await glabWriteOutcome(host, { method: "POST", endpoint: restEndpoint([...mr, "draft_notes", "bulk_publish"]), body: { ...summary, ...REVIEWER_STATE[event] } }, ignoreAnswer);
+  return settlePublish(host, mr, published, { event, shown, summary: body !== "" });
+}
+
+/** A submission whose publish was sent: its event, the drafts it published, and whether it had a summary. */
+type SentReview = { event: ReviewEvent; shown: readonly number[]; summary: boolean };
+
+/**
+ * What a submission came to once its bulk_publish was sent. GitLab may have posted the summary
+ * whatever followed, short of refusing the publish outright, so from here the summary counts as
+ * sent: the result tells the form to clear it, and anything short of the whole review is the
+ * result's caveat, a publish no one can tell of or a read back that failed included. Only a
+ * publish GitLab refused with every draft still a draft published nothing, so it alone is refused,
+ * and the reader keeps the summary to send again.
+ */
+async function settlePublish(host: string, mr: Segment[], published: WriteOutcome<void>, sent: SentReview): Promise<ReviewSubmitted> {
+  const approved = sent.event === "APPROVE";
   // why no read-back of a publish whose outcome no one can tell (it didn't answer in time, or a
   // gateway or a proxy answered for it): GitLab may still be publishing, so drafts it still lists
   // say nothing of what it will do.
-  if (published.kind === "unsure") return summaryHeld(shown, unsureWords(approved));
-  const failure = published.kind === "refused" ? published.refusal.message : null;
-  const left = (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
-  const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
-  // GitLab published every draft, so the pending review is gone, and then refused the rest.
-  if (words !== null && left === 0) return summaryHeld(shown, words);
-  if (words !== null) throw new Refusal({ code: "invalid", message: words });
-  // GitLab published the drafts and the summary, but maybe not the verdict.
-  const unrecorded = event === "REQUEST_CHANGES" ? await changesUnrecorded(host, mr, shown.length) : null;
-  return unrecorded === null ? REVIEW_TAKEN : { kind: "summarySent", caveat: unrecorded };
+  if (published.kind === "unsure") return summarySent(unsureWords(approved));
+  let readBack: ReadBack;
+  try {
+    readBack = await readBackPublish(host, mr, published, sent);
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    // A publish GitLab refused that can't be read back may still have published some of it.
+    return summarySent(published.kind === "refused" ? unsureWords(approved) : uncheckedWords(approved, error.message));
+  }
+  if (readBack.kind === "nothingPublished") throw new Refusal({ code: "invalid", message: readBack.words });
+  return readBack.caveat === null ? REVIEW_TAKEN : summarySent(readBack.caveat);
 }
 
-/**
- * A publish that took the reader's drafts, or may have, but not their summary: the result, with
- * `caveat`, since their pending review may be gone and the form must keep the caveat past it. With
- * no drafts nothing pending can go, and the caveat refuses the review.
- */
-function summaryHeld(shown: readonly number[], caveat: string): ReviewSubmitted {
-  if (shown.length === 0) throw new Refusal({ code: "invalid", message: caveat });
-  return { kind: "summaryHeld", caveat };
+/** What reading back an answered publish found: it published nothing, in these words; or it published, with a caveat when not all of the review. */
+type ReadBack = { kind: "nothingPublished"; words: string } | { kind: "published"; caveat: string | null };
+
+/** Reads back what GitLab did with a publish it answered. A failed read is the refusal it throws. */
+async function readBackPublish(host: string, mr: Segment[], published: Exclude<WriteOutcome<void>, { kind: "unsure" }>, { event, shown, summary }: SentReview): Promise<ReadBack> {
+  const approved = event === "APPROVE";
+  const failure = published.kind === "refused" ? published.refusal.message : null;
+  // why no read with no drafts: none can be left, and a publish GitLab refused then had only the
+  // summary and the verdict to take, which it refused.
+  const left = shown.length === 0 ? 0 : (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
+  if (failure !== null && left === shown.length) return { kind: "nothingPublished", words: notPublishedWords(approved, shown.length, failure) };
+  const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary });
+  if (words !== null || event !== "REQUEST_CHANGES") return { kind: "published", caveat: words };
+  return { kind: "published", caveat: await changesUnrecorded(host, mr, shown.length) };
 }
+
+/** A submission GitLab took the summary of, or may have, with `caveat` saying what else it didn't take or confirm. */
+const summarySent = (caveat: string): ReviewSubmitted => ({ kind: "summarySent", caveat });
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */
 export async function discardReview(repo: Repo, number: number, reviewId: string): Promise<void> {
