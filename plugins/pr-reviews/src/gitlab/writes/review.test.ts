@@ -46,6 +46,15 @@ test("a request for changes GitLab answered without recording took the review, w
   });
 });
 
+test("a new review's request for changes GitLab published without recording it took the summary: the result says so, and nothing is refused", async () => {
+  answerFrom(gitlab({ reviewerState: "reviewed" }));
+  assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ reviewId: null, event: "REQUEST_CHANGES", body: "Needs work." })), {
+    kind: "summarySent",
+    caveat: "GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.",
+  });
+  assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Needs work.", reviewer_state: "requested_changes" }), LIST, read("user"), REVIEWERS]);
+});
+
 test("an approval approves the head the reader viewed, then publishes the drafts and the summary", async () => {
   answerFrom(gitlab({ drafts: [...DRAFTS] }));
   await adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." }));
