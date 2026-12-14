@@ -28,7 +28,8 @@ import { outcomeWords, unsureWords } from "./review-outcome.ts";
  * own text on GitLab, not anything bb wrote, and is left to GitLab.
  *
  * A publish that took every draft but not all of the review, or one GitLab didn't confirm, may
- * have taken the pending review: its words are the result's caveat, which the reader keeps.
+ * have taken the pending review: its words are the result's caveat, which the reader keeps, and
+ * the summary is the reader's still unless GitLab took it.
  */
 export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<ReviewSubmitted> {
   const { host, path } = gitlabProject(repo);
@@ -49,26 +50,26 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
   // why no read-back of a publish whose outcome no one can tell (it didn't answer in time, or a
   // gateway or a proxy answered for it): GitLab may still be publishing, so drafts it still lists
   // say nothing of what it will do.
-  if (published.kind === "unsure") return mayHaveTaken(shown, unsureWords(approved));
+  if (published.kind === "unsure") return mayHaveTaken(shown, { kind: "summaryHeld", caveat: unsureWords(approved) });
   const failure = published.kind === "refused" ? published.refusal.message : null;
   const left = (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
-  const words =
-    outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" }) ??
-    (event === "REQUEST_CHANGES" ? await changesUnrecorded(host, mr, shown.length) : null);
-  if (words === null) return REVIEW_TAKEN;
+  const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
   // GitLab published every draft, so the pending review is gone, and then refused the rest.
-  if (left === 0) return mayHaveTaken(shown, words);
-  throw new Refusal({ code: "invalid", message: words });
+  if (words !== null && left === 0) return mayHaveTaken(shown, { kind: "summaryHeld", caveat: words });
+  if (words !== null) throw new Refusal({ code: "invalid", message: words });
+  // GitLab published the drafts and the summary, but maybe not the verdict.
+  const unrecorded = event === "REQUEST_CHANGES" ? await changesUnrecorded(host, mr, shown.length) : null;
+  return unrecorded === null ? REVIEW_TAKEN : mayHaveTaken(shown, { kind: "summarySent", caveat: unrecorded });
 }
 
 /**
- * `words` on a publish that took the reader's drafts, or may have: the result, since their pending
- * review may be gone and the form must keep the words past it. With no drafts nothing pending can
- * go, and the words refuse the review.
+ * A publish that took the reader's drafts, or may have, `submitted` with a caveat: the result, since
+ * their pending review may be gone and the form must keep the caveat past it. With no drafts nothing
+ * pending can go, and the caveat refuses the review.
  */
-function mayHaveTaken(shown: readonly number[], words: string): ReviewSubmitted {
-  if (shown.length === 0) throw new Refusal({ code: "invalid", message: words });
-  return { caveat: words };
+function mayHaveTaken(shown: readonly number[], submitted: Exclude<ReviewSubmitted, { kind: "taken" }>): ReviewSubmitted {
+  if (shown.length === 0) throw new Refusal({ code: "invalid", message: submitted.caveat });
+  return submitted;
 }
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */

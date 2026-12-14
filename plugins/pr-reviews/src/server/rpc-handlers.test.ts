@@ -283,7 +283,7 @@ test("a comment and a reply go into the pending review, each then re-reading the
     `discard ${JSON.stringify(["PRR_2"])}`,
     `invalidate ${[...READ_TAGS, PR_TAG].join(",")}`,
   ]);
-  const taken = { caveat: null };
+  const taken = { kind: "taken" };
   assert.deepEqual(results, [{}, {}, taken, taken, {}], "a submit says GitHub took the review whole");
 });
 

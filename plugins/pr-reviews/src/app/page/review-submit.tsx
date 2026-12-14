@@ -7,11 +7,11 @@
 // body, optional unless GitHub needs one. A refusal shows in the popover beside the body, which
 // stays. Once the forge has the review the control says so: until the comments read no longer has
 // it pending, or a moment for a review that never was.
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
 import type { PrWriteKey } from "../../contract.ts";
 import { GITHUB_BODY_LIMIT } from "../../comments/comment-schema.ts";
-import type { ReviewEvent } from "../../comments/review-schema.ts";
+import { REVIEW_TAKEN, type ReviewEvent, type ReviewSubmitted } from "../../comments/review-schema.ts";
 import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
 import { wordsFor, type ForgeWords } from "../../forge/words.ts";
 import type { PrComments } from "../../comments/timeline-schema.ts";
@@ -127,8 +127,9 @@ type SubmitPopoverProps = {
 // a pending review's comments change. A review pending where none was, or none after one went, is
 // another review, so the form starts afresh, closed, refusal or not, unless the review that went is
 // one the reader's own submission took, or may have, with a caveat (GitLab publishes the drafts
-// before it posts the summary, and a publish it didn't confirm may have happened): the summary and
-// the caveat stay, for the PR's author too, until the reader submits again. A choice the
+// before it posts the summary, and a publish it didn't confirm may have happened): the caveat stays,
+// shown whatever the choice, for the PR's author too, until the reader submits again, and so does
+// the summary, unless the forge took it. A choice the
 // reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
 // choose again from the options, shown then even when one is left. A discard confirmed is of the
 // pending review it was asked about: once the comments read has another, the reader asks again.
@@ -138,6 +139,8 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
   const [failure, setFailure] = useState<string | null>(null);
+  // What the reader's last submission's answer says of a review the forge took, or may have, but not all of.
+  const [caveat, setCaveat] = useState<string | null>(null);
   // The reader's own write: under way, or answered with a caveat, having taken their pending review or maybe so.
   const [write, setWrite] = useState<"none" | "sending" | "mayHaveTakenReview">("none");
   // why state set while rendering: the form must start afresh in the same render that shows the
@@ -153,6 +156,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
       setBody("");
       choose({ event: "COMMENT", at: headSha });
       setFailure(null);
+      setCaveat(null);
     }
   }
   const now = choiceNow(chosen, events, headSha, approvalPinsHead);
@@ -166,7 +170,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const life = useLifetime();
   // A body outlives the popover, which a click outside closes: Esc then must not leave the PR with it.
   useHoldEscape(!isBlank(body));
-  const ids = { body: useId(), error: useId() };
+  const ids = { body: useId(), error: useId(), caveat: useId() };
   // Focus stays on the footer's buttons as Discard review turns into its confirmation and back.
   const toConfirm = useFocusHandOff();
   const toAsk = useFocusHandOff();
@@ -179,16 +183,18 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   const title = finishing ? "Finish your review" : `Review this ${words.item}`;
   const bodyName = finishing ? "summary" : "comment";
 
-  // `send` answers with the caveat of a review the forge took, or may have, but not all of, or null when it took all.
-  const run = (send: () => Promise<string | null>, outcome: Done["outcome"]) => {
+  const run = (send: () => Promise<ReviewSubmitted>, outcome: Done["outcome"]) => {
     if (sending) return;
     setFailure(null);
+    setCaveat(null);
     setWrite("sending");
     void send().then(
-      life.bind((caveat: string | null) => {
-        if (caveat === null) return onDone(outcome);
+      life.bind((submitted: ReviewSubmitted) => {
+        if (submitted.kind === "taken") return onDone(outcome);
         setWrite("mayHaveTakenReview");
-        setFailure(caveat);
+        setCaveat(submitted.caveat);
+        // why: the forge has the summary, so sending the form again must not post it twice.
+        if (submitted.kind === "summarySent") setBody("");
       }),
       life.bind((error: unknown) => {
         setWrite("none");
@@ -198,12 +204,12 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
   };
   const onSubmit = () => {
     if (tooLong || needsBody || event === null) return;
-    run(async () => (await submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at })).caveat, "submitted");
+    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at }), "submitted");
   };
   const onDiscard = (reviewId: string) =>
     run(async () => {
       await discard.mutate({ ...target, reviewId });
-      return null;
+      return REVIEW_TAKEN;
     }, "discarded");
   const submitButton = (
     <Button variant="default" size="sm" aria-disabled={sending || tooLong || needsBody || event === null} onClick={onSubmit}>
@@ -211,8 +217,10 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
     </Button>
   );
 
-  // The PR's author has nothing to submit with no pending review, unless the form holds a refusal of theirs.
-  if (reviewId === null && author && failure === null) return null;
+  // The PR's author has nothing to submit with no pending review, unless the form holds their own
+  // write: one under way, or its refusal or caveat.
+  if (reviewId === null && author && write !== "sending" && failure === null && caveat === null) return null;
+  const invalid = failure !== null || tooLong || choiceLost !== null;
   return (
     <div ref={control}>
       <Popover
@@ -255,7 +263,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
               value={body}
               onChange={(change) => setBody(change.target.value)}
               placeholder={placeholderOf(finishing, required)}
-              aria-describedby={failure === null ? undefined : ids.error}
+              aria-describedby={[caveat === null ? null : ids.caveat, invalid ? ids.error : null].filter((id) => id !== null).join(" ") || undefined}
               className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
             />
             {(options.length > 1 || event === null) && (
@@ -275,11 +283,11 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
                 ))}
               </fieldset>
             )}
-            {(failure !== null || tooLong || choiceLost !== null) && (
-              <p id={ids.error} role="alert" className={`flex items-start gap-1.5 text-xs text-destructive-text`}>
-                <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
-                <span>{tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : (choiceLost ?? failure)}</span>
-              </p>
+            {caveat !== null && <FormAlert id={ids.caveat}>{caveat}</FormAlert>}
+            {invalid && (
+              <FormAlert id={ids.error}>
+                {tooLong ? `The ${bodyName} is ${body.length.toLocaleString("en")} characters, and it can have at most ${GITHUB_BODY_LIMIT.toLocaleString("en")}.` : (choiceLost ?? failure)}
+              </FormAlert>
             )}
             {/* why Discard on the left, away from Submit: the two must never be one slip apart. Keyed:
                 each footer is its own element, so React lets go of one, focus still in it, before
@@ -308,6 +316,16 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
         </PopoverContent>
       </Popover>
     </div>
+  );
+}
+
+/** A line in the form on what went wrong, which the body names as describing it. */
+function FormAlert({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p id={id} role="alert" className="flex items-start gap-1.5 text-xs text-destructive-text">
+      <Icon name="AlertCircle" className="mt-px size-3.5 shrink-0" aria-hidden />
+      <span>{children}</span>
+    </p>
   );
 }
 

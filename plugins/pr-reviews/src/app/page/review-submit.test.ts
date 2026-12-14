@@ -9,7 +9,7 @@ import { reviewSubmissionSchema, type ReviewSubmitted } from "../../comments/rev
 import type { PrComments } from "../../comments/timeline-schema.ts";
 import { prReviewsContract } from "../../contract.ts";
 import { repoSchema } from "../../forge/repo.ts";
-import { answerFrom, gatewayFailed, gitlab, HEAD, P, requests, write } from "../../gitlab/writes/test-glab.ts";
+import { answerFrom, gatewayFailed, gitlab, HEAD, P, requests, write, type GitLab } from "../../gitlab/writes/test-glab.ts";
 
 // Finish review counts every comment in the reader's pending review: GitLab's drafts on the
 // conversation as well as those in threads.
@@ -62,7 +62,7 @@ test("on GitLab, Approve chosen before new commits arrive must be chosen again, 
 /** A submitReview fake's answer that the forge took the review whole, keeping what was sent in `submitted`. */
 function takenWhole(submitted: unknown[], input: unknown): ReviewSubmitted {
   submitted.push(input);
-  return { caveat: null };
+  return { kind: "taken" };
 }
 
 /** Comments with `ids` as the reader's drafts on the conversation, `events` the ways they may submit, and whether they wrote the MR. */
@@ -103,7 +103,7 @@ for (const author of [false, true]) {
     const refusal = "Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
     const view = renderSlot({ component: ReviewSubmit }, PROPS, {
       experimental_rpcContract: prReviewsContract,
-      rpc: { comments: async () => comments, submitReview: async () => ({ caveat: refusal }) },
+      rpc: { comments: async () => comments, submitReview: async () => ({ kind: "summaryHeld", caveat: refusal }) },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
@@ -134,7 +134,7 @@ test("drafts published but the summary refused, with the comments read landing b
   comments = withDrafts([]);
   await view.behavior.experimental_invalidateRpc(null);
   await screen.findByRole("button", { name: "Review" });
-  answer({ caveat: refusal });
+  answer({ kind: "summaryHeld", caveat: refusal });
   assert.equal((await screen.findByRole("alert")).textContent, refusal);
   assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "Ship it.");
 });
@@ -144,52 +144,104 @@ test("drafts published but the summary refused, with the comments read landing b
 const SANDBOX = { ...PROPS, target: { projectId: "proj_sandbox", number: 2 }, repo: repoSchema.parse("gitlab:gitlab.com/test-group1121950/bb-pr-reviews-sandbox"), headSha: HEAD };
 const UNSURE = "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.";
 
-for (const refresh of ["after", "before"] as const) {
-  test(`GitLab publishes the drafts but a gateway answers 504, and the comments read with no drafts lands ${refresh} the submission's answer: the popover keeps the summary and the warning, and the next submission starts without it`, async () => {
-    const state = gitlab({ drafts: [{ id: 1, note: "Draft 1" }, { id: 2, note: "Draft 2" }] });
-    state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(504));
-    answerFrom(state);
-    // Each answer waits for the test to release it, once the adapter has its result.
-    const releases: (() => void)[] = [];
-    const view = renderSlot({ component: ReviewSubmit }, SANDBOX, {
-      experimental_rpcContract: prReviewsContract,
-      rpc: {
-        comments: async () => withDrafts(state.drafts.map((draft) => draft.id)),
-        submitReview: async (input: unknown) => {
-          const submitted = await forgeFor(SANDBOX.repo).submitReview(SANDBOX.repo, 2, reviewSubmissionSchema.parse(input));
-          await new Promise<void>((resolve) => releases.push(resolve));
-          return submitted;
-        },
+/**
+ * Opens Finish review on the sandbox's drafts 1 and 2, as its author or a reviewer allowed `events`,
+ * chooses `event` and types `summary`; submitting sends it through the GitLab adapter to `state`.
+ * Each submission's answer waits for the test to release it, once the adapter has its result.
+ */
+async function finishOnGitLab(state: GitLab, { author = false, events = ["COMMENT", "APPROVE"], event = "Comment", summary }: { author?: boolean; events?: PrComments["viewer"]["events"]; event?: string; summary: string }) {
+  answerFrom(state);
+  const releases: (() => void)[] = [];
+  const view = renderSlot({ component: ReviewSubmit }, SANDBOX, {
+    experimental_rpcContract: prReviewsContract,
+    rpc: {
+      comments: async () => withDrafts(state.drafts.map((draft) => draft.id), events, author),
+      submitReview: async (input: unknown) => {
+        const submitted = await forgeFor(SANDBOX.repo).submitReview(SANDBOX.repo, 2, reviewSubmissionSchema.parse(input));
+        await new Promise<void>((resolve) => releases.push(resolve));
+        return submitted;
       },
-    });
-    const readsNoDrafts = async () => {
-      await view.behavior.experimental_invalidateRpc(null);
-      await screen.findByRole("button", { name: "Review" });
-    };
-    fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-    await waitFor(() => assert.equal(releases.length, 1));
-    assert.deepEqual(state.drafts, [], "GitLab published the drafts behind the 504");
-    if (refresh === "before") await readsNoDrafts();
-    releases[0]!();
-    assert.equal((await screen.findByRole("alert")).textContent, UNSURE);
-    if (refresh === "after") await readsNoDrafts();
-
-    assert.equal((screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement).value, "Ship it.", "the popover is still open, with the summary");
-    assert.equal(screen.getByRole("alert").textContent, UNSURE);
-
-    state.failing.clear();
-    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-    await screen.findByRole("button", { name: "Submitting…" });
-    assert.equal(screen.queryByRole("alert"), null, "the new submission starts without the old warning");
-    await waitFor(() => assert.equal(releases.length, 2));
-    releases[1]!();
-    assert.ok(await screen.findByText("Review submitted"));
-    assert.equal(screen.queryByRole("alert"), null);
-    assert.deepEqual(requests().filter((request) => request.body !== null).at(-1), write("POST", `${P}/draft_notes/bulk_publish`, { note: "Ship it.", reviewer_state: "reviewed" }), "the new review is sent as a comment");
+    },
   });
+  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
+  if (events.length > 1) fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${event}`) }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: summary } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await waitFor(() => assert.equal(releases.length, 1));
+  /** The comments read again, with the drafts GitLab has now: none. */
+  const readsNoDrafts = async () => {
+    assert.deepEqual(state.drafts, [], "GitLab published the drafts");
+    await view.behavior.experimental_invalidateRpc(null);
+    await screen.findByRole("button", { name: "Review" });
+  };
+  return { view, releases, readsNoDrafts };
 }
+
+const twoDrafts = () => [{ id: 1, note: "Draft 1" }, { id: 2, note: "Draft 2" }];
+
+/** GitLab publishes the drafts, but a gateway in front of it answers 504. */
+function behindGateway(): GitLab {
+  const state = gitlab({ drafts: twoDrafts() });
+  state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(504));
+  return state;
+}
+
+const alertTexts = () => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+
+for (const author of [false, true]) {
+  for (const refresh of ["after", "before"] as const) {
+    test(`GitLab publishes the drafts but a gateway answers 504, and the comments read with no drafts lands ${refresh} the submission's answer: the popover keeps the summary and the warning, and the next submission starts without it (${author ? "the MR's author" : "a reviewer"})`, async () => {
+      const state = behindGateway();
+      const { releases, readsNoDrafts } = await finishOnGitLab(state, { author, events: author ? ["COMMENT"] : ["COMMENT", "APPROVE"], summary: "Ship it." });
+      if (refresh === "before") {
+        await readsNoDrafts();
+        assert.ok(screen.getByRole("button", { name: "Submitting…" }), "the popover stays open while the submission is under way");
+      }
+      releases[0]!();
+      assert.equal((await screen.findByRole("alert")).textContent, UNSURE);
+      if (refresh === "after") await readsNoDrafts();
+
+      assert.equal((screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement).value, "Ship it.", "the popover is still open, with the summary");
+      assert.deepEqual(alertTexts(), [UNSURE]);
+
+      state.failing.clear();
+      fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+      await screen.findByRole("button", { name: "Submitting…" });
+      assert.deepEqual(alertTexts(), [], "the new submission starts without the old warning");
+      await waitFor(() => assert.equal(releases.length, 2));
+      releases[1]!();
+      assert.ok(await screen.findByText("Review submitted"));
+      assert.deepEqual(alertTexts(), []);
+      assert.deepEqual(requests().filter((request) => request.body !== null).at(-1), write("POST", `${P}/draft_notes/bulk_publish`, { note: "Ship it.", reviewer_state: "reviewed" }), "the new review is sent as a comment");
+    });
+  }
+}
+
+test("Approve's publish answered 504, then new commits: the warning that it may have happened stays beside the call to choose Approve again", async () => {
+  const { view, releases, readsNoDrafts } = await finishOnGitLab(behindGateway(), { event: "Approve", summary: "Ship it." });
+  releases[0]!();
+  await screen.findByRole("alert");
+  await readsNoDrafts();
+  view.lifecycle.rerender(createElement(ReviewSubmit, { ...SANDBOX, headSha: "b".repeat(40) }));
+  await waitFor(() => assert.equal(alertTexts().length, 2));
+  assert.deepEqual(alertTexts(), [`Approved. ${UNSURE}`, "New commits were pushed since you chose Approve. Choose it again to approve them."]);
+});
+
+test("a request for changes GitLab published without recording it: the warning stays past the refresh, and the published summary can't be sent again", async () => {
+  const state = gitlab({ drafts: twoDrafts(), reviewerState: "reviewed" });
+  const { releases, readsNoDrafts } = await finishOnGitLab(state, { events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"], event: "Request changes", summary: "Needs work." });
+  releases[0]!();
+  const unrecorded = "Your comments were published, but GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.";
+  assert.equal((await screen.findByRole("alert")).textContent, unrecorded);
+  await readsNoDrafts();
+
+  assert.equal((screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement).value, "", "GitLab has the summary");
+  assert.deepEqual(alertTexts(), [unrecorded]);
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  for (const release of releases) release();
+  const summaries = requests().filter((request) => request.args.includes(`${P}/draft_notes/bulk_publish`) && request.body.note !== undefined);
+  assert.deepEqual(summaries, [write("POST", `${P}/draft_notes/bulk_publish`, { note: "Needs work.", reviewer_state: "requested_changes" })], "the summary went once");
+});
 
 const GITHUB = repoSchema.parse("owner/name");
 const GITHUB_EVENTS = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
@@ -206,7 +258,7 @@ async function approveOnGitHub(refuse: boolean) {
       submitReview: async (input: unknown) => {
         submitted.push(input);
         if (refuse) throw new Error("GitHub refused it: Could not resolve to a node with the global id of 'PRR_1'");
-        return { caveat: null };
+        return { kind: "taken" };
       },
     },
   });

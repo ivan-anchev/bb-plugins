@@ -179,7 +179,10 @@ const timedOutWrites: [string, string, () => Promise<unknown>][] = [
 // What a write tells the reader: its refusal, or the caveat of a review the forge may have taken, which a publish answers with.
 const toldOf = (send: () => Promise<unknown>): Promise<string | null> =>
   send().then(
-    (result) => reviewSubmittedSchema.parse(result).caveat,
+    (result) => {
+      const submitted = reviewSubmittedSchema.parse(result);
+      return submitted.kind === "taken" ? null : submitted.caveat;
+    },
     (error: unknown) => (error instanceof Refusal ? error.message : null),
   );
 

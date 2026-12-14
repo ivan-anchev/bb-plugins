@@ -41,6 +41,7 @@ test("a request for changes publishes, then reads back that GitLab recorded it",
 test("a request for changes GitLab answered without recording took the review, with a caveat: the comments went but the verdict didn't", async () => {
   answerFrom(gitlab({ drafts: [...DRAFTS], reviewerState: "reviewed" }));
   assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ event: "REQUEST_CHANGES" })), {
+    kind: "summarySent",
     caveat: "Your comments were published, but GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.",
   });
 });
@@ -109,6 +110,7 @@ test("a summary GitLab refuses after it published the drafts took the review but
   state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Note can't be blank"));
   answerFrom(state);
   assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })), {
+    kind: "summaryHeld",
     caveat: "Approved. Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.",
   });
 });
@@ -126,6 +128,7 @@ for (const [left, keeps] of [["still listed", [301, 302]], ["gone", []]] as cons
       answerFrom(state);
       const approved = event === "APPROVE" ? "Approved. " : "";
       assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ event, body: "Looks fine." })), {
+        kind: "summaryHeld",
         caveat: `${approved}PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.`,
       });
       assert.equal(requests().filter((request) => request.args.includes(PUBLISH)).length, 1, "sent once");
@@ -150,6 +153,7 @@ test("a publish a gateway answers 504 for may have taken the review, though GitL
     state.failing.set("POST P/draft_notes/bulk_publish", failure);
     answerFrom(state);
     assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })), {
+      kind: "summaryHeld",
       caveat: "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.",
     });
     assert.deepEqual(requests(), [LIST, write("POST", PUBLISH, { note: "Looks fine.", reviewer_state: "reviewed" })], `${failure.stderr}: bulk_publish ran once, and nothing read the drafts back`);
@@ -161,6 +165,7 @@ test("an approval whose publish succeeds with a page that isn't JSON keeps Appro
   state.answers.set("POST P/draft_notes/bulk_publish", "<!DOCTYPE html><html><body>Signed in</body></html>");
   answerFrom(state);
   assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ event: "APPROVE", body: "Ship it." })), {
+    kind: "summaryHeld",
     caveat: "Approved. PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.",
   });
   assert.deepEqual(requests(), [LIST, write("POST", `${P}/approve`, { sha: HEAD }), write("POST", PUBLISH, { note: "Ship it." })]);
