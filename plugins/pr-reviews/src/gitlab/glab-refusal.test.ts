@@ -33,25 +33,34 @@ test("anything else shows glab's first stderr line", () => {
 });
 
 // Recorded from glab 1.138 against a loopback server: what a write's response says on stderr
-// depends on its body, and for an object message names no status at all.
-test("a write a gateway answered 502, 503 or 504 is unsure, whatever its body and glab's words; any other status is refused in GitLab's words, or unsure without them", () => {
+// depends on its body, and for an object message names no status at all. A write's failure is
+// classed by its status alone: a 4xx is GitLab's refusal, anything else may have happened.
+test("a write answered with a 4xx is refused, in GitLab's words where it gives them", () => {
   const outcome = (status: number, body: string, stderr: string) => writeFailureOf(failure({ code: 1, stdout: "unused: the response's body is", stderr }), { status, body });
-  const kinds = [
-    outcome(504, "<html><body><h1>504 Gateway Time-out</h1></body></html>", "glab: HTTP 504\n"),
-    outcome(502, '{"message":"upstream\\nfailed"}', "glab: upstream\nfailed (HTTP 502)\n"),
-    outcome(503, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n"),
-    outcome(504, '{"error":"gateway\\ntimed out"}', "glab: gateway\ntimed out (HTTP 504)\n"),
-  ].map((failed) => failed.kind);
-  assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure"]);
-  const refused = outcome(422, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n");
-  assert.equal(refused.kind === "refused" && refused.refusal.message, "base first line, second line");
-  assert.equal(outcome(500, "<html>Internal Server Error</html>", "glab: HTTP 500\n").kind, "unsure", "an HTML 500 carries no refusal of GitLab's");
-  const gitlab500 = outcome(500, '{"message":"500 Internal Server Error"}', "glab: 500 Internal Server Error (HTTP 500)\n");
-  assert.equal(gitlab500.kind === "refused" && gitlab500.refusal.message, "500 Internal Server Error");
+  const refusals = [
+    outcome(400, '{"message":"reviewer_state is invalid"}', "glab: reviewer_state is invalid (HTTP 400)\n"),
+    outcome(403, '{"message":"403 Forbidden"}', "glab: 403 Forbidden (HTTP 403)\n"),
+    outcome(404, "<html>Not Found</html>", "glab: HTTP 404\n"),
+    outcome(422, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n"),
+  ].map((failed) => failed.kind === "refused" && failed.refusal.message);
+  assert.deepEqual(refusals, ["reviewer_state is invalid", "403 Forbidden", "HTTP 404", "base first line, second line"]);
 });
 
-test("a write with no response is unsure only when the timeout stopped it", () => {
-  assert.equal(writeFailureOf(failure({ code: null, killed: true, signal: "SIGTERM" }), null).kind, "unsure");
-  const offline = writeFailureOf(failure({ code: 1, stdout: "", stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }), null);
-  assert.equal(offline.kind === "refused" && offline.refusal.message, "dial tcp: lookup gitlab.example.com: no such host");
+test("a write answered with a 5xx, whatever its body, or with no response is unsure", () => {
+  const outcome = (status: number, body: string, stderr: string) => writeFailureOf(failure({ code: 1, stdout: "unused: the response's body is", stderr }), { status, body });
+  const kinds = [
+    outcome(500, "<html>Internal Server Error</html>", "glab: HTTP 500\n"),
+    outcome(500, '{"message":"500 Internal Server Error"}', "glab: 500 Internal Server Error (HTTP 500)\n"),
+    outcome(502, '{"message":"upstream\\nfailed"}', "glab: upstream\nfailed (HTTP 502)\n"),
+    outcome(503, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n"),
+    outcome(504, "<html><body><h1>504 Gateway Time-out</h1></body></html>", "glab: HTTP 504\n"),
+    writeFailureOf(failure({ code: null, killed: true, signal: "SIGTERM" }), null),
+    writeFailureOf(failure({ code: 1, stdout: "", stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }), null),
+  ].map((failed) => failed.kind);
+  assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure", "unsure", "unsure", "unsure"]);
+});
+
+test("a write glab couldn't start sent nothing, so it is refused", () => {
+  const missing = writeFailureOf(failure({ code: "ENOENT" }), null);
+  assert.equal(missing.kind === "refused" && missing.refusal.message, "PR Reviews needs the GitLab CLI. Install glab and make sure it is on your PATH, then Refresh.");
 });

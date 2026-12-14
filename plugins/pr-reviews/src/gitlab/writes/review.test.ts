@@ -8,7 +8,7 @@ import { answerFrom, failed, gatewayFailed, gitlab, glabFailed, HEAD, P, read, r
 // The reader's GitLab review, submitted and discarded through a fake glab that keeps their drafts
 // (test-glab.ts): every write acts on the drafts the page showed, and what GitLab did is read back.
 const { forgeFor } = await import("../../forge/forge.ts");
-const { notPublishedWords, outcomeWords } = await import("./review-outcome.ts");
+const { draftsKeptWords, notPublishedWords, partlyPublishedWords, restRefusedWords } = await import("./review-outcome.ts");
 
 const REPO = repoSchema.parse("gitlab:gitlab.com/test-group1121950/bb-pr-reviews-sandbox");
 const adapter = forgeFor(REPO);
@@ -103,9 +103,9 @@ test("drafts added or removed since the page read them refuse the review: it pub
   }
 });
 
-test("a publish that fails after the approval, with every draft still a draft, says the approval stands and the comments didn't go", async () => {
+test("a publish GitLab refuses after the approval, with every draft still a draft, says the approval stands and the comments didn't go", async () => {
   const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
-  state.failing.set("POST P/draft_notes/bulk_publish", failed(500, "Unable to publish draft note."));
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Unable to publish draft note."));
   answerFrom(state);
   await assert.rejects(
     adapter.submitReview(REPO, 2, submission({ event: "APPROVE" })),
@@ -186,12 +186,13 @@ test("an approval whose publish succeeds with a page that isn't JSON keeps Appro
 // The rule after a publish is sent: GitLab may have posted the summary, so it counts as sent whatever
 // follows, drafts or none, and the caveat says what isn't confirmed. Only a refusal before the publish,
 // or a publish GitLab refused outright, is refused (the tests above and below).
-// A 500 whose body is a page, not GitLab's error: nothing says GitLab refused the publish.
+// A 5xx, whatever its body, may come after GitLab acted: nothing says it refused the publish.
 const HTML_500 = glabFailed(500, "<html><body><h1>500 Internal Server Error</h1></body></html>\n", "glab: HTTP 500\n");
 const UNCHECKED = "GitLab published your review, but PR Reviews couldn't check that all of it went through: HTTP 504. Refresh to check it.";
 const afterPublish: [string, (state: GitLab) => void, (comments: string) => string][] = [
   ["a 504 on the publish", (state) => state.failing.set("POST P/draft_notes/bulk_publish", gatewayFailed(504)), () => "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."],
   ["an HTML 500 on the publish", (state) => state.failing.set("POST P/draft_notes/bulk_publish", HTML_500), () => "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."],
+  ["a JSON 500 on the publish", (state) => state.failing.set("POST P/draft_notes/bulk_publish", failed(500, "500 Internal Server Error")), () => "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again."],
   ["a failed read of the reader", (state) => state.failing.set("GET user", gatewayFailed(504)), () => UNCHECKED],
   ["a failed read of the reviewers", (state) => state.failing.set("GET P/reviewers?per_page=100&page=1", gatewayFailed(504)), () => UNCHECKED],
   ["an unrecorded request for changes", (state) => void (state.reviewerState = "reviewed"), (comments) => `${comments}GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.`],
@@ -249,11 +250,9 @@ test("a review handle this adapter didn't make is refused before anything runs",
 });
 
 test("what a partly taken review tells the reader", () => {
-  const outcome = { approved: false, submitted: 3, left: 0, failure: null, summary: false };
-  assert.equal(outcomeWords(outcome), null, "all published");
-  assert.equal(outcomeWords({ ...outcome, left: 1 }), "1 of your 3 comments weren't published and are still drafts. Submit them again.");
-  assert.equal(outcomeWords({ ...outcome, left: 2, failure: "Boom" }), "1 of your 3 comments were published, and 2 are still drafts: Boom. Submit them again.");
-  assert.equal(outcomeWords({ ...outcome, failure: "Boom", summary: true }), "Your comments were published, but GitLab answered: Boom. Refresh to check whether your summary reached it.");
+  assert.equal(draftsKeptWords(false, 3, 1), "1 of your 3 comments weren't published and are still drafts. Submit them again.");
+  assert.equal(partlyPublishedWords(false, 3, 2, "Boom"), "1 of your 3 comments were published, and 2 are still drafts: Boom. Submit them again.");
+  assert.equal(restRefusedWords(false, "Boom", true), "Your comments were published, but GitLab answered: Boom. Refresh to check whether your summary reached it.");
 });
 
 test("what a publish GitLab refused outright tells the reader", () => {

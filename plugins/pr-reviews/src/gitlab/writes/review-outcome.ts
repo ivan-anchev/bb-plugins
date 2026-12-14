@@ -1,42 +1,42 @@
-// What a GitLab review submission tells the reader when GitLab didn't take all of it, from what was
-// read back afterwards: an approval stands whatever follows it, GitLab publishes the drafts before it
+// What a GitLab review submission tells the reader when GitLab didn't take all of it, or no one can
+// tell whether it did: an approval stands whatever follows it, GitLab publishes the drafts before it
 // posts the summary, and it can answer that all went well while keeping a draft it couldn't publish.
-// A publish whose outcome no one can tell may yet happen, so it is never read back as not having. Pure.
+// Each function words one outcome review.ts's settlePublish has already chosen. Pure.
 
-/**
- * `approved`: an approval went through first. `submitted`: the drafts the review published, and
- * `left`: how many of them are still drafts afterwards. `failure`: GitLab's words refusing the
- * publish; null when it answered that it published. `summary`: the review had one.
- */
-type PublishOutcome = { approved: boolean; submitted: number; left: number; failure: string | null; summary: boolean };
+const lead = (approved: boolean) => (approved ? "Approved. " : "");
 
-/** What to tell the reader of a publish that published something, or null when it published everything. */
-export function outcomeWords({ approved, submitted, left, failure, summary }: PublishOutcome): string | null {
-  const lead = approved ? "Approved. " : "";
-  if (failure === null) return left === 0 ? null : `${lead}${left} of your ${countOf(submitted)} weren't published and are still drafts. Submit them again.`;
-  const said = failure.replace(/\.$/, "");
-  if (left > 0) return `${lead}${submitted - left} of your ${countOf(submitted)} were published, and ${left} are still drafts: ${said}. Submit them again.`;
-  return `${lead}Your comments were published, but GitLab answered: ${said}. Refresh to check whether ${summary ? "your summary" : "your review"} reached it.`;
-}
-
-/** What to tell the reader of a publish GitLab refused, `failure` in its words, that left every one of the `submitted` drafts a draft. */
+/** A publish GitLab refused in `failure`'s words that left every one of the `submitted` drafts a draft. */
 export function notPublishedWords(approved: boolean, submitted: number, failure: string): string {
   const what = submitted > 0 ? "Your comments were" : "Your review was";
-  return `${approved ? "Approved. " : ""}${what} not published: ${failure.replace(/\.$/, "")}. Submit ${submitted > 0 ? "them" : "it"} ${approved ? "as a comment" : "again"}.`;
+  return `${lead(approved)}${what} not published: ${saidOf(failure)}. Submit ${submitted > 0 ? "them" : "it"} ${approved ? "as a comment" : "again"}.`;
 }
 
-/** What to tell the reader when no one can tell whether the publish happened: it may still happen, so it is never sent again. */
+/** A publish GitLab refused in `failure`'s words after it published some of the `submitted` drafts, leaving `left`. */
+export const partlyPublishedWords = (approved: boolean, submitted: number, left: number, failure: string): string =>
+  `${lead(approved)}${submitted - left} of your ${countOf(submitted)} were published, and ${left} are still drafts: ${saidOf(failure)}. Submit them again.`;
+
+/** A publish GitLab refused in `failure`'s words after it published every draft: the summary, or the verdict, may not have gone. */
+export const restRefusedWords = (approved: boolean, failure: string, summary: boolean): string =>
+  `${lead(approved)}Your comments were published, but GitLab answered: ${saidOf(failure)}. Refresh to check whether ${summary ? "your summary" : "your review"} reached it.`;
+
+/** A publish GitLab answered as done that left `left` of the `submitted` drafts. */
+export const draftsKeptWords = (approved: boolean, submitted: number, left: number): string =>
+  `${lead(approved)}${left} of your ${countOf(submitted)} weren't published and are still drafts. Submit them again.`;
+
+/** A publish no one can tell happened: it may still happen, so it is never sent again. */
 export const unsureWords = (approved: boolean): string =>
-  `${approved ? "Approved. " : ""}PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.`;
+  `${lead(approved)}PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.`;
 
-/** What to tell the reader when GitLab answered that it published, but reading back what it did failed with `failure`. */
+/** A publish GitLab answered as done, whose read back failed with `failure`. */
 export const uncheckedWords = (approved: boolean, failure: string): string =>
-  `${approved ? "Approved. " : ""}GitLab published your review, but PR Reviews couldn't check that all of it went through: ${failure.replace(/\.$/, "")}. Refresh to check it.`;
+  `${lead(approved)}GitLab published your review, but PR Reviews couldn't check that all of it went through: ${saidOf(failure)}. Refresh to check it.`;
 
-/** What to tell the reader when GitLab lists them as `state`, not as requesting changes, after a publish that took `published` drafts. */
+/** A request for changes GitLab didn't record, listing the reader as `state`, after a publish of `published` drafts. */
 export function unrecordedWords(published: number, state: string): string {
   const comments = published > 0 ? "Your comments were published, but " : "";
   return `${comments}GitLab didn't record your request for changes: it lists you as ${state.replaceAll("_", " ")}. Request changes on GitLab.`;
 }
+
+const saidOf = (failure: string) => failure.replace(/\.$/, "");
 
 const countOf = (count: number) => (count === 1 ? "1 comment" : `${count} comments`);

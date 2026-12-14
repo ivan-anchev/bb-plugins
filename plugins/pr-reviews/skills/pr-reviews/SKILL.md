@@ -760,8 +760,8 @@ What differs:
   draft, or didn't record the request for changes), or PR Reviews couldn't
   confirm what it took, the popover says so, and the page re-reads. Once the
   publish was sent, your summary counts as sent and the field clears, so
-  submitting again never posts it twice; only a publish GitLab refused with
-  nothing published keeps it. A new pending review starts the popover afresh.
+  submitting again never posts it twice; only a publish GitLab refused (a 4xx)
+  with nothing published keeps it. A new pending review starts the popover afresh.
 - **Comments go on the diff GitLab holds now.** A line, range or file comment
   is placed by PR Reviews' own reading of that diff, a range within one hunk,
   and is refused once new commits have been pushed: Refresh, then comment.
@@ -778,9 +778,9 @@ What differs:
   a file a later push dropped from the diff shows there too. A bot is an
   account GitLab marks as one.
 - A write GitLab didn't confirm may have happened: one that got no answer in
-  time, a gateway's 502, 503 or 504, a failure that carries no error of
-  GitLab's (an HTML 500), or a success that isn't GitLab's JSON (a proxy's
-  page). It says so and is never sent again, and a review's drafts are
+  time, no response, any 5xx (GitLab may have acted before it failed), or a
+  success that isn't GitLab's JSON (a proxy's page). A 4xx is GitLab's
+  refusal, in its words. It says so and is never sent again, and a review's drafts are
   not read back as unpublished. Refresh to check.
 - `glab` follows a redirect the signed-in instance sends, with your credentials.
 

@@ -13,7 +13,7 @@ import { restEndpoint, type Segment } from "../endpoint.ts";
 import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome, type WriteOutcome } from "../glab-api.ts";
 import { mrSegments } from "../merge-request.ts";
 import { refuseQuickActionDrafts } from "./quick-actions.ts";
-import { notPublishedWords, outcomeWords, uncheckedWords, unrecordedWords, unsureWords } from "./review-outcome.ts";
+import { draftsKeptWords, notPublishedWords, partlyPublishedWords, restRefusedWords, uncheckedWords, unrecordedWords, unsureWords } from "./review-outcome.ts";
 
 /**
  * Publishes the reader's drafts, as GitLab's own Submit review does, with `body` as the review's
@@ -50,26 +50,29 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
 type SentReview = { event: ReviewEvent; shown: readonly number[]; summary: boolean };
 
 /**
- * What a submission came to once its bulk_publish was sent, the one place that decides it. GitLab
- * may have posted the summary whatever followed, short of refusing the publish outright, so from
+ * What a submission came to once its bulk_publish was sent, the one place that decides it, from
+ * facts alone: whether GitLab answered, refused (a 4xx, given before it acts) or left it unsure, how
+ * many drafts are left, the event, and the reader's state as a reviewer. GitLab may have posted the
+ * summary whatever followed, short of refusing the publish with every draft still a draft, so from
  * here the summary counts as sent: the result tells the form to clear it, and anything short of the
- * whole review is the result's caveat, a publish no one can tell of or a read back that failed
- * included. Only a publish GitLab refused in its own words with every draft still a draft published
+ * whole review is the result's caveat, a read back that failed included. Only that refusal published
  * nothing, so it alone is refused, and the reader keeps the summary to send again.
  */
 async function settlePublish(host: string, mr: Segment[], published: WriteOutcome<void>, { event, shown, summary }: SentReview): Promise<ReviewSubmitted> {
   const approved = event === "APPROVE";
-  // why no read-back of a publish whose outcome no one can tell (it didn't answer in time, or a
-  // gateway or a proxy answered for it): GitLab may still be publishing, so drafts it still lists
-  // say nothing of what it will do.
+  // why no read-back of a publish whose outcome no one can tell: GitLab may still be publishing, so
+  // drafts it still lists say nothing of what it will do.
   if (published.kind === "unsure") return summarySent(unsureWords(approved));
-  const failure = published.kind === "refused" ? published.refusal.message : null;
   const left = await readBack(() => draftsLeft(host, mr, shown));
-  // A refused publish whose drafts can't be read back may still have published some of them.
-  if (left.kind === "failed") return summarySent(failure === null ? uncheckedWords(approved, left.message) : unsureWords(approved));
-  if (failure !== null && left.value === shown.length) throw new Refusal({ code: "invalid", message: notPublishedWords(approved, shown.length, failure) });
-  const words = outcomeWords({ approved, submitted: shown.length, left: left.value, failure, summary });
-  if (words !== null) return summarySent(words);
+  if (published.kind === "refused") {
+    const said = published.refusal.message;
+    // A refused publish whose drafts can't be read back may still have published some of them.
+    if (left.kind === "failed") return summarySent(unsureWords(approved));
+    if (left.value === shown.length) throw new Refusal({ code: "invalid", message: notPublishedWords(approved, shown.length, said) });
+    return summarySent(left.value > 0 ? partlyPublishedWords(approved, shown.length, left.value, said) : restRefusedWords(approved, said, summary));
+  }
+  if (left.kind === "failed") return summarySent(uncheckedWords(approved, left.message));
+  if (left.value > 0) return summarySent(draftsKeptWords(approved, shown.length, left.value));
   if (event !== "REQUEST_CHANGES") return REVIEW_TAKEN;
   const state = await readBack(() => reviewerState(host, mr));
   if (state.kind === "failed") return summarySent(uncheckedWords(approved, state.message));
