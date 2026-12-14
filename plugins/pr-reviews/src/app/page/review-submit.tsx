@@ -129,11 +129,11 @@ type SubmitPopoverProps = {
 // one the reader's own submission took, or may have, with a caveat (GitLab publishes the drafts
 // before it posts the summary, and a publish it didn't confirm may have happened): the caveat stays,
 // shown whatever the choice, for the PR's author too, until the reader submits again, and so does
-// the summary, unless the forge took it. A choice the
-// reader's forge no longer allows, or an approval of a head since replaced, is no choice: they
-// choose again from the options, shown then even when one is left. A discard confirmed is of the
-// pending review it was asked about: once the comments read has another, the reader asks again.
-// A reply that lands after the control has gone changes nothing.
+// the summary, unless the forge took it. The body is read-only while a write is under way, so what
+// the forge took is all it holds. A choice the reader's forge no longer allows, or an approval of a
+// head since replaced, is no choice: they choose again from the options, shown then even when one
+// is left. A discard confirmed is of the pending review it was asked about: once the comments read
+// has another, the reader asks again. A reply that lands after the control has gone changes nothing.
 function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, author, events, pending, control, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
@@ -185,7 +185,6 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
 
   const run = (send: () => Promise<ReviewSubmitted>, outcome: Done["outcome"]) => {
     if (sending) return;
-    const sent = body;
     setFailure(null);
     setCaveat(null);
     setWrite("sending");
@@ -194,9 +193,9 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
         if (submitted.kind === "taken") return onDone(outcome);
         setWrite("mayHaveTakenReview");
         setCaveat(submitted.caveat);
-        // why only the text sent: the forge has it, so sending the form again must not post it
-        // twice, while what the reader typed as the write was under way is theirs still.
-        if (submitted.kind === "summarySent") setBody((now) => (now === sent ? "" : now));
+        // why clear it: the forge has the summary, so sending the form again must not post it twice.
+        // The box was read-only while the write was under way, so it holds only what was sent.
+        if (submitted.kind === "summarySent") setBody("");
       }),
       life.bind((error: unknown) => {
         setWrite("none");
@@ -263,6 +262,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
               id={ids.body}
               rows={3}
               value={body}
+              readOnly={sending}
               onChange={(change) => setBody(change.target.value)}
               placeholder={placeholderOf(finishing, required)}
               aria-describedby={[caveat === null ? null : ids.caveat, invalid ? ids.error : null].filter((id) => id !== null).join(" ") || undefined}
