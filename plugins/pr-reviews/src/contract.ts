@@ -3,7 +3,7 @@
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { codeQuoteSchema, commentBodySchema, commentRequestSchema, replyRequestSchema } from "./comments/comment-schema.ts";
-import { reviewSubmissionSchema } from "./comments/review-schema.ts";
+import { reviewSubmissionSchema, reviewSubmittedSchema } from "./comments/review-schema.ts";
 import { reviewThreadSchema } from "./comments/thread-schema.ts";
 import { prCommentsSchema } from "./comments/timeline-schema.ts";
 import { diffFileSchema } from "./diff/diff-schema.ts";
@@ -171,6 +171,7 @@ const prRefSchema = z.object({ projectId: z.string(), number: prNumberSchema });
  * loaded never sends the write to another repo's PR of that number.
  */
 const writeTargetSchema = prRefSchema.extend({ repo: repoSchema });
+export type PrWriteKey = z.infer<typeof writeTargetSchema>;
 
 /** The sidebar's sections, in the order it shows them. */
 export const SECTION_KEYS = ["authored", "review", "merged"] as const;
@@ -342,7 +343,7 @@ export const prReviewsContract = defineRpcContract({
    * which GitHub takes as a comment only with a body. An approval is of `headSha`, the head the
    * page shows.
    */
-  submitReview: { input: writeTargetSchema.extend(reviewSubmissionSchema.shape), output: empty },
+  submitReview: { input: writeTargetSchema.extend(reviewSubmissionSchema.shape), output: reviewSubmittedSchema },
   /** Deletes the pending review and every comment in it. */
   discardReview: { input: writeTargetSchema.extend({ reviewId: z.string() }), output: empty },
 });

@@ -283,7 +283,8 @@ test("a comment and a reply go into the pending review, each then re-reading the
     `discard ${JSON.stringify(["PRR_2"])}`,
     `invalidate ${[...READ_TAGS, PR_TAG].join(",")}`,
   ]);
-  assert.deepEqual(results, [{}, {}, {}, {}, {}]);
+  const taken = { summaryRefusal: null };
+  assert.deepEqual(results, [{}, {}, taken, taken, {}], "a submit says GitHub took the review whole");
 });
 
 test("a comment GitHub refuses still re-reads the PR's comments, since a review may have gone pending elsewhere; a refused submit re-reads the comments and the PR, since part of it may have gone", async () => {

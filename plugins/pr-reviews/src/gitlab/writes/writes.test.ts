@@ -157,7 +157,7 @@ test("a write that times out may have happened, so it says so and is never sent 
   answerFrom(state);
   await assert.rejects(
     adapter.postConversationComment(REPO, 2, "Thanks"),
-    (error) => error instanceof Refusal && error.message === "GitLab didn't answer in time, so it may have happened anyway. Refresh to check before trying again.",
+    (error) => error instanceof Refusal && error.message === "GitLab didn't confirm it, so it may have happened anyway. Refresh to check before trying again.",
   );
   assert.equal(runCount(), 1);
 });
@@ -182,6 +182,6 @@ for (const [what, route, send] of timedOutWrites) {
     answerFrom(state);
     await assert.rejects(send(), (error) => error instanceof Refusal && error.message.includes("may have happened"));
     const [method, endpoint] = route.split(" ");
-    assert.equal(requests().filter((request) => request.args[0] === "--method" && request.args[1] === method && request.args[2] === endpoint.replace("P", P)).length, 1);
+    assert.equal(requests().filter((request) => request.args[0] === "--include" && request.args[2] === method && request.args[3] === endpoint.replace("P", P)).length, 1);
   });
 }

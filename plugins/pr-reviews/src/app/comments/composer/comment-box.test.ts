@@ -1,12 +1,12 @@
-import "../test-browser.ts";
+import "../../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import type { PrComments } from "../../comments/timeline-schema.ts";
-import type { ReviewThread } from "../../comments/thread-schema.ts";
-import { prReviewsContract, type PrDetail } from "../../contract.ts";
-import { repoSchema } from "../../forge/repo.ts";
+import type { PrComments } from "../../../comments/timeline-schema.ts";
+import type { ReviewThread } from "../../../comments/thread-schema.ts";
+import { prReviewsContract, type PrDetail } from "../../../contract.ts";
+import { repoSchema } from "../../../forge/repo.ts";
 
 // The reply box a Quote or Ask about this opens in a thread of the reader's GitLab drafts: GitLab
 // takes no reply there until the review is published, so the box asks, and nothing else can send.

@@ -7,10 +7,10 @@
 // row (author, `base ← head`). The PR's line counts are on the Changes tab.
 import { Fragment, useState, type RefObject } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
-import type { PrDetail, PrState, StateChange } from "../../contract.ts";
+import type { PrDetail, PrState, PrWriteKey, StateChange } from "../../contract.ts";
 import { parseRepo, repoPath, type ForgeName, type Repo } from "../../forge/repo.ts";
 import { wordsFor } from "../../forge/words.ts";
-import { useChangePrState, type PrTarget, type PrWriteTarget } from "../queries.ts";
+import { useChangePrState, type PrTarget } from "../queries.ts";
 import { ReviewChatIconButton } from "../review-chat/review-chat-button.tsx";
 import { IconLink } from "../ui/icon-button.tsx";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/menu.tsx";
@@ -86,7 +86,7 @@ const CHANGES = {
 
 // The sidebar's state badge at the header's size, naming the state. It stays at every width, since
 // it is the header's only mark of the state. `item`: the forge's word for a PR.
-function StateBadge({ target, state, item }: { target: PrWriteTarget; state: PrState; item: string }) {
+function StateBadge({ target, state, item }: { target: PrWriteKey; state: PrState; item: string }) {
   if (state === "MERGED") {
     const { label } = STATE_TILES.MERGED;
     return (
@@ -104,7 +104,7 @@ function StateBadge({ target, state, item }: { target: PrWriteTarget; state: PrS
 // While it runs, the chosen row says so and the menu stays open; once the forge has the change the menu
 // closes, and the badge shows the new state when the re-read PR arrives. A refusal shows under the
 // rows until the menu closes.
-function StateMenu({ target, state }: { target: PrWriteTarget; state: keyof typeof CHANGES_FROM }) {
+function StateMenu({ target, state }: { target: PrWriteKey; state: keyof typeof CHANGES_FROM }) {
   const changeState = useChangePrState();
   const [open, setOpen] = useState(false);
   const running = changeState.pendingInputs[0]?.change ?? null;

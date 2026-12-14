@@ -7,13 +7,13 @@
 // the text was.
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { experimental_Icon as Icon, experimental_PluginRpcCallError as RpcCallError } from "@get-bb/plugin-sdk/app";
-import { reviewThreadOf, type PrDetail, type ReviewState } from "../../contract.ts";
-import type { CommentRequest, ReplyRequest } from "../../comments/comment-schema.ts";
-import { quoteOf, type LineSpan } from "../../comments/line-span.ts";
-import { checkComment, checkConversationComment, checkReply, type BlockedComment, type ConversationRequest } from "../../comments/plan-comment.ts";
-import type { ReviewThread } from "../../comments/thread-schema.ts";
-import { isBlank, type BoxOutcome, type BoxStage } from "../diff/line-selection.ts";
-import { useLifetime } from "../lifetime.ts";
+import { reviewThreadOf, type PrDetail, type ReviewState } from "../../../contract.ts";
+import type { CommentRequest, ReplyRequest } from "../../../comments/comment-schema.ts";
+import { quoteOf, type LineSpan } from "../../../comments/line-span.ts";
+import { checkComment, checkConversationComment, checkReply, type BlockedComment, type ConversationRequest } from "../../../comments/plan-comment.ts";
+import type { ReviewThread } from "../../../comments/thread-schema.ts";
+import { isBlank, type BoxOutcome, type BoxStage } from "../../diff/line-selection.ts";
+import { useLifetime } from "../../lifetime.ts";
 import {
   useAddReplyToReview,
   useAddToReview,
@@ -26,13 +26,13 @@ import {
   usePullRequest,
   useReplyToThread,
   type PrHeadTarget,
-} from "../queries.ts";
-import { useHoldEscape } from "../ui/hold-escape.ts";
-import { IconButton } from "../ui/icon-button.tsx";
-import { Prose, READING_TYPE } from "../ui/prose.tsx";
-import { parseRepo, type Repo } from "../../forge/repo.ts";
-import { wordsFor, type ForgeWords } from "../../forge/words.ts";
-import { boxActionsOf, placeholderOf, replyActionsOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions } from "./box-actions.ts";
+} from "../../queries.ts";
+import { useHoldEscape } from "../../ui/hold-escape.ts";
+import { IconButton } from "../../ui/icon-button.tsx";
+import { Prose, READING_TYPE } from "../../ui/prose.tsx";
+import { parseRepo, type Repo } from "../../../forge/repo.ts";
+import { wordsFor, type ForgeWords } from "../../../forge/words.ts";
+import { boxActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions } from "./box-actions.ts";
 import { problemsOf, type Action, type Failure } from "./box-problems.ts";
 import { BOX_SHELL, DoneBox, SentNote } from "./done-box.tsx";
 import { markdownShortcut } from "./markdown-keys.ts";
@@ -126,7 +126,7 @@ function Composer({ subject, head, takeFocus, draft, sent, onDraft, onSettled, o
   const post = "blocked" in check ? null : check;
   const atHead = subject.kind !== "lines" || subject.span.commit === pr.headSha;
   const forge = parseRepo(repo).forge;
-  const actions = subject.kind === "reply" ? replyActionsOf(subject.thread, forge, boxActionsOf(subject.kind, viewer, atHead, forge)) : boxActionsOf(subject.kind, viewer, atHead, forge);
+  const actions = boxActionsOf(subject, viewer, atHead, forge);
   const options = sendOptionsOf(subject.kind, actions, reviewThreadOf(review) !== null, atHead, words);
   const selected = selectedOf(options, actions, picked);
   const write = reviewWriteOf(actions, post);

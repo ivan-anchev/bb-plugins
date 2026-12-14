@@ -21,8 +21,8 @@ import { mergeRefs } from "../ui/merge-refs.ts";
 import type { NumberedLine } from "../../diff/diff-schema.ts";
 import { COMMENT_INDENT, firstLineOf, CommentView, QUIET_BUTTON } from "./comment-view.tsx";
 import { OutdatedCode } from "./outdated-code.tsx";
-import { takesReplies } from "./box-actions.ts";
-import { pickForNextBox } from "./send-as.tsx";
+import { takesReplies } from "./composer/box-actions.ts";
+import { pickForNextBox } from "./composer/send-as.tsx";
 
 /** Reply, Ask about this, or a comment's Quote (`quote` "" for none), from its button. */
 export type OpenReply = (request: { quote: string; from: HTMLElement }) => void;

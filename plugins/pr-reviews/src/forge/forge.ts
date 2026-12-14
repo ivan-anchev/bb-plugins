@@ -6,7 +6,7 @@
 // GitLab.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import type { CommentRequest, ReplyRequest } from "../comments/comment-schema.ts";
-import type { ReviewSubmission } from "../comments/review-schema.ts";
+import { REVIEW_TAKEN, type ReviewSubmission, type ReviewSubmitted } from "../comments/review-schema.ts";
 import type { PrComments } from "../comments/timeline-schema.ts";
 import type { MergeMethod, PrDetail, PrSummary, StateChange } from "../contract.ts";
 import * as gh from "../github/gh.ts";
@@ -40,7 +40,7 @@ export type Forge = {
   postConversationComment(repo: Repo, number: number, body: string): Promise<{ url: string }>;
   addReviewComment(repo: Repo, number: number, request: CommentRequest, reviewId: string | null): Promise<void>;
   addReviewReply(repo: Repo, number: number, threadId: string, reviewId: string, body: string): Promise<void>;
-  submitReview(repo: Repo, number: number, submission: ReviewSubmission): Promise<void>;
+  submitReview(repo: Repo, number: number, submission: ReviewSubmission): Promise<ReviewSubmitted>;
   discardReview(repo: Repo, number: number, reviewId: string): Promise<void>;
   changePrState(repo: Repo, number: number, change: StateChange): Promise<void>;
   mergePr(repo: Repo, number: number, method: MergeMethod, headSha: string): Promise<void>;
@@ -60,7 +60,10 @@ const githubForge: Forge = {
   postConversationComment: gh.postConversationComment,
   addReviewComment: gh.addReviewComment,
   addReviewReply: (_repo, _number, threadId, reviewId, body) => gh.addReviewReply(threadId, reviewId, body),
-  submitReview: (repo, number, { reviewId, event, body }) => gh.submitReview(repo, number, reviewId, event, body),
+  submitReview: async (repo, number, { reviewId, event, body }) => {
+    await gh.submitReview(repo, number, reviewId, event, body);
+    return REVIEW_TAKEN;
+  },
   discardReview: (_repo, _number, reviewId) => gh.discardReview(reviewId),
   changePrState: gh.changePrState,
   mergePr: gh.mergePr,

@@ -4,14 +4,14 @@
 // disabled, its reason in place of what it does. With one mode, the chip is a label, not a menu.
 import type { ReactNode } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
-import { parseRepo, type ForgeName, type Repo } from "../../forge/repo.ts";
-import { wordsFor } from "../../forge/words.ts";
-import { useRememberedState } from "../use-remembered-state.ts";
-import { CodeReviewIcon } from "../ui/code-review-icon.tsx";
-import { GITLAB_LOGO } from "../ui/gitlab-logo.tsx";
-import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu.tsx";
-import { Spinner } from "../ui/spinner.tsx";
-import { Tooltip } from "../ui/tooltip.tsx";
+import { parseRepo, type ForgeName, type Repo } from "../../../forge/repo.ts";
+import { wordsFor } from "../../../forge/words.ts";
+import { useRememberedState } from "../../use-remembered-state.ts";
+import { CodeReviewIcon } from "../../ui/code-review-icon.tsx";
+import { GITLAB_LOGO } from "../../ui/gitlab-logo.tsx";
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../../ui/menu.tsx";
+import { Spinner } from "../../ui/spinner.tsx";
+import { Tooltip } from "../../ui/tooltip.tsx";
 import { descriptionOf, sendLabelOf, type BoxActions, type SendOption, type Subject } from "./box-actions.ts";
 import type { Action } from "./box-problems.ts";
 

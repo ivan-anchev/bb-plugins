@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHostCommandFailure } from "../forge/host-command.ts";
-import { glabRefusalFor, graphqlRefusalOf } from "./glab-refusal.ts";
+import { glabRefusalFor, graphqlRefusalOf, writeFailureOf } from "./glab-refusal.ts";
 
 // Failures as glab 1.138 prints them, recorded from gitlab.com.
 const failure = (fields: object) => parseHostCommandFailure(Object.assign(new Error("Command failed"), fields));
@@ -30,4 +30,26 @@ test("a GraphQL answer with errors is a refusal in GitLab's words", () => {
 
 test("anything else shows glab's first stderr line", () => {
   assert.equal(messageOf({ code: 1, stdout: "", stderr: "\nglab: dial tcp: lookup gitlab.example.com: no such host\nmore\n" }), "dial tcp: lookup gitlab.example.com: no such host");
+});
+
+// Recorded from glab 1.138 against a loopback server: what a write's response says on stderr
+// depends on its body, and for an object message names no status at all.
+test("a write a gateway answered 502, 503 or 504 is unsure, whatever its body and glab's words; any other status is refused in GitLab's words", () => {
+  const outcome = (status: number, body: string, stderr: string) => writeFailureOf(failure({ code: 1, stdout: "unused: the response's body is", stderr }), { status, body });
+  const kinds = [
+    outcome(504, "<html><body><h1>504 Gateway Time-out</h1></body></html>", "glab: HTTP 504\n"),
+    outcome(502, '{"message":"upstream\\nfailed"}', "glab: upstream\nfailed (HTTP 502)\n"),
+    outcome(503, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n"),
+    outcome(504, '{"error":"gateway\\ntimed out"}', "glab: gateway\ntimed out (HTTP 504)\n"),
+  ].map((failed) => failed.kind);
+  assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure"]);
+  const refused = outcome(422, '{"message":{"base":["first line","second line"]}}', "glab: map[message:map[base:[first line second line]]]\n");
+  assert.equal(refused.kind === "refused" && refused.refusal.message, "base first line, second line");
+  assert.equal(outcome(500, "<html>Internal Server Error</html>", "glab: HTTP 500\n").kind, "refused");
+});
+
+test("a write with no response is unsure only when the timeout stopped it", () => {
+  assert.equal(writeFailureOf(failure({ code: null, killed: true, signal: "SIGTERM" }), null).kind, "unsure");
+  const offline = writeFailureOf(failure({ code: 1, stdout: "", stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }), null);
+  assert.equal(offline.kind === "refused" && offline.refusal.message, "dial tcp: lookup gitlab.example.com: no such host");
 });

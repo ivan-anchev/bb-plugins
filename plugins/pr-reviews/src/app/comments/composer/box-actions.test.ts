@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ViewerReview } from "../../comments/review-schema.ts";
-import type { ReviewThread } from "../../comments/thread-schema.ts";
-import { repoSchema } from "../../forge/repo.ts";
-import { wordsFor } from "../../forge/words.ts";
-import { boxActionsOf, descriptionOf, replyActionsOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions, type SendOption } from "./box-actions.ts";
+import type { ViewerReview } from "../../../comments/review-schema.ts";
+import type { ReviewThread } from "../../../comments/thread-schema.ts";
+import { repoSchema } from "../../../forge/repo.ts";
+import { wordsFor } from "../../../forge/words.ts";
+import { boxActionsOf, descriptionOf, placeholderOf, sendOptionsOf, selectedOf, sendLabelOf, type BoxActions, type SendOption } from "./box-actions.ts";
 
 const EVENTS = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
 const REVIEWER: ViewerReview = { author: false, pendingReviewId: null, events: [...EVENTS] };
@@ -12,28 +12,42 @@ const AUTHOR: ViewerReview = { author: true, pendingReviewId: null, events: ["CO
 const PENDING: ViewerReview = { author: false, pendingReviewId: "PRR_1", events: [...EVENTS] };
 const GITHUB = wordsFor(repoSchema.parse("owner/name"));
 
+const draftThread = (pending: boolean): ReviewThread => ({
+  id: pending ? "draft_301" : "6a9c1a",
+  path: "cart.js",
+  resolvedBy: null,
+  outdated: false,
+  subject: { kind: "file" },
+  comments: [{ id: 301, url: "https://gitlab.com/group/app/-/merge_requests/5", author: { login: "ivan.anchev23", bot: false }, body: "Why?", ...(pending ? { createdAt: null, pending: true } : { createdAt: "2026-12-11T09:00:00Z", pending: false }) }],
+});
+
+// What a box is on: lines, a reply in a published thread, or the conversation.
+const LINES = { kind: "lines" } as const;
+const REPLY = { kind: "reply", thread: draftThread(false) } as const;
+const CONVERSATION = { kind: "conversation" } as const;
+
 test("a reviewer on lines at the PR's head can comment at once or start a review", () => {
-  assert.deepEqual(boxActionsOf("lines", REVIEWER, true, "github"), { kind: "both", reviewId: null });
+  assert.deepEqual(boxActionsOf(LINES, REVIEWER, true, "github"), { kind: "both", reviewId: null });
 });
 
 test("the PR's author, lines on an older commit, a reply and the conversation only post, as before", () => {
-  assert.deepEqual(boxActionsOf("lines", AUTHOR, true, "github"), { kind: "publish" });
-  assert.deepEqual(boxActionsOf("lines", REVIEWER, false, "github"), { kind: "publish" }, "GitHub puts a review comment on the head");
-  assert.deepEqual(boxActionsOf("reply", REVIEWER, true, "github"), { kind: "publish" });
-  assert.deepEqual(boxActionsOf("conversation", REVIEWER, true, "github"), { kind: "publish" });
+  assert.deepEqual(boxActionsOf(LINES, AUTHOR, true, "github"), { kind: "publish" });
+  assert.deepEqual(boxActionsOf(LINES, REVIEWER, false, "github"), { kind: "publish" }, "GitHub puts a review comment on the head");
+  assert.deepEqual(boxActionsOf(REPLY, REVIEWER, true, "github"), { kind: "publish" });
+  assert.deepEqual(boxActionsOf(CONVERSATION, REVIEWER, true, "github"), { kind: "publish" });
 });
 
 test("until the reader's review is read, the box posts as it always has", () => {
-  assert.deepEqual(boxActionsOf("lines", undefined, true, "github"), { kind: "publish" });
+  assert.deepEqual(boxActionsOf(LINES, undefined, true, "github"), { kind: "publish" });
 });
 
 test("with a pending review, lines and replies go only into it, which GitHub requires, whoever the reader is", () => {
   const review = { kind: "review", reviewId: "PRR_1" };
-  assert.deepEqual(boxActionsOf("lines", PENDING, true, "github"), review);
-  assert.deepEqual(boxActionsOf("lines", PENDING, false, "github"), review, "and the box says why it can't take these lines");
-  assert.deepEqual(boxActionsOf("reply", PENDING, true, "github"), review);
-  assert.deepEqual(boxActionsOf("lines", { ...PENDING, author: true }, true, "github"), review);
-  assert.deepEqual(boxActionsOf("conversation", PENDING, true, "github"), { kind: "publish" }, "a conversation comment is never in a review");
+  assert.deepEqual(boxActionsOf(LINES, PENDING, true, "github"), review);
+  assert.deepEqual(boxActionsOf(LINES, PENDING, false, "github"), review, "and the box says why it can't take these lines");
+  assert.deepEqual(boxActionsOf(REPLY, PENDING, true, "github"), review);
+  assert.deepEqual(boxActionsOf(LINES, { ...PENDING, author: true }, true, "github"), review);
+  assert.deepEqual(boxActionsOf(CONVERSATION, PENDING, true, "github"), { kind: "publish" }, "a conversation comment is never in a review");
 });
 
 const PUBLISH: BoxActions = { kind: "publish" };
@@ -126,15 +140,15 @@ const DRAFTS: ViewerReview = { author: false, pendingReviewId: "drafts", events:
 
 test("on GitLab, with drafts pending, lines and replies can still post at once, or join the drafts", () => {
   const both = { kind: "both", reviewId: "drafts" };
-  assert.deepEqual(boxActionsOf("lines", DRAFTS, true, "gitlab"), both);
-  assert.deepEqual(boxActionsOf("reply", DRAFTS, true, "gitlab"), both);
-  assert.deepEqual(boxActionsOf("lines", { ...DRAFTS, author: true }, true, "gitlab"), both);
-  assert.deepEqual(boxActionsOf("conversation", DRAFTS, true, "gitlab"), { kind: "publish" });
-  assert.deepEqual(boxActionsOf("lines", REVIEWER, true, "gitlab"), { kind: "both", reviewId: null }, "with none pending, as on GitHub");
+  assert.deepEqual(boxActionsOf(LINES, DRAFTS, true, "gitlab"), both);
+  assert.deepEqual(boxActionsOf(REPLY, DRAFTS, true, "gitlab"), both);
+  assert.deepEqual(boxActionsOf(LINES, { ...DRAFTS, author: true }, true, "gitlab"), both);
+  assert.deepEqual(boxActionsOf(CONVERSATION, DRAFTS, true, "gitlab"), { kind: "publish" });
+  assert.deepEqual(boxActionsOf(LINES, REVIEWER, true, "gitlab"), { kind: "both", reviewId: null }, "with none pending, as on GitHub");
 });
 
 test("on GitLab, a box with drafts pending sends as Review until the reader picks, and Comment stays open", () => {
-  const actions = boxActionsOf("lines", DRAFTS, true, "gitlab");
+  const actions = boxActionsOf(LINES, DRAFTS, true, "gitlab");
   const options = sendOptionsOf("lines", actions, true, true, GITLAB);
   assert.deepEqual(shown(options), ["ask", "comment", "review"]);
   assert.equal(selectedOf(options, actions, null).mode, "review");
@@ -144,17 +158,9 @@ test("on GitLab, a box with drafts pending sends as Review until the reader pick
   assert.equal(reasonOf(olderCommit, "review"), "Your review takes comments on the MR's latest commit only. Refresh, then comment from the Changes tab.");
 });
 
-const draftThread = (pending: boolean): ReviewThread => ({
-  id: pending ? "draft_301" : "6a9c1a",
-  path: "cart.js",
-  resolvedBy: null,
-  outdated: false,
-  subject: { kind: "file" },
-  comments: [{ id: 301, url: "https://gitlab.com/group/app/-/merge_requests/5", author: { login: "ivan.anchev23", bot: false }, body: "Why?", ...(pending ? { createdAt: null, pending: true } : { createdAt: "2026-12-11T09:00:00Z", pending: false }) }],
-});
 
 test("a reply box in a thread of GitLab drafts, opened by Quote or Ask, only asks: GitLab takes no reply there until the review is published", () => {
-  const actions = replyActionsOf(draftThread(true), "gitlab", boxActionsOf("reply", DRAFTS, true, "gitlab"));
+  const actions = boxActionsOf({ kind: "reply", thread: draftThread(true) }, DRAFTS, true, "gitlab");
   assert.deepEqual(actions, { kind: "none" });
   const options = sendOptionsOf("reply", actions, true, true, GITLAB);
   assert.deepEqual(shown(options), ["ask", "comment!", "review!"]);
@@ -164,8 +170,6 @@ test("a reply box in a thread of GitLab drafts, opened by Quote or Ask, only ask
 });
 
 test("a published GitLab thread, and a thread of GitHub's pending review, take replies as before", () => {
-  const published = boxActionsOf("reply", DRAFTS, true, "gitlab");
-  assert.equal(replyActionsOf(draftThread(false), "gitlab", published), published);
-  const pending = boxActionsOf("reply", PENDING, true, "github");
-  assert.equal(replyActionsOf(draftThread(true), "github", pending), pending);
+  assert.deepEqual(boxActionsOf({ kind: "reply", thread: draftThread(false) }, DRAFTS, true, "gitlab"), { kind: "both", reviewId: "drafts" });
+  assert.deepEqual(boxActionsOf({ kind: "reply", thread: draftThread(true) }, PENDING, true, "github"), { kind: "review", reviewId: "PRR_1" });
 });

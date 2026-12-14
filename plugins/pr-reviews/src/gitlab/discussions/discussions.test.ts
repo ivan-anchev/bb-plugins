@@ -49,7 +49,8 @@ function answerWith({ discussions = [DISCUSSIONS], drafts = DRAFTS, graphql = AN
   answer = ({ args }) => {
     if (args.includes("graphql")) return graphql;
     const endpoint = args.find((arg) => arg.startsWith("projects/")) ?? assert.fail(`no endpoint in ${args.join(" ")}`);
-    if (endpoint.includes("/draft_notes?")) return drafts;
+    // GitLab's draft_notes list isn't paginated: it answers every draft, whatever page it is asked for.
+    if (/\/draft_notes(\?|$)/.test(endpoint)) return runs.length > 50 ? assert.fail("the drafts read never ends") : drafts;
     const page = Number(new URLSearchParams(endpoint.split("?")[1]).get("page"));
     if (endpoint.includes("/discussions?")) return discussions[page - 1] ?? [];
     return assert.fail(`unexpected ${endpoint}`);
@@ -181,6 +182,22 @@ test("the discussions are read whole, page by page, until a short page", async (
   assert.deepEqual(
     runs.flatMap((run) => run.args).filter((arg) => arg.includes("/discussions?")),
     [1, 2, 3].map((page) => `projects/test-group1121950%2Fbb-pr-reviews-sandbox/merge_requests/5/discussions?per_page=100&page=${page}`),
+  );
+});
+
+test("a reader's 150 drafts are read in one request, since GitLab lists them all at once, each once", async () => {
+  const drafts = Array.from({ length: 150 }, (_, index) => ({ ...(DRAFTS[1] as object), id: 9000 + index, note: `Draft ${index}.` }));
+  answerWith({ drafts });
+
+  const { timeline, viewer } = await gitlab.readPrComments(REPO, 5);
+
+  const ids = timeline.flatMap((item) => (item.kind === "comment" && item.comment.pending ? [item.comment.id] : []));
+  assert.equal(ids.length, 150);
+  assert.equal(new Set(ids).size, 150, "no draft twice");
+  assert.equal(viewer.pendingReviewId, `drafts:${drafts.map((draft) => draft.id).join(",")}`);
+  assert.deepEqual(
+    runs.flatMap((run) => run.args).filter((arg) => arg.includes("/draft_notes")),
+    ["projects/test-group1121950%2Fbb-pr-reviews-sandbox/merge_requests/5/draft_notes"],
   );
 });
 

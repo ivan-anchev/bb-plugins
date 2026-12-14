@@ -4,9 +4,10 @@
 // the reader (draft-set.ts), and what GitLab did is read back before the reader is told.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { ReviewEvent, ReviewSubmission } from "../../comments/review-schema.ts";
+import { REVIEW_TAKEN, type ReviewEvent, type ReviewSubmission, type ReviewSubmitted } from "../../comments/review-schema.ts";
 import type { Repo } from "../../forge/repo.ts";
 import { commitShaSchema } from "../commit-sha.ts";
+import { readDraftNotes } from "../discussions/draft-notes.ts";
 import { draftIdsOf } from "../draft-set.ts";
 import { restEndpoint, type Segment } from "../endpoint.ts";
 import { allPages, gitlabProject, glabApi, glabWrite, glabWriteOutcome } from "../glab-api.ts";
@@ -25,12 +26,15 @@ import { outcomeWords, unsureWords } from "./review-outcome.ts";
  * set that changed since the page read it, or a draft GitLab would run as a quick action, refuses
  * the whole submission. A draft edited elsewhere between that read and the publish is the reader's
  * own text on GitLab, not anything bb wrote, and is left to GitLab.
+ *
+ * A publish GitLab refused after it published every draft took the pending review but not the
+ * summary: that is the result, its words the summary's refusal, so the reader keeps the summary.
  */
-export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<void> {
+export async function submitReview(repo: Repo, number: number, { reviewId, event, body, headSha }: ReviewSubmission): Promise<ReviewSubmitted> {
   const { host, path } = gitlabProject(repo);
   const mr = mrSegments(path, number);
   const shown = draftIdsOf(reviewId);
-  const drafts = await draftsOf(host, mr);
+  const drafts = await readDraftNotes(host, mr);
   if (!sameIds(drafts.map((draft) => draft.id), shown)) throw draftsChanged();
   refuseQuickActionDrafts(drafts);
   const summary = body === "" ? {} : { note: body };
@@ -38,18 +42,23 @@ export async function submitReview(repo: Repo, number: number, { reviewId, event
     const sha = commitShaSchema.safeParse(headSha);
     if (!sha.success) throw new Refusal({ code: "invalid", message: "That isn't a commit's full sha." });
     await glabWrite(host, { method: "POST", endpoint: restEndpoint([...mr, "approve"]), body: { sha: sha.data } }, ignoreAnswer);
-    if (shown.length === 0 && body === "") return;
+    if (shown.length === 0 && body === "") return REVIEW_TAKEN;
   }
   const approved = event === "APPROVE";
   const published = await glabWriteOutcome(host, { method: "POST", endpoint: restEndpoint([...mr, "draft_notes", "bulk_publish"]), body: { ...summary, ...REVIEWER_STATE[event] } }, ignoreAnswer);
-  // why no read-back of a publish that didn't answer: GitLab may still be publishing, so drafts it
-  // still lists say nothing of what it will do.
+  // why no read-back of a publish whose outcome no one can tell (it didn't answer in time, or a
+  // gateway or a proxy answered for it): GitLab may still be publishing, so drafts it still lists
+  // say nothing of what it will do.
   if (published.kind === "unsure") throw new Refusal({ code: "invalid", message: unsureWords(approved) });
   const failure = published.kind === "refused" ? published.refusal.message : null;
-  const left = (await draftsOf(host, mr)).filter((draft) => shown.includes(draft.id)).length;
+  const left = (await readDraftNotes(host, mr)).filter((draft) => shown.includes(draft.id)).length;
   const words = outcomeWords({ approved, submitted: shown.length, left, failure, summary: body !== "" });
+  // GitLab published every draft, so the pending review is gone, and then refused the summary.
+  const tookAllButSummary = failure !== null && shown.length > 0 && left === 0 && body !== "";
+  if (words !== null && tookAllButSummary) return { summaryRefusal: words };
   if (words !== null) throw new Refusal({ code: "invalid", message: words });
   if (event === "REQUEST_CHANGES") await confirmChangesRequested(host, mr, shown.length);
+  return REVIEW_TAKEN;
 }
 
 /** Deletes the drafts the reader confirmed discarding, `reviewId`'s, one by one; a draft written since stays. */
@@ -70,7 +79,7 @@ const REVIEWER_STATE = {
 
 /** Reads back the reader's state as a reviewer: GitLab answers a request for changes it didn't record as if it had. */
 async function confirmChangesRequested(host: string, mr: Segment[], published: number): Promise<void> {
-  const [{ username }, reviewers] = await Promise.all([glabApi(host, ["user"], userSchema.parse), glabApi(host, [restEndpoint([...mr, "reviewers"])], reviewersSchema.parse)]);
+  const [{ username }, reviewers] = await Promise.all([glabApi(host, ["user"], userSchema.parse), allPages(host, [...mr, "reviewers"], {}, reviewerSchema)]);
   const state = reviewers.find((reviewer) => reviewer.user.username === username)?.state ?? "not a reviewer";
   if (state === "requested_changes") return;
   const comments = published > 0 ? "Your comments were published, but " : "";
@@ -78,17 +87,13 @@ async function confirmChangesRequested(host: string, mr: Segment[], published: n
 }
 
 const userSchema = z.object({ username: z.string() });
-const reviewersSchema = z.array(z.object({ user: userSchema, state: z.string() }));
-
-const draftSchema = z.object({ id: z.number().int(), note: z.string() });
-
-const draftsOf = (host: string, mr: Segment[]) => allPages(host, [...mr, "draft_notes"], {}, draftSchema);
+const reviewerSchema = z.object({ user: userSchema, state: z.string() });
 
 const sameIds = (ids: readonly number[], shown: readonly number[]) => ids.length === shown.length && ids.every((id) => shown.includes(id));
 
 const draftsChanged = () => new Refusal({ code: "conflict", message: "Your drafts on GitLab changed since the page read them. Refresh to see them, then submit." });
 
-const DISCARD = "GitLab didn't answer in time, so discarding a draft may have happened anyway. Refresh to see what is left of your review.";
+const DISCARD = "GitLab didn't confirm discarding a draft, so it may have happened anyway. Refresh to see what is left of your review.";
 
 // A write whose answer says nothing the reader needs: GitLab has it.
 const ignoreAnswer = (): void => {};

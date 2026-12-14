@@ -9,9 +9,9 @@
 // dismissed. Once GitHub has merged, the control says so until the re-read PR, now merged, drops it.
 import { useState, type RefObject } from "react";
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
-import type { MergeMethod, PrDetail } from "../../contract.ts";
+import type { MergeMethod, PrDetail, PrWriteKey } from "../../contract.ts";
 import { useLifetime } from "../lifetime.ts";
-import { useMergePr, type PrWriteTarget } from "../queries.ts";
+import { useMergePr } from "../queries.ts";
 import { buttonClass } from "../ui/button.tsx";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu.tsx";
 import { Popover, PopoverAnchor, PopoverContent } from "../ui/popover.tsx";
@@ -28,7 +28,7 @@ const METHODS = {
 
 
 /** `focusAfter`: where focus goes once GitHub has merged, as the control is about to leave. */
-type MergeButtonProps = { target: PrWriteTarget; pr: PrDetail; focusAfter: RefObject<HTMLElement | null> };
+type MergeButtonProps = { target: PrWriteKey; pr: PrDetail; focusAfter: RefObject<HTMLElement | null> };
 
 export function MergeButton({ target, pr, focusAfter }: MergeButtonProps) {
   const [first, ...rest] = pr.mergeMethods;
@@ -37,7 +37,7 @@ export function MergeButton({ target, pr, focusAfter }: MergeButtonProps) {
 }
 
 type MergeControlProps = {
-  target: PrWriteTarget;
+  target: PrWriteKey;
   methods: [MergeMethod, ...MergeMethod[]];
   conflicting: boolean;
   /** The head the page shows: GitHub merges only while the PR's head is still this one. */

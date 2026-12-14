@@ -24,3 +24,15 @@ export type ViewerReview = z.infer<typeof viewerReviewSchema>;
  */
 export const reviewSubmissionSchema = z.object({ reviewId: z.string().nullable(), event: reviewEventSchema, body: z.string().max(GITHUB_BODY_LIMIT), headSha: z.string() });
 export type ReviewSubmission = z.infer<typeof reviewSubmissionSchema>;
+
+/**
+ * What the forge did with a submitted review: took all of it (`summaryRefusal` null), or took the
+ * pending review's comments, so the review is gone, but refused its summary, in its words, so the
+ * reader still holds the summary to send. GitHub takes a review whole; GitLab publishes the drafts
+ * before it posts the summary.
+ */
+export const reviewSubmittedSchema = z.object({ summaryRefusal: z.string().nullable() });
+export type ReviewSubmitted = z.infer<typeof reviewSubmittedSchema>;
+
+/** A review the forge took whole. */
+export const REVIEW_TAKEN: ReviewSubmitted = { summaryRefusal: null };

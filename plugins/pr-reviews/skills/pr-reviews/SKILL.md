@@ -773,8 +773,10 @@ What differs:
   show in the Summary's activity, their links pointed at the host; a thread on
   a file a later push dropped from the diff shows there too. A bot is an
   account GitLab marks as one.
-- A write that doesn't get an answer in time may have happened: it says so and
-  is never sent again. Refresh to check.
+- A write GitLab didn't confirm may have happened: one that got no answer in
+  time, a gateway's 502, 503 or 504, or a success that isn't GitLab's JSON (a
+  proxy's page). It says so and is never sent again, and a review's drafts are
+  not read back as unpublished. Refresh to check.
 - `glab` follows a redirect the signed-in instance sends, with your credentials.
 
 ## Where the data comes from

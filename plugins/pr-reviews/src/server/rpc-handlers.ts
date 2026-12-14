@@ -4,7 +4,7 @@
 // comments a reader chose to, alone or in their pending review, which they submit or discard, and
 // change or merge a PR. A thin shell; the logic lives in the modules it calls.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type ExperimentalPluginRpcHandlersWithContext } from "@get-bb/plugin-sdk";
-import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, type ForgeProject, type MergeMethod, type StateChange, type UnreadableProject } from "../contract.ts";
+import { commentsTag, INBOX_TAG, prReviewsContract, prsOf, repoTag, VISITS_TAG, type ForgeProject, type MergeMethod, type PrWriteKey, type StateChange, type UnreadableProject } from "../contract.ts";
 import { parsePrDiff } from "../diff/parse-pr-diff.ts";
 import { forgeFor } from "../forge/forge.ts";
 import type { PrDiffSnapshot } from "../forge/pr.ts";
@@ -29,9 +29,6 @@ type Bb = {
   rpc: Pick<BbPluginApi["rpc"], "experimental_invalidate">;
   onDispose: BbPluginApi["onDispose"];
 };
-
-/** A write's PR, and the repo the page showed it in. */
-type WriteTarget = { projectId: string; number: number; repo: Repo };
 
 type Deps = { bb: Bb; store: Pick<Store, "guide" | "snapshotFiles" | "saveVisit" | "visits">; reader: ReviewReader; reviews: Reviews };
 
@@ -90,7 +87,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
    * repo's PR of that number. `texts` are checked for that forge first: the check needs no CLI, so a
    * text the forge would run refuses before even glab's sign-in is asked about the project.
    */
-  async function writeRepo(target: WriteTarget, texts: readonly string[]): Promise<Repo> {
+  async function writeRepo(target: PrWriteKey, texts: readonly string[]): Promise<Repo> {
     for (const text of texts) forgeFor(target.repo).checkText(text);
     const repo = await repoOf(target.projectId);
     if (repoKey(repo) !== repoKey(target.repo)) {
@@ -102,7 +99,7 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
   // The PR's comments re-read once the forge has the comment, so it shows in place, and after a
   // refusal too: GitHub may refuse one because of a review made pending elsewhere, which the box
   // then offers to add to, or refuse having started a pending review for a comment it couldn't place.
-  async function posted<Result>(target: WriteTarget, texts: readonly string[], post: (repo: Repo) => Promise<Result>): Promise<Result> {
+  async function posted<Result>(target: PrWriteKey, texts: readonly string[], post: (repo: Repo) => Promise<Result>): Promise<Result> {
     const repo = await writeRepo(target, texts);
     try {
       return await post(repo);
@@ -114,11 +111,10 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
   // The PR's comments, and the PR with its reviewers' states, re-read once the forge has submitted
   // or discarded the review, and after a refusal too: GitLab may have published part of a review
   // before refusing the rest, and the refusal says which.
-  async function reviewed(target: WriteTarget, texts: readonly string[], write: (repo: Repo) => Promise<void>): Promise<Record<string, never>> {
+  async function reviewed<Result>(target: PrWriteKey, texts: readonly string[], write: (repo: Repo) => Promise<Result>): Promise<Result> {
     const repo = await writeRepo(target, texts);
     try {
-      await write(repo);
-      return {};
+      return await write(repo);
     } finally {
       bb.rpc.experimental_invalidate([commentsTag(target), repoTag(repo)]);
     }
@@ -236,7 +232,11 @@ export function createRpcHandlers({ bb, store, reader, reviews }: Deps): Handler
 
     submitReview: ({ reviewId, event, body, headSha, ...target }) => reviewed(target, [body], (repo) => forgeFor(repo).submitReview(repo, target.number, { reviewId, event, body, headSha })),
 
-    discardReview: ({ reviewId, ...target }) => reviewed(target, [], (repo) => forgeFor(repo).discardReview(repo, target.number, reviewId)),
+    discardReview: ({ reviewId, ...target }) =>
+      reviewed(target, [], async (repo) => {
+        await forgeFor(repo).discardReview(repo, target.number, reviewId);
+        return {};
+      }),
   };
 }
 
