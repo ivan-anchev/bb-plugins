@@ -74,6 +74,8 @@ test("a write glab never started sent nothing, so it is refused; one that failed
     ["stdin closed early", { code: "EPIPE", syscall: "write", errno: -32 }, null, "unsure"],
     ["the timeout stopped it", { code: null, killed: true, signal: "SIGTERM" }, null, "unsure"],
     ["the timeout stopped it, after a 422's status line", { code: null, killed: true, signal: "SIGTERM" }, REFUSED_HEAD, "unsure"],
+    // Node 22 on a command that exits 1 when its timeout's SIGTERM arrives: killed, with a code.
+    ["the timeout stopped it, which exited 1, after a 422's status line", { code: 1, killed: true, signal: null }, REFUSED_HEAD, "unsure"],
     ["glab exited 1 with no response", { code: 1, stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }, null, "unsure"],
     ["glab exited 1 on a 422", { code: 1, stderr: "glab: HTTP 422\n" }, { status: 422, body: '{"message":"Unable to publish draft note."}' }, "refused"],
   ];

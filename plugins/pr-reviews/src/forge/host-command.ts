@@ -72,10 +72,12 @@ export const parseHostCommandFailure = (error: unknown): HostCommandFailure => f
 export const neverStarted = (failure: HostCommandFailure): boolean => failure.syscall.startsWith("spawn");
 
 /**
- * Whether the command ran to its own exit, with a code (a number), so it printed all it had to say.
- * One Node stopped instead, by the timeout or for output over the limit, may have been cut off.
+ * Whether the command ran to its own exit, so it printed all it had to say: an exit code (a
+ * number), and no kill from Node's timeout. One Node stopped, by the timeout or for output over the
+ * limit, may have been cut off: a timeout reads `killed` even when the command, told to stop, exits
+ * with a code of its own (Node 22), and a signal leaves no code at all.
  */
-export const exited = (failure: HostCommandFailure): boolean => typeof failure.code === "number";
+export const exited = (failure: HostCommandFailure): boolean => typeof failure.code === "number" && !failure.killed;
 
 export const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "");
 
