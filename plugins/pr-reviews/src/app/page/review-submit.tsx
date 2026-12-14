@@ -185,6 +185,7 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
 
   const run = (send: () => Promise<ReviewSubmitted>, outcome: Done["outcome"]) => {
     if (sending) return;
+    const sent = body;
     setFailure(null);
     setCaveat(null);
     setWrite("sending");
@@ -193,8 +194,9 @@ function SubmitPopover({ target, words, approvalPinsHead, headSha, reviewId, aut
         if (submitted.kind === "taken") return onDone(outcome);
         setWrite("mayHaveTakenReview");
         setCaveat(submitted.caveat);
-        // why: the forge has the summary, so sending the form again must not post it twice.
-        if (submitted.kind === "summarySent") setBody("");
+        // why only the text sent: the forge has it, so sending the form again must not post it
+        // twice, while what the reader typed as the write was under way is theirs still.
+        if (submitted.kind === "summarySent") setBody((now) => (now === sent ? "" : now));
       }),
       life.bind((error: unknown) => {
         setWrite("none");
