@@ -5,6 +5,7 @@ import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
+import { z } from "zod";
 import type { ForgeComment } from "../../comments/thread-schema.ts";
 import { reviewSubmissionSchema, type ReviewSubmitted } from "../../comments/review-schema.ts";
 import type { PrComments } from "../../comments/timeline-schema.ts";
@@ -116,14 +117,20 @@ for (const author of [false, true]) {
     const refusal = "Your comments were published, but GitLab answered: Note can't be blank. Refresh to check whether your summary reached it.";
     const view = renderSlot({ component: ReviewSubmit }, PROPS, {
       experimental_rpcContract: prReviewsContract,
-      rpc: { comments: async () => comments, submitReview: async () => ({ kind: "summarySent", caveat: refusal }) },
+      rpc: {
+        comments: async () => comments,
+        // GitLab published the drafts, so a read from now on has none.
+        submitReview: async () => {
+          comments = withDrafts([], ["COMMENT"], author);
+          return { kind: "summarySent", caveat: refusal, left: [null] };
+        },
+      },
     });
     fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Ship it." } });
     fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
     assert.equal((await screen.findByRole("alert")).textContent, refusal);
 
-    comments = withDrafts([], ["COMMENT"], author);
     await view.behavior.experimental_invalidateRpc(null);
     await screen.findByRole("button", { name: "Review" });
     assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "");
@@ -147,7 +154,7 @@ test("drafts published but the summary refused, with the comments read landing b
   comments = withDrafts([]);
   await view.behavior.experimental_invalidateRpc(null);
   await screen.findByRole("button", { name: "Review" });
-  answer({ kind: "summarySent", caveat: refusal });
+  answer({ kind: "summarySent", caveat: refusal, left: [null] });
   assert.equal((await screen.findByRole("alert")).textContent, refusal);
   assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "");
 });
@@ -160,20 +167,33 @@ const UNSURE = "PR Reviews couldn't confirm that GitLab published your review, s
 /**
  * Opens the review form on the sandbox's drafts in `state`: Finish review on its two, or Review with
  * none. As its author or a reviewer allowed `events`, chooses `event` and types `summary`;
- * submitting sends it through the GitLab adapter to `state`.
- * Each submission's answer waits for the test to release it, once the adapter has its result.
+ * submitting sends it through the GitLab adapter to `state`, as discarding does. Each submission's
+ * answer waits for the test to release it, once the adapter has its result. A comments read fails
+ * while `readFails` says so.
  */
-async function finishOnGitLab(state: GitLab, { author = false, events = ["COMMENT", "APPROVE"], event = "Comment", summary }: { author?: boolean; events?: PrComments["viewer"]["events"]; event?: string; summary: string }) {
+async function finishOnGitLab(
+  state: GitLab,
+  { author = false, events = ["COMMENT", "APPROVE"], event = "Comment", summary, readFails = () => false }: { author?: boolean; events?: PrComments["viewer"]["events"]; event?: string; summary: string; readFails?: () => boolean },
+) {
   answerFrom(state);
   const releases: (() => void)[] = [];
   const view = renderSlot({ component: ReviewSubmit }, SANDBOX, {
     experimental_rpcContract: prReviewsContract,
     rpc: {
-      comments: async () => withDrafts(state.drafts.map((draft) => draft.id), events, author),
+      // `readFails`: whether this read of the comments fails, as when GitLab doesn't answer it.
+      comments: async () => {
+        if (readFails()) throw new Error("GitLab didn't answer in time. Try again.");
+        return withDrafts(state.drafts.map((draft) => draft.id), events, author);
+      },
       submitReview: async (input: unknown) => {
         const submitted = await forgeFor(SANDBOX.repo).submitReview(SANDBOX.repo, 2, reviewSubmissionSchema.parse(input));
         await new Promise<void>((resolve) => releases.push(resolve));
         return submitted;
+      },
+      discardReview: async (input: unknown) => {
+        const { reviewId } = z.object({ reviewId: z.string() }).parse(input);
+        await forgeFor(SANDBOX.repo).discardReview(SANDBOX.repo, 2, reviewId);
+        return {};
       },
     },
   });
@@ -322,6 +342,207 @@ test("an unrecorded request for changes on a new review, then the reader adds a 
   assert.equal((screen.getByRole("radio", { name: /^Comment/ }) as HTMLInputElement).checked, true);
   assert.deepEqual(alertTexts(), []);
   assert.equal((screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement).value, "");
+});
+
+// bb never erases what the reader typed: a summary GitLab may have posted leaves the box, so no
+// retry sends it again, and waits beside it until the reader puts it back, copies or dismisses it.
+const held = () => screen.queryByRole("region", { name: "What you wrote" })?.querySelector("blockquote")?.textContent ?? null;
+const publishes = () => requests().filter((request) => request.args.includes(`${P}/draft_notes/bulk_publish`));
+
+test("a publish GitLab answers 500 'Not allowed to create notes', as on a locked discussion: the summary leaves the box but stays in sight, a retry sends no note, and the reader copies it or puts it back to edit and send", async () => {
+  // GitLab refuses before any write, so every draft stays; its API answers that refusal 500.
+  const state = gitlab({ drafts: twoDrafts(), keeps: [1, 2] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(500, "Not allowed to create notes"));
+  // An indented first line, as a Markdown code block starts: the request trims it, recovery never does.
+  const summary = "    npm run docs\n\nShip it once the docs land.";
+  const { view, releases } = await finishOnGitLab(state, { summary });
+  releases[0]!();
+  assert.equal((await screen.findByRole("alert")).textContent, UNSURE);
+  const box = () => screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement;
+  assert.equal(box().value, "", "the summary GitLab may have posted is out of the box");
+  assert.equal(screen.getByRole("region", { name: "What you wrote" }).querySelector("p")?.textContent, "What you wrote may have been posted:");
+  assert.equal(held(), summary);
+
+  // The read still lists both drafts: the warning and the summary stay.
+  await view.behavior.experimental_invalidateRpc(null);
+  await screen.findByRole("button", { name: "Finish review, 2 pending comments" });
+  assert.deepEqual(alertTexts(), [UNSURE]);
+  assert.equal(held(), summary);
+
+  // The reader retries as it is: no note is sent, and the summary stays out of the box.
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await waitFor(() => assert.equal(releases.length, 2));
+  releases[1]!();
+  await screen.findByRole("button", { name: "Submit review" });
+  assert.equal(held(), summary);
+  assert.deepEqual(publishes(), [write("POST", `${P}/draft_notes/bulk_publish`, { note: summary.trim(), reviewer_state: "reviewed" }), write("POST", `${P}/draft_notes/bulk_publish`, { reviewer_state: "reviewed" })]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  assert.ok(await screen.findByRole("button", { name: "Copied" }));
+  assert.deepEqual(view.inspection.experimental_clipboardWrites, [{ text: summary }]);
+
+  // The reader decides it never went: they put it back, edit it, and send it once GitLab takes it.
+  const user = typist();
+  await user.click(screen.getByRole("button", { name: "Put back" }));
+  assert.equal(held(), null, "it is back in the box, and only there");
+  assert.equal(document.activeElement, box());
+  await user.type(box(), " Merging.");
+  assert.equal(box().value, `${summary} Merging.`);
+  state.failing.clear();
+  state.keeps = [];
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await waitFor(() => assert.equal(releases.length, 3));
+  releases[2]!();
+  assert.ok(await screen.findByText("Review submitted"));
+  assert.deepEqual(publishes().at(-1), write("POST", `${P}/draft_notes/bulk_publish`, { note: `${summary} Merging.`.trim(), reviewer_state: "reviewed" }));
+});
+
+test("a publish GitLab answers 500 with both drafts still listed, then the reader deletes them on GitLab: once the read finds them gone, the warning goes, and the summary stays", async () => {
+  const state = gitlab({ drafts: twoDrafts(), keeps: [1, 2] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(500, "Not allowed to create notes"));
+  const { view, releases } = await finishOnGitLab(state, { summary: "Ship it." });
+  releases[0]!();
+  assert.equal((await screen.findByRole("alert")).textContent, UNSURE);
+  await view.behavior.experimental_invalidateRpc(null);
+  await screen.findByRole("button", { name: "Finish review, 2 pending comments" });
+  assert.deepEqual(alertTexts(), [UNSURE], "the read shows the drafts the submission left");
+
+  await forgeFor(SANDBOX.repo).discardReview(SANDBOX.repo, 2, "drafts:1,2");
+  await view.behavior.experimental_invalidateRpc(null);
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  assert.deepEqual(alertTexts(), [], "no warning about drafts that are gone");
+  assert.equal(held(), "Ship it.");
+});
+
+test("with a summary held, Esc never leaves the MR page: with the form closed, nor while the control says a later review went", async () => {
+  const state = behindGateway();
+  const { releases } = await finishOnGitLab(state, { summary: "Ship it." });
+  releases[0]!();
+  await screen.findByRole("alert");
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+  await waitFor(() => assert.equal(screen.queryByRole("textbox"), null));
+  assert.equal(fireEvent.keyDown(document.body, { key: "Escape" }), false, "the form closed, bb's Esc is held");
+
+  state.failing.clear();
+  fireEvent.click(screen.getByRole("button", { name: "Review" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "One more thing." } });
+  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+  await waitFor(() => assert.equal(releases.length, 2));
+  releases[1]!();
+  assert.ok(await screen.findByText("Review submitted"));
+  assert.equal(fireEvent.keyDown(document.body, { key: "Escape" }), false, "the form gone for the status, bb's Esc is still held");
+});
+
+test("a summary put back beside text the reader typed since is added after it, never over it", async () => {
+  const { releases } = await finishOnGitLab(behindGateway(), { summary: "Ship it." });
+  releases[0]!();
+  await screen.findByRole("alert");
+  const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+  const user = typist();
+  await user.type(box, "One more thing.");
+  await user.click(screen.getByRole("button", { name: "Put back" }));
+  assert.equal(box.value, "One more thing.\n\nShip it.");
+  assert.equal(held(), null);
+});
+
+test("Dismiss lets go of a summary the reader no longer needs", async () => {
+  const { releases } = await finishOnGitLab(behindGateway(), { summary: "Ship it." });
+  releases[0]!();
+  await screen.findByRole("alert");
+  await typist().click(screen.getByRole("button", { name: "Dismiss" }));
+  assert.equal(held(), null);
+  assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "");
+});
+
+for (const [how, moveOn] of [
+  ["the reader discards the draft left elsewhere", (_state: GitLab) => forgeFor(SANDBOX.repo).discardReview(SANDBOX.repo, 2, "drafts:2")],
+  ["the reader publishes the draft left on GitLab", async (state: GitLab) => void (state.drafts = [])],
+] as const) {
+  for (const author of [false, true]) {
+    for (const putBack of ["before", "after"] as const) {
+      test(`a publish that left 1 of 2 drafts, then ${how}, the summary put back ${putBack} that (${author ? "the MR's author" : "a reviewer"}): once the read finds the draft gone, its caveat goes, and the summary is never lost`, async () => {
+        const state = gitlab({ drafts: twoDrafts(), keeps: [2] });
+        state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Unable to publish draft note."));
+        const { view, releases } = await finishOnGitLab(state, { author, events: author ? ["COMMENT"] : ["COMMENT", "APPROVE"], summary: "Ship it." });
+        releases[0]!();
+        const caveat = "1 of your 2 comments was published, and 1 is still a draft: Unable to publish draft note. Submit it again.";
+        assert.equal((await screen.findByRole("alert")).textContent, caveat);
+        await view.behavior.experimental_invalidateRpc(null);
+        await screen.findByRole("button", { name: "Finish review, 1 pending comment" });
+        assert.deepEqual(alertTexts(), [caveat], "the read shows the draft the submission left");
+        const user = typist();
+        if (putBack === "before") await user.click(screen.getByRole("button", { name: "Put back" }));
+
+        await moveOn(state);
+        await view.behavior.experimental_invalidateRpc(null);
+        fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+        assert.deepEqual(alertTexts(), [], "no caveat about a draft that is gone");
+        if (putBack === "after") {
+          assert.equal(held(), "Ship it.");
+          await user.click(screen.getByRole("button", { name: "Put back" }));
+        }
+        assert.equal(held(), null);
+        const box = screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+        assert.equal(box.value, "Ship it.", "the summary is in the box, and the form still there");
+        await user.type(box, " Now.");
+        assert.equal(box.value, "Ship it. Now.");
+      });
+    }
+  }
+}
+
+test("a publish that left 1 of 2 drafts, then the form's read after the answer fails: the caveat stays, a Refresh that shows the draft keeps it, and once the draft goes, so does the caveat", async () => {
+  let failing = false;
+  let failedReads = 0;
+  const readFails = () => failing && ++failedReads > 0;
+  const state = gitlab({ drafts: twoDrafts(), keeps: [2] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Unable to publish draft note."));
+  const { view, releases } = await finishOnGitLab(state, { summary: "Ship it.", readFails });
+  const caveat = "1 of your 2 comments was published, and 1 is still a draft: Unable to publish draft note. Submit it again.";
+  // The comments read still shows both drafts, from before the submission, and the next read fails.
+  failing = true;
+  releases[0]!();
+  assert.equal((await screen.findByRole("alert")).textContent, caveat);
+  await waitFor(() => assert.ok(failedReads > 0, "the form read the comments again"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(alertTexts(), [caveat], "a failed read settles nothing");
+  assert.ok(screen.getByRole("button", { name: "Finish review, 2 pending comments" }), "the read shown is the one from before the submission");
+
+  failing = false;
+  await view.behavior.experimental_invalidateRpc(null);
+  await screen.findByRole("button", { name: "Finish review, 1 pending comment" });
+  assert.deepEqual(alertTexts(), [caveat], "the Refresh shows the draft the submission left");
+
+  await forgeFor(SANDBOX.repo).discardReview(SANDBOX.repo, 2, "drafts:2");
+  await view.behavior.experimental_invalidateRpc(null);
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  assert.deepEqual(alertTexts(), []);
+  assert.equal(held(), "Ship it.");
+});
+
+test("a summary put back, then the reader discards the draft a partial publish left with Discard review: once the read drops it, the box still holds the summary", async () => {
+  const state = gitlab({ drafts: twoDrafts(), keeps: [2] });
+  state.failing.set("POST P/draft_notes/bulk_publish", failed(422, "Unable to publish draft note."));
+  const { view, releases } = await finishOnGitLab(state, { summary: "Ship it." });
+  releases[0]!();
+  await screen.findByRole("alert");
+  await view.behavior.experimental_invalidateRpc(null);
+  await screen.findByRole("button", { name: "Finish review, 1 pending comment" });
+  const user = typist();
+  await user.click(screen.getByRole("button", { name: "Put back" }));
+  assert.equal((screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement).value, "Ship it.");
+
+  await user.click(screen.getByRole("button", { name: "Discard review" }));
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  assert.ok(await screen.findByText("Review discarded"));
+  assert.deepEqual(state.drafts, [], "the draft is gone from GitLab");
+  assert.equal(fireEvent.keyDown(document.body, { key: "Escape" }), false, "while the status shows, Esc doesn't leave the MR with the box");
+  await view.behavior.experimental_invalidateRpc(null);
+  fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+  const box = screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+  assert.equal(box.value, "Ship it.");
+  await user.type(box, " Now.");
+  assert.equal(box.value, "Ship it. Now.");
 });
 
 const GITHUB = repoSchema.parse("owner/name");

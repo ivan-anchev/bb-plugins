@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseHostCommandFailure } from "../forge/host-command.ts";
-import { glabRefusalFor, graphqlRefusalOf, writeFailureOf } from "./glab-refusal.ts";
+import { glabRefusalFor, graphqlRefusalOf, writeFailureOf, type WriteFailure, type WriteResponse } from "./glab-refusal.ts";
 
 // Failures as glab 1.138 prints them, recorded from gitlab.com.
 const failure = (fields: object) => parseHostCommandFailure(Object.assign(new Error("Command failed"), fields));
@@ -60,7 +60,27 @@ test("a write answered with a 5xx, whatever its body, or with no response is uns
   assert.deepEqual(kinds, ["unsure", "unsure", "unsure", "unsure", "unsure", "unsure", "unsure"]);
 });
 
-test("a write glab couldn't start sent nothing, so it is refused", () => {
-  const missing = writeFailureOf(failure({ code: "ENOENT" }), null);
+// Each as Node's execFile reports it (Node 22): a spawn error names its syscall, "spawn glab", or
+// "spawn" for one thrown at once (E2BIG); a failure once glab ran names none, and one Node stopped
+// keeps what glab printed until then, a 4xx's status line included.
+test("a write glab never started sent nothing, so it is refused; one that failed once glab ran may have reached GitLab", () => {
+  const REFUSED_HEAD = { status: 422, body: "" };
+  const cases: [string, object, WriteResponse | null, WriteFailure["kind"]][] = [
+    ["glab not installed", { code: "ENOENT", syscall: "spawn glab", errno: -2, path: "glab" }, null, "refused"],
+    ["glab not executable", { code: "EACCES", syscall: "spawn glab", errno: -13, path: "glab" }, null, "refused"],
+    ["an argument over the OS's limit", { code: "E2BIG", syscall: "spawn", errno: -7 }, null, "refused"],
+    ["output over maxBuffer", { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, null, "unsure"],
+    ["output over maxBuffer, after a 422's status line", { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" }, REFUSED_HEAD, "unsure"],
+    ["stdin closed early", { code: "EPIPE", syscall: "write", errno: -32 }, null, "unsure"],
+    ["the timeout stopped it", { code: null, killed: true, signal: "SIGTERM" }, null, "unsure"],
+    ["the timeout stopped it, after a 422's status line", { code: null, killed: true, signal: "SIGTERM" }, REFUSED_HEAD, "unsure"],
+    // Node 22 on a command that exits 1 when its timeout's SIGTERM arrives: killed, with a code.
+    ["the timeout stopped it, which exited 1, after a 422's status line", { code: 1, killed: true, signal: null }, REFUSED_HEAD, "unsure"],
+    ["glab exited 1 with no response", { code: 1, stderr: "glab: dial tcp: lookup gitlab.example.com: no such host\n" }, null, "unsure"],
+    ["glab exited 1 on a 422", { code: 1, stderr: "glab: HTTP 422\n" }, { status: 422, body: '{"message":"Unable to publish draft note."}' }, "refused"],
+  ];
+  const kinds = cases.map(([why, fields, response]) => [why, writeFailureOf(failure(fields), response).kind]);
+  assert.deepEqual(kinds, cases.map(([why, , , kind]) => [why, kind]));
+  const missing = writeFailureOf(failure(cases[0][1]), null);
   assert.equal(missing.kind === "refused" && missing.refusal.message, "PR Reviews needs the GitLab CLI. Install glab and make sure it is on your PATH, then Refresh.");
 });

@@ -13,7 +13,7 @@ export function notPublishedWords(approved: boolean, submitted: number, failure:
 
 /** A publish GitLab refused in `failure`'s words after it published some of the `submitted` drafts, leaving `left`. */
 export const partlyPublishedWords = (approved: boolean, submitted: number, left: number, failure: string): string =>
-  `${lead(approved)}${submitted - left} of your ${countOf(submitted)} were published, and ${left} are still drafts: ${saidOf(failure)}. Submit them again.`;
+  `${lead(approved)}${submitted - left} of your ${countOf(submitted)} ${wasOrWere(submitted - left)} published, and ${stillDrafts(left)}: ${saidOf(failure)}. Submit ${themOrIt(left)} again.`;
 
 /** A publish GitLab refused in `failure`'s words after it published every draft: the summary, or the verdict, may not have gone. */
 export const restRefusedWords = (approved: boolean, failure: string, summary: boolean): string =>
@@ -21,7 +21,7 @@ export const restRefusedWords = (approved: boolean, failure: string, summary: bo
 
 /** A publish GitLab answered as done that left `left` of the `submitted` drafts. */
 export const draftsKeptWords = (approved: boolean, submitted: number, left: number): string =>
-  `${lead(approved)}${left} of your ${countOf(submitted)} weren't published and are still drafts. Submit them again.`;
+  `${lead(approved)}${left} of your ${countOf(submitted)} ${left === 1 ? "wasn't published and is still a draft" : "weren't published and are still drafts"}. Submit ${themOrIt(left)} again.`;
 
 /** A publish no one can tell happened: it may still happen, so it is never sent again. */
 export const unsureWords = (approved: boolean): string =>
@@ -40,3 +40,9 @@ export function unrecordedWords(published: number, state: string): string {
 const saidOf = (failure: string) => failure.replace(/\.$/, "");
 
 const countOf = (count: number) => (count === 1 ? "1 comment" : `${count} comments`);
+
+const wasOrWere = (count: number) => (count === 1 ? "was" : "were");
+
+const stillDrafts = (count: number) => (count === 1 ? "1 is still a draft" : `${count} are still drafts`);
+
+const themOrIt = (count: number) => (count === 1 ? "it" : "them");

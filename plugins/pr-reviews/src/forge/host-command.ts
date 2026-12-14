@@ -57,14 +57,27 @@ function writeStdin(child: ChildProcess, input: string): void {
   child.stdin?.on("error", () => {}).end(input);
 }
 
-// Node's ExecFileException, parsed rather than cast. `code` is the exit code, or a spawn error:
-// "ENOENT" when the command is not installed, "E2BIG" when an argument is over the OS's limit.
+// Node's ExecFileException, parsed rather than cast. `code` is the exit code, or Node's error code:
+// a spawn error, as "ENOENT" when the command is not installed or "E2BIG" when an argument is over
+// the OS's limit, or one from a command that ran, as ERR_CHILD_PROCESS_STDIO_MAXBUFFER for output
+// over the limit. `syscall`: the call that failed, "spawn …" when the command never started.
 // `killed`: the timeout stopped it. `stdout` holds what gh read from GitHub's error response.
-const failureSchema = z.object({ code: z.unknown(), stdout: z.string().default(""), stderr: z.string().default(""), killed: z.boolean().default(false) });
+const failureSchema = z.object({ code: z.unknown(), syscall: z.string().default(""), stdout: z.string().default(""), stderr: z.string().default(""), killed: z.boolean().default(false) });
 export type HostCommandFailure = z.infer<typeof failureSchema>;
 
 /** The exit code, output and timeout flag of a runHostCommand rejection. */
 export const parseHostCommandFailure = (error: unknown): HostCommandFailure => failureSchema.parse(error);
+
+/** Whether the command never started (Node failed to spawn it), so it did nothing. */
+export const neverStarted = (failure: HostCommandFailure): boolean => failure.syscall.startsWith("spawn");
+
+/**
+ * Whether the command ran to its own exit, so it printed all it had to say: an exit code (a
+ * number), and no kill from Node's timeout. One Node stopped, by the timeout or for output over the
+ * limit, may have been cut off: a timeout reads `killed` even when the command, told to stop, exits
+ * with a code of its own (Node 22), and a signal leaves no code at all.
+ */
+export const exited = (failure: HostCommandFailure): boolean => typeof failure.code === "number" && !failure.killed;
 
 export const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "");
 
