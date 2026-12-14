@@ -157,8 +157,9 @@ const SANDBOX = { ...PROPS, target: { projectId: "proj_sandbox", number: 2 }, re
 const UNSURE = "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.";
 
 /**
- * Opens Finish review on the sandbox's drafts 1 and 2, as its author or a reviewer allowed `events`,
- * chooses `event` and types `summary`; submitting sends it through the GitLab adapter to `state`.
+ * Opens the review form on the sandbox's drafts in `state`: Finish review on its two, or Review with
+ * none. As its author or a reviewer allowed `events`, chooses `event` and types `summary`;
+ * submitting sends it through the GitLab adapter to `state`.
  * Each submission's answer waits for the test to release it, once the adapter has its result.
  */
 async function finishOnGitLab(state: GitLab, { author = false, events = ["COMMENT", "APPROVE"], event = "Comment", summary }: { author?: boolean; events?: PrComments["viewer"]["events"]; event?: string; summary: string }) {
@@ -175,9 +176,10 @@ async function finishOnGitLab(state: GitLab, { author = false, events = ["COMMEN
       },
     },
   });
-  fireEvent.click(await screen.findByRole("button", { name: "Finish review, 2 pending comments" }));
+  const finishing = state.drafts.length > 0;
+  fireEvent.click(await screen.findByRole("button", { name: finishing ? "Finish review, 2 pending comments" : "Review" }));
   if (events.length > 1) fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${event}`) }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: summary } });
+  fireEvent.change(screen.getByRole("textbox", { name: finishing ? "Summary" : "Comment" }), { target: { value: summary } });
   fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
   await waitFor(() => assert.equal(releases.length, 1));
   /** The comments read again, with the drafts GitLab has now: none. */
@@ -239,32 +241,34 @@ test("Approve's publish answered 504, then new commits: the warning that it may 
   assert.deepEqual(alertTexts(), [`Approved. ${UNSURE}`, "New commits were pushed since you chose Approve. Choose it again to approve them."]);
 });
 
-test("a request for changes GitLab published without recording it: the summary is read-only while it sends, the warning stays past the refresh, and the retry never sends the published summary again", async () => {
-  const state = gitlab({ drafts: twoDrafts(), reviewerState: "reviewed" });
-  const { releases, readsNoDrafts } = await finishOnGitLab(state, { events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"], event: "Request changes", summary: "Needs work." });
-  // While Submitting… shows, GitLab has published "Needs work." but not recorded the request.
-  assert.equal((screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement).readOnly, true, "the summary can't be edited while it sends");
-  releases[0]!();
-  const unrecorded = "Your comments were published, but GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.";
-  assert.equal((await screen.findByRole("alert")).textContent, unrecorded);
-  await readsNoDrafts();
+for (const drafts of [twoDrafts(), []]) {
+  test(`a request for changes GitLab published without recording it (${drafts.length === 0 ? "a new review, no drafts" : "with drafts"}): the summary is read-only while it sends, the warning stays past the refresh, and the retry never sends the published summary again`, async () => {
+    const state = gitlab({ drafts, reviewerState: "reviewed" });
+    const { releases, readsNoDrafts } = await finishOnGitLab(state, { events: ["COMMENT", "APPROVE", "REQUEST_CHANGES"], event: "Request changes", summary: "Needs work." });
+    // While Submitting… shows, GitLab has published "Needs work." but not recorded the request.
+    assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).readOnly, true, "the summary can't be edited while it sends");
+    releases[0]!();
+    const unrecorded = `${drafts.length === 0 ? "" : "Your comments were published, but "}GitLab didn't record your request for changes: it lists you as reviewed. Request changes on GitLab.`;
+    assert.equal((await screen.findByRole("alert")).textContent, unrecorded);
+    await readsNoDrafts();
 
-  const box = screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
-  assert.deepEqual({ value: box.value, readOnly: box.readOnly }, { value: "", readOnly: false }, "the published summary is cleared, and the box is editable again");
-  assert.deepEqual(alertTexts(), [unrecorded]);
+    const box = screen.getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    assert.deepEqual({ value: box.value, readOnly: box.readOnly }, { value: "", readOnly: false }, "the published summary is cleared, and the box is editable again");
+    assert.deepEqual(alertTexts(), [unrecorded]);
 
-  // The reader requests changes again, which GitLab now records.
-  state.reviewerState = "requested_changes";
-  fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
-  await waitFor(() => assert.equal(releases.length, 2));
-  releases[1]!();
-  assert.ok(await screen.findByText("Review submitted"));
-  const publishes = requests().filter((request) => request.args.includes(`${P}/draft_notes/bulk_publish`));
-  assert.deepEqual(publishes, [
-    write("POST", `${P}/draft_notes/bulk_publish`, { note: "Needs work.", reviewer_state: "requested_changes" }),
-    write("POST", `${P}/draft_notes/bulk_publish`, { reviewer_state: "requested_changes" }),
-  ]);
-});
+    // The reader requests changes again, which GitLab now records.
+    state.reviewerState = "requested_changes";
+    fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
+    await waitFor(() => assert.equal(releases.length, 2));
+    releases[1]!();
+    assert.ok(await screen.findByText("Review submitted"));
+    const publishes = requests().filter((request) => request.args.includes(`${P}/draft_notes/bulk_publish`));
+    assert.deepEqual(publishes, [
+      write("POST", `${P}/draft_notes/bulk_publish`, { note: "Needs work.", reviewer_state: "requested_changes" }),
+      write("POST", `${P}/draft_notes/bulk_publish`, { reviewer_state: "requested_changes" }),
+    ]);
+  });
+}
 
 const GITHUB = repoSchema.parse("owner/name");
 const GITHUB_EVENTS = ["COMMENT", "APPROVE", "REQUEST_CHANGES"] as const;
@@ -330,7 +334,10 @@ test("on GitHub, which takes a review whole, the summary stays editable while th
   fireEvent.change(screen.getByRole("textbox", { name: "Summary" }), { target: { value: "Looks good." } });
   fireEvent.click(screen.getByRole("button", { name: "Submit review" }));
   await screen.findByRole("button", { name: "Submitting…" });
-  assert.equal((screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement).readOnly, false);
+  const box = screen.getByRole("textbox", { name: "Summary" }) as HTMLTextAreaElement;
+  assert.deepEqual({ readOnly: box.readOnly, disabled: box.disabled }, { readOnly: false, disabled: false });
+  fireEvent.change(box, { target: { value: "Looks good. Ship it." } });
+  assert.equal(box.value, "Looks good. Ship it.");
   answer({ kind: "taken" });
   assert.ok(await screen.findByText("Review submitted"));
 });
