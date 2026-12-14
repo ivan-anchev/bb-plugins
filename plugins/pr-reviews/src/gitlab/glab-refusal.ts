@@ -5,7 +5,7 @@
 // response's status line (glab-api.ts), since that summary names it only for some answers.
 import { experimental_PluginRpcRefusal as Refusal } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { firstLine, jsonOrNull, neverStarted, type HostCommandFailure } from "../forge/host-command.ts";
+import { exited, firstLine, jsonOrNull, neverStarted, type HostCommandFailure } from "../forge/host-command.ts";
 
 export function glabRefusalFor(failure: HostCommandFailure): Refusal {
   if (failure.code === "ENOENT") return invalid("PR Reviews needs the GitLab CLI. Install glab and make sure it is on your PATH, then Refresh.");
@@ -29,11 +29,13 @@ export type WriteResponse = { status: number; body: string };
  * refused (it can publish drafts, then answer 422), so a caller whose write does several things
  * reads back what it did. Anything else may have reached GitLab, whatever the body says. Only a
  * glab that never started (a spawn error, as ENOENT for one not installed) surely sent nothing; one
- * that failed once it ran, as on output over the limit, may have sent the write.
+ * Node stopped once it ran, by the timeout or for output over the limit, may have sent the write,
+ * and what it printed may be cut off, a status line with no body included, so it is unsure whatever
+ * that says. Only a glab that ran to its exit printed GitLab's whole answer.
  */
 export function writeFailureOf(failure: HostCommandFailure, response: WriteResponse | null): WriteFailure {
   if (neverStarted(failure)) return { kind: "refused", refusal: glabRefusalFor(failure) };
-  if (response === null || !isClientError(response.status)) return { kind: "unsure" };
+  if (!exited(failure) || response === null || !isClientError(response.status)) return { kind: "unsure" };
   return { kind: "refused", refusal: glabRefusalFor({ ...failure, stdout: response.body }) };
 }
 

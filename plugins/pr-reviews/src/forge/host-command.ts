@@ -71,6 +71,12 @@ export const parseHostCommandFailure = (error: unknown): HostCommandFailure => f
 /** Whether the command never started (Node failed to spawn it), so it did nothing. */
 export const neverStarted = (failure: HostCommandFailure): boolean => failure.syscall.startsWith("spawn");
 
+/**
+ * Whether the command ran to its own exit, with a code (a number), so it printed all it had to say.
+ * One Node stopped instead, by the timeout or for output over the limit, may have been cut off.
+ */
+export const exited = (failure: HostCommandFailure): boolean => typeof failure.code === "number";
+
 export const firstLine = (text: string) => text.split("\n").find((line) => line.trim() !== "");
 
 /** A CLI's output read as JSON; null when it isn't JSON, as when the CLI printed only words. */

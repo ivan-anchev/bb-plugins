@@ -48,6 +48,8 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
   // why here, not in the form: the form goes while the control says a later review went, and what
   // the reader wrote must outlive it.
   const [held, setHeld] = useState<readonly Held[]>([]);
+  // A held summary outlives the form, and Esc must not leave the PR with it.
+  useHoldEscape(held.length > 0);
   // The open popover's panel, portaled outside the control, so outside `control` below.
   const panel = useRef<HTMLDivElement>(null);
   // why a ref callback: React runs its cleanup before it removes the control, while focus is still
@@ -104,6 +106,7 @@ export function ReviewSubmit({ target, repo, headSha, focusAfter }: ReviewSubmit
       pending={pending}
       held={held}
       setHeld={setHeld}
+      readAgain={comments.refetch}
       control={handOff}
       panel={panel}
       onDone={onDone}
@@ -124,6 +127,7 @@ const SUMMARY_SENT_ALONE = { github: false, gitlab: true } as const satisfies Re
  * `summarySentAlone`: a submission can post the summary without the rest of the review.
  * `author`: the reader wrote the PR, so with no pending review they have nothing to submit.
  * `held`: summaries the forge may have posted, which the reader hasn't put back or dismissed.
+ * `readAgain`: reads the PR's comments again, resolving once the read is in.
  * `control`: takes the control's element. `panel`: takes the open popover's panel.
  */
 type SubmitPopoverProps = {
@@ -138,6 +142,7 @@ type SubmitPopoverProps = {
   pending: number;
   held: readonly Held[];
   setHeld: Dispatch<SetStateAction<readonly Held[]>>;
+  readAgain(): Promise<void>;
   control: (element: HTMLElement | null) => void;
   panel: RefObject<HTMLDivElement | null>;
   onDone(outcome: Done["outcome"]): void;
@@ -146,18 +151,19 @@ type SubmitPopoverProps = {
 // The body, the chosen event and a failure stay while the popover closes and opens again, and while
 // a pending review's comments change. A review pending where none was, or none after one went, is
 // another review, so the form starts afresh, closed, refusal or not, unless the reader's own
-// submission answered with a caveat that still holds. A caveat holds while the read shows a pending
-// review the submission may have left (or, before the read catches up, the one it was submitted
-// from): the form stays as it is, the caveat shown whatever the choice, for the PR's author too.
-// Once the drafts move on, by a discard elsewhere or a refresh that finds them gone, the caveat goes.
-// A caveat's answer means the forge has the summary, or may have, so it leaves the box for `held`,
-// where only the reader puts it back; where the forge can take the summary alone, the body is
-// read-only while a submission is under way, so what leaves the box is what was sent. A choice the
+// submission answered with a caveat that still holds (caveatAt): the form stays as it is, the caveat
+// shown whatever the choice, for the PR's author too. Once the drafts move on from what the
+// submission left, by a discard elsewhere or a refresh that finds them gone, the caveat goes. Where
+// the forge posts a summary on its own (GitLab), the body is the reader's note whatever the review,
+// so starting afresh keeps it: bb never erases what the reader typed. A caveat's answer means the
+// forge has the summary, or may have, so it leaves the box for `held`, where only the reader puts it
+// back; where the forge can take the summary alone, the body is read-only while a submission is under
+// way, so what leaves the box is what was sent. A choice the
 // reader's forge no longer allows, or an approval of a head since replaced, is no choice: they choose
 // again from the options, shown then even when one is left. A discard confirmed is of the pending
 // review it was asked about: once the comments read has another, the reader asks again. A reply that
 // lands after the control has gone changes nothing.
-function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, headSha, reviewId, author, events, pending, held, setHeld, control, panel, onDone }: SubmitPopoverProps) {
+function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, headSha, reviewId, author, events, pending, held, setHeld, readAgain, control, panel, onDone }: SubmitPopoverProps) {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState("");
   const [chosen, choose] = useState<Choice>({ event: "COMMENT", at: headSha });
@@ -171,17 +177,17 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
   // is under way: the comments read can land before its answer, and only the answer says whether the
   // review that went is the one the reader's submission took.
   const [formPending, setFormPending] = useState(reviewId !== null);
-  const caveatHolds = caveat !== null && holdsFor(caveat, reviewId);
+  const caveatNow = caveatAt(caveat, reviewId);
+  if (caveatNow !== caveat) setCaveat(caveatNow);
   if (formPending !== (reviewId !== null) && !writing) {
     setFormPending(reviewId !== null);
-    if (!caveatHolds) {
+    if (caveatNow === null) {
       setOpen(false);
-      setBody("");
+      if (!summarySentAlone) setBody("");
       choose({ event: "COMMENT", at: headSha });
       setFailure(null);
     }
   }
-  if (caveat !== null && !caveatHolds && !writing) setCaveat(null);
   const now = choiceNow(chosen, events, headSha, approvalPinsHead);
   const event = "event" in now ? now.event : null;
   const choiceLost = "lost" in now ? now.lost : null;
@@ -207,23 +213,25 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
   const title = finishing ? "Finish your review" : `Review this ${words.item}`;
   const bodyName = finishing ? "summary" : "comment";
 
-  // `summary`: what the write sends as the review's summary, "" for none.
-  const run = (send: () => Promise<ReviewSubmitted>, outcome: Done["outcome"], summary: string) => {
+  // `typed`: the box as the reader typed the summary the write sends, "" for none.
+  const run = (send: () => Promise<ReviewSubmitted>, outcome: Done["outcome"], typed: string) => {
     if (sending) return;
     setFailure(null);
     setCaveat(null);
     setWriting(true);
-    const from = reviewId;
     void send().then(
       life.bind((submitted: ReviewSubmitted) => {
         setWriting(false);
         if (submitted.kind === "taken") return onDone(outcome);
-        setCaveat({ text: submitted.caveat, from, left: submitted.left });
+        const answered: Caveat = { text: submitted.caveat, left: submitted.left, read: "awaiting" };
+        setCaveat(answered);
+        // why a read of its own: a read that lands after the answer may still be one from before it.
+        void readAgain().then(life.bind(() => setCaveat((current) => (current === answered ? { ...answered, read: "landed" } : current))));
         // why out of the box: the forge has the summary, or may have, so sending the form again must
         // not post it twice. The box was read-only while the submission was under way, so it holds
-        // only what was sent, which waits in `held` for the reader.
+        // only what was sent, which waits in `held`, as the reader typed it, for the reader.
         setBody("");
-        if (summary !== "") setHeld((current) => [...current, { key: nextHeldKey++, text: summary }]);
+        if (!isBlank(typed)) setHeld((current) => [...current, { key: nextHeldKey++, text: typed }]);
       }),
       life.bind((error: unknown) => {
         setWriting(false);
@@ -233,8 +241,7 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
   };
   const onSubmit = () => {
     if (tooLong || needsBody || event === null) return;
-    const summary = body.trim();
-    run(() => submit.mutate({ ...target, reviewId, event, body: summary, headSha: chosen.at }), "submitted", summary);
+    run(() => submit.mutate({ ...target, reviewId, event, body: body.trim(), headSha: chosen.at }), "submitted", body);
   };
   const onDiscard = (reviewId: string) =>
     run(
@@ -263,8 +270,8 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
   );
 
   // The PR's author has nothing to submit with no pending review, unless the form holds their own
-  // write: one under way, its refusal or caveat, or a summary it took out of the box.
-  if (reviewId === null && author && !writing && failure === null && caveat === null && held.length === 0) return null;
+  // write: one under way, its refusal or caveat, a summary it took out of the box, or text in the box.
+  if (reviewId === null && author && !writing && failure === null && caveatNow === null && held.length === 0 && isBlank(body)) return null;
   const invalid = failure !== null || tooLong || choiceLost !== null;
   return (
     <div ref={control}>
@@ -310,7 +317,7 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
               readOnly={summarySentAlone && submit.isPending}
               onChange={(change) => setBody(change.target.value)}
               placeholder={placeholderOf(finishing, required)}
-              aria-describedby={[caveat === null ? null : ids.caveat, invalid ? ids.error : null].filter((id) => id !== null).join(" ") || undefined}
+              aria-describedby={[caveatNow === null ? null : ids.caveat, invalid ? ids.error : null].filter((id) => id !== null).join(" ") || undefined}
               className="block max-h-48 min-h-[78px] w-full resize-y rounded-md bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground inset-ring inset-ring-input outline-none placeholder:text-subtle-foreground focus-visible:inset-ring-ring"
             />
             {(options.length > 1 || event === null) && (
@@ -330,7 +337,7 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
                 ))}
               </fieldset>
             )}
-            {caveat !== null && <FormAlert id={ids.caveat}>{caveat.text}</FormAlert>}
+            {caveatNow !== null && <FormAlert id={ids.caveat}>{caveatNow.text}</FormAlert>}
             {held.map((entry) => (
               <HeldSummary key={entry.key} text={entry.text} sending={sending} onPutBack={() => putBack(entry)} onDismiss={() => release(entry)} />
             ))}
@@ -371,13 +378,23 @@ function SubmitPopover({ target, words, approvalPinsHead, summarySentAlone, head
 
 /**
  * What the reader's last submission's answer says of a review the forge took, or may have, but not
- * all of: `text`; `from`, the pending review it was submitted from; and `left`, each pending review
- * it may have left (reviewSubmittedSchema).
+ * all of: `text`, and `left`, each pending review it may have left (reviewSubmittedSchema). `read`:
+ * the form's own read after the answer is `awaiting`, has `landed`, or has `settled` `left` to the
+ * one review it showed.
  */
-type Caveat = { text: string; from: string | null; left: readonly (string | null)[] };
+type Caveat = { text: string; left: readonly (string | null)[]; read: "awaiting" | "landed" | "settled" };
 
-/** Whether `caveat` still speaks of the pending review the read shows, `reviewId`: one the submission may have left, or the one it was submitted from, which a read from before its answer still shows. */
-const holdsFor = (caveat: Caveat, reviewId: string | null) => reviewId === caveat.from || caveat.left.includes(reviewId);
+/**
+ * `caveat` as the read showing `reviewId` leaves it. Until the form's own read after the answer is
+ * in, a read may be from before it, so the caveat holds whatever it shows. That read settles which
+ * review the submission left, of all it may have; from then on the caveat holds while the read
+ * shows that one, and goes once the drafts move on. Pure.
+ */
+function caveatAt(caveat: Caveat | null, reviewId: string | null): Caveat | null {
+  if (caveat === null || caveat.read === "awaiting") return caveat;
+  if (!caveat.left.includes(reviewId)) return null;
+  return caveat.read === "landed" ? { ...caveat, left: [reviewId], read: "settled" } : caveat;
+}
 
 let nextHeldKey = 0;
 

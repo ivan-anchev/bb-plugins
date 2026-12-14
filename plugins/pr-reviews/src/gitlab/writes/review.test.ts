@@ -189,6 +189,19 @@ test("a publish a gateway answers 504 for may have taken the review, though GitL
   }
 });
 
+test("a publish whose glab Node stopped for output over the limit, after GitLab's 422 status line, may have taken the review: it is unsure, not refused", async () => {
+  // Node keeps what glab printed up to the limit: here the status line and headers, cut off before the body.
+  const cutOff = Object.assign(new Error("stdout maxBuffer length exceeded"), { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER", status: 422, stdout: "", stderr: "" });
+  const state = gitlab({ drafts: [...DRAFTS], keeps: [301, 302] });
+  state.failing.set("POST P/draft_notes/bulk_publish", cutOff);
+  answerFrom(state);
+  assert.deepEqual(await adapter.submitReview(REPO, 2, submission({ body: "Looks fine." })), {
+    kind: "summarySent",
+    caveat: "PR Reviews couldn't confirm that GitLab published your review, so it may have happened anyway. Refresh to check before submitting again.",
+    left: [SHOWN, null],
+  });
+});
+
 test("an approval whose publish succeeds with a page that isn't JSON keeps Approved. and says the publish couldn't be confirmed", async () => {
   const state = gitlab({ drafts: [...DRAFTS] });
   state.answers.set("POST P/draft_notes/bulk_publish", "<!DOCTYPE html><html><body>Signed in</body></html>");
