@@ -1,0 +1,66 @@
+/* A run of quiet rows folded to one (run-fold.tsx): a quiet row itself, its count then the latest row,
+   with Activity Sidebar's hover wash and focus ring over the whole line, as a round's head has. Every
+   colour is a bb theme token; every class carries the `rmi-` prefix. */
+/* why isolated: the controls the row lifts over its press stay inside it, under a finding's hover card from the round above. */
+.rmi-run-head {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+@media (hover: hover) {
+  .rmi-run-head:hover {
+    background: var(--state-hover);
+  }
+}
+.rmi-run-head:has(> .rmi-run-press:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+.rmi-run-press {
+  all: unset;
+  flex: none;
+  display: inline-flex;
+  /* why baseline, the chevron centred apart: the count sits on the row's baseline, as the latest row's words do. */
+  align-items: baseline;
+  gap: 4px;
+  padding: 4px 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* why: the press covers the whole line, so the line presses wherever no link or press of the latest row is. */
+.rmi-run-press::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.rmi-run-head :is(a[href], button):not(.rmi-run-press) {
+  position: relative;
+  z-index: 1;
+}
+.rmi-run-press > .rmi-disclose {
+  align-self: center;
+  margin-top: 0;
+}
+.rmi-run-press[aria-expanded="true"] > .rmi-disclose {
+  transform: rotate(90deg);
+}
+.rmi-run-head > .rmi-line {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rmi-run-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
+}
+.rmi-run-rows[hidden] {
+  display: none;
+}

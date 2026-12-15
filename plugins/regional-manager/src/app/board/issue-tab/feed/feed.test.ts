@@ -28,13 +28,16 @@ const EARLY = shortTime(1_000);
 
 const WEB_1 = [issue("WEB-1", { status: "in-review", headline: "✓ Verified: Retries land" })];
 
-/** The Activity section: its entries, each by its own text, and its quiet rows'. */
+/** The Activity section: its entries, each by its own text, its quiet rows', and its runs of rows, each by its press. */
 function activity(tab: ReturnType<typeof within>) {
   const element: HTMLElement = tab.getByRole("heading", { name: "Activity" }).closest("section") ?? assert.fail("no Activity");
   const section = within(element);
   const items = () => section.queryAllByRole("listitem").filter((item) => item.parentElement?.classList.contains("rmi-entries"));
   const lines = () => [...element.querySelectorAll<HTMLElement>(".rmi-line")];
-  return { section, items, lines, texts: () => items().map(spoken), rows: () => lines().map(spoken) };
+  const runs = () => section.queryAllByRole("button", { name: /^\d+ updates$/ });
+  /** Opens every folded run, so each of its rows draws as it does alone. */
+  const unfold = () => runs().forEach((run) => run.getAttribute("aria-expanded") === "false" && fireEvent.click(run));
+  return { section, items, lines, runs, unfold, texts: () => items().map(spoken), rows: () => lines().map(spoken) };
 }
 
 /** An element's words and times, as read aloud. */
@@ -49,9 +52,10 @@ function marked(card: HTMLElement): string[] {
 
 test("every entry kind draws as its own: rounds and decisions as cards, the rest as rows of words and a time, in the order they happened", async () => {
   const { view, tab } = await opened("WEB-1", WEB_1);
-  const { section, items, rows } = activity(tab());
-  const lines = items().map((item) => item.querySelector(".rmi-round, .rmi-decision, .rmi-line")?.className.split(" ")[0]);
-  assert.deepEqual(lines, ["rmi-line", "rmi-line", "rmi-round", "rmi-decision", "rmi-round", "rmi-decision", "rmi-line", "rmi-line", "rmi-round", "rmi-line", "rmi-line", "rmi-line", "rmi-decision"]);
+  const { section, items, rows, unfold } = activity(tab());
+  const lines = items().map((item) => item.querySelector(".rmi-round, .rmi-decision, .rmi-run-head, .rmi-line")?.className.split(" ")[0]);
+  assert.deepEqual(lines, ["rmi-run-head", "rmi-round", "rmi-decision", "rmi-round", "rmi-decision", "rmi-run-head", "rmi-round", "rmi-run-head", "rmi-decision"], "the rows between two cards, two or more, folded as one");
+  unfold();
   assert.deepEqual(rows(), [
     `Filed ${EARLY}`,
     `Started a1 ${EARLY}`,
@@ -79,7 +83,7 @@ test("the filter shows All, only Rounds, or only the Discussion, each pressed as
   const pressed = () => ["All", "Rounds", "Discussion"].filter((name) => filter(name).getAttribute("aria-pressed") === "true");
   const kinds = () => items().map((item) => (item.querySelector(".rmi-round") ? "round" : item.querySelector(".rmi-decision") ? "decision" : "line"));
   assert.deepEqual(pressed(), ["All"]);
-  assert.equal(items().length, 13);
+  assert.equal(items().length, 9);
 
   fireEvent.click(filter("Rounds"));
   assert.deepEqual([pressed(), kinds()], [["Rounds"], ["round", "round", "round"]]);
@@ -89,7 +93,57 @@ test("the filter shows All, only Rounds, or only the Discussion, each pressed as
   await refeed("WEB-1", () => ({ ...FEED, entries: [...FEED.entries, decided] }));
   await waitFor(() => assert.deepEqual([pressed(), kinds()], [["Discussion"], ["decision", "decision", "decision", "decision"]], "a read keeps the reader's filter"));
   fireEvent.click(filter("All"));
-  assert.equal(items().length, 14);
+  assert.equal(items().length, 10);
+});
+
+/** A run's press, its head's words, and the rows it opens to, each by its words. */
+function runOf(section: ReturnType<typeof within>, name: string) {
+  const press = section.getByRole("button", { name });
+  const head: HTMLElement = press.closest(".rmi-run-head") ?? assert.fail("no run head");
+  const rows: HTMLElement = document.getElementById(press.getAttribute("aria-controls") ?? "") ?? assert.fail("the press controls nothing");
+  return { press, open: () => press.getAttribute("aria-expanded"), head: () => spoken(head), rows: () => (rows.hidden ? [] : [...rows.querySelectorAll<HTMLElement>(".rmi-line")].map(spoken)) };
+}
+
+const UNBLOCKED = `Unblocked: WEB-7, the last of its dependencies, closed ${EARLY}`;
+
+test("three rows between two cards draw folded as one row, 3 updates and the latest; a press opens it to the three as they draw alone, another folds it", async () => {
+  const { tab } = await opened("WEB-1", WEB_1);
+  const run = runOf(activity(tab()).section, "3 updates");
+  assert.deepEqual([run.open(), run.head(), run.rows()], ["false", `3 updates · ${UNBLOCKED}`, []]);
+  fireEvent.click(run.press);
+  assert.deepEqual([run.open(), run.head(), run.rows()], ["true", "3 updates", [`219 CI passed, merged ${EARLY}`, `a2 ended its turn with no handoff: Merged; nothing left. ${EARLY}`, UNBLOCKED]]);
+  fireEvent.click(run.press);
+  assert.deepEqual([run.open(), run.head(), run.rows()], ["false", `3 updates · ${UNBLOCKED}`, []]);
+});
+
+test("a run the reader opened stays open as a read brings a row that joins it, and one they left folded stays folded", async () => {
+  const tail = FEED.entries.slice(0, -1);
+  const { tab, refeed } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: tail }) });
+  const { section, runs } = activity(tab());
+  fireEvent.click(runOf(section, "3 updates").press);
+  const moved: Entry = { kind: "moved", at: 6_400, status: "reviewing" };
+  await refeed("WEB-1", () => ({ ...FEED, entries: [...tail, moved] }));
+  await waitFor(() => assert.ok(section.queryByRole("button", { name: "4 updates" })));
+  const run = runOf(section, "4 updates");
+  assert.deepEqual([run.open(), run.rows().at(-1)], ["true", `Moved to Reviewing ${EARLY}`]);
+  assert.equal(run.rows().length, 4);
+  assert.deepEqual(runs().map((press) => press.getAttribute("aria-expanded")), ["false", "false", "true"], "the runs before it, never opened, stay folded");
+});
+
+test("a row that joins a folded run is a new preview: the text the reader opened in the one before it doesn't open it", async () => {
+  const question = (at: number, words: string): Entry => ({ kind: "thread", at, agentId: agentIdSchema.parse("a2"), event: { kind: "needs-input", question: words } });
+  const tail = [...FEED.entries.slice(0, -1), question(6_400, "Push the retry fix to main now?")];
+  await withLongText(async () => {
+    const { tab, refeed } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: tail }) });
+    const { section } = activity(tab());
+    /** The folded run's latest row's text, by its words. */
+    const preview = (run: string, words: RegExp) => within(section.getByRole("button", { name: run }).closest<HTMLElement>(".rmi-run-head") ?? assert.fail("no run head")).getByRole("button", { name: words });
+    fireEvent.click(preview("4 updates", /^Push the retry fix/));
+    assert.equal(cutText(preview("4 updates", /^Push the retry fix/)).open, "true", "the reader opened the first question");
+    await refeed("WEB-1", () => ({ ...FEED, entries: [...tail, question(6_500, "Tag a release after it?")] }));
+    await waitFor(() => assert.ok(section.queryByRole("button", { name: "5 updates" })));
+    assert.deepEqual(cutText(preview("5 updates", /^Tag a release/)), { open: "false", lines: "1", drawnWhole: false });
+  });
 });
 
 test("an open question's options are buttons: pressing one answers it with that option's words, once", async () => {
@@ -192,7 +246,8 @@ test("a row says what happened and when, never the status it moved the issue to:
     { kind: "moved", at: 6_450, status: "reviewing" },
   ];
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: [began, ...FEED.entries, ...logged] }) });
-  const { lines: rowElements, rows } = activity(tab());
+  const { lines: rowElements, rows, unfold } = activity(tab());
+  unfold();
   const lines = rows();
   assert.deepEqual(lines.slice(0, 1), [`Edits and status moves are kept from here; verdict times above are as announced or approximate ${EARLY}`]);
   assert.deepEqual(lines.slice(-5), [
@@ -219,7 +274,8 @@ test("no row names who did it: the manager, the user or the verifier is never it
     { kind: "logged", at: 6_800, event: { kind: "parent-set", parentId: id("WEB-2") } },
   ];
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries }) });
-  const { section, lines, rows } = activity(tab());
+  const { section, lines, rows, unfold } = activity(tab());
+  unfold();
   assert.deepEqual(rows().slice(-4), [`Stopped a2 ${EARLY}`, `Canceled ${EARLY}`, `Reopened ${EARLY}`, `Parent set to WEB-2 ${EARLY}`]);
   for (const line of rows()) assert.doesNotMatch(line ?? "", new RegExp(`^(${MANAGER_NAME}|Regional manager|The plugin|You|Verifier)\\b`));
   assert.equal(lines().filter((line) => line.querySelector(".rmi-manager") !== null).length, 0, "no avatar");
@@ -236,6 +292,7 @@ test("a pull request's row leads with its badge as that moment found it, linking
   ];
   const now: PrSnapshot = { forge: "github", number: 220, url: "https://github.com/acme/webhooks/pull/220", state: "open", draft: false, review: "none", ci: "none", headSha: SHA, failedChecks: [] };
   const { tab } = await opened("WEB-1", [issue("WEB-1", { status: "reviewing", pr: now })], { feedOf: () => ({ ...FEED, entries: rows }) });
+  activity(tab()).unfold();
   const [open, merged] = activity(tab()).lines();
   const badge = (line: HTMLElement | undefined) => within(line ?? assert.fail("no row")).getByRole("link");
   assert.deepEqual([badge(open).getAttribute("aria-label"), badge(open).dataset.state, badge(open).getAttribute("href")], ["Pull request 219, open, CI running", "open", opened219.url]);
@@ -282,7 +339,8 @@ test("a decision and a comment are cut to three lines and a row to one; each ope
   const said = comment(1, 6_500, { kind: "user" }, "Cap retries at five.\nAnd log each.\nAnd alert on-call.\nAnd page me.", null);
   await withLongText(async () => {
     const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: [...FEED.entries, decided, said] }) });
-    const { section, lines } = activity(tab());
+    const { section, lines, unfold } = activity(tab());
+    unfold();
     const capped = within(section.getAllByRole("article", { name: "Decision" }).at(-1) ?? assert.fail("no decision"));
     const press = capped.getByRole("button", { name: /^Cap retries\s+at five\./ });
     assert.deepEqual(within(press).getAllByTestId("bb-markdown").map((markdown) => markdown.textContent), [decision], "the whole decision, one document");
@@ -322,7 +380,8 @@ test("a decision goes to bb's Markdown whole, as one document: a reference link 
 
 test("text that fits its lines is plain text, with nothing to press", async () => {
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => COMMENTED });
-  const { section, lines } = activity(tab());
+  const { section, lines, unfold } = activity(tab());
+  unfold();
   assert.equal(within(section.getByRole("article", { name: "Comment m1" })).queryByRole("button"), null);
   assert.deepEqual(lines().flatMap((line) => within(line).queryAllByRole("button").map((button) => button.textContent)), ["a1", "a1", "a2", "a2"], "only the agents named, which open their threads");
 });
@@ -571,7 +630,8 @@ test("an accept draws as a row, and its follow-up as a row naming what was left 
     { kind: "follow-up", at, issueId: id("WEB-9"), when: "accepted" },
   ];
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries }) });
-  const [accept, followUp] = activity(tab()).texts();
+  activity(tab()).unfold();
+  const [accept, followUp] = activity(tab()).rows();
   assert.equal(accept, `Accepted as it is, into In review ${shortTime(at)}`);
   assert.match(followUp ?? "", /^Follow-up WEB-9 filed in Backlog, with what was left open when it was accepted as it was/);
 });

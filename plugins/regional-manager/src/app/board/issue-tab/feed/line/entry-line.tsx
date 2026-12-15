@@ -4,27 +4,20 @@
 // tab's header shows now. A status move no moment explains is a row of its own. Words longer than
 // the row are cut, and open on press.
 import type { ReactNode } from "react";
-import type { Entry } from "../../../../model/feed/entry.ts";
-import { STATUS_LABELS } from "../../../../model/issue/status.ts";
-import { PR_CHANGE_WORDS } from "../../../../model/verdict/pr.ts";
-import type { FiledWhen } from "../../../../model/verdict/rounds/follow-up.ts";
-import { PrBadge } from "../../issue/badges/pr-badge.tsx";
-import { AgentName, When, type FeedAgents } from "./byline.tsx";
-import { Clamp } from "./clamp.tsx";
-
-/** The entries drawn as a row of words: everything but rounds, decisions and comments, which are cards, and a status move alone. */
-type LineEntry = Exclude<Entry, { kind: "round" | "decision" | "comment" | "moved" }>;
+import type { Entry, RowEntry } from "../../../../../model/feed/entry.ts";
+import { STATUS_LABELS } from "../../../../../model/issue/status.ts";
+import { PR_CHANGE_WORDS } from "../../../../../model/verdict/pr.ts";
+import type { FiledWhen } from "../../../../../model/verdict/rounds/follow-up.ts";
+import { PrBadge } from "../../../issue/badges/pr-badge.tsx";
+import { AgentName, When, type FeedAgents } from "../byline.tsx";
+import { Clamp } from "../clamp.tsx";
 
 /** A row's words: `head`, never cut, naming the agent or pull request it is about (null: none), then `text`, cut to the row (null: none). */
 type Words = { head: ReactNode; text: string | null };
 
-export function EntryLine({ entry, agents }: { entry: LineEntry; agents: FeedAgents }) {
-  return <Line words={wordsOf(entry, agents)} at={entry.at} />;
-}
-
-/** A status the issue moved to that no moment explains, as a parent rolling up or a turn ending. */
-export function MovedLine({ entry }: { entry: Extract<Entry, { kind: "moved" }> }) {
-  return <Line words={{ head: null, text: `Moved to ${STATUS_LABELS[entry.status]}` }} at={entry.at} />;
+export function EntryLine({ entry, agents }: { entry: RowEntry; agents: FeedAgents }) {
+  const words = wordsOf(entry, agents);
+  return words === null ? null : <Line words={words} at={entry.at} />;
 }
 
 /** why the spaces: a flex row draws its gaps, and screen readers and copied text need words apart. */
@@ -53,8 +46,12 @@ const FOLLOW_UP_HOLDS: Record<FiledWhen, string> = {
 
 const said = (text: string): Words => ({ head: null, text });
 
-function wordsOf(entry: LineEntry, agents: FeedAgents): Words {
+/** null: a kind newer than this bundle, which draws as nothing. */
+function wordsOf(entry: RowEntry, agents: FeedAgents): Words | null {
   switch (entry.kind) {
+    case "moved":
+      // why a row of its own: a status the issue moved to that no moment explains, as a parent rolling up or a turn ending.
+      return said(`Moved to ${STATUS_LABELS[entry.status]}`);
     case "created":
       return said(entry.followUpOf === null ? "Filed" : `Filed as the follow-up of ${entry.followUpOf.issueId}, ${FILED_WHEN[entry.followUpOf.when]}`);
     case "agent-started":
@@ -82,7 +79,7 @@ function wordsOf(entry: LineEntry, agents: FeedAgents): Words {
     default:
       // why nothing: the server may be newer than this bundle for a moment after an update.
       entry satisfies never;
-      return { head: null, text: null };
+      return null;
   }
 }
 
