@@ -110,7 +110,8 @@ function ItemView({ item, agents, isRunOpen, onRunToggle, children }: ItemViewPr
     case "run":
       return <RunFold run={item} agents={agents} open={isRunOpen(item)} onToggle={() => onRunToggle(item)} />;
     default:
-      return item satisfies never;
+      item satisfies never;
+      return null;
   }
 }
 
