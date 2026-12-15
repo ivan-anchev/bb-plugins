@@ -130,6 +130,22 @@ test("a run the reader opened stays open as a read brings a row that joins it, a
   assert.deepEqual(runs().map((press) => press.getAttribute("aria-expanded")), ["false", "false", "true"], "the runs before it, never opened, stay folded");
 });
 
+test("a row that joins a folded run is a new preview: the text the reader opened in the one before it doesn't open it", async () => {
+  const question = (at: number, words: string): Entry => ({ kind: "thread", at, agentId: agentIdSchema.parse("a2"), event: { kind: "needs-input", question: words } });
+  const tail = [...FEED.entries.slice(0, -1), question(6_400, "Push the retry fix to main now?")];
+  await withLongText(async () => {
+    const { tab, refeed } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: tail }) });
+    const { section } = activity(tab());
+    /** The folded run's latest row's text, by its words. */
+    const preview = (run: string, words: RegExp) => within(section.getByRole("button", { name: run }).closest<HTMLElement>(".rmi-run-head") ?? assert.fail("no run head")).getByRole("button", { name: words });
+    fireEvent.click(preview("4 updates", /^Push the retry fix/));
+    assert.equal(cutText(preview("4 updates", /^Push the retry fix/)).open, "true", "the reader opened the first question");
+    await refeed("WEB-1", () => ({ ...FEED, entries: [...tail, question(6_500, "Tag a release after it?")] }));
+    await waitFor(() => assert.ok(section.queryByRole("button", { name: "5 updates" })));
+    assert.deepEqual(cutText(preview("5 updates", /^Tag a release/)), { open: "false", lines: "1", drawnWhole: false });
+  });
+});
+
 test("an open question's options are buttons: pressing one answers it with that option's words, once", async () => {
   const { tab, answers } = await opened("WEB-1", WEB_1);
   const question = within(activity(tab()).section.getByRole("article", { name: "Question d2" }));

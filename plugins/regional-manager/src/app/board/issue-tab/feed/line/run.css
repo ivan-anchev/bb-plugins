@@ -1,8 +1,10 @@
 /* A run of quiet rows folded to one (run-fold.tsx): a quiet row itself, its count then the latest row,
    with Activity Sidebar's hover wash and focus ring over the whole line, as a round's head has. Every
    colour is a bb theme token; every class carries the `rmi-` prefix. */
+/* why isolated: the controls the row lifts over its press stay inside it, under a finding's hover card from the round above. */
 .rmi-run-head {
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: baseline;
   gap: 4px;

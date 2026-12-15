@@ -17,7 +17,7 @@ type RunFoldProps = { run: Run; agents: FeedAgents; open: boolean; onToggle(): v
  */
 export function RunFold({ run, agents, open, onToggle }: RunFoldProps) {
   const rowsId = useId();
-  const latest = run.rows[run.rows.length - 1].entry;
+  const latest = run.rows[run.rows.length - 1];
   return (
     <>
       <div className="rmi-run-head">
@@ -30,7 +30,8 @@ export function RunFold({ run, agents, open, onToggle }: RunFoldProps) {
             <span aria-hidden>
               ·
             </span>{" "}
-            <EntryLine entry={latest} agents={agents} />
+            {/* why keyed by the latest row: a row that joins the run is a new preview, never one the reader opened before. */}
+            <EntryLine key={latest.key} entry={latest.entry} agents={agents} />
           </>
         )}
       </div>
