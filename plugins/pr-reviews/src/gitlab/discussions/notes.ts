@@ -6,35 +6,69 @@ import type { LineRef } from "../../comments/comment-schema.ts";
 import { commitShaSchema } from "../commit-sha.ts";
 
 const lineNumber = z.number().int().positive();
+const lineNumbers = { old_line: lineNumber.nullish(), new_line: lineNumber.nullish() };
+type LineNumbers = { old_line?: number | null; new_line?: number | null };
 
 /**
- * A line a position names: `new_line` on an added or a context line, only `old_line` on a removed
- * one. A line range's ends leave out the side they aren't on; a position's own lines send it null.
+ * The line a diff line's numbers name: `new_line` on an added or a context line, only `old_line` on
+ * a removed one. A line that isn't code, a hunk header (`match`) or a "\ No newline" marker, has
+ * neither (Gitlab::Diff::Line#old_line and #new_line are nil when it is `meta?`).
  */
-function lineRefOf(line: { old_line?: number | null; new_line?: number | null }, context: z.RefinementCtx): LineRef {
-  if (line.new_line != null) return { side: "new", line: line.new_line };
-  if (line.old_line != null) return { side: "old", line: line.old_line };
-  context.addIssue({ code: "custom", message: "a line on neither side" });
-  return z.NEVER;
+function lineOf({ old_line, new_line }: LineNumbers): LineRef | null {
+  if (new_line != null) return { side: "new", line: new_line };
+  if (old_line != null) return { side: "old", line: old_line };
+  return null;
 }
 
-const rangeEndSchema = z.object({ old_line: lineNumber.nullish(), new_line: lineNumber.nullish() }).transform(lineRefOf);
+/**
+ * The first line of a note on several lines, or null on a note on one line. GitLab stores
+ * `line_range` as it was sent, its ends and their fields all optional (API::Discussions,
+ * API::DraftNotes), and its web UI copies the numbers of the diff line a range starts on
+ * (formatLineRange in notes/components/multiline_comment_utils.js), so a range can start on a hunk
+ * header, on no line. GitLab places a note by its own `old_line`/`new_line`, never by its range,
+ * and reads a range start on no line as no first line (Gitlab::Diff::Position#line_range_start_position),
+ * so such a note is on its own line alone. The range's `end` is the note's own line, so it isn't read.
+ */
+function firstLineOf(lineRange: { start?: LineNumbers } | null, end: LineRef): LineRef | null {
+  const start = lineRange?.start ? lineOf(lineRange.start) : null;
+  return start === null || (start.side === end.side && start.line === end.line) ? null : start;
+}
 
 // The three commits GitLab diffed by when the note was written, or where it moved the note since.
 const shas = { base_sha: commitShaSchema, start_sha: commitShaSchema, head_sha: commitShaSchema };
 
-// GitLab names a file by its new path, and a deleted file's by its old one.
-const paths = { old_path: z.string(), new_path: z.string().nullable() };
+// GitLab sends the paths it was given, either of them null; it names the file by the new one, or
+// the old one without it (Gitlab::Diff::Position#file_path), and requires one (#complete?).
+const paths = { old_path: z.string().nullable(), new_path: z.string().nullable() };
+
+function fileOf({ old_path, new_path }: { old_path: string | null; new_path: string | null }, context: z.RefinementCtx): string {
+  const path = new_path || old_path;
+  if (path) return path;
+  context.addIssue({ code: "custom", message: "a position on no file" });
+  return z.NEVER;
+}
 
 /**
- * Where a diff note is: on lines (`text`), its last one `end`, a range's first in `line_range`; or
- * on a whole file (`file`, or a spot on an image).
+ * Where a diff note is, on its file's `path`: on lines (`text`), its last one `end` and its first
+ * `start` when it has several; or on the whole file (`file`, or a spot on an image). GitLab checks
+ * every position it stores against one JSON schema (DiffPositionableNote, json_schemas/position.json),
+ * so these are all the shapes it serves, and anything else is an unreadable answer.
  */
 export const positionSchema = z.discriminatedUnion("position_type", [
   z
-    .object({ ...shas, ...paths, position_type: z.literal("text"), old_line: lineNumber.nullable(), new_line: lineNumber.nullable(), line_range: z.object({ start: rangeEndSchema }).nullable() })
-    .transform(({ old_line, new_line, ...position }, context) => ({ ...position, end: lineRefOf({ old_line, new_line }, context) })),
-  z.object({ ...shas, ...paths, position_type: z.enum(["file", "image"]) }),
+    .object({ ...shas, ...paths, position_type: z.literal("text"), old_line: lineNumber.nullable(), new_line: lineNumber.nullable(), line_range: z.object({ start: z.object(lineNumbers).optional() }).nullable() })
+    .transform(({ old_path, new_path, old_line, new_line, line_range, ...position }, context) => {
+      // A note on text is on a line (Gitlab::Diff::Formatters::TextFormatter#complete?).
+      const end = lineOf({ old_line, new_line });
+      if (end === null) {
+        context.addIssue({ code: "custom", message: "a line on neither side" });
+        return z.NEVER;
+      }
+      return { ...position, path: fileOf({ old_path, new_path }, context), start: firstLineOf(line_range, end), end };
+    }),
+  z
+    .object({ ...shas, ...paths, position_type: z.enum(["file", "image"]) })
+    .transform(({ old_path, new_path, ...position }, context) => ({ ...position, path: fileOf({ old_path, new_path }, context) })),
 ]);
 export type Position = z.infer<typeof positionSchema>;
 
