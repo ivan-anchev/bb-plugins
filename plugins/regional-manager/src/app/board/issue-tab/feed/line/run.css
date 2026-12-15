@@ -23,7 +23,8 @@
   all: unset;
   flex: none;
   display: inline-flex;
-  align-items: center;
+  /* why baseline, the chevron centred apart: the count sits on the row's baseline, as the latest row's words do. */
+  align-items: baseline;
   gap: 4px;
   padding: 4px 0;
   white-space: nowrap;
