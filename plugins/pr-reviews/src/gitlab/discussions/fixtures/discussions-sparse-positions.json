@@ -10,8 +10,8 @@
         "type": "DiffNote",
         "body": "Range starting on the hunk header (BBP-49 fixture)",
         "author": {
-          "id": 45448604,
-          "username": "ivan.anchev23",
+          "id": 1,
+          "username": "reviewer",
           "state": "active",
           "locked": false
         },
@@ -71,8 +71,8 @@
         "type": "DiffNote",
         "body": "BBP-49 probe: no old_path",
         "author": {
-          "id": 45448604,
-          "username": "ivan.anchev23",
+          "id": 1,
+          "username": "reviewer",
           "state": "active",
           "locked": false
         },

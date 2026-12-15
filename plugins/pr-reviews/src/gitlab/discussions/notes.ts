@@ -24,10 +24,15 @@ function lineOf({ old_line, new_line }: LineNumbers): LineRef | null {
  * The first line of a note on several lines, or null on a note on one line. GitLab stores
  * `line_range` as it was sent, its ends and their fields all optional (API::Discussions,
  * API::DraftNotes), and its web UI copies the numbers of the diff line a range starts on
- * (formatLineRange in notes/components/multiline_comment_utils.js), so a range can start on a hunk
- * header, on no line. GitLab places a note by its own `old_line`/`new_line`, never by its range,
- * and reads a range start on no line as no first line (Gitlab::Diff::Position#line_range_start_position),
- * so such a note is on its own line alone. The range's `end` is the note's own line, so it isn't read.
+ * (formatLineRange in notes/components/multiline_comment_utils.js), which a hunk header (`match`)
+ * doesn't have. GitLab pins a note to the row of its own `old_line`/`new_line`
+ * (Gitlab::Diff::File#line_for_position), never to its range. A range start without numbers names
+ * no line: GitLab's own unfolding skips it (Gitlab::Diff::Position#line_range_start_position), and
+ * its web UI looks for the shown row whose `line_code` matches the start's, a code it calls
+ * "missing or built differently", highlighting every row it shows above the note when none
+ * matches (highlightedLinesStartIndex in notes/components/diff_with_note.vue). With no number to
+ * place it by, such a note is on its own line alone. The range's `end` is the note's own line,
+ * so it isn't read.
  */
 function firstLineOf(lineRange: { start?: LineNumbers } | null, end: LineRef): LineRef | null {
   const start = lineRange?.start ? lineOf(lineRange.start) : null;
@@ -97,13 +102,49 @@ export type Note = z.infer<typeof noteSchema>;
 export const discussionSchema = z.object({ id: z.string(), individual_note: z.boolean(), notes: z.array(noteSchema).min(1) });
 export type Discussion = z.infer<typeof discussionSchema>;
 
-// GitLab sends an unpositioned draft a position whose every field is null.
-const noPositionSchema = z.object({ head_sha: z.null() }).transform(() => null);
+const present = (value: string | number | null | undefined) => value != null && value !== "";
+const spot = z.union([z.number(), z.string()]).nullish();
+
+const anyPositionSchema = z.object({
+  start_sha: z.string().nullable(),
+  head_sha: z.string().nullable(),
+  ...paths,
+  position_type: z.enum(["text", "file", "image"]),
+  old_line: lineNumber.nullish(),
+  new_line: lineNumber.nullish(),
+  x: spot,
+  y: spot,
+  width: spot,
+  height: spot,
+});
+
+/**
+ * GitLab's rule (Gitlab::Diff::Position#complete? and its formatters'): a position is complete
+ * with its start and head commits, a file, and a line on text, both paths on a whole file, or a
+ * spot's four numbers on an image.
+ */
+function isComplete(position: z.infer<typeof anyPositionSchema>): boolean {
+  const { start_sha, head_sha, old_path, new_path } = position;
+  const ofKind = {
+    text: () => present(position.old_line) || present(position.new_line),
+    file: () => present(old_path) && present(new_path),
+    image: () => [position.x, position.y, position.width, position.height].every(present),
+  }[position.position_type];
+  return present(start_sha) && present(head_sha) && (present(new_path) || present(old_path)) && ofKind();
+}
+
+/**
+ * A draft's position that isn't complete, which GitLab publishes as a comment on the conversation
+ * (DraftNote#publish_params keeps a position only when it is #on_diff?). GitLab checks completeness
+ * for a published note, never for a draft, so an unpositioned draft comes with every field null,
+ * and a draft sent with a file but no line comes as it was sent.
+ */
+const incompletePositionSchema = anyPositionSchema.refine((position) => !isComplete(position), "a complete position GitLab can't read").transform(() => null);
 
 /**
  * One of the reader's draft notes, which GitLab publishes when they submit their review: a reply
- * in `discussion_id`, a new thread at `position`, or a comment on the conversation. GitLab keeps no
- * time for a draft.
+ * in `discussion_id`, a new thread at a complete `position`, or a comment on the conversation. GitLab keeps no
+ * time for a draft. Completeness is checked first, since it, not the shape, decides which it is.
  */
-export const draftNoteSchema = z.object({ id: z.number().int(), discussion_id: z.string().nullable(), note: z.string(), position: z.union([positionSchema, noPositionSchema]) });
+export const draftNoteSchema = z.object({ id: z.number().int(), discussion_id: z.string().nullable(), note: z.string(), position: z.union([incompletePositionSchema, positionSchema]) });
 export type DraftNote = z.infer<typeof draftNoteSchema>;
