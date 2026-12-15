@@ -227,6 +227,28 @@ test("a reader's 150 drafts are read in one request, since GitLab lists them all
   );
 });
 
+test("a range GitLab starts on no line, as on a hunk header, is a thread on its own line, in a discussion and in a draft alike; a draft on no line is on the conversation", async () => {
+  // Recorded from the sandbox's !2, its author made up: a range sent as GitLab's web UI sends one
+  // that starts on a hunk header, whose numbers are null, as a discussion and as a draft, a note sent
+  // without an old path, and a draft sent with a file but no line.
+  const SANDBOX_HEAD = "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0";
+  answerWith({ discussions: [JSON.parse(fixture("discussions-sparse-positions.json"))], drafts: JSON.parse(fixture("draft-notes-sparse-positions.json")) });
+  const { threads, timeline } = await gitlab.readPrComments(REPO, 5);
+  const onLineSeven = { kind: "lines", anchors: [{ commit: SANDBOX_HEAD, start: null, end: { side: "new", line: 7 } }], excerpt: [] };
+  assert.deepEqual(
+    threads.map((thread) => [thread.comments[0].body, thread.path, thread.subject]),
+    [
+      ["Range starting on the hunk header (BBP-49 fixture)", "cart.js", onLineSeven],
+      ["BBP-49 probe: no old_path", "cart.js", onLineSeven],
+      ["Draft on a range starting on the hunk header (BBP-49 fixture)", "cart.js", onLineSeven],
+    ],
+  );
+  assert.deepEqual(
+    timeline.flatMap((item) => (item.kind === "comment" && item.comment.pending ? [item.comment.body] : [])),
+    ["Draft on a file with no line (BBP-49 fixture)"],
+  );
+});
+
 test("a merge request the reader can't see, or whose diff GitLab is still preparing, is refused in words", async () => {
   answerWith({ graphql: { data: { ...ANSWER.data, project: { mergeRequest: null } } } });
   await assert.rejects(gitlab.readPrComments(REPO, 5), (error) => error instanceof Refusal && /no merge request !5/.test(error.message));

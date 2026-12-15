@@ -1,0 +1,111 @@
+[
+  {
+    "id": "9ff09572ba0bed0e5efae00be9ec83649a8c77f9",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4486869362,
+        "type": "DiffNote",
+        "body": "Range starting on the hunk header (BBP-49 fixture)",
+        "author": {
+          "id": 1,
+          "username": "reviewer",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-15T09:04:19.348Z",
+        "updated_at": "2026-12-15T09:04:19.348Z",
+        "system": false,
+        "noteable_id": 586320873,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0",
+          "old_path": "cart.js",
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": {
+            "start": {
+              "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_1_1",
+              "type": "match",
+              "old_line": null,
+              "new_line": null
+            },
+            "end": {
+              "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_6_7",
+              "type": "new",
+              "old_line": null,
+              "new_line": 7
+            }
+          }
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 2,
+        "commands_changes": {}
+      }
+    ]
+  },
+  {
+    "id": "635a7ed7775571b056dd16842f14f5e5018a233a",
+    "individual_note": false,
+    "resolvable": true,
+    "resolved": false,
+    "notes": [
+      {
+        "id": 4486883961,
+        "type": "DiffNote",
+        "body": "BBP-49 probe: no old_path",
+        "author": {
+          "id": 1,
+          "username": "reviewer",
+          "state": "active",
+          "locked": false
+        },
+        "created_at": "2026-12-15T09:05:58.031Z",
+        "updated_at": "2026-12-15T09:05:58.031Z",
+        "system": false,
+        "noteable_id": 586320873,
+        "noteable_type": "MergeRequest",
+        "project_id": 90181404,
+        "commit_id": null,
+        "position": {
+          "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+          "head_sha": "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0",
+          "old_path": null,
+          "new_path": "cart.js",
+          "position_type": "text",
+          "old_line": null,
+          "new_line": 7,
+          "line_range": null
+        },
+        "resolvable": true,
+        "resolved": false,
+        "resolved_by": null,
+        "resolved_at": null,
+        "suggestions": [],
+        "confidential": false,
+        "internal": false,
+        "imported": false,
+        "imported_from": "none",
+        "noteable_iid": 2,
+        "commands_changes": {}
+      }
+    ]
+  }
+]

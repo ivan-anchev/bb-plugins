@@ -1,11 +1,8 @@
-// Where a GitLab diff note sits, in the canonical thread's terms: its file, its lines at one
-// commit, and whether it is outdated, each by GitLab's own rule. Pure.
+// Where a GitLab diff note sits, in the canonical thread's terms: its lines at one commit, and
+// whether it is outdated, each by GitLab's own rule. Pure.
 import type { ReviewThread } from "../../comments/thread-schema.ts";
 import type { DiffRefs } from "../pinned-diff.ts";
 import type { Position } from "./notes.ts";
-
-/** The file a note is on: GitLab's own `file_path`, the new path, or the old one when it has none. */
-export const pathOf = (position: Position): string => position.new_path || position.old_path;
 
 /**
  * GitLab's rule (DiffPositionableNote#active?): a note is current while its position's three
@@ -21,7 +18,6 @@ export const isOutdated = (position: Position, refs: DiffRefs): boolean =>
  */
 export function subjectOf(position: Position): ReviewThread["subject"] {
   if (position.position_type !== "text") return { kind: "file" };
-  const { end, line_range } = position;
-  const start = line_range === null || (line_range.start.side === end.side && line_range.start.line === end.line) ? null : line_range.start;
+  const { start, end } = position;
   return { kind: "lines", anchors: [{ commit: position.head_sha, start, end }], excerpt: [] };
 }

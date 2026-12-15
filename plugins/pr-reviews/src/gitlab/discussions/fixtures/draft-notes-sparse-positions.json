@@ -1,0 +1,57 @@
+[
+  {
+    "id": 92656246,
+    "author_id": 1,
+    "merge_request_id": 586320873,
+    "resolve_discussion": false,
+    "discussion_id": null,
+    "note": "Draft on a range starting on the hunk header (BBP-49 fixture)",
+    "commit_id": null,
+    "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_6_7",
+    "position": {
+      "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "head_sha": "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0",
+      "old_path": "cart.js",
+      "new_path": "cart.js",
+      "position_type": "text",
+      "old_line": null,
+      "new_line": 7,
+      "line_range": {
+        "start": {
+          "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_1_1",
+          "type": "match",
+          "old_line": null,
+          "new_line": null
+        },
+        "end": {
+          "line_code": "5fb51018983e64cdb56d75f0887a09654024e710_6_7",
+          "type": "new",
+          "old_line": null,
+          "new_line": 7
+        }
+      }
+    }
+  },
+  {
+    "id": 92660780,
+    "author_id": 1,
+    "merge_request_id": 586320873,
+    "resolve_discussion": false,
+    "discussion_id": null,
+    "note": "Draft on a file with no line (BBP-49 fixture)",
+    "commit_id": null,
+    "line_code": null,
+    "position": {
+      "base_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "start_sha": "1775349936b77c6cb83a99d22e42c9c3e9efc4f9",
+      "head_sha": "da16e76dc85675c50c9e12fd2ae4e08d59e85fa0",
+      "old_path": "cart.js",
+      "new_path": "cart.js",
+      "position_type": "text",
+      "old_line": null,
+      "new_line": null,
+      "line_range": null
+    }
+  }
+]

@@ -8,7 +8,7 @@ import type { GitLabUser } from "./comments-query.ts";
 import type { Discussion, DraftNote, Note, Position } from "./notes.ts";
 import { draftSetHandle } from "../draft-set.ts";
 import type { DiffRefs } from "../pinned-diff.ts";
-import { isOutdated, pathOf, subjectOf } from "./position.ts";
+import { isOutdated, subjectOf } from "./position.ts";
 
 /** What the comments are read with besides the notes: the merge request's facts, the reader, and each author's bot flag by username. */
 type CommentsContext = {
@@ -94,7 +94,7 @@ const onConversation = (draft: DraftNote, threads: readonly ReviewThread[]) =>
 const publishedNotesOf = (discussion: Discussion) => discussion.notes.filter((note) => !note.system);
 
 function threadAt(id: string, position: Position, resolvedBy: string | null, comments: ForgeComment[], diffRefs: DiffRefs): ReviewThread {
-  return { id, path: pathOf(position), resolvedBy, outdated: isOutdated(position, diffRefs), subject: subjectOf(position), comments };
+  return { id, path: position.path, resolvedBy, outdated: isOutdated(position, diffRefs), subject: subjectOf(position), comments };
 }
 
 // GitLab moves a deleted account's work to its "ghost" user.
