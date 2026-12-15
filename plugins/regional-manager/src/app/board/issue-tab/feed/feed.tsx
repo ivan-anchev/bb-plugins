@@ -1,12 +1,13 @@
 // An issue's feed in its tab: its Done when (done-when/), then Activity, every entry in the order it
 // happened, each drawn by its kind, under a filter: All, Rounds or Discussion. The entries are the
-// issueFeed read's; the filter and which rounds are open are the reader's own choices, kept in state
-// across reads and never seeded from one. Asked from the issue's row under Needs you, it shows the
+// issueFeed read's; the filter and which rounds and runs are open are the reader's own choices, kept in state
+// across reads and never seeded from one. Between two cards, two or more quiet rows fold to one
+// (line/runs.ts), which opens on press. Asked from the issue's row under Needs you, it shows the
 // question that row names, focused on its first row (question-reveal.ts).
 import "./feed.css";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import type { IssueFeed, IssueRow } from "../../../../contract.ts";
-import { shownIn, type Entry, type Filter } from "../../../../model/feed/entry.ts";
+import type { CardEntry, Entry, Filter } from "../../../../model/feed/entry.ts";
 import type { Round, RoundKey } from "../../../../model/feed/round.ts";
 import { isVerified } from "../../../../model/issue/kind.ts";
 import { isClosed } from "../../../../model/issue/relations.ts";
@@ -22,7 +23,9 @@ import { CommentCard } from "./comment-card.tsx";
 import { CommentComposer } from "./comment-composer.tsx";
 import { DecisionCard } from "./decision/decision-card.tsx";
 import { DoneWhen } from "./done-when/done-when.tsx";
-import { EntryLine, MovedLine } from "./entry-line.tsx";
+import { EntryLine } from "./line/entry-line.tsx";
+import { RunFold, useOpenRuns } from "./line/run-fold.tsx";
+import { activityOf, type Item, type Run } from "./line/runs.ts";
 import { RoundCard } from "./round/round-card.tsx";
 import { CapCounts } from "./round/score.tsx";
 
@@ -46,6 +49,7 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   const isOpen = (round: Round): boolean => chosen.get(round.key) ?? round.key === latest;
   const toggle = (round: Round) => setChosen((now) => new Map(now).set(round.key, !isOpen(round)));
   const engage = (round: Round) => setChosen((now) => (now.has(round.key) ? now : new Map(now).set(round.key, true)));
+  const runs = useOpenRuns();
   const { asked, taken } = useQuestionReveal(coordinatorId, issue.id);
   const revealing = asked ? waitedOn(feed.entries, issue.status) : null;
   // why during render: a reveal asked while Rounds hides the questions shows them all.
@@ -57,7 +61,7 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
     },
     [asked, taken, revealing],
   );
-  const shown = feed.entries.filter((entry) => shownIn(filter, entry));
+  const shown = activityOf(feed.entries, filter);
   const comments = commentsIn(feed.entries);
   return (
     <CapCounts.Provider value={capCountsIn(feed.entries)}>
@@ -79,9 +83,11 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
           <p className="rmi-verdict-meta">{filter === "discussion" ? "No comments, decisions or questions yet." : "No rounds yet."}</p>
         ) : (
           <ol className="rmi-entries">
-            {shown.map((entry, i) => (
-              <li key={keyOf(entry, i)}>
-                <EntryView coordinatorId={coordinatorId} issue={issue} agents={feed.agents} comments={comments} entry={entry} revealing={revealing} onRevealed={taken} isOpen={isOpen} onToggle={toggle} onEngage={engage} />
+            {shown.map((item) => (
+              <li key={item.key}>
+                <ItemView item={item} agents={feed.agents} isRunOpen={runs.isOpen} onRunToggle={runs.toggle}>
+                  {(entry) => <CardView coordinatorId={coordinatorId} issue={issue} agents={feed.agents} comments={comments} entry={entry} revealing={revealing} onRevealed={taken} isOpen={isOpen} onToggle={toggle} onEngage={engage} />}
+                </ItemView>
               </li>
             ))}
           </ol>
@@ -92,12 +98,28 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   );
 }
 
-type EntryViewProps = {
+type ItemViewProps = { item: Item; agents: FeedAgents; isRunOpen(run: Run): boolean; onRunToggle(run: Run): void; children(card: CardEntry): ReactNode };
+
+/** One item of Activity: a card as `children` draws it, a quiet row, or a run of rows folded. */
+function ItemView({ item, agents, isRunOpen, onRunToggle, children }: ItemViewProps) {
+  switch (item.kind) {
+    case "card":
+      return children(item.entry);
+    case "row":
+      return <EntryLine entry={item.entry} agents={agents} />;
+    case "run":
+      return <RunFold run={item} agents={agents} open={isRunOpen(item)} onToggle={() => onRunToggle(item)} />;
+    default:
+      return item satisfies never;
+  }
+}
+
+type CardViewProps = {
   coordinatorId: CoordinatorId;
   issue: IssueRow;
   agents: FeedAgents;
   comments: ReadonlyMap<CommentId, Comment>;
-  entry: Entry;
+  entry: CardEntry;
   /** The question asked to be shown, null for none; `onRevealed` once it showed. */
   revealing: DecisionId | null;
   onRevealed(): void;
@@ -106,8 +128,8 @@ type EntryViewProps = {
   onEngage(round: Round): void;
 };
 
-/** One entry, by its kind: a round, a decision or a comment as its card, anything else as a quiet row. */
-function EntryView({ coordinatorId, issue, agents, comments, entry, revealing, onRevealed, isOpen, onToggle, onEngage }: EntryViewProps) {
+/** A round, a decision or a comment as its card. */
+function CardView({ coordinatorId, issue, agents, comments, entry, revealing, onRevealed, isOpen, onToggle, onEngage }: CardViewProps) {
   switch (entry.kind) {
     case "round":
       return <RoundCard coordinatorId={coordinatorId} issueId={issue.id} round={entry.round} agents={agents} open={isOpen(entry.round)} onToggle={() => onToggle(entry.round)} onEngage={() => onEngage(entry.round)} />;
@@ -117,19 +139,7 @@ function EntryView({ coordinatorId, issue, agents, comments, entry, revealing, o
       const { replyTo } = entry.comment;
       return <CommentCard coordinatorId={coordinatorId} entry={entry} answered={replyTo === null ? null : (comments.get(replyTo) ?? null)} agents={agents} />;
     }
-    case "moved":
-      return <MovedLine entry={entry} />;
-    case "created":
-    case "logged":
-    case "agent-started":
-    case "agent-ended":
-    case "pr":
-    case "thread":
-    case "follow-up":
-    case "unblocked":
-      return <EntryLine entry={entry} agents={agents} />;
     default:
-      // why nothing, not a throw: for a moment after an update, the server may send a kind this bundle doesn't know.
       entry satisfies never;
       return null;
   }
@@ -150,11 +160,3 @@ const waitedOn = (entries: readonly Entry[], status: IssueStatus): DecisionId | 
   )?.id ?? null;
 
 const roundsIn = (entries: readonly Entry[]): Round[] => entries.flatMap((entry) => (entry.kind === "round" ? [entry.round] : []));
-
-/** A round's, a question's or a comment's own id, which keeps its state across reads; anything else, which keeps none, by its place. */
-function keyOf(entry: Entry, place: number): string {
-  if (entry.kind === "round") return entry.round.key;
-  if (entry.kind === "comment") return entry.comment.id;
-  if (entry.kind === "decision" && entry.decision.kind === "asked") return entry.decision.id;
-  return `${entry.kind}-${place}`;
-}

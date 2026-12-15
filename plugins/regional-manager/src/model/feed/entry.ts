@@ -89,3 +89,12 @@ export function shownIn(filter: Filter, entry: Entry): boolean {
       return filter satisfies never;
   }
 }
+
+/** An entry the tab draws as a card: a round, a decision or a comment. */
+export type CardEntry = Extract<Entry, { kind: "round" | "decision" | "comment" }>;
+
+/** An entry the tab draws as a quiet row of words: every one that isn't a card. */
+export type RowEntry = Exclude<Entry, CardEntry>;
+
+/** Whether the tab draws the entry as a card; a kind newer than this bundle is a row. */
+export const isCard = (entry: Entry): entry is CardEntry => entry.kind === "round" || entry.kind === "decision" || entry.kind === "comment";
