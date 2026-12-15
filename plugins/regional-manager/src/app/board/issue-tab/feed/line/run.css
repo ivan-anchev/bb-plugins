@@ -24,10 +24,6 @@
 .rmi-run-press {
   all: unset;
   flex: none;
-  display: inline-flex;
-  /* why baseline, the chevron centred apart: the count sits on the row's baseline, as the latest row's words do. */
-  align-items: baseline;
-  gap: 4px;
   padding: 4px 0;
   white-space: nowrap;
   cursor: pointer;
@@ -42,13 +38,6 @@
 .rmi-run-head :is(a[href], button):not(.rmi-run-press) {
   position: relative;
   z-index: 1;
-}
-.rmi-run-press > .rmi-disclose {
-  align-self: center;
-  margin-top: 0;
-}
-.rmi-run-press[aria-expanded="true"] > .rmi-disclose {
-  transform: rotate(90deg);
 }
 .rmi-run-head > .rmi-line {
   flex: 1 1 0;

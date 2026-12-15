@@ -4,7 +4,6 @@
 // choice, kept by the feed across reads (useOpenRuns), so a run that grows stays as they left it.
 import "./run.css";
 import { useId, useState } from "react";
-import { DiscloseGlyph } from "../../detail/disclose-glyph.tsx";
 import type { FeedAgents } from "../byline.tsx";
 import { EntryLine } from "./entry-line.tsx";
 import type { Run } from "./runs.ts";
@@ -22,7 +21,6 @@ export function RunFold({ run, agents, open, onToggle }: RunFoldProps) {
     <>
       <div className="rmi-run-head">
         <button type="button" className="rmi-run-press" aria-expanded={open} aria-controls={rowsId} onClick={onToggle}>
-          <DiscloseGlyph />
           {run.rows.length} updates
         </button>{" "}
         {!open && (
