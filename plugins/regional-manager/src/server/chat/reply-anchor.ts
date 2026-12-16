@@ -5,7 +5,7 @@
 // on that turn's last words, or, when it said nothing, the last message shown before them.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
+import type { TurnsBb } from "../agents/threads.ts";
 import type { Store } from "../store/store.ts";
 
 type EventsList = BbPluginApi["sdk"]["threads"]["events"]["list"];
@@ -15,7 +15,7 @@ export type AnchorBb = TurnsBb & {
   sdk: { threads: { events: { list(args: Parameters<EventsList>[0]): Promise<readonly { seq: number; data: unknown }[]> } } };
 };
 
-export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReply" | "anchorReply">) {
+export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
   /** The seq of the request that started the work turn at `turnSeq`, when the work thread shows it: a message of the user's. why the request: bb 0.52 records a turn's message as its client/turn/requested, right before its turn/started, and no item (seen live). */
   async function shownRequest(workThreadId: string, turnSeq: number): Promise<number | null> {
     const [request] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
@@ -40,13 +40,16 @@ export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReply" 
     /** Where a reply written in the work turn at `turnSeq` is anchored as it is posted: the user's message that started the turn; null for a wake's. */
     atReply: shownRequest,
 
-    /** The work thread's latest turn ended: its reply, still unanchored, is anchored on the last message shown by then. */
+    /**
+     * A turn of the work thread ended: each of its replies still unanchored whose turn has ended is
+     * anchored on the last message shown by then. why every one, not the latest turn's: one whose
+     * anchoring failed (bb's events unread) is tried again at the next turn's end.
+     */
     async atTurnEnd(workThreadId: string): Promise<void> {
-      const turnSeq = await latestTurnSeq(bb, workThreadId);
-      const replyId = turnSeq === null ? null : store.unanchoredReply(workThreadId, turnSeq);
-      if (turnSeq === null || replyId === null) return;
-      const seq = await lastShown(workThreadId, turnSeq);
-      if (seq !== null) store.anchorReply(replyId, seq);
+      for (const { id, workTurnSeq } of store.unanchoredReplies(workThreadId)) {
+        const seq = await lastShown(workThreadId, workTurnSeq);
+        if (seq !== null) store.anchorReply(id, seq);
+      }
     },
   };
 }

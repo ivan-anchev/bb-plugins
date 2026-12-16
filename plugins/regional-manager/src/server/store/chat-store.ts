@@ -51,10 +51,12 @@ export function chatStore(db: Db) {
       })();
     },
 
-    /** The reply written in the work turn at `workTurnSeq` of the work thread, when it has no anchor yet; null: none, or anchored. */
-    unanchoredReply(workThreadId: string, workTurnSeq: number): string | null {
-      const row = db().prepare("SELECT id FROM chat_replies WHERE work_thread_id = ? AND work_turn_seq = ? AND anchor_seq IS NULL").get(workThreadId, workTurnSeq);
-      return row === undefined ? null : z.object({ id: z.string() }).parse(row).id;
+    /** The work thread's replies that have no anchor yet, each with its work turn, oldest first. */
+    unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
+      return db()
+        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND anchor_seq IS NULL ORDER BY work_turn_seq")
+        .all(workThreadId)
+        .map((row) => z.object({ id: z.string(), workTurnSeq: z.number().int() }).parse(row));
     },
 
     /** Anchors a reply on the work thread's message at `seq`. */

@@ -787,7 +787,7 @@ for (const [write, table] of [
   ["INSERT", "roles"],
   ["UPDATE", "coordinators"],
 ] as const) {
-  test(`a chat ticket whose ${write} on ${table} fails writes nothing; the same call then mints it with its role, once, and tells the manager nothing yet`, () => {
+  test(`AC1, as amended: a chat ticket whose ${write} on ${table} fails writes nothing; the same call then mints it with its role, once, and tells the manager nothing yet`, () => {
     const { db, store } = freshStore();
     const restore = failWrites(db, write, table);
 
@@ -809,7 +809,7 @@ for (const [write, table] of [
   ["UPDATE", "roles"],
   ["INSERT", "events"],
 ] as const) {
-  test(`a chat binding whose ${write} on ${table} fails leaves the chat unbound and the manager untold; the same bind then takes, with its update, once`, () => {
+  test(`AC1, as amended: a chat binding whose ${write} on ${table} fails leaves the chat unbound and the manager untold; the same bind then takes, with its update, once`, () => {
     const { db, store } = freshStore();
     const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
     const restore = failWrites(db, write, table);

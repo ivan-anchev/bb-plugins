@@ -290,15 +290,20 @@ test("an approval the work thread asks for is left for whoever opens it: the cha
   assert.equal(kit.thread(workThreadId).hasPendingInteraction, true);
 });
 
-test("a manager on Max reasoning gets its chat: each desk declares every level its provider runs", async () => {
-  const kit = harness();
-  const { coordinatorId } = await kit.startManager("Webhooks", { request: { ...newThreadRequest("Webhooks"), reasoningLevel: "max" } });
+for (const [providerId, model, deskId] of [
+  ["claude-code", "opus", "rm-chat-claude-code"],
+  ["codex", "gpt-default", "rm-chat-codex"],
+] as const) {
+  test(`a ${providerId} manager on Max reasoning gets its chat on ${deskId}: each desk declares every level its provider runs`, async () => {
+    const kit = harness();
+    const { coordinatorId } = await kit.startManager("Webhooks", { request: { ...newThreadRequest("Webhooks"), providerId, model, reasoningLevel: "max" } });
 
-  const { threadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+    const { threadId } = await kit.rpc.setChat({ coordinatorId, on: true });
 
-  assert.equal(kit.thread(threadId).execution?.reasoningLevel, "max");
-  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, threadId);
-});
+    assert.deepEqual([kit.thread(threadId).providerId, kit.thread(threadId).execution?.reasoningLevel], [deskId, "max"]);
+    assert.equal(kit.store.coordinator(coordinatorId)?.threadId, threadId);
+  });
+}
 
 test("a switch whose chat bb refuses to spawn leaves the manager in its own thread, on its thread rules, untold of any chat; the switch then takes once bb spawns it", async () => {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
@@ -329,4 +334,29 @@ test("after the plugin reloads, a chat's next message resumes its session, resto
   assert.deepEqual(kit.desks.sessions().filter(({ threadId }) => threadId === chatThreadId).map(({ call }) => call), ["threadStart", "threadResume"]);
   assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
   assert.equal(kit.thread(workThreadId).status, "idle");
+});
+
+test("a work turn's end whose event history can't be read still closes the chat's turn; a reply left unanchored is anchored at a later turn's end", async () => {
+  const storage = memoryStorage();
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  const anchors = () => storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies ORDER BY at, rowid").all();
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.call("crew_reply", { text: "BBP-4 merged." }, workThreadId);
+
+  kit.turnEvents.failure = new Error("bb is unreachable");
+  await kit.idle(workThreadId, "Told the user BBP-4 merged.");
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }]);
+  await settled();
+  await kit.idle(workThreadId, "All green.");
+  await settled();
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1), { by: "user", user: ["Status?"], messages: [kit.desks.turns(chatThreadId).at(-1)?.messages[0] ?? assert.fail()], end: { status: "completed", error: null } }, "the chat's turn closed");
+  assert.equal(kit.desks.turns(chatThreadId).at(-1)?.messages[0]?.text, "All green.");
+  assert.deepEqual(anchors(), [{ anchor: null }]);
+
+  kit.turnEvents.failure = null;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
 });

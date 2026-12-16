@@ -37,7 +37,7 @@ type RelayBb = AnchorBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReply" | "anchorReply">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReplies" | "anchorReply">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -196,7 +196,8 @@ export function createRelay({ bb, store, bind, now }: Deps) {
   });
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) =>
     onWork(thread.id, async (chat) => {
-      await anchors.atTurnEnd(chat.workThreadId);
+      // why unwaited, and after: the chat's turn never waits on bb's event history, and a reply anchoring missed is tried again at the next idle.
+      unwaited(anchors.atTurnEnd(chat.workThreadId));
       if (!turns.has(chat.threadId)) return;
       // why read again: the idle of a wake that ended just as the user's message started its own turn must not end that turn.
       const { status } = await bb.sdk.threads.get({ threadId: chat.workThreadId });
