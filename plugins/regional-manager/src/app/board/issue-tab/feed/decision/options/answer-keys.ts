@@ -62,6 +62,6 @@ function targetOf(event: KeyboardEvent<HTMLElement>): HTMLElement | undefined {
 const itemOf = (keyed: HTMLElement): Element => keyed.closest(".rmi-q-item") ?? keyed;
 
 /** An asked option's chevron, which opens its details; undefined when it has none. */
-const chevronOf = (row: HTMLElement): HTMLElement | undefined => itemOf(row).querySelector<HTMLElement>(":scope > .rmi-q-more") ?? undefined;
+const chevronOf = (row: HTMLElement): HTMLElement | undefined => itemOf(row).querySelector<HTMLElement>(":scope > .rmi-q-chevron") ?? undefined;
 
 const caretAtStart = (field: HTMLTextAreaElement): boolean => field.selectionStart === 0 && field.selectionEnd === 0;

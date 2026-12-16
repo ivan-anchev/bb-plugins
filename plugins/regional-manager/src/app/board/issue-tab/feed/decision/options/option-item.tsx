@@ -70,7 +70,7 @@ function AskingRow({ label, asked }: AskingRowProps) {
  */
 function DetailsToggle({ label, details }: { label: string; details: NonNullable<Details> }) {
   return (
-    <button ref={handFocusToCard} type="button" className="rmi-q-more" aria-label={`Show details for ${label}`} aria-expanded={details.open} aria-controls={details.id} onClick={details.toggle}>
+    <button ref={handFocusToCard} type="button" className="rmi-q-chevron" aria-label={`Show details for ${label}`} aria-expanded={details.open} aria-controls={details.id} onClick={details.toggle}>
       <DiscloseGlyph />
     </button>
   );

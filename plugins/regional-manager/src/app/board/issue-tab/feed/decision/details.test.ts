@@ -129,11 +129,14 @@ test("an option's number answers with it at once, details or not, focus staying 
   assert.equal(card().querySelector(".rmi-q-item[data-open]"), null, "no details open");
 });
 
-test("Enter or Space on a row answers with it: the row is the button", async () => {
+test("Enter or Space on a row answers with it: the row is a native button, and nothing in the card takes either key from it", async () => {
   const { rows } = await openQuestion({ options: DETAILED });
   const three = rows()[0] ?? assert.fail("no option 1");
   assert.ok(three instanceof HTMLButtonElement && three.type === "button", "a native button, which the browser presses on Enter and Space");
   assert.equal(three.hasAttribute("aria-expanded"), false, "the row opens nothing");
+  three.focus();
+  // why the keydown's own result: false means a handler prevented the browser's press.
+  assert.deepEqual([fireEvent.keyDown(three, { key: "Enter" }), fireEvent.keyDown(three, { key: " " })], [true, true], "the browser presses the row");
 });
 
 test("→ on a row with details goes to its chevron and ← comes back; a row without stays put; the chevron is in the tab order", async () => {
@@ -243,7 +246,7 @@ test("answered, the chosen row keeps its ✓, and each row with details opens th
   await answered("Five");
   await waitFor(() => assert.ok(card().querySelector(".rmi-q-rows[data-settled]"), "the rows settle"));
   assert.equal(card().querySelector("textarea"), null, "no field for an answer");
-  assert.equal(card().querySelector(".rmi-q-more"), null, "no separate chevron: a settled row answers nothing, so it opens its own details");
+  assert.equal(card().querySelector(".rmi-q-chevron"), null, "no separate chevron: a settled row answers nothing, so it opens its own details");
   const [three, five, seven] = rows();
   assert.ok(three !== undefined && five !== undefined && seven !== undefined);
   assert.deepEqual(

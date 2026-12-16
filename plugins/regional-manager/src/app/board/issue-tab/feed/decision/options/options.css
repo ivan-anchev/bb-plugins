@@ -68,7 +68,7 @@
   color: var(--foreground);
 }
 /* An asked option's chevron: a square at its row's end, the row's height, that opens its details. */
-.rmi-q-more {
+.rmi-q-chevron {
   all: unset;
   box-sizing: border-box;
   display: inline-flex;
@@ -81,14 +81,14 @@
   color: var(--subtle-foreground);
   cursor: pointer;
 }
-.rmi-q-more > .rmi-disclose {
+.rmi-q-chevron > .rmi-disclose {
   margin: 0;
 }
-.rmi-q-more[aria-expanded="true"] > .rmi-disclose {
+.rmi-q-chevron[aria-expanded="true"] > .rmi-disclose {
   transform: rotate(90deg);
 }
 @media (pointer: coarse) {
-  .rmi-q-more {
+  .rmi-q-chevron {
     width: 40px;
   }
 }
@@ -97,10 +97,10 @@ button.rmi-q-row {
   cursor: pointer;
 }
 @media (hover: hover) {
-  :is(button.rmi-q-row, .rmi-q-more):not([aria-disabled="true"]):hover {
+  :is(button.rmi-q-row, .rmi-q-chevron):not([aria-disabled="true"]):hover {
     background: var(--state-hover);
   }
-  .rmi-q-more:hover {
+  .rmi-q-chevron:hover {
     color: var(--foreground);
   }
   /* why: the open item's tint already holds the row. */
@@ -108,14 +108,14 @@ button.rmi-q-row {
     background: transparent;
   }
 }
-:is(button.rmi-q-row, .rmi-q-more):not([aria-disabled="true"]):active {
+:is(button.rmi-q-row, .rmi-q-chevron):not([aria-disabled="true"]):active {
   background: var(--state-active);
 }
 button.rmi-q-row[aria-disabled="true"] {
   cursor: default;
 }
 button.rmi-q-row:focus-visible,
-.rmi-q-more:focus-visible,
+.rmi-q-chevron:focus-visible,
 .rmi-q-own:has(textarea:focus-visible) {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--ring);
