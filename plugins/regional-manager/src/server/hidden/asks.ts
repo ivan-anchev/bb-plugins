@@ -1,8 +1,9 @@
-// What a verifier's or a reviewer's provider asks a person, settled at once. Nobody answers either:
-// each is hidden, and its regional manager hears of it only through its verdict. An ask left pending holds
-// its turn active, so the check would wait for a verdict that never comes (seen live: a codex
-// verifier's GitHub connector asking to reconnect, thr_e7hmzb5wjd). Each is declined so the
-// thread goes on without it and says in its verdict or findings what it couldn't check.
+// What a hidden thread's provider asks a person, settled at once: a verifier's or a reviewer's, whose
+// regional manager hears of it only through its verdict, and a chat manager's work thread, which the
+// user never sees. An ask left pending holds its turn active, so a check would wait for a verdict that
+// never comes (seen live: a codex verifier's GitHub connector asking to reconnect, thr_e7hmzb5wjd), and
+// a manager would wait on a question nobody reads. Each is declined so the thread goes on without it:
+// a checker says in its verdict or findings what it couldn't check, and a manager asks the plugin's way.
 import type { CheckerRole } from "../../model/role.ts";
 import { isNamespaced, questionOf, type InteractionPayload } from "../../model/interaction.ts";
 
@@ -10,10 +11,15 @@ type Pending = { id: string; status: string; payload: InteractionPayload };
 
 type Target = { threadId: string; interactionId: string };
 
+/** Whose hidden thread asked: a checker, or a regional manager whose user reads it in its chat. */
+type Unseen = CheckerRole["kind"] | "manager";
+
 /** The answer a hidden thread's question gets, in place of a person's. */
-const NOBODY_ANSWERS: Record<CheckerRole["kind"], string> = {
+const NOBODY_ANSWERS: Record<Unseen, string> = {
   verifier: "Nobody answers a verifier: go on without an answer, and say in your verdict what you couldn't check because of it.",
   reviewer: "Nobody answers a reviewer: go on without an answer, and say in your findings what you couldn't check because of it.",
+  manager:
+    "The user never sees this thread, so nobody answers a question here. Carry on with your turn, and ask them with crew_ask_user instead: it returns at once, and their answer wakes you.",
 };
 
 /** The part of bb declining uses: a thread's interactions, and each way it takes a no. */
@@ -36,7 +42,7 @@ export type AsksBb = {
 export type Declined = { asked: string; refused: string | null };
 
 /** Declines every ask pending in the thread of a `who`, each as its kind takes a no (see declineOne). */
-export async function declineAsks(bb: AsksBb, threadId: string, who: CheckerRole["kind"]): Promise<Declined[]> {
+export async function declineAsks(bb: AsksBb, threadId: string, who: Unseen): Promise<Declined[]> {
   const pending = (await bb.sdk.threads.interactions.list({ threadId })).filter(({ status }) => status === "pending");
   return Promise.all(
     pending.map(async ({ id: interactionId, payload }): Promise<Declined> => {

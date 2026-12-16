@@ -9,7 +9,7 @@ import { SEEDS } from "./memory/memory-files.ts";
 import { coordinating, harness, HEAD, isRefusal, startedAgent, textOf } from "./test-harness.ts";
 import { finalCheckBrief } from "./verify/verifier-brief.ts";
 
-const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "issue_create", "issue_update", "issue_read", "issue_search", "agent_start", "agent_message", "agent_stop", "issue_comment"];
+const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "crew_reply", "issue_create", "issue_update", "issue_read", "issue_search", "agent_start", "agent_message", "agent_stop", "issue_comment"];
 
 test("a regional manager is offered its tools, its skill and rules naming the product", async () => {
   const kit = harness();
@@ -241,4 +241,18 @@ test("a regional manager's rules tell it to record an answer the user gave in it
   assert.match(rules, /Never record an answer they didn't give\./);
   assert.match(rules, /Withdraw a question that's moot, superseded or decided otherwise, with crew_withdraw_question and a one-line reason\./);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
+});
+
+test("a manager with a chat is told the user reads it only through crew_reply, within bb's instructions cap; its chat, which runs no model, is offered nothing", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+
+  const rules = kit.configurationFor(threadId, {}).instructions ?? "";
+  assert.ok(rules.startsWith("You are a regional manager:"));
+  assert.match(rules, /## How you reach the user\n- The user never sees this thread\.[^\n]*only through crew_reply, one message per turn/);
+  assert.equal(rules.split(WRITING_HEADING).length - 1, 1, "one section on writing to the user: the chat's");
+  assert.match(rules, /answer a message of theirs with one crew_reply/);
+  assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
+  assert.deepEqual(kit.configurationFor(threadId, {}).tools, COORDINATOR_TOOLS, "the same tools as with no chat");
+  assert.deepEqual(kit.configurationFor(chatThreadId, {}), { tools: [], skills: [] });
 });

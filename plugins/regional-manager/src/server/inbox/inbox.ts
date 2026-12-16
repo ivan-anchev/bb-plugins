@@ -409,6 +409,9 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
       recorded(id);
     },
 
+    /** Wakes the coordinating thread for an event the store wrote with other rows, in their transaction (as chat-store.ts ensureChatTicket does). */
+    recorded,
+
     /** Every unread event, whole, oldest first, left unread until a catch-up that returned them marks them read (markRead). */
     unread: (id: CoordinatorId): StoredEvent[] => store.unread(id),
 

@@ -116,6 +116,7 @@ and no tool can turn verification on or off.
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
+| `crew_reply` | regional manager | Posts one message, in Markdown, in the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
 | `issue_create` | regional manager | Files an issue: `kind`, `title`, `description`, and optionally `brief`, `doneCriteria`, `status` (todo or backlog), `verifier`, `reviewer`, `parent` and `dependsOn`. Its result names up to three earlier issues sharing two or more words of its title. |
 | `issue_update` | regional manager | Changes an issue's kind (until an agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies, or rests, cancels or accepts it with `status`; with `decision`, alone or with the rest, records what was decided about it and why. |
 | `issue_read` | regional manager | Returns one issue whole: status, what blocks it, plan, its parent and sub-issues, what it depends on and blocks, its decisions, reviewer and verifier named, its agents and what they ran on, every handoff with its verdict, whether a check is in flight, its comments whole by id, and its agent's latest answer. |
@@ -1629,6 +1630,32 @@ Record<string, {
   `/plugins/regional-manager/regional-managers/issue/<id>/<issueId>`.
 
 Every other method is the plugin's own app's, and may change without notice.
+
+## A manager's chat
+
+Experimental, and not switchable from the app yet: a started manager on
+Claude Code or Codex can be given a chat through the plugin's private
+`setChat` RPC (`{ "coordinatorId": "…", "on": true }`). The chat is a thread of
+its own on one of the plugin's desk providers, "Claude Code · manager chat"
+and "Codex · manager chat", which run no model; the manager's own thread
+becomes its work thread, hidden from the sidebar, and runs as before.
+
+- Everything that opened the manager opens its chat. A **Work thread** button
+  above the chat's composer opens the work thread in a split on the right.
+- What you send in the chat, images and files included, goes to the work
+  thread as you wrote it. The chat shows Working until the work turn that read
+  your message ends, and Stop stops that turn.
+- The manager speaks there only with `crew_reply`, one message per turn. A
+  wake that brings you nothing leaves the chat as it was: no row, no unread,
+  no push. A reply on a wake arrives as a message of its own, unread, under
+  bb's NEW divider.
+- When a turn that read your message ends with neither `crew_reply` nor
+  `crew_end_turn`, the chat shows that turn's last words, or a line pointing
+  at the work thread when it had none.
+- A question the manager's provider asks in its own way in the work thread is
+  declined at once, telling it to ask with `crew_ask_user`.
+- The chat's turn is kept in memory: a restart or a reload ends it as
+  interrupted, and the manager's reply still arrives, as a message of its own.
 
 ## What it needs
 

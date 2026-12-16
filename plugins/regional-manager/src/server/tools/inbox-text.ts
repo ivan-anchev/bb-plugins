@@ -4,6 +4,7 @@
 import { sameModel } from "../../model/agent/execution.ts";
 import { issueBranch, type Agent } from "../../model/agent/agent.ts";
 import { answerOf, labelsOf, quotedLabels, type Decision, type DecisionId } from "../../model/decision.ts";
+import { CHAT_RULES } from "../../model/chat/chat-rules.ts";
 import { compactAtText } from "../../model/compaction/compact-at.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../model/feed/comment.ts";
@@ -65,6 +66,7 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       ? `### The user turned verification on\n\n${when} Build issues' done handoffs made from now on get an independent verifier, and reach you with its verdict. A research issue's is never verified.`
       : `### The user turned verification off\n\n${when} Done handoffs made from now on reach you unverified: read their evidence before you call the work done.`;
   }
+  if (event.kind === "chat-switched") return `### The user gave you a chat\n\n${when} From now on the user talks to you in a chat of its own and never sees this thread. Until your next session, these rules replace "How you write to the user" in your instructions:\n\n${CHAT_RULES}`;
   if (event.kind === "compact-at-changed") return `### The user set your context to be compacted at ${compactAtText(event.compactAt)}\n\n${when}`;
   if (event.kind === "reminder") {
     const repeats = event.everyMs === null ? "It was a one-off, so it is gone." : `It repeats every ${intervalText(event.everyMs)}; Reminders below says when it is next due.`;

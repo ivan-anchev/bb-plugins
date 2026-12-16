@@ -8,6 +8,7 @@ import { useNeedsYouBadge } from "./src/app/needs-you-badge.ts";
 import { CoordinatorPanel, NewButton, usePageTitle } from "./src/app/panel/coordinator-panel.tsx";
 import { PANEL_ID } from "./src/app/panel/routes.ts";
 import { managerSegment } from "./src/app/thread/manager-segment.tsx";
+import { workSegment } from "./src/app/thread/work-segment.tsx";
 import { PANEL_PATH } from "./src/model/issue/link/issue-link.ts";
 import { DISPLAY_NAME } from "./src/name.ts";
 
@@ -25,6 +26,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_tab(boardTab);
   app.slots.experimental_tab(issueTab);
   app.slots.experimental_threadContextSegment(managerSegment);
+  app.slots.experimental_threadContextSegment(workSegment);
   // Issue links in chat: experimental, on bb's markup (chat-links/).
   app.slots.experimental_appOverlay(issueLinks);
   app.slots.experimental_threadHeaderRow(paneMarker);

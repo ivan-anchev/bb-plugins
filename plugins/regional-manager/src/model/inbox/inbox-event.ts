@@ -19,6 +19,8 @@ import { prChangeSchema, prSnapshotSchema } from "../verdict/pr.ts";
 const managerEvents = [
   /** The user turned verification of done handoffs on or off on the board. */
   z.object({ kind: z.literal("verification-toggled"), verify: z.boolean() }),
+  /** The user gave the manager a chat: from now on they talk to it there, and it reaches them only with crew_reply. */
+  z.object({ kind: z.literal("chat-switched"), on: z.literal(true) }),
   /** The user set when the manager's context is compacted (null: back to the default). */
   z.object({ kind: z.literal("compact-at-changed"), compactAt: compactAtSchema.nullable() }),
   /** The user saved a memory file in the Memory editor. */
@@ -110,6 +112,8 @@ const WAKES: Record<InboxEvent["kind"], boolean> = {
   // why not: an agent's comment answers someone on the issue, and asks nothing of the regional manager that its handoff won't.
   comment: false,
   "verification-toggled": true,
+  // why: its rules for reaching the user change now, and its session's instructions only at its next session.
+  "chat-switched": true,
   // why not: the plugin compacts, not the manager, so the change asks nothing of it; it reads it with its next wake.
   "compact-at-changed": false,
   "memory-edited": true,

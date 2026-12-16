@@ -350,6 +350,19 @@ export const MIGRATIONS: readonly string[] = [
   // Why a question is asked and what rides on it, as Markdown (decision.ts); null: none, as for every
   // question asked before, and the plugin's own at a cap.
   `ALTER TABLE decisions ADD COLUMN context TEXT`,
+
+  // The ticket of a regional manager's chat (chat-store.ts): its role, a chat on one of the plugin's
+  // desks, binds the thread the user talks to it in. Null: no chat, and the user reads the manager in
+  // its own thread. why an index for uniqueness: SQLite adds no UNIQUE column to a table.
+  `ALTER TABLE coordinators ADD COLUMN chat_ticket TEXT REFERENCES roles (ticket)`,
+  `CREATE UNIQUE INDEX coordinators_chat_ticket ON coordinators (chat_ticket)`,
+  // Each message a manager posted in its chat with crew_reply: its id, the item's key in the chat,
+  // and the work turn it was written in, by the seq of that turn's turn/started in the work thread,
+  // with the seq of the message that started it (the user's or a wake's) as where it opens there.
+  // why unique by work turn: the user gets one reply per turn, however many times the call is made.
+  `CREATE TABLE chat_replies (coordinator_id TEXT NOT NULL REFERENCES coordinators (id), id TEXT PRIMARY KEY,
+     chat_thread_id TEXT NOT NULL, work_thread_id TEXT NOT NULL, work_turn_seq INTEGER NOT NULL, anchor_seq INTEGER,
+     at INTEGER NOT NULL, UNIQUE (work_thread_id, work_turn_seq))`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

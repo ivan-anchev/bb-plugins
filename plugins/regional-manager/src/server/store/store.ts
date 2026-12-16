@@ -17,6 +17,7 @@ import { issueDecisions, type IssueDecision } from "../../model/decision.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { IssueKey } from "../../model/issue/key/issue-key.ts";
 import { attachmentsStore } from "./attachments-store.ts";
+import { chatStore } from "./chat-store.ts";
 import { agentsStore, bindRole, endAgent, insertAgent, insertTicket, type NewAgent } from "./issue/agents-store.ts";
 import { checksStore, startCheck, startReview, supersedeChecks } from "./issue/checks-store.ts";
 import { issueKeysStore } from "./issue/keys/issue-keys-store.ts";
@@ -36,12 +37,12 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   storage.migrate(db(), [...MIGRATIONS]);
   upgradeOldLooks(db);
 
-  /** why both ids from the role's thread: a manager's model runs in the thread its ticket binds, which is also the one the user opens until it has a chat. */
+  /** why the work thread from the manager's role and the other from its chat's: a manager's model runs in the thread its ticket binds, which is also the one the user opens until its chat is bound. */
   function coordinators(id: CoordinatorId | null): Coordinator[] {
     return db()
       .prepare(
-        `SELECT c.id, r.thread_id AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
-           FROM coordinators c JOIN roles r ON r.ticket = c.ticket
+        `SELECT c.id, COALESCE(ch.thread_id, r.thread_id) AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
+           FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
           WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?)
           ORDER BY c.created_at DESC, c.rowid DESC`,
       )
@@ -71,6 +72,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     ...logStore(db),
     ...commentsStore(db),
     ...attachmentsStore(db),
+    ...chatStore(db),
 
     /** The issue's decisions, its one list, oldest first: the questions put to the user naming it, answered or not, and the decisions recorded on it. */
     issueDecisions: (coordinatorId: CoordinatorId, id: IssueId): IssueDecision[] => issueDecisions(id, inbox.decisions(coordinatorId), issues.recordedDecisions(coordinatorId, id)),
@@ -265,7 +267,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
      */
     removeCoordinator(id: CoordinatorId): void {
       db().transaction(() => {
-        for (const table of ["events", "doorbells", "reminders", "decisions", "pr_snapshots", "checks", "handoffs", "agents", "issue_relations", "issue_decisions", "issue_log", "comments", "issues", "memory_revisions", "fact_writes", "issue_writes", "attachment_files"]) {
+        for (const table of ["events", "doorbells", "reminders", "decisions", "pr_snapshots", "checks", "handoffs", "agents", "issue_relations", "issue_decisions", "issue_log", "comments", "issues", "memory_revisions", "fact_writes", "issue_writes", "attachment_files", "chat_replies"]) {
           db().prepare(`DELETE FROM ${table} WHERE coordinator_id = ?`).run(id);
         }
         db().prepare("DELETE FROM coordinators WHERE id = ?").run(id);

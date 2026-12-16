@@ -23,7 +23,7 @@ test("a started regional manager holds its role, is listed, its first turn runs,
 
 test("an agent of a manager whose chat is another thread is spawned under its work thread, which owns it, so archiving or deleting that thread takes it along", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
-  kit.withChat(coordinatorId, "thr_chat");
+  await kit.chatOn(coordinatorId);
   const { agentThreadId } = await startedAgent(kit, threadId);
 
   const { spawnedWith } = kit.thread(agentThreadId);

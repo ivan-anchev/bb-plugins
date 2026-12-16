@@ -25,7 +25,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
       .prepare("SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all(type)
       .map((row) => z.object({ name: z.string() }).parse(row).name);
-  assert.deepEqual(names("table"), ["agents", "attachment_files", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
+  assert.deepEqual(names("table"), ["agents", "attachment_files", "chat_replies", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
   const facts = ["agents", "checks", "decisions", "handoffs", "issue_relations", "issues", "pr_snapshots"];
   const feeds = ["agents_issue_id", "checks_issue_id", "comments_issue_id", "handoffs_issue_id", "issue_decisions_issue_id", "issue_log_issue_id", "issue_relations_depends_on", "issue_relations_issue_id", "issues_id"];
   const writes = (tables: string[]) => tables.flatMap((table) => ["deleted", "inserted", "updated"].map((write) => `${table}_${write}`));
@@ -40,6 +40,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
     "checks_unsettled",
     "comments_by_submission",
     "comments_of_issue",
+    "coordinators_chat_ticket",
     "decisions_of_coordinator",
     "events_of_issue",
     "events_own_tree",
@@ -779,3 +780,57 @@ test("what the plugin's compaction left is written only over the reading it was 
   assert.equal(store.measuredAfterCompaction(MANAGER, measured, { ...measured, settled: true }), false, "a reading of the wake before the plugin compacted again is dropped");
   assert.deepEqual(store.afterCompaction(MANAGER), { kind: "awaiting", afterTurnSeq: 12 });
 });
+
+for (const [write, table] of [
+  ["INSERT", "roles"],
+  ["UPDATE", "coordinators"],
+  ["INSERT", "events"],
+] as const) {
+  test(`a chat ticket whose ${write} on ${table} fails writes nothing; the same call then mints it, with its role and the manager's update, once`, () => {
+    const { db, store } = freshStore();
+    const restore = failWrites(db, write, table);
+
+    assert.throws(() => store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000), /forced failure/);
+    assert.equal(store.chatOf(MANAGER), null);
+    assert.deepEqual(store.unannounced(MANAGER), []);
+    assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'"), 0);
+
+    restore();
+    const { ticket, threadId } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_100);
+    assert.equal(threadId, null);
+    assert.deepEqual(store.ensureChatTicket(MANAGER, "rm-chat-claude-code", 2_200), { ticket, threadId: null }, "a second call keeps the first ticket, and its desk");
+    assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "chat-switched", on: true }]);
+    assert.deepEqual(store.roleFor("thr_x", ticket), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+  });
+}
+
+test("a manager's chat binds through its ticket: the thread the user opens is then the chat, its work thread stays its own, and the chat reads with its desk", () => {
+  const { store } = freshStore();
+  const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  assert.equal(store.chat(MANAGER), null, "not bound yet");
+  assert.equal(store.coordinator(MANAGER)?.threadId, "thr_manager_1");
+
+  assert.deepEqual(store.bindTicket(ticket, "thr_chat"), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+  assert.deepEqual(store.chat(MANAGER), { coordinatorId: MANAGER, threadId: "thr_chat", workThreadId: "thr_manager_1", deskId: "rm-chat-codex" });
+  assert.deepEqual([store.coordinator(MANAGER)?.threadId, store.coordinator(MANAGER)?.workThreadId], ["thr_chat", "thr_manager_1"]);
+  assert.deepEqual(store.coordinator(OTHER_MANAGER)?.threadId, "thr_manager_2", "another manager is untouched");
+});
+
+test("a work turn records one reply: a second reply in it is refused, one in the next turn is taken, and removing the manager removes them", () => {
+  const { db, store } = freshStore();
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat");
+  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
+  const reply = (id: string, workTurnSeq: number) => store.recordReply({ id, chat, workTurnSeq, anchorSeq: workTurnSeq + 1, at: 3_000 });
+
+  assert.equal(reply("reply-1", 10), true);
+  assert.equal(reply("reply-2", 10), false);
+  assert.equal(reply("reply-3", 20), true);
+
+  store.removeCoordinator(MANAGER);
+  assert.equal(store.coordinator(MANAGER), null);
+  assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM chat_replies"), 0);
+  assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'"), 0);
+});
+
+/** The count a COUNT(*) AS n query reads. */
+const countOf = (db: ReturnType<typeof freshStore>["db"], sql: string): number => z.object({ n: z.number() }).parse(db.prepare(sql).get()).n;

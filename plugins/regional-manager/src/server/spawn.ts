@@ -8,6 +8,7 @@ import { typedText, type ComposerRequest, type Coordinator } from "../contract.t
 import type { Execution } from "../model/agent/execution.ts";
 import { issueKeyOf } from "../model/issue/key/issue-key.ts";
 import { ticketMetadataSchema, type CheckerRole, type CoordinatorId, type Role } from "../model/role.ts";
+import { DISPLAY_NAME } from "../name.ts";
 import type { MemoryRoot } from "./memory/memory-files.ts";
 import type { Store } from "./store/store.ts";
 
@@ -47,6 +48,8 @@ export type CheckerRequest = ChildRequest & { role: CheckerRole };
 // the user answers. The regional manager starts with auto for the same reason, and so do a
 // verifier, which runs the agent's tests, and a reviewer, which runs what CREW.md names.
 const CHILD_PERMISSION_MODE = "auto";
+/** A chat's first message: the plugin's, shown to nobody; the relay answers it with the chat's first words (chat/relay.ts). */
+const CHAT_OPENING = `[${DISPLAY_NAME}] This chat now presents its regional manager.`;
 /** How many of the plugin's top-level threads one list asks bb for. */
 const THREADS_PER_PAGE = 100;
 
@@ -58,23 +61,26 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     if (role !== null) onBound(role);
   }
 
-  // why the handler reads the metadata itself: the event's thread carries no metadata. A thread
-  // another plugin or a client made can't hold one of this plugin's tickets, so it is skipped
-  // before the read.
+  /** Binds the thread to the ticket its metadata carries, if any. why the read: bb's events carry no metadata. */
+  async function bindByMetadata(threadId: string): Promise<void> {
+    const ticket = ticketIn(await bb.sdk.threads.getPluginMetadata({ threadId }));
+    if (ticket !== null) bind(ticket, threadId);
+  }
+
+  // why skipped before the read: a thread another plugin or a client made can't hold one of this plugin's tickets.
   bb.events.on("thread.created", async ({ thread }) => {
-    if (thread.originPluginId !== bb.pluginId) return;
-    const ticket = ticketIn(await bb.sdk.threads.getPluginMetadata({ threadId: thread.id }));
-    if (ticket !== null) bind(ticket, thread.id);
+    if (thread.originPluginId === bb.pluginId) await bindByMetadata(thread.id);
   });
 
   /**
-   * The regional manager's thread an earlier start of it spawned under `ticket` without binding it:
-   * bb made it, but its answer and its thread.created were both lost. null: there is none. why the
-   * plugin's top-level threads: a regional manager's is the only kind with no parent; why not archived
-   * ones: bb lists them unless asked not to, and a thread the user archived is no start to answer with.
-   * why pages: bb lists a page at a time, and a page shorter than asked is its last.
+   * The top-level thread, a regional manager's or its chat's, an earlier call spawned under `ticket`
+   * without binding it: bb made it, but its answer and its thread.created were both lost. null:
+   * there is none. why the plugin's top-level threads: a regional manager's and a chat are the only
+   * kinds with no parent; why not archived ones: bb lists them unless asked not to, and a thread the
+   * user archived is no start to answer with. why pages: bb lists a page at a time, and a page
+   * shorter than asked is its last.
    */
-  async function unboundManagerThread(ticket: string): Promise<string | null> {
+  async function unboundTopLevelThread(ticket: string): Promise<string | null> {
     for (let offset = 0; ; offset += THREADS_PER_PAGE) {
       const page = await bb.sdk.threads.list({ originPluginId: bb.pluginId, hasParent: false, archived: false, includeHidden: true, limit: THREADS_PER_PAGE, offset });
       for (const { id } of page) {
@@ -120,7 +126,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
      * rejects as bb's project read or spawn does. Callers run one start of a regional manager at a time (manager-rpc.ts).
      */
     async coordinator(id: CoordinatorId, { ticket, name }: { ticket: string; name: string }, request: ComposerRequest): Promise<string> {
-      const earlier = await unboundManagerThread(ticket);
+      const earlier = await unboundTopLevelThread(ticket);
       if (earlier !== null) {
         bind(ticket, earlier);
         return earlier;
@@ -130,6 +136,34 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       memory.of(id).seed(typedText(request));
       return spawnWith(ticket, { ...request, title: name });
     },
+
+    /**
+     * Spawns the regional manager's chat under its chat ticket, on its desk, titled `title`, on the
+     * model and reasoning level of its work thread: a top-level thread the user opens, whose first
+     * message is the plugin's own and shown to nobody, which the relay answers with the chat's first
+     * words. A chat an earlier call spawned but never bound is bound and answered with instead.
+     * Returns its thread; rejects as bb's spawn does.
+     */
+    async chat(ticket: string, { coordinator, title, deskId, model, reasoningLevel }: { coordinator: Coordinator; title: string; deskId: string; model: string; reasoningLevel: string }): Promise<string> {
+      const earlier = await unboundTopLevelThread(ticket);
+      if (earlier !== null) {
+        bind(ticket, earlier);
+        return earlier;
+      }
+      return spawnWith(ticket, {
+        projectId: coordinator.projectId,
+        title,
+        providerId: deskId,
+        model,
+        reasoningLevel,
+        permissionMode: "auto",
+        environment: { type: "project-default" },
+        input: [{ type: "text", text: CHAT_OPENING, visibility: "agent-only", mentions: [] }],
+      });
+    },
+
+    /** Binds a thread the plugin spawned to the ticket in its metadata, before bb's spawn answer does: a chat's first turn can come first. */
+    bindByMetadata,
 
     /**
      * Spawns an agent's thread under the ticket it was inserted with, as a child of its regional
