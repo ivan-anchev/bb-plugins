@@ -54,7 +54,7 @@ test("a lost start's thread past bb's first page of the plugin's threads still a
   for (let n = 1; n <= 100; n++) await kit.startManager(`Manager ${n}`);
   kit.spawns.answer = "lost";
   const coordinatorId = await kit.createManager("Webhooks");
-  await assert.rejects(kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
+  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
 
   assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_101" });
   assert.equal(kit.spawned(), 101);
