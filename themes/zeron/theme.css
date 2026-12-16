@@ -15,9 +15,8 @@
  *   #161618  the sidebar and the chat: two rounded (12px) cards set into it
  *   #1a1a1d  composer, a pill, edge #c7d2de17
  *
- * Zeron's primary button is near-white; violet is only its accent (links,
- * inline code, list markers, quote rail, caret, focus). bb drives both from
- * --primary, so --primary is the white and --z-accent is the violet.
+ * Cobalt marks links, files, active controls, bullets and New. Code, keys,
+ * list numbers and quote rails stay neutral.
  *
  * What CSS can't copy: Zeron's window is glass over a blur of the desktop,
  * bb's is opaque; Zeron's working ring is a shader and its streamed text
@@ -88,14 +87,16 @@ body {
 .light {
   --z-window: #eeeef0;
   --z-card: #ffffff;
-  --z-accent: #7a55c4;
+  --z-accent: oklch(.49 .171 257);
+  --z-code-selection: oklch(.484 .009 75);
+  --z-link: oklch(.455 .159 257);
+  --z-code: oklch(.185 .005 260);
+  --z-mark: oklch(.509 .006 260);
   --canvas: #ffffff;
   --ink: #1b1b1d;
 
   --primary: #1b1b1d;
   --primary-foreground: #ffffff;
-  --ring: color-mix(in srgb, var(--z-accent) 60%, transparent);
-  --sidebar-ring: var(--ring);
 
   /* Muted text is the ink at less opacity, not a grey. */
   --muted-foreground: color-mix(in srgb, var(--ink) 64%, transparent);
@@ -126,8 +127,8 @@ body {
   --diff-added: var(--z-green-600);
   --diff-removed: var(--z-red-600);
   --pr-merged: var(--z-violet-600);
-  --file-accent: var(--z-accent);
-  --timeline-accent: var(--file-accent); /* file names, the NEW divider */
+  --file-accent: oklch(.47 .164 257);
+  --timeline-accent: var(--z-mark);
 
   --z-composer: #ffffff;
   --z-composer-edge: #00000017;
@@ -159,7 +160,11 @@ body {
 .dark {
   --z-window: #0e0e10;
   --z-card: #161618;
-  --z-accent: #9277b0; /* the intro's dusk violet */
+  --z-accent: oklch(.617 .188 257);
+  --z-code-selection: oklch(.634 .01 75);
+  --z-link: oklch(.718 .145 257);
+  --z-code: oklch(.986 .003 260);
+  --z-mark: oklch(.665 .006 260);
   --canvas: #161618;
   --ink: #ededef;
 
@@ -205,8 +210,8 @@ body {
   --diff-added: var(--z-emerald-400);
   --diff-removed: var(--z-red-400);
   --pr-merged: var(--z-violet-400);
-  --file-accent: var(--z-violet-300);
-  --timeline-accent: var(--file-accent);
+  --file-accent: oklch(.695 .158 257);
+  --timeline-accent: var(--z-mark);
 
   --z-composer: #18181b; /* zeron.composer.solid */
   --z-composer-edge: #c7d2de17;
@@ -235,16 +240,24 @@ body {
   --z-dialog-shadow: 0 24px 64px 0 #00000080; /* zeron.dialog.shadow */
 }
 
-/* Focus: a 2px ring of the accent at 60%, offset 1. */
+/* Focus: a 2px ring of the accent at 90%, offset 1. */
 :root,
 .light,
 .dark {
-  --ring: color-mix(in srgb, var(--z-accent) 60%, transparent);
+  --ring: color-mix(in srgb, var(--z-accent) 90%, transparent);
   --sidebar-ring: var(--ring);
 }
 
+/* Keep selections neutral in code, keycaps and commands, including syntax spans. */
+:is(pre, code, [data-clipboard-inline-code], kbd, samp, .font-mono),
+[data-markdown-preview] div.overflow-hidden.border:has(> pre),
+[data-timeline-row-id*=":command:"],
+[data-prompt-mention-resource*='"kind":"command"'] {
+  --z-selection: var(--z-code-selection);
+}
+
 ::selection {
-  background: color-mix(in srgb, var(--z-accent) 34%, transparent);
+  background: color-mix(in srgb, var(--z-selection, var(--z-accent)) 34%, transparent);
 }
 
 :focus-visible {
@@ -869,6 +882,10 @@ section[aria-label="Queued messages"] {
 [data-promptbox] .ProseMirror {
   font-size: 0.875rem;
   line-height: 1.375rem;
+}
+
+[data-promptbox] .ProseMirror,
+input:is([type="search"], [type="text"], :not([type])) {
   caret-color: var(--z-accent);
 }
 
@@ -920,26 +937,46 @@ section[aria-label="Queued messages"] {
 }
 
 /* Links: accent ink, underline 4 below. */
+[data-markdown-preview] a[href]:not([data-prompt-mention], [data-clipboard-inline-code]) {
+  color: var(--z-link);
+}
+
 [data-markdown-preview] a[href]:not([data-prompt-mention]) {
-  color: var(--z-accent);
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
-  text-decoration-color: color-mix(in srgb, var(--z-accent) 45%, transparent);
+  text-decoration-color: color-mix(in srgb, currentColor 65%, transparent);
 }
 
-/* Inline code: accent ink on its own faint wash. */
+/* File links, path mentions, and file operations use the file color.
+ * The timeline token is shared with commands, so only change it on file rows. */
+[data-markdown-preview] a[href^="file:"]:not([data-clipboard-inline-code]),
+[data-markdown-preview] a[href^="file:"]:not([data-clipboard-inline-code]) [data-icon-root],
+[data-prompt-mention-resource*='"kind":"path"'],
+[data-prompt-mention-resource*='"kind":"path"'] svg {
+  color: var(--file-accent);
+}
+
+[data-timeline-row-id*=":file-"] {
+  --timeline-accent: var(--file-accent);
+}
+
+/* bb turns some backticked paths into links. Keep the underline neutral. */
+[data-markdown-preview] a[data-clipboard-inline-code] {
+  font-family: var(--font-mono);
+  line-height: 1rem;
+}
+
+/* Inline code and linked paths share a medium weight and a neutral background. */
+[data-markdown-preview] a[data-clipboard-inline-code],
 [data-markdown-preview] :not(pre) > code {
-  background: color-mix(in srgb, var(--z-accent) 12%, transparent);
-  color: var(--z-accent);
+  background: color-mix(in srgb, var(--z-code) 7%, transparent);
+  font-weight: 500;
+  color: var(--z-code);
   border: 0;
   border-radius: 4.5px;
   padding: 0.0625rem 0.25rem;
   font-size: 0.9em;
-}
-
-.dark [data-markdown-preview] :not(pre) > code {
-  color: color-mix(in srgb, var(--z-accent) 70%, var(--z-violet-300));
 }
 
 /*
@@ -965,14 +1002,18 @@ section[aria-label="Queued messages"] {
   border-radius: 0;
 }
 
-/* Lists: accent markers. */
+/* Lists use neutral numbers and accent bullets. */
 [data-markdown-preview] li::marker {
+  color: var(--z-mark);
+}
+
+[data-markdown-preview] ul > li::marker {
   color: var(--z-accent);
 }
 
-/* Quotes: a 2px round rail in the accent, text secondary. */
+/* Quotes: a 2px round neutral rail, text secondary. */
 [data-markdown-preview] blockquote {
-  border-left: 2px solid color-mix(in srgb, var(--z-accent) 60%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--z-mark) 60%, transparent);
   border-radius: 1px;
   padding-left: 1rem;
   color: var(--muted-foreground);
@@ -1047,6 +1088,7 @@ section[aria-label="Queued messages"] {
 
 /* The unread divider: an 11px accent label on a faint accent rule. */
 [data-testid="thread-unread-divider"] {
+  --timeline-accent: var(--z-link);
   font-size: 0.6875rem;
   letter-spacing: 0.06em;
 }
