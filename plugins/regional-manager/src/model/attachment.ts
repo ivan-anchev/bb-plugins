@@ -3,6 +3,7 @@
 // ({ id, name, about, type, size }) is kept inside that handoff's or verdict's JSON, so every reader
 // of the one reads the other; its bytes are kept once, in attachment_files (attachments-store.ts),
 // and served by the attachment route (attachment-route.ts). Nothing edits or deletes one but its manager's removal.
+// An image a question's Markdown shows is kept the same way (question-images.ts).
 import { z } from "zod";
 import { ONE_LINE } from "./one-line.ts";
 import type { CoordinatorId } from "./role.ts";
@@ -18,7 +19,7 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 /** The types the plugin serves attachments as. */
 export const attachmentTypeSchema = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime", "text/plain; charset=utf-8", "text/markdown; charset=utf-8", "application/json"]);
-type AttachmentType = z.infer<typeof attachmentTypeSchema>;
+export type AttachmentType = z.infer<typeof attachmentTypeSchema>;
 
 /**
  * The extensions the plugin keeps, each with the type it is served as. why this list and no other:
@@ -91,8 +92,11 @@ export const attachmentsSchema = z.array(attachmentSchema).max(MAX_ATTACHMENTS);
 /** A handoff's or verdict's attachments as stored. why the default: one stored before attachments existed has none. */
 export const storedAttachmentsSchema = attachmentsSchema.default([]);
 
+/** A file as the plugin copied it in, before attachment_files stores it: its id, its base name as given, the type it is served as, and its bytes. */
+export type CopiedFile = Pick<Attachment, "id" | "name" | "type"> & { bytes: Uint8Array };
+
 /** An attachment as the plugin copied it in, before it is stored: its record and its bytes. */
-export type CopiedAttachment = Attachment & { bytes: Uint8Array };
+export type CopiedAttachment = Attachment & CopiedFile;
 
 /** A handoff before its files are copied in. why distributive: a handoff is a union by status, and each arm keeps its own fields. */
 export type Unattached<T> = T extends unknown ? Omit<T, "attachments"> : never;

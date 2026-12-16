@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { commentIdSchema } from "./feed/comment-id.ts";
 import { issueIdSchema, type IssueId } from "./issue/issue.ts";
-import { mermaidDiagrams } from "./markdown.ts";
+import { mermaidDiagrams, replacedImages, type MarkdownImage } from "./markdown.ts";
 import { ONE_LINE } from "./one-line.ts";
 
 /** A decision's id: `d1`, `d2`… across every coordinating thread, never reused. */
@@ -184,8 +184,8 @@ export function decisionEntryText(decision: IssueDecision): string {
       const chosen = chosenOption(decision);
       return [
         `asked the user (${id}): ${question}${advised} ${outcomeText(outcome)}`,
-        ...(context === null ? [] : [`The context given with the question:\n\n${context}`]),
-        ...(chosen === null || chosen.details === null ? [] : [`The details of the option they chose, "${chosen.label}":\n\n${chosen.details}`]),
+        ...(context === null ? [] : [`The context given with the question:\n\n${imagesAsText(context)}`]),
+        ...(chosen === null || chosen.details === null ? [] : [`The details of the option they chose, "${chosen.label}":\n\n${imagesAsText(chosen.details)}`]),
       ].join("\n\n");
     }
     case "recorded":
@@ -200,6 +200,18 @@ const chosenOption = (decision: Pick<AskedDecision, "options" | "outcome">): Opt
   const answer = answerOf(decision);
   if (answer === null) return null;
   return decision.options.find(({ label }) => label === answer.text) ?? null;
+};
+
+/**
+ * A question's Markdown as a tool's text gives it: each image as its alt text and its file's name,
+ * which crew_ask_user set as its title (question-images.ts), never its URL, which reads only in the app.
+ */
+const imagesAsText = (text: string): string => replacedImages(text, (image) => `[Image: ${imageWords(image)}]`);
+
+const imageWords = (image: MarkdownImage): string => {
+  const name = image.kind === "inline" ? image.title : null;
+  if (name === null) return image.alt;
+  return image.alt === "" ? name : `${image.alt} (${name})`;
 };
 
 /** How a question was settled, as its decision entry ends. */

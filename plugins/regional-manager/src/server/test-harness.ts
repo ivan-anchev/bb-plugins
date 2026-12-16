@@ -57,7 +57,7 @@ import { toldWrites } from "./store/told-writes.ts";
 import { registerCommentTool } from "./feed/comment-tool.ts";
 import { registerCrewTools } from "./tools/crew-tools.ts";
 import { registerHandoffTool } from "./tools/handoff-tool.ts";
-import { attachmentCopier } from "./attachments/copy-in.ts";
+import { attachmentCopier, imageCopier } from "./attachments/copy-in.ts";
 import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
 import { createFinalChecks } from "./verify/final-check/final-checks.ts";
@@ -1094,7 +1094,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
     const answer = answerer({ store, inbox, views });
-    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues });
+    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb) });
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });

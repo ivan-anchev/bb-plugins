@@ -1,6 +1,7 @@
 // What the plugin tells a regional manager, and what it waits on the user for: events and the
 // doorbells that announce them, the reminders it set itself, and the decisions it put to the user.
 import { z } from "zod";
+import type { CopiedFile } from "../../../model/attachment.ts";
 import type { Decision, DecisionId, NewDecision, Outcome } from "../../../model/decision.ts";
 import { inboxEventSchema, type InboxEvent, type StoredEvent } from "../../../model/inbox/inbox-event.ts";
 import { ownTreeEventAfter, type OwnTreeEvent } from "../../../model/inbox/own-tree.ts";
@@ -9,6 +10,7 @@ import { unblockedSince } from "../../../model/issue/relations.ts";
 import type { IssueView } from "../../../model/issue/status.ts";
 import { nextDue, reminderIdSchema, type Reminder, type ReminderId } from "../../../model/reminder.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
+import { insertFiles } from "../attachments-store.ts";
 import { knownCloses, rememberCloses } from "../issue/issues-store.ts";
 import { json, type Db } from "../rows.ts";
 import { decisionOf, decisionsOf, insertDecision, settle } from "./decision-rows.ts";
@@ -197,7 +199,12 @@ export function inboxStore(db: Db) {
     },
 
     /** Puts the regional manager's question to the user, flagging `issueId` Needs you until answered, and returns it with its id. */
-    insertDecision: (coordinatorId: CoordinatorId, asked: Omit<NewDecision, "cap">, at: number): Decision => insertDecision(db, coordinatorId, { ...asked, cap: null }, at),
+    /** Puts the regional manager's question to the user, with the bytes of the images its Markdown shows (question-images.ts), in one transaction. */
+    insertDecision: (coordinatorId: CoordinatorId, asked: Omit<NewDecision, "cap">, images: readonly CopiedFile[], at: number): Decision =>
+      db().transaction(() => {
+        insertFiles(db, coordinatorId, images);
+        return insertDecision(db, coordinatorId, { ...asked, cap: null }, at);
+      })(),
 
     /** A decision by its id, settled or not; null when there is none. */
     decision: (id: DecisionId): Decision | null => decisionOf(db, id),

@@ -101,6 +101,18 @@ test("an option without details has no chevron and answers at one press, as befo
   await waitFor(() => assert.deepEqual(answers, [answer("Seven")]));
 });
 
+test("an option whose details hold only an image still has a chevron, which hands the image to bb's Markdown to draw, and its row still answers at one press", async () => {
+  const image = '![Status chip](/api/v1/plugins/regional-manager/http/attachment?manager=m&id=i "chip.png")';
+  const { rows, answers } = await openQuestion({ options: [{ label: "Status chip", details: image }, "Revise again"] });
+  const chip = rows()[0] ?? assert.fail("no option 1");
+  const chevron = chevronOf(chip);
+  fireEvent.click(chevron);
+  assert.equal(shows(chevron), true);
+  assert.equal(markdownIn(detailsOf(chevron)), image, "bb's Markdown draws it, and opens it larger on a press");
+  fireEvent.click(chip);
+  await waitFor(() => assert.deepEqual(answers, [answer("Status chip")]));
+});
+
 test("a question whose options are labels alone has no chevron at all, and each answers at one press", async () => {
   const { card, rows, answers } = await openQuestion();
   assert.equal(card().querySelector("[aria-expanded]"), null, "nothing in the card opens");

@@ -860,7 +860,19 @@ ship, which approach to take), ask with `crew_ask_user`:
   user can always answer in their own words instead.
 - Context and each option's details hold at most one ```` ```mermaid ````
   diagram; an option's is up to 1,500 characters. A refusal names the limit
-  it broke. `issue_read` and every agent you start on the issue see the
+  it broke.
+- Context and details may show images, written where they belong as
+  `![what it shows](/absolute/path.png)`: a PNG, JPEG, WebP or GIF of up to
+  10 MB in your environment or thread storage, at most 6 in one question.
+  The plugin copies each in as you ask, so it shows as asked even once the
+  file is gone. A missing file, another type, a larger file, a web address,
+  a data: URI or a seventh image refuses the whole question, naming the
+  image: fix it and ask again. `issue_read` and your agents get each image
+  as its alt text and file name.
+- Context, details and images are each optional. An option given as a plain
+  label, or as `{ "label": … }` alone, has nothing to open, and the user
+  answers with it at one press; one with details has a chevron that opens
+  them, and a press on its row answers at once. `issue_read` and every agent you start on the issue see the
   context and the chosen option's details; `crew_catch_up` gives the
   answer's label.
 - `recommended`, optional, is the option you recommend, its label written
@@ -942,6 +954,12 @@ for that.
   300 and its label font sizes at 12), so it fits the card without its labels
   shrinking out of reach. Never a gantt: its grid lines and labels collide in
   the theme, and it can't be read.
+- **Show a choice you can see, such as each UI direction, as an image in its
+  option's details:** its capture, cropped to the part that differs, taken
+  with headless `bb browser-automation` and saved in your thread storage,
+  with alt text saying what it shows. Put an image where the text needs it,
+  never as decoration: the user reads it beside the words, and opens it
+  larger on a press.
 - **A question is frozen once asked.** If the facts under it change, withdraw
   it with `crew_withdraw_question` and ask again: the user may already be
   deciding from the old text, and their answer would record a decision on

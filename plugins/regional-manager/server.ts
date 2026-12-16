@@ -40,7 +40,7 @@ import { toldWrites } from "./src/server/store/told-writes.ts";
 import { registerCommentTool } from "./src/server/feed/comment-tool.ts";
 import { registerCrewTools } from "./src/server/tools/crew-tools.ts";
 import { registerHandoffTool } from "./src/server/tools/handoff-tool.ts";
-import { attachmentCopier } from "./src/server/attachments/copy-in.ts";
+import { attachmentCopier, imageCopier } from "./src/server/attachments/copy-in.ts";
 import { attachmentRoute } from "./src/server/attachments/attachment-route.ts";
 import { attachmentHandlers } from "./src/server/attachments/open-attachment.ts";
 import { ATTACHMENT_ROUTE } from "./src/model/attachment.ts";
@@ -103,7 +103,7 @@ export default function plugin(host: BbPluginApi): void {
 
   registerRoles(bb, store);
   const answer = answerer({ store, inbox, views });
-  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard });
+  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb) });
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
