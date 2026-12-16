@@ -865,7 +865,8 @@ ship, which approach to take), ask with `crew_ask_user`:
   `![what it shows](/absolute/path.png)`: a PNG, JPEG, WebP or GIF of up to
   10 MB in your environment or thread storage, at most 6 in one question.
   The plugin copies each in as you ask, so it shows as asked even once the
-  file is gone. A missing file, another type, a larger file, a web address,
+  file is gone, and judges its type by its bytes. An image's link doesn't
+  count toward the character limits. A missing file, another type, a larger file, a web address,
   a data: URI or a seventh image refuses the whole question, naming the
   image: fix it and ask again. `issue_read` and your agents get each image
   as its alt text and file name.

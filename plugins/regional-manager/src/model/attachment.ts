@@ -107,6 +107,20 @@ export type Unattached<T> = T extends unknown ? Omit<T, "attachments"> : never;
  */
 export type Copied<T> = T extends unknown ? Omit<T, "attachments"> & { attachments: CopiedAttachment[] } : never;
 
+/**
+ * The image type `bytes` hold, by the signature they open with: PNG, JPEG, GIF or WebP; null for
+ * anything else, as an error page saved under a .png name. why the bytes and not the name: an image
+ * a question shows is frozen as asked, so one that can't draw must be refused while it can be fixed.
+ */
+export function imageTypeOf(bytes: Uint8Array): AttachmentType | null {
+  const opens = (signature: readonly number[], at = 0) => signature.every((byte, i) => bytes[at + i] === byte);
+  if (opens([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (opens([0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (opens([0x47, 0x49, 0x46, 0x38]) && (opens([0x37, 0x61], 4) || opens([0x39, 0x61], 4))) return "image/gif";
+  if (opens([0x52, 0x49, 0x46, 0x46]) && opens([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
+
 /** Whether the feed shows it as a picture. */
 export const isImage = (attachment: Pick<Attachment, "type">): boolean => attachment.type.startsWith("image/");
 

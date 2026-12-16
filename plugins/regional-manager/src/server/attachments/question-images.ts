@@ -5,7 +5,7 @@
 // is stored: stored text never holds a local path, and the image shows as asked once the file is gone.
 // An image the plugin can't take refuses the whole question, naming the image and why.
 import { attachmentUrl, type CopiedFile } from "../../model/attachment.ts";
-import { contextSchema, optionsSchema, type Option } from "../../model/decision.ts";
+import type { Option } from "../../model/decision.ts";
 import { markdownImages, replacedImages, type MarkdownImage } from "../../model/markdown.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { imageCopier } from "./copy-in.ts";
@@ -29,7 +29,7 @@ export async function keptImages(copy: CopyImages, threadId: string, managerId: 
   if (refused !== null) return { refused };
   const copied = await copy(threadId, pathsOf(images));
   if ("refused" in copied) return { refused: copied.refused.map(({ path, reason }) => `- ${path}: ${reason}`).join("\n") };
-  return limitsKept(pointedAtCopies(asked, managerId, copied.copied), [...copied.copied.values()]);
+  return { ...pointedAtCopies(asked, managerId, copied.copied), files: [...copied.copied.values()] };
 }
 
 // ------------------------------------------------------------------ layer 2
@@ -43,7 +43,10 @@ function writtenRefusal(images: readonly MarkdownImage[]): string | null {
     return reason === null ? [] : [`- ${sourceText(image)}: ${reason}`];
   });
   if (lines.length > 0) return lines.join("\n");
-  if (images.length > MAX_QUESTION_IMAGES) return `The limit is ${MAX_QUESTION_IMAGES} images in one question, in its context and options' details together; this has ${images.length}.`;
+  if (images.length > MAX_QUESTION_IMAGES) {
+    const past = images.slice(MAX_QUESTION_IMAGES).map((image) => `- ${sourceText(image)}: it is past the limit of ${MAX_QUESTION_IMAGES} images in one question, in its context and options' details together.`);
+    return [`The limit is ${MAX_QUESTION_IMAGES} images in one question; this has ${images.length}. Leave out:`, ...past].join("\n");
+  }
   return null;
 }
 
@@ -67,24 +70,15 @@ function givenRefusal(image: MarkdownImage): string | null {
 /** An image as the refusal names it: as written, cut to a line. */
 const sourceText = (image: MarkdownImage): string => (image.kind === "inline" ? `![${image.alt}](${image.url.length > 120 ? `${image.url.slice(0, 120)}…` : image.url})` : `![${image.alt}][…]`);
 
-/** The image pointed at its copy, its file's name as its title. why throw: a reference refused the question, and every inline image's path was copied in, or the question was refused. */
+/**
+ * The image pointed at its copy, its file's name as its title, its alt text as written. why the alt's
+ * own source: it keeps the escapes that hold it where it sits, as `\|` in a table cell. why `|` escaped
+ * in the title too: a backslash before it is read the same anywhere, and in a table cell it keeps the
+ * cell whole. why throw: a reference refused the question, and every inline image's path was copied
+ * in, or the question was refused.
+ */
 function keptSource(image: MarkdownImage, managerId: CoordinatorId, copies: ReadonlyMap<string, CopiedFile>): string {
   const file = image.kind === "inline" ? copies.get(image.url) : undefined;
   if (image.kind !== "inline" || file === undefined) throw new Error(`${sourceText(image)} was not copied in`);
-  return `![${escaped(image.alt, /[\\[\]]/g)}](${attachmentUrl(managerId, file.id)} "${escaped(file.name, /[\\"]/g)}")`;
-}
-
-const escaped = (text: string, special: RegExp): string => text.replace(special, (character) => `\\${character}`);
-
-/**
- * The question as kept, still within its limits once each image points at its copy, which may run
- * longer than its path did; or why not, as the limits word it.
- */
-function limitsKept(kept: Asked, files: CopiedFile[]): (Asked & { files: CopiedFile[] }) | { refused: string } {
-  const context = kept.context === null ? null : contextSchema.safeParse(kept.context);
-  // why each option as asked: a label alone, or with its details; the schema reads no stored null.
-  const options = optionsSchema.safeParse(kept.options.map(({ label, details }) => (details === null ? label : { label, details })));
-  const issues = [...(context?.success === false ? context.error.issues : []), ...(options.success ? [] : options.error.issues)];
-  if (issues.length > 0) return { refused: `With its images pointed at their copies, which run longer than their paths: ${issues.map(({ message }) => message).join("; ")}. Shorten it.` };
-  return { ...kept, files };
+  return `![${image.altSource}](${attachmentUrl(managerId, file.id)} "${file.name.replace(/[\\"|]/g, (character) => `\\${character}`)}")`;
 }

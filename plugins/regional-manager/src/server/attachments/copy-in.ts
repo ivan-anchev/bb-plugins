@@ -7,7 +7,7 @@
 // the transaction that records what the files belong to.
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, relative } from "node:path/posix";
-import { aboutSchema, ATTACHMENT_LIMITS, attachmentIdSchema, attachmentType, isImage, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentType, type CopiedAttachment, type CopiedFile, type GivenAttachment } from "../../model/attachment.ts";
+import { aboutSchema, ATTACHMENT_LIMITS, attachmentIdSchema, attachmentType, imageTypeOf, isImage, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentType, type CopiedAttachment, type CopiedFile, type GivenAttachment } from "../../model/attachment.ts";
 import { listedThreads } from "../agents/threads.ts";
 
 /** A file that wasn't copied in, by the path it was given, and why, in words the caller can act on. */
@@ -50,7 +50,7 @@ export function imageCopier(bb: CopyInBb) {
     if (paths.length === 0) return { copied: new Map() };
     const places = await placesOf(bb, threadId).catch((error: unknown) => ({ unread: messageOf(error) }));
     if ("unread" in places) return { refused: paths.map((path) => ({ path, reason: `the plugin couldn't read where your environment is (${places.unread}).` })) };
-    const each = await Promise.all(paths.map(async (path) => [path, await copyFile(bb, places, path, IMAGES)] as const));
+    const each = await Promise.all(paths.map(async (path) => [path, asDrawn(path, await copyFile(bb, places, path, IMAGES))] as const));
     const copied = new Map<string, CopiedFile>();
     const refused: Refusal[] = [];
     for (const [path, one] of each) {
@@ -92,6 +92,17 @@ type Kind = { takes(type: AttachmentType): boolean; refusal: string };
 
 const ATTACHMENTS: Kind = { takes: () => true, refusal: `its type isn't one the plugin keeps (${ATTACHMENT_LIMITS}); convert it, as a screenshot to .png or a recording to .mp4.` };
 const IMAGES: Kind = { takes: (type) => isImage({ type }), refusal: "it isn't a PNG, JPEG, WebP or GIF (by its extension: .png, .jpg, .jpeg, .webp or .gif); convert it, as a capture to .png." };
+
+/**
+ * An image copied in, typed by its bytes rather than its name, or why not: bytes that are no PNG,
+ * JPEG, WebP or GIF, whatever the name says, would never draw in the frozen question.
+ */
+function asDrawn(path: string, file: CopiedFile | Refusal): CopiedFile | Refusal {
+  if ("reason" in file) return file;
+  const type = imageTypeOf(file.bytes);
+  if (type === null) return { path, reason: "its bytes aren't a PNG, JPEG, WebP or GIF image, whatever its name says, as an error page saved as .png would be; save the image itself." };
+  return { ...file, type };
+}
 
 /** One attachment copied in, or why not. Cheapest refusal first: its about line needs no read. */
 async function copyOne(bb: CopyInBb, places: readonly Place[], { path, about: given }: GivenAttachment): Promise<CopiedAttachment | Refusal> {

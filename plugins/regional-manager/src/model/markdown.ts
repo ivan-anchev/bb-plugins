@@ -22,15 +22,20 @@ export function mermaidDiagrams(text: string): string[] {
 
 /**
  * An image in a text, where its source runs (`start` to `end`, as offsets): `![alt](url "title")`
- * inline, with its destination as written; or `![alt][ref]`, which names its destination elsewhere.
+ * inline, with its destination as written and its alt text's own source (`altSource`, escapes kept,
+ * so it can be written back where it sat, as in a table cell); or `![alt][ref]`, which names its
+ * destination elsewhere.
  */
-export type MarkdownImage = { kind: "inline"; alt: string; url: string; title: string | null; start: number; end: number } | { kind: "reference"; alt: string; start: number; end: number };
+export type MarkdownImage = { kind: "inline"; alt: string; altSource: string; url: string; title: string | null; start: number; end: number } | { kind: "reference"; alt: string; start: number; end: number };
 
 /** Each image in `text`, in order, wherever it sits: in a paragraph, a list, a table or a quote. */
 export function markdownImages(text: string): MarkdownImage[] {
   const images: MarkdownImage[] = [];
   const visit = (node: Nodes): void => {
-    if (node.type === "image") images.push({ kind: "inline", alt: node.alt ?? "", url: node.url, title: node.title ?? null, ...sourceOf(node) });
+    if (node.type === "image") {
+      const at = sourceOf(node);
+      images.push({ kind: "inline", alt: node.alt ?? "", altSource: altSourceOf(text.slice(at.start, at.end)), url: node.url, title: node.title ?? null, ...at });
+    }
     else if (node.type === "imageReference") images.push({ kind: "reference", alt: node.alt ?? "", ...sourceOf(node) });
     else if ("children" in node) node.children.forEach(visit);
   };
@@ -47,6 +52,39 @@ export function replacedImages(text: string, replace: (image: MarkdownImage) => 
     from = image.end;
   }
   return out + text.slice(from);
+}
+
+/**
+ * A text's length as a question's limits count it: each inline image counted as its alt text alone.
+ * why: crew_ask_user points an image at the plugin's copy, whose link runs longer than the path the
+ * manager wrote, so a link counted would refuse, or no longer parse, text the manager kept in bounds.
+ */
+export const countedLength = (text: string): number => replacedImages(text, (image) => (image.kind === "inline" ? image.altSource : text.slice(image.start, image.end))).length;
+
+/**
+ * The source of an inline image's alt text, between its `![` and the `]` that closes it: brackets
+ * inside nest, a backslash escapes the character after it, and a code span keeps what it holds.
+ * why throw: the parser only makes an image of source that has one.
+ */
+function altSourceOf(source: string): string {
+  let depth = 0;
+  for (let i = 2; i < source.length; i++) {
+    const character = source[i];
+    if (character === "\\") i++;
+    else if (character === "`") i = codeSpanEnd(source, i);
+    else if (character === "[") depth++;
+    else if (character === "]" && depth-- === 0) return source.slice(2, i);
+  }
+  throw new Error(`No end to the alt text of ${source}`);
+}
+
+/** Where the code span opening at `at` closes: the last backtick of the next run as long as its own, or its own run's end when none closes it. */
+function codeSpanEnd(source: string, at: number): number {
+  const run = /^`+/.exec(source.slice(at))?.[0] ?? "`";
+  const close = new RegExp(`(?<!\`)${run}(?!\`)`, "g");
+  close.lastIndex = at + run.length;
+  const found = close.exec(source);
+  return found === null ? at + run.length - 1 : found.index + run.length - 1;
 }
 
 /** Where a node's source runs in the text parsed. why throw: fromMarkdown places every node it makes. */
