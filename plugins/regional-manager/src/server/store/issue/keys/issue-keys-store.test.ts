@@ -30,7 +30,7 @@ function storedBy050() {
   const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: sub.id, agentId, at: 3_000, turnSeq: 1, summary: `Retries land on ${parent.id}`, did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
   const check = store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha: SHA, prUrl: null } }, CLEAN, null) ?? assert.fail("no check made");
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: sub.id, checkId: check.id }, 3_000);
-  store.bindTicket("verifier-1", "thr_verifier_1");
+  store.bindTicket("verifier-1", "thr_verifier_1", 1_000);
   store.insertFinalCheck(MANAGER, parent.id, { defaultBranch: "main", merged: [sub.id] }, 4_000);
   store.insertDecision(MANAGER, { question: "Which queue?", context: null, options: [{ label: "SQS", details: null }, { label: "Redis", details: null }], recommended: null, issueId: dependent.id }, [], 4_000);
   store.updateIssue(MANAGER, dependent.id, { decision: { text: "Retry three times", at: 4_100 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });

@@ -57,7 +57,7 @@ export type Spawner = ReturnType<typeof createSpawner>;
 
 export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot, onBound: (role: Role) => void) {
   function bind(ticket: string, threadId: string): void {
-    const role = store.bindTicket(ticket, threadId);
+    const role = store.bindTicket(ticket, threadId, Date.now());
     if (role !== null) onBound(role);
   }
 

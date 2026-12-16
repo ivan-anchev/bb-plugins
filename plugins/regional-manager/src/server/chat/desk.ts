@@ -26,7 +26,7 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
       icon: "MessageSquare",
       maintenance: { health: false, usage: false, installation: false },
       // why one permission mode and no service tier: the work thread holds both; the chat only relays.
-      capabilities: { supportsServiceTier: false, supportsNativeUserQuestion: true, fork: "none", supportsManualCompaction: false, supportsThreadArchive: false, supportsThreadRename: false, permissionModes: ["auto"], reasoningLevels: ["low", "medium", "high", "xhigh"] },
+      capabilities: { supportsServiceTier: false, supportsNativeUserQuestion: true, fork: "none", supportsManualCompaction: false, supportsThreadArchive: false, supportsThreadRename: false, permissionModes: ["auto"], reasoningLevels: backing.reasoningLevels },
       composerActions: [],
       // why flat: a chat turn holds only messages, so a "Worked for" fold would hide the reply itself (BBP-242).
       completedTurnDisplay: "flat",
@@ -42,7 +42,11 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
     return {
       // why the chat's own id: a desk keeps no session of its own, so the thread is its own provider thread.
       threadStart: async ({ threadId }) => ({ providerThreadId: threadId }),
-      threadResume: async ({ providerThreadId }) => ({ providerThreadId }),
+      // why restore here: a desk thread's session resumes after a restart or a reload, when the relay holds nothing of it.
+      threadResume: async ({ threadId, providerThreadId }) => {
+        await relay.resumed(threadId);
+        return { providerThreadId };
+      },
       // why the relay answers through the host: bb waits on turnStart only for acceptance.
       turnStart: async ({ threadId, input, clientRequestId }) => relay.message(deskId, threadId, input, clientRequestId),
       turnSteer: async ({ threadId, input, clientRequestId }) => relay.message(deskId, threadId, input, clientRequestId),
@@ -52,7 +56,7 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
       },
       // why none in flight: a chat's open turn lives in memory, so bb ends it as interrupted; the work turn goes on in its own thread.
       recoverThreads: async ({ threads }) => {
-        relay.recovered(threads.map(({ threadId }) => threadId));
+        await relay.recovered(threads.map(({ threadId }) => threadId));
         return { inFlight: [] };
       },
       // why the backing provider's: the chat's picker offers the models its work thread runs on (forwarding a pick is front-desk 05).

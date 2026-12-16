@@ -65,7 +65,7 @@ import { registerDesks } from "./chat/desk.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
 import { createRelay } from "./chat/relay.ts";
 import { registerReplyTool } from "./chat/reply-tool.ts";
-import { declineWorkThreadAsks } from "./chat/work-asks.ts";
+import { answerWorkThreadQuestions } from "./chat/work-asks.ts";
 import { createFinalChecks } from "./verify/final-check/final-checks.ts";
 import { registerVerdictTool } from "./verify/verdict-tool.ts";
 import { createVerify } from "./verify/verify.ts";
@@ -128,10 +128,13 @@ type FakeEventName = keyof FakeEvents;
 type Handlers = { [E in FakeEventName]: ((payload: FakeEvents[E]) => void | Promise<void>)[] };
 
 /** An interaction as bb lists it, with the fields the plugin reads, and how it was settled (null: pending). */
-type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled"; payload: InteractionPayload };
+type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled"; origin: AskOrigin; payload: InteractionPayload };
 
-/** How the plugin said no to an ask: an approval denied, a question answered, a provider's request declined, a plugin's ask cancelled. */
-type AskSettled = { how: "deny"; freeText?: never } | { how: "answer"; freeText: string } | { how: "decline" | "cancel"; freeText?: never };
+/** Whose ask it is: a provider's own, or a plugin's form, with its renderer. */
+type AskOrigin = { kind: "provider" } | { kind: "plugin"; pluginId: string; rendererId: string };
+
+/** How the plugin settled an ask: an approval denied, a question answered, a provider's request declined, a plugin's form submitted with an answer or cancelled. */
+type AskSettled = { how: "deny"; freeText?: never } | { how: "answer" | "submit"; freeText: string } | { how: "decline" | "cancel"; freeText?: never };
 
 /** The model a thread runs on and its permission mode, as bb reports them for its latest turn. */
 type FakeExecution = { model: string; reasoningLevel: string; serviceTier: string; permissionMode: string };
@@ -156,6 +159,8 @@ type FakeThread = HolderThread & {
   /** Whether bb lists it in its sidebar: as spawned, or as the plugin updated it. */
   visibility: "visible" | "hidden";
   turns: number[];
+  /** Each agent message bb completed in its turns, by its `item/completed` sequence, oldest first. */
+  messages: { seq: number; text: string }[];
   /** The sequence of each `turn/completed` bb wrote as one of its turns ended, oldest first. */
   ends: number[];
   /** Background commands its turns left running. As on bb 0.49 (seen live), a stop ends them, idle thread or not. */
@@ -571,18 +576,20 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * asked (the thread that sent it, null: none), and the message. As bb does, each is numbered in
    * the thread's one sequence of events, which its turns' starts share.
    */
-  const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string }[] } }[]>();
+  const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] } }[]>();
   /**
    * bb records a turn of the thread requested by a message: one a person typed or a plugin spawned
    * with (`senderThreadId` null), or one another thread sent; with the plugin that sent it, as bb
-   * names it (`by` "plugin"), none for a person's or another thread's own.
+   * names it (`by` "plugin"), none for a person's or another thread's own; `agentOnly`, a message the
+   * thread shows nobody, as the plugin's wakes are.
    */
-  function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user"): void {
-    const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text }] };
+  function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): void {
+    const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text, ...(agentOnly ? { visibility: "agent-only" as const } : {}) }] };
     turnRequests.set(threadId, [...(turnRequests.get(threadId) ?? []), { seq: ++sequence, data }]);
   }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
+  const isAgentOnly = (args: SendArgs): boolean => args.input.every((part) => part.type === "text" && part.visibility === "agent-only");
   const textOfInput = (args: SendArgs): string => args.input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   const sent: SendArgs[] = [];
   const attempted: string[] = [];
@@ -631,7 +638,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As codex does, a turn is measured as it ends, before bb writes its turn/completed.
     if (thread.usage !== null && (thread.ends.at(-1) ?? 0) < turn) thread.measurement = { seq: ++sequence, turnSeq: turn, usedTokens: thread.usage.usedTokens };
     finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
-    if ((thread.ends.at(-1) ?? 0) < turn) thread.ends.push(++sequence);
+    if ((thread.ends.at(-1) ?? 0) >= turn) return;
+    // As bb does, a turn's final answer is its last agent message's item/completed, written before its turn/completed.
+    if (answer !== null) thread.messages.push({ seq: ++sequence, text: answer });
+    thread.ends.push(++sequence);
   }
 
   /** What bb gives as the thread's output: its latest turn's final answer; null while that turn hasn't given one. */
@@ -666,15 +676,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /**
    * bb settles a pending ask as the plugin answered it, unless it refuses (see askAnswers). As bb
    * does, it takes each kind's own answer only: a deny for an approval, an answer to each question
-   * for a question, a value for a provider's own request, and a cancel only for a plugin's ask.
+   * for a question, a value for a provider's own request, and a submitted value or a cancel only for a plugin's ask.
    */
   function settleAsk(threadId: string, interactionId: string, settled: AskSettled): FakeAsk {
     const thread = fakeThread(threadId);
     const ask = thread.asks.find(({ id }) => id === interactionId);
     if (ask?.status !== "pending") throw bbHttpError(409, "interaction_not_pending", "Interaction is not pending");
     const { kind } = ask.payload;
-    const takes = kind === "approval" ? "deny" : kind === "user_question" ? "answer" : kind === "plugin" ? "cancel" : "decline";
-    if (settled.how !== takes) throw bbHttpError(400, "invalid_request", settled.how === "cancel" ? "Plugin interaction expected" : `A ${ask.payload.kind} interaction takes no ${settled.how}`);
+    const takes = kind === "approval" ? ["deny"] : kind === "user_question" ? ["answer"] : kind === "plugin" ? ["submit", "cancel"] : ["decline"];
+    if (!takes.includes(settled.how)) throw bbHttpError(400, "invalid_request", settled.how === "cancel" ? "Plugin interaction expected" : `A ${ask.payload.kind} interaction takes no ${settled.how}`);
     if (askAnswers.refusal !== null) throw askAnswers.refusal;
     askAnswers.answered.push({ threadId, interactionId, ...settled });
     ask.status = settled.how === "cancel" ? "cancelled" : "resolved";
@@ -736,6 +746,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
 
   /** A thread on one of the plugin's desks: idle, in no environment, until its desk opens a turn; bb submits its first message to the desk as it makes it. */
   async function spawnDesk(id: string, deskId: string, args: SpawnArgs): Promise<{ id: string }> {
+    const refused = desks.refusal(deskId, args.reasoningLevel);
+    if (refused !== null) throw bbHttpError(400, "invalid_request", refused);
     const { execution } = runsOn(args, null);
     fakeThreads.set(id, {
       id,
@@ -752,6 +764,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       spawnedWith: args,
       visibility: args.visibility ?? "visible",
       turns: [],
+      messages: [],
       ends: [],
       background: 0,
       createdAt: clock.now,
@@ -792,6 +805,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         spawnedWith: args,
         visibility: args.visibility ?? "visible",
         turns: [],
+        messages: [],
         ends: [],
         background: 0,
         createdAt: clock.now,
@@ -856,12 +870,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       };
       if ((args.mode === "queue-if-active" && thread.status !== "idle") || (args.mode === "auto" && thread.hasPendingInteraction)) {
         const text = textOfInput(args);
-        const entry: (typeof queue)[number] = { id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "system", senderThreadId: args.senderThreadId ?? null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [] }], threadId: args.threadId, text };
+        const entry: (typeof queue)[number] = { id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "system", senderThreadId: args.senderThreadId ?? null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [], ...(isAgentOnly(args) ? { visibility: "agent-only" as const } : {}) }], threadId: args.threadId, text };
         queue.push(entry);
         return answer({ delivery: "queued", queuedMessage: { id: entry.id } });
       }
       // why "plugin": only the plugin sends through this SDK, and bb records the plugin that sent it.
-      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null, "plugin");
+      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null, "plugin", isAgentOnly(args));
       startTurn(thread);
       delivered.push({ threadId: args.threadId, text: textOfInput(args) });
       return answer({ delivery: "sent" });
@@ -902,6 +916,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const requests = (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? requests.reverse() : requests).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
         }
+        if (types?.[0] === "item/completed") {
+          const items = thread.messages.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
+          return upTo(order === "desc" ? items.reverse() : items).map(({ seq, text }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: { item: { type: "agentMessage", text } }, createdAt: thread.activityAt }));
+        }
         if (types?.[0] === "turn/completed") {
           return upTo(thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: null, createdAt: thread.activityAt })));
         }
@@ -935,9 +953,17 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (answers.length !== questions.length || answers.some(([id, { selected, freeText }]) => !questions.includes(id) || selected.length > 0 || freeText === undefined)) throw new Error("The plugin answers each question with free text only");
         return settleAsk(threadId, interactionId, { how: "answer", freeText: answers.map(([, { freeText }]) => freeText ?? "").join("\n") });
       },
+      // As bb does, a plugin's form takes its value as submitted (Codex's question form: an answer to each question, by its place); a provider's request takes a decline.
       async respond({ threadId, interactionId, value }: { threadId: string; interactionId: string; value: unknown }) {
-        if (JSON.stringify(value) !== JSON.stringify({ action: "decline" })) throw new Error("The plugin only ever declines a provider's request");
-        return settleAsk(threadId, interactionId, { how: "decline" });
+        const ask = fakeThread(threadId).asks.find(({ id }) => id === interactionId);
+        if (ask?.payload.kind !== "plugin") {
+          if (JSON.stringify(value) !== JSON.stringify({ action: "decline" })) throw new Error("The plugin only ever declines a provider's request");
+          return settleAsk(threadId, interactionId, { how: "decline" });
+        }
+        const questions = z.object({ questions: z.array(z.unknown()) }).parse(ask.payload.data).questions.map((_, i) => `question-${i + 1}`);
+        const { answers } = z.object({ answers: z.record(z.string(), z.object({ selected: z.array(z.string()).length(0), freeText: z.string().min(1) })) }).parse(value);
+        if (Object.keys(answers).join() !== questions.join()) throw bbHttpError(400, "invalid_request", "The form's answers don't match its questions");
+        return settleAsk(threadId, interactionId, { how: "submit", freeText: Object.values(answers).map(({ freeText }) => freeText).join("\n") });
       },
       cancel: async ({ threadId, interactionId }: { threadId: string; interactionId: string }) => settleAsk(threadId, interactionId, { how: "cancel" }),
     },
@@ -1128,7 +1154,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     };
     const spawner = createSpawner(bb, store, memory, (role) => {
       bindings++;
-      if (role.kind !== "coordinator") onChange(role.coordinatorId);
+      if (role.kind === "chat") inbox.recorded(role.coordinatorId);
+      else if (role.kind !== "coordinator") onChange(role.coordinatorId);
       if (role.kind === "reviewer" && reviewers.reportAtOnce) void reportsNothing(role.checkId);
     });
     const board = createBoard(bb, store);
@@ -1149,7 +1176,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now });
     registerDesks(bb, relay);
     registerReplyTool(bb, { store, relay });
-    declineWorkThreadAsks(bb, store);
+    answerWorkThreadQuestions(bb, store);
     const answer = answerer({ store, inbox, views });
     registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly });
     registerIssueTools(bb, { store, issues });
@@ -1163,7 +1190,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chatHandlers({ bb, store, spawner, inbox, onChange: refreshCoordinators, now: () => clock.now }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chatHandlers({ bb, store, spawner, onChange: refreshCoordinators, now: () => clock.now }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1323,10 +1350,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     clock,
     /** How bb answers the plugin settling an ask; a test may make it refuse. */
     askAnswers,
-    /** The thread's provider asks a person something, as bb raises it: pending in the thread, which shows it waiting, and announced. */
-    async ask(threadId: string, payload: InteractionPayload): Promise<void> {
+    /** The thread's provider, or a plugin's form (`origin`), asks a person something, as bb raises it: pending in the thread, which shows it waiting, and announced. */
+    async ask(threadId: string, payload: InteractionPayload, origin: AskOrigin = { kind: "provider" }): Promise<void> {
       const thread = fakeThread(threadId);
-      thread.asks.push({ id: `pint_${++asked}`, status: "pending", payload });
+      thread.asks.push({ id: `pint_${++asked}`, status: "pending", origin, payload });
       thread.hasPendingInteraction = true;
       thread.activityAt = clock.now;
       await emit("interaction.pending", { thread: ref(threadId), interaction: { payload } });
@@ -1462,6 +1489,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     turnRequested(threadId: string, text: string, by: "user" | "plugin" = "user"): void {
       requestTurn(threadId, text, null, by);
     },
+    /** The plugin wakes the thread with `text`, as its doorbells and reminders do: bb records the turn requested, agent-only so the thread shows it nobody, and starts it. */
+    async woken(threadId: string, text: string): Promise<void> {
+      requestTurn(threadId, text, null, "plugin", true);
+      await starting(threadId);
+      await active(threadId);
+      delivered.push({ threadId, text });
+    },
     /** Another thread, `senderThreadId`, messages the thread itself, as with `bb thread tell`: bb records the turn requested from it, naming no plugin, and starts it. */
     async messagedBy(threadId: string, senderThreadId: string, text: string): Promise<void> {
       requestTurn(threadId, text, senderThreadId);
@@ -1474,7 +1508,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const at = queue.findIndex((entry) => entry.id === queuedMessageId);
       const [entry] = queue.splice(at, 1);
       if (entry === undefined) throw new Error(`Nothing queued as ${queuedMessageId}`);
-      requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user");
+      requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user", entry.content.every((part) => part.type === "text" && part.visibility === "agent-only"));
       startTurn(fakeThread(entry.threadId));
       delivered.push({ threadId: entry.threadId, text: entry.text });
       if (!silently) await emit("message.dispatched", { entry: { id: entry.id } });

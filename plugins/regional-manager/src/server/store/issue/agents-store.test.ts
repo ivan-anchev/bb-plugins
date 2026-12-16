@@ -42,7 +42,7 @@ test("an ended agent's ticket never binds: a thread bb makes for it late gets no
   const { id } = filedIssue(store, MANAGER, newIssue(), 2_000);
   const agent = { coordinatorId: MANAGER, id: store.insertAgent({ coordinatorId: MANAGER, issueId: id, ticket: "agent-1", placement: { kind: "worktree" }, base: { kind: "default" }, checkout: { environmentId: null, branch: null, head: null }, execution: EXECUTION, at: 2_000 }) ?? assert.fail("no agent"), issueId: id };
   store.endAgent(agent, "replaced", null, true, 3_000);
-  assert.equal(store.bindTicket("agent-1", "thr_late"), null);
+  assert.equal(store.bindTicket("agent-1", "thr_late", 1_000), null);
   assert.deepEqual([store.roleOfThread("thr_late"), store.agent(MANAGER, agent.id)?.threadId], [null, null]);
 });
 

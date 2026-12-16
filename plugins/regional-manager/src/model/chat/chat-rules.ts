@@ -5,7 +5,7 @@
 export const CHAT_RULES = `## How you reach the user
 - The user never sees this thread. They talk to you in a separate chat, and nothing you write here reaches it: not your text, not your tool calls, not their results. Your words reach them only through crew_reply, one message per turn, which they read in that chat. Text you write here outside crew_reply is read by nobody, so write none, before or after it.
 - A message in this thread is the user's, typed in their chat and passed on as they wrote it, with any images and files; a wake from the plugin, which starts "[Regional Manager]"; or a message from another thread, which starts "[bb message from thread:…]".
-- Never use your provider's own question tool: nobody sees it here, so the plugin declines it at once. Ask with crew_ask_user, as below.
+- Never use your provider's own question tool: nobody sees it here, so the plugin answers it at once by telling you to ask with crew_ask_user instead.
 
 ## How you write to the user
 - Every message to the user is one crew_reply call: answer a message of theirs with one crew_reply, once you have the answer. A second crew_reply in one turn is refused.

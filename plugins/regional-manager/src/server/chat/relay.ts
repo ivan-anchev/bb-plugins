@@ -8,17 +8,18 @@ import { randomUUID } from "node:crypto";
 import type { BbPluginApi, PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { queuedMessageIdSchema, step, type ChatEvent, type ChatTurn, type Close } from "../../model/chat/chat-turn.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
+import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
+import { replyAnchors, type AnchorBb } from "./reply-anchor.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
 
 /** The parts of bb the relay uses, down to the fields it reads. */
-type RelayBb = TurnsBb & {
+type RelayBb = AnchorBb & {
   log: Pick<PluginLogger, "warn">;
   events: {
     on(event: "thread.idle", handler: (payload: { thread: { id: string }; lastAssistantText: string | null }) => void): void;
@@ -30,17 +31,13 @@ type RelayBb = TurnsBb & {
       send(args: { threadId: string; input: Input; mode: "queue-if-active" }): Promise<{ delivery: "sent" } | { delivery: "queued"; queuedMessage: { id: string } }>;
       get(args: { threadId: string }): Promise<{ status: Awaited<ReturnType<Threads["get"]>>["status"] }>;
       stop(args: { threadId: string }): Promise<unknown>;
-      events: {
-        /** The thread's latest turn requested before a sequence: the message that started the turn there. */
-        list(args: { threadId: string; types: ["client/turn/requested"]; beforeSeq: string; order: "desc"; limit: string }): Promise<readonly { seq: number }[]>;
-      };
     };
   };
 };
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordReply">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReply" | "anchorReply">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -64,6 +61,7 @@ export function createRelay({ bb, store, bind, now }: Deps) {
   /** Each chat's open turn, by its thread. */
   const turns = new Map<string, ChatTurn>();
   const inTurn = serialBy<CoordinatorId>();
+  const anchors = replyAnchors(bb, store);
 
   // ---- what the chat shows ---------------------------------------------------------------------
   function emit(deskId: string, threadId: string, deltas: readonly Delta[]): void {
@@ -176,7 +174,7 @@ export function createRelay({ bb, store, bind, now }: Deps) {
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const replyId = `reply-${randomUUID()}`;
-        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: await requestSeq(chat.workThreadId, workTurnSeq), at: now() })) return "already-said";
+        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: await anchors.atReply(chat.workThreadId, workTurnSeq), at: now() })) return "already-said";
         if (turns.has(chat.threadId)) emit(chat.deskId, chat.threadId, said({ providerItemId: replyId }, text));
         else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said({ providerItemId: replyId }, text), { kind: "turn.boundary", status: "completed" }]);
         apply(chat, { kind: "spoke" });
@@ -184,16 +182,6 @@ export function createRelay({ bb, store, bind, now }: Deps) {
       },
       "no-chat",
     );
-  }
-
-  /**
-   * The seq of the message that started the work turn at `turnSeq` (the user's or a wake's), where the
-   * work thread opens on the reply; null when bb lists none. why the request: bb 0.52 records a
-   * turn's message as its client/turn/requested, right before its turn/started, and no item (seen live).
-   */
-  async function requestSeq(workThreadId: string, turnSeq: number): Promise<number | null> {
-    const [request] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
-    return request?.seq ?? null;
   }
 
   /** crew_end_turn: the manager's silence was deliberate, so its turn's words are never posted. */
@@ -208,6 +196,7 @@ export function createRelay({ bb, store, bind, now }: Deps) {
   });
   bb.events.on("thread.idle", ({ thread, lastAssistantText }) =>
     onWork(thread.id, async (chat) => {
+      await anchors.atTurnEnd(chat.workThreadId);
       if (!turns.has(chat.threadId)) return;
       // why read again: the idle of a wake that ended just as the user's message started its own turn must not end that turn.
       const { status } = await bb.sdk.threads.get({ threadId: chat.workThreadId });
@@ -222,8 +211,17 @@ export function createRelay({ bb, store, bind, now }: Deps) {
     /** What the user sent in a chat, handled unwaited for: bb waits on the bridge only for acceptance. */
     message: (deskId: string, threadId: string, input: Input, clientRequestId: string): void => unwaited(message(deskId, threadId, input, clientRequestId)),
     stop,
-    /** bb restarted or reloaded the desk: it ends these chats' open turns as interrupted, and the relay forgets them. */
-    recovered: (threadIds: readonly string[]): void => threadIds.forEach((threadId) => turns.delete(threadId)),
+    /**
+     * bb resumed a desk thread's session, as after a restart or a reload: the chat it is comes back
+     * from the store (bound from its ticket, if bb's answer to its spawn never bound it). Nothing of
+     * the relay's memory carries over.
+     */
+    resumed: async (threadId: string): Promise<void> => void (await managerOfChat(threadId)),
+    /** bb restarted or reloaded the desk: it ends these chats' open turns as interrupted, and the relay forgets them, then restores each chat from the store. */
+    async recovered(threadIds: readonly string[]): Promise<void> {
+      threadIds.forEach((threadId) => turns.delete(threadId));
+      await Promise.all(threadIds.map((threadId) => managerOfChat(threadId)));
+    },
     reply,
     endedQuietly,
   };

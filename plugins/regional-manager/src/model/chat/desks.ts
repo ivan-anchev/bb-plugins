@@ -1,12 +1,19 @@
 // Which providers a manager can have a chat on. One desk provider per backing provider: a server
 // bridge's listModels is asked with no thread, so a desk can offer only one provider's models, and a
 // chat's picker must offer its work thread's.
+import type { PluginProviderDeclaration } from "@get-bb/plugin-sdk";
 
-/** The providers whose managers get a chat: the two the user runs managers on. One line adds another. */
-export const CHAT_PROVIDERS = [
-  { id: "claude-code", name: "Claude Code" },
-  { id: "codex", name: "Codex" },
-] as const;
+type ReasoningLevels = PluginProviderDeclaration["capabilities"]["reasoningLevels"];
+
+/**
+ * The providers whose managers get a chat: the two the user runs managers on. One line adds another.
+ * `reasoningLevels`: the levels bb's own provider declares (bb 0.52), which its desk declares too: bb
+ * refuses a desk thread on a level its desk doesn't, and a chat starts on its manager's.
+ */
+export const CHAT_PROVIDERS: readonly { id: string; name: string; reasoningLevels: ReasoningLevels }[] = [
+  { id: "claude-code", name: "Claude Code", reasoningLevels: ["low", "medium", "high", "xhigh", "ultracode", "max"] },
+  { id: "codex", name: "Codex", reasoningLevels: ["none", "low", "medium", "high", "xhigh", "max", "ultra"] },
+];
 
 export type ChatProvider = (typeof CHAT_PROVIDERS)[number];
 

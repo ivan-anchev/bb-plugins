@@ -22,13 +22,15 @@ export type ShownTurn = {
 };
 
 /** A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for them, and every request bb sent it. */
-type DeskThread = { deskId: string; session: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string> };
+type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string> };
 
 /** What the fake bb does as a desk thread's turn opens or ends, to keep the thread's status and turns. */
 type TurnHooks = { opened(threadId: string): void; ended(threadId: string): void };
 
 export function fakeDesks(hooks: TurnHooks) {
   const bridges = new Map<string, Bridge>();
+  /** Each desk's declared reasoning levels: bb refuses a thread on a level its provider doesn't declare. */
+  const levels = new Map<string, readonly string[]>();
   const threads = new Map<string, DeskThread>();
   /** Everything bb dropped or refused, as its reportProblem logs it. */
   const problems: string[] = [];
@@ -94,7 +96,10 @@ export function fakeDesks(hooks: TurnHooks) {
     }
   }
 
-  /** bb submits a turn to the desk: starting its session first, as bb does once per thread, and steering a turn that is open. */
+  /** Every session call bb made to a desk, in order: a thread started once, and resumed by a bridge that hasn't attached it since it registered. */
+  const sessions: { call: "threadStart" | "threadResume"; threadId: string }[] = [];
+
+  /** bb submits a turn to the desk: starting its session first, as bb does once per thread, resuming it for a bridge registered since, and steering a turn that is open. */
   async function submit(threadId: string, input: Input, by: "user" | "plugin"): Promise<void> {
     const thread = deskThread(threadId);
     const bridge = bridges.get(thread.deskId);
@@ -106,9 +111,12 @@ export function fakeDesks(hooks: TurnHooks) {
     if (by === "user" && turn !== null) turn.user.push(...text);
     else if (by === "user") thread.waiting.push(...text);
     const options = { model: "opus", reasoningLevel: "high", permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
-    if (!thread.session) {
-      await bridge.threadStart({ threadId, options, dynamicTools: [], instructionMode: "append" });
-      thread.session = true;
+    if (!thread.attached) {
+      const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };
+      sessions.push({ call: thread.session ? "threadResume" : "threadStart", threadId });
+      if (thread.session) await bridge.threadResume({ ...construction, providerThreadId: threadId, providerThreadPrompted: true });
+      else await bridge.threadStart(construction);
+      Object.assign(thread, { session: true, attached: true });
     }
     const params = { threadId, providerThreadId: threadId, input, clientRequestId, options, dynamicTools: [] };
     if (turn !== null && bridge.turnSteer !== undefined) await bridge.turnSteer({ ...params, expectedTurnId: `turn_${thread.turns.length}` });
@@ -120,14 +128,20 @@ export function fakeDesks(hooks: TurnHooks) {
     register(declaration: PluginProviderDeclaration): { dispose(): void } {
       const factory = declaration.experimental_serverBridge;
       if (declaration.experimental_placement === "server" && factory !== undefined) bridges.set(declaration.id, factory(hostOf(declaration.id)));
+      // As bb does, a bridge registered anew holds no session: each of its threads' next turn resumes one.
+      for (const thread of threads.values()) if (thread.deskId === declaration.id) thread.attached = false;
+      levels.set(declaration.id, declaration.capabilities.reasoningLevels);
       return { dispose: () => void bridges.delete(declaration.id) };
     },
     firstTurns,
+    /** Why bb refuses a thread on the desk at `reasoningLevel`, as it validates the level against the desk's declaration; null: it takes it. */
+    refusal: (deskId: string, reasoningLevel: string | undefined): string | null =>
+      reasoningLevel === undefined || levels.get(deskId)?.includes(reasoningLevel) === true ? null : `Reasoning level ${reasoningLevel} is not supported by ${deskId}`,
     /** Whether the provider is one of the plugin's desks. */
     isDesk: (providerId: string): boolean => bridges.has(providerId),
     /** bb made the desk thread with its spawn's first message, which it submits as the thread's first turn. */
     async spawned(threadId: string, deskId: string, input: Input): Promise<void> {
-      threads.set(threadId, { deskId, session: false, turns: [], waiting: [], openItem: null, keys: new Set(), accepted: new Set() });
+      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), accepted: new Set() });
       if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
     },
@@ -148,6 +162,8 @@ export function fakeDesks(hooks: TurnHooks) {
       if (turn !== null) turn.end = { status: "interrupted", error: null };
       if (turn !== null) hooks.ended(threadId);
     },
+    /** Every session call bb made to a desk, in order: a copy. */
+    sessions: () => sessions.map((call) => ({ ...call })),
     /** The thread's turns as bb shows them: a copy. */
     turns: (threadId: string): ShownTurn[] => structuredClone(deskThread(threadId).turns),
     /** What bb dropped or refused so far: a copy. */

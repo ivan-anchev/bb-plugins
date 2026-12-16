@@ -1,5 +1,5 @@
-// Turning a started manager's chat on: the chat ticket recorded with its update for the manager,
-// then bb brought to match it, the chat spawned first and the work thread hidden behind it. Derived
+// Turning a started manager's chat on: the chat ticket recorded, then bb brought to match it, the chat
+// spawned first and the work thread hidden behind it; the manager hears of its chat as it binds. Derived
 // from what the store and bb hold each time, so a call that failed halfway is finished by the next.
 // Archive, delete, agents' parent and Off are front-desk 04's.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
@@ -8,7 +8,6 @@ import type { Execution } from "../../model/agent/execution.ts";
 import { backingOf, deskIdOf, type ChatProvider } from "../../model/chat/desks.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { threadExecution, type ThreadExecutionBb } from "../execution/thread-execution.ts";
-import type { Inbox } from "../inbox/inbox.ts";
 import { serialBy } from "../manager/in-turn.ts";
 import type { Spawner } from "../spawn.ts";
 import type { Store } from "../store/store.ts";
@@ -29,14 +28,12 @@ type Deps = {
   bb: ChatsBb;
   store: Pick<Store, "coordinator" | "ensureChatTicket">;
   spawner: Pick<Spawner, "chat">;
-  /** Wakes the manager for the chat-switched update its ticket was recorded with. */
-  inbox: Pick<Inbox, "recorded">;
   /** The managers' list changed: a manager's thread the user opens is its chat now. */
   onChange(): void;
   now(): number;
 };
 
-export function chatHandlers({ bb, store, spawner, inbox, onChange, now }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, "setChat">> {
+export function chatHandlers({ bb, store, spawner, onChange, now }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, "setChat">> {
   const inTurn = serialBy<CoordinatorId>();
 
   /** The started manager; refused when there is none. */
@@ -74,7 +71,6 @@ export function chatHandlers({ bb, store, spawner, inbox, onChange, now }: Deps)
         const coordinator = startedManager(coordinatorId);
         const { execution, backing } = await backedExecution(coordinator);
         const wanted = store.ensureChatTicket(coordinatorId, deskIdOf(backing), now());
-        inbox.recorded(coordinatorId);
         // why the chat first: the user can always open one of the two; the work thread hides only once its chat exists.
         const threadId = wanted.threadId ?? (await spawnChat(coordinator, wanted.ticket, backing, execution));
         await hideWork(coordinator.workThreadId);

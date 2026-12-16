@@ -63,7 +63,7 @@ function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, 
   const check = store.insertHandoff(handoff, CLEAN, null) ?? assert.fail("no check");
   const checker = (kind: "reviewer" | "verifier") => {
     store.insertCheckerTicket(`${kind}-${ticket}`, { kind, coordinatorId, issueId, checkId: check.id }, 3_100);
-    store.bindTicket(`${kind}-${ticket}`, `thr_${kind}_${ticket}`);
+    store.bindTicket(`${kind}-${ticket}`, `thr_${kind}_${ticket}`, 1_000);
   };
   checker("reviewer");
   store.receiveReview(check.id, `thr_reviewer_${ticket}`, { findings: [...FINDINGS], earlier: [{ fixed: false, note: "Still uncapped at retry.ts:4." }] }, MODEL, 3_200);

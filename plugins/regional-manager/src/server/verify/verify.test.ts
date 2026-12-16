@@ -983,7 +983,7 @@ test("while a verifier's ask is pending its row says so, the opened issue links 
   const verifierThreadId = verifier();
   // As bb leaves it when the plugin missed the event (a reload): the ask pending, nothing announced.
   const thread = kit.thread(verifierThreadId);
-  thread.asks.push({ id: "pint_missed", status: "pending", payload: RECONNECT });
+  thread.asks.push({ id: "pint_missed", status: "pending", origin: { kind: "provider" }, payload: RECONNECT });
   thread.hasPendingInteraction = true;
 
   assert.deepEqual([(await row()).lane, (await row()).headline], ["verifying", "Verifying, its verifier asking for an answer or an approval, which the plugin declines: Retries land with backoff"]);

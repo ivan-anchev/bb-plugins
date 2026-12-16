@@ -1652,8 +1652,12 @@ becomes its work thread, hidden from the sidebar, and runs as before.
 - When a turn that read your message ends with neither `crew_reply` nor
   `crew_end_turn`, the chat shows that turn's last words, or a line pointing
   at the work thread when it had none.
-- A question the manager's provider asks in its own way in the work thread is
-  declined at once, telling it to ask with `crew_ask_user`.
+- A question the manager's provider asks in its own way in the work thread
+  (Claude Code's question tool, Codex's question form) is answered at once,
+  telling it to ask with `crew_ask_user`. Anything else it asks there, such as
+  an approval, waits in the work thread for you.
+- The manager hears of its chat, and takes its rules for it, once the chat
+  exists: a switch bb couldn't carry out leaves it in its own thread.
 - The chat's turn is kept in memory: a restart or a reload ends it as
   interrupted, and the manager's reply still arrives, as a message of its own.
 

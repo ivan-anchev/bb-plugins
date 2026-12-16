@@ -5,7 +5,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { insertEvent } from "./inbox/inbox-store.ts";
 import { insertTicket } from "./issue/agents-store.ts";
 import type { Db } from "./rows.ts";
 
@@ -23,8 +22,6 @@ export function chatStore(db: Db) {
   }
 
   return {
-    chatOf,
-
     /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
     chat(id: CoordinatorId): Chat | null {
       const row = db()
@@ -39,8 +36,9 @@ export function chatStore(db: Db) {
 
     /**
      * The manager's chat ticket, and the thread it bound (null: none yet): minted with its chat role
-     * on `deskId` and set on its row, with a chat-switched update for the manager, when it has none.
-     * Together or not at all; a manager that has one keeps it, and nothing is written.
+     * on `deskId` and set on its row when it has none. Together or not at all; a manager that has one
+     * keeps it, and nothing is written. The manager hears of its chat only once the chat binds
+     * (store.ts bindTicket): until then it has none.
      */
     ensureChatTicket(id: CoordinatorId, deskId: string, at: number): { ticket: string; threadId: string | null } {
       return db().transaction(() => {
@@ -49,9 +47,19 @@ export function chatStore(db: Db) {
         const ticket = randomUUID();
         insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId }, at);
         db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
-        insertEvent(db, id, { kind: "chat-switched", on: true }, at);
         return { ticket, threadId: null };
       })();
+    },
+
+    /** The reply written in the work turn at `workTurnSeq` of the work thread, when it has no anchor yet; null: none, or anchored. */
+    unanchoredReply(workThreadId: string, workTurnSeq: number): string | null {
+      const row = db().prepare("SELECT id FROM chat_replies WHERE work_thread_id = ? AND work_turn_seq = ? AND anchor_seq IS NULL").get(workThreadId, workTurnSeq);
+      return row === undefined ? null : z.object({ id: z.string() }).parse(row).id;
+    },
+
+    /** Anchors a reply on the work thread's message at `seq`. */
+    anchorReply(id: string, seq: number): void {
+      db().prepare("UPDATE chat_replies SET anchor_seq = ? WHERE id = ?").run(seq, id);
     },
 
     /** Records the reply, unless its work turn already has one: whether it did. */

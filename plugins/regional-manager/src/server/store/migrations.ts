@@ -358,7 +358,8 @@ export const MIGRATIONS: readonly string[] = [
   `CREATE UNIQUE INDEX coordinators_chat_ticket ON coordinators (chat_ticket)`,
   // Each message a manager posted in its chat with crew_reply: its id, the item's key in the chat,
   // and the work turn it was written in, by the seq of that turn's turn/started in the work thread,
-  // with the seq of the message that started it (the user's or a wake's) as where it opens there.
+  // with the seq of a message of that turn the work thread shows, where it opens on the reply
+  // (chat/reply-anchor.ts; null: none yet, or the turn showed none).
   // why unique by work turn: the user gets one reply per turn, however many times the call is made.
   `CREATE TABLE chat_replies (coordinator_id TEXT NOT NULL REFERENCES coordinators (id), id TEXT PRIMARY KEY,
      chat_thread_id TEXT NOT NULL, work_thread_id TEXT NOT NULL, work_turn_seq INTEGER NOT NULL, anchor_seq INTEGER,
