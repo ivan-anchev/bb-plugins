@@ -1083,8 +1083,7 @@ catch-up without waking it.
 
 When only you can decide something, a regional manager asks with
 `crew_ask_user`: a one-line question (up to 500 characters), optionally its
-context (Markdown, up to 4,000 characters: why it asks and what rides on the
-answer), and up to five options, or none, each a label (one line, up to 80
+context (Markdown, up to 4,000 characters), and up to five options, or none, each a label (one line, up to 80
 characters, no two alike) with optional details (Markdown, up to 3,000
 characters, all options' details together up to 8,000); context and each
 option's details hold at most one ```` ```mermaid ```` diagram, an option's of
@@ -1096,6 +1095,26 @@ agents started on the issue get the context and the chosen option's details. It 
 working: the question never waits as a form in its thread, where it would
 hold every update meant to wake it. It gets an id: `d1`, `d2`… An id is never
 reused.
+
+How a manager writes one, so you can decide from it and the agent it starts
+can build from your choice:
+
+- It keeps the question to the decision itself, in one line, since that line
+  stands for the issue under Needs you.
+- It puts why it asks, what's at stake and what it recommends, and why, in
+  `context`, naming the issue, report or decision each fact comes from.
+- It gives every real choice details; only an option that means "not now",
+  such as Hold, goes without. The first sentence states the option in one
+  line, what it does and what it costs; then what gets built, its cost (S, M
+  or L, and the risk) and what it improves for you, in under 150 words.
+- It takes everything from the record, and writes no detail it can't trace.
+- It uses a table only when the options compare on the same columns, and at
+  most one mermaid diagram per option, on the option it explains: a
+  `quadrantChart` for value against cost, a `flowchart LR` for a sequence,
+  never a gantt, which can't be read in the theme.
+- A question is frozen once asked: if its facts change, the manager
+  withdraws it and asks again, so your answer never records a decision on
+  stale facts.
 
 The question goes into that issue's **Activity** as a card, where you answer
 it, by an option or in your own words (see [The board](#the-board)), and the
