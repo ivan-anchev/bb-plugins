@@ -45,7 +45,7 @@ const scrolled = () => [...document.querySelectorAll("*")].filter((element) => e
 afterEach(cleanup);
 
 const ASKING = "Ship #219 to everyone now?";
-const D2: Decision = { id: decisionIdSchema.parse("d2"), issueId: id("WEB-1"), question: ASKING, options: ["Ship now", "Wait a day"], recommended: null, askedAt: 6_300, outcome: null, cap: null };
+const D2: Decision = { id: decisionIdSchema.parse("d2"), issueId: id("WEB-1"), question: ASKING, context: null, options: [{ label: "Ship now", details: null }, { label: "Wait a day", details: null }], recommended: null, askedAt: 6_300, outcome: null, cap: null };
 const WEB_1 = issue("WEB-1", { status: "in-progress", needsYou: ASKING, headline: "Round 3 running", agent: agent("a2") });
 const BLOCKED = "Blocked: Needs a staging key";
 

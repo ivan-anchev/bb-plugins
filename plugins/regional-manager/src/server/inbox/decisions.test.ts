@@ -46,7 +46,7 @@ test("crew_ask_user returns at once, and the question waits on its issue and on 
   const board = await boardOf(kit, coordinatorId);
   assert.deepEqual(
     board.decisions.map(({ id, issueId, question, options, recommended, outcome }) => ({ id, issueId, question, options, recommended, given: outcome })),
-    [{ id: d1, issueId: "WEB-1", question: QUESTION, options: ["main", "release/2"], recommended: "release/2", given: null }],
+    [{ id: d1, issueId: "WEB-1", question: QUESTION, options: [{ label: "main", details: null }, { label: "release/2", details: null }], recommended: "release/2", given: null }],
   );
   assert.deepEqual(boardGroups(board.decisions, board.issues, { showEmpty: false }).map(({ lane, rows }) => [lane, rows.map((row) => row.kind)]), [["needs-you", ["issue"]]], "the issue it flags, and no row of its own");
   assert.deepEqual(board.issues.map(({ id, needsYou }) => [id, needsYou]), [["WEB-1", QUESTION]], "the question is the issue's Needs you line");
@@ -72,6 +72,57 @@ test("crew_ask_user refuses a recommended option that is not one of its options,
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 
   assert.match(textOf(await kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"], recommended: "main", issue: "WEB-1" }, threadId)), /^Asked the user d1/, "following the refusal's way forward asks it");
+});
+
+/** A question's context and an option's details as a manager writes them: Markdown with a table, a list and a diagram. */
+const CONTEXT = "The release branch freezes Friday.\n\n```mermaid\nflowchart LR\n  fix --> release/2 --> customers\n```";
+const DETAILS = "Ships Friday with the fix.\n\n| Branch | Ships |\n| --- | --- |\n| release/2 | Friday |\n\n- main waits a week";
+
+test("crew_ask_user takes options as labels or with their details, and a context; answered, issue_read and the next agent's brief carry the context and the chosen option's details, and catch-up its label alone", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+  await kit.call("issue_create", ISSUE, threadId);
+
+  const asked = await kit.call("crew_ask_user", { question: QUESTION, context: CONTEXT, options: [{ label: "release/2", details: DETAILS }, { label: "main" }, "hold"], recommended: "release/2", issue: "WEB-1" }, threadId);
+  assert.match(textOf(asked), /^Asked the user d1/);
+  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ context, options }) => ({ context, options })), [
+    { context: CONTEXT, options: [{ label: "release/2", details: DETAILS }, { label: "main", details: null }, { label: "hold", details: null }] },
+  ], "a label alone, as a string or an object, has no details");
+  const open = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));
+  assert.ok(open.includes(`: Target main or release/2? The recommended option was "release/2". Not answered yet.\n  \n  The context given with the question:\n  \n  The release branch freezes Friday.\n  \n  \`\`\`mermaid\n`), open);
+  assert.doesNotMatch(open, /Ships Friday/, "no option's details before one is chosen");
+
+  await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "release/2" });
+  await settled();
+  const read = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));
+  assert.ok(read.includes(`They answered at `), read);
+  assert.ok(read.includes(`\n  \n  The details of the option they chose, "release/2":\n  \n  Ships Friday with the fix.\n  \n  | Branch | Ships |\n  | --- | --- |\n  | release/2 | Friday |\n  \n  - main waits a week`), read);
+  const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
+  assert.match(caughtUp, /You offered: "release\/2", "main", "hold"\. They chose "release\/2"\./);
+  assert.doesNotMatch(caughtUp, /Ships Friday|freezes Friday/, "catch-up gives the answer's label alone, never the manager's own details or context");
+
+  const prompt = kit.thread(threadIn(textOf(await kit.call("agent_start", { issue: "WEB-1" }, threadId)))).spawnedWith.prompt ?? assert.fail("spawned without a prompt");
+  const decisions = prompt.split("\n\n## ").find((part) => part.startsWith("Decisions on WEB-1")) ?? assert.fail("no Decisions heading");
+  assert.ok(decisions.includes("The context given with the question:\n  \n  The release branch freezes Friday.") && decisions.includes(`The details of the option they chose, "release/2":\n  \n  Ships Friday with the fix.`), decisions);
+});
+
+test("crew_ask_user refuses details, context or a diagram past its limit, naming the limit, and asks nothing; a ```mermaid line inside another code block is no diagram", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+  await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
+  const ask = (input: object) => kit.call("crew_ask_user", { question: QUESTION, issue: "WEB-1", ...input }, threadId);
+  const diagram = (lines: number) => `\`\`\`mermaid\nflowchart LR\n${"  a --> b\n".repeat(lines)}\`\`\``;
+
+  await assert.rejects(ask({ options: [{ label: "main", details: "x".repeat(3_001) }] }), /The limit for an option's details is 3,000 characters; this is 3,001/);
+  await assert.rejects(ask({ options: ["a", "b", "c"].map((label) => ({ label, details: "x".repeat(2_800) })) }), /The limit for all options' details together is 8,000 characters; these are 8,400/);
+  await assert.rejects(ask({ options: [{ label: "main", details: `Two views.\n\n${diagram(1)}\n\n${diagram(1)}` }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/);
+  await assert.rejects(ask({ options: [{ label: "main", details: diagram(160) }] }), /The limit for a ```mermaid diagram is 1,500 characters; this one in an option's details has 1,6\d\d/);
+  await assert.rejects(ask({ context: "x".repeat(4_001) }), /The limit for a question's context is 4,000 characters; this is 4,001/);
+  await assert.rejects(ask({ context: `${diagram(1)}\n${diagram(1)}` }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
+  await assert.rejects(ask({ context: diagram(160) }), /The limit for a ```mermaid diagram is 1,500 characters; this one in a question's context has 1,6\d\d/);
+  assert.deepEqual(kit.store.decisions(coordinatorId), []);
+
+  const quoted = `How to write one:\n\n~~~markdown\n${diagram(1)}\n~~~\n\n${diagram(1)}`;
+  const atLimits = ["a", "b"].map((label) => ({ label, details: "x".repeat(3_000) }));
+  assert.match(textOf(await ask({ context: quoted, options: [...atLimits, { label: "c", details: "x".repeat(2_000) }] })), /^Asked the user d1/, "each limit reached, and a diagram quoted in another block, is taken");
 });
 
 test("crew_ask_user refuses a question that names no issue, and asks nothing", async () => {
@@ -246,7 +297,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.deepEqual(await counted(), 2);
   // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const raw = await kit.rpc.board({ coordinatorId });
-  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "id", "issueId", "options", "outcome", "question", "recommended"]));
+  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "id", "issueId", "options", "outcome", "question", "recommended"]));
   assert.deepStrictEqual(raw.decisions.map(({ cap, recommended }) => [cap, recommended]), [[3, null], [3, null]], "the plugin's own question recommends no option");
 
   const web1 = kit.store.agents(coordinatorId).find(({ issueId, ended }) => issueId === "WEB-1" && ended === null) ?? assert.fail("no holder");

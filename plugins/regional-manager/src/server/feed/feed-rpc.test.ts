@@ -88,6 +88,10 @@ const TRIAGE = [
   { result: "rejected", reason: "Matches the row." },
 ] as const;
 
+/** A question's context and an option's details as a manager writes them: Markdown with a table and a diagram. */
+const CONTEXT = "Deliveries are lost on restart.\n\n```mermaid\nflowchart LR\n  webhook --> queue --> worker\n```";
+const SQS_DETAILS = "Already deployed.\n\n| Cost | Risk |\n| --- | --- |\n| S | Low |";
+
 /** WEB-2 with an entry of every kind, the status its round's outcome moved it to, and two after its edit, which says none; WEB-1 it depends on, WEB-3 depending on it; and another manager's handoff, the manager then removed. */
 function seeded() {
   const { store } = freshStore();
@@ -99,7 +103,7 @@ function seeded() {
   const agentId = handoff.agentId;
   // why here: the move its verdict's going back made, observed after its outcome, as the watch logs it.
   store.observeStatuses(MANAGER, [{ issue: store.issue(MANAGER, issueId) ?? assert.fail("no issue"), status: "in-progress" }], 3_650);
-  store.insertDecision(MANAGER, { question: "Which queue?", options: ["SQS", "Redis"], recommended: "SQS", issueId }, 3_700);
+  store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId }, 3_700);
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [] };
   store.insertEvent(MANAGER, { kind: "pr", issueId, agentId, pr, changes: ["opened"] }, 3_900);
@@ -172,9 +176,20 @@ test("an issue's feed sends exactly what its tab reads: its plan's text and rela
     },
   );
   const asked = feed.entries.find((entry) => entry.kind === "decision" && entry.decision.kind === "asked");
-  assert.ok(asked?.kind === "decision");
-  assert.deepStrictEqual(keysOf(asked.decision), ["at", "cap", "id", "kind", "options", "outcome", "question", "recommended"]);
-  assert.deepStrictEqual(asked.decision, { kind: "asked", id: "d1", question: "Which queue?", options: ["SQS", "Redis"], recommended: "SQS", at: 3_700, outcome: null, cap: null });
+  assert.ok(asked?.kind === "decision" && asked.decision.kind === "asked");
+  assert.deepStrictEqual(keysOf(asked.decision), ["at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
+  assert.deepStrictEqual(asked.decision.options.map(keysOf), [["details", "label"], ["details", "label"]], "each option is its label and its details, and nothing else");
+  assert.deepStrictEqual(asked.decision, {
+    kind: "asked",
+    id: "d1",
+    question: "Which queue?",
+    context: CONTEXT,
+    options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }],
+    recommended: "SQS",
+    at: 3_700,
+    outcome: null,
+    cap: null,
+  });
   assert.deepStrictEqual(
     feed.entries.flatMap((entry) => (entry.kind === "comment" ? [entry.comment] : [])),
     [
@@ -355,7 +370,7 @@ test("through the feed RPC, only the round whose failure asked at the cap names 
   const decision = feed.entries.find((entry) => entry.kind === "decision");
   assert.ok(decision?.kind === "decision" && decision.decision.kind === "asked" && decision.decision.id === "d1", "the question shows as the issue's decision entry");
   assert.deepStrictEqual(keysOf(decision), ["decision", "kind"]);
-  assert.deepStrictEqual(keysOf(decision.decision), ["at", "cap", "id", "kind", "options", "outcome", "question", "recommended"]);
+  assert.deepStrictEqual(keysOf(decision.decision), ["at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
   assert.equal(decision.decision.cap, 3, "the count it was asked at, which tells it from a question the regional manager asked");
   assert.equal(decision.decision.recommended, null, "the plugin's own question recommends no option");
 });

@@ -340,6 +340,16 @@ export const MIGRATIONS: readonly string[] = [
   // count; off for every manager until the user turns it on in the Board's Settings. why beside
   // verify: both are the user's settings for one manager.
   `ALTER TABLE coordinators ADD COLUMN show_empty_statuses INTEGER NOT NULL DEFAULT 0`,
+
+  // A question's options as objects, each its label and its details (decision.ts Option); every
+  // option stored before, a label alone, reads as that label with no details. why json_each's key
+  // order: an option's place is its number in the card. why only text: an option already an object
+  // stays as it is, so the statement changes nothing run twice.
+  `UPDATE decisions SET options = (SELECT json_group_array(CASE type WHEN 'text' THEN json_object('label', value, 'details', NULL) ELSE json(value) END)
+       FROM (SELECT type, value FROM json_each(decisions.options) ORDER BY key))`,
+  // Why a question is asked and what rides on it, as Markdown (decision.ts); null: none, as for every
+  // question asked before, and the plugin's own at a cap.
+  `ALTER TABLE decisions ADD COLUMN context TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

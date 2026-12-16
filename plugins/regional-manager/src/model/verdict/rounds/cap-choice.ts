@@ -4,7 +4,7 @@
 // answer in the user's own words makes none of them: the regional manager reads its words, which
 // accept the work when they ask for In review or for no more rounds, and otherwise allow one more
 // round. Only the plugin's own words are here, so a doorbell may hold them.
-import { answerOf, type Decision } from "../../decision.ts";
+import { answerOf, labelsOf, type Decision, type Option } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
 import { FORGE, prRef, type PrNumber } from "../pr.ts";
 
@@ -14,8 +14,8 @@ type CapChoice = (typeof CHOICES)[number];
 /** Each choice's option, a numbered row in its question's card; each says what it does. */
 const OPTION: Record<CapChoice, string> = { accept: "Accept as is, file follow-ups", round: "One more round", cancel: "Cancel the issue" };
 
-/** The options a cap question offers, in the order the board shows them. */
-export const CAP_OPTIONS = CHOICES.map((choice) => OPTION[choice]);
+/** The options a cap question offers, in the order the board shows them; each label says all it does. */
+export const CAP_OPTIONS: Option[] = CHOICES.map((choice) => ({ label: OPTION[choice], details: null }));
 
 /**
  * The options earlier questions offered, by the choice each still makes. why kept: those questions
@@ -37,8 +37,8 @@ export function capChoice(question: Pick<Decision, "options" | "outcome">): CapC
  * the question offered that option; null for an answer in the user's own words, which is any answer
  * naming no option the question offered.
  */
-export function choiceOf(options: readonly string[], text: string): CapChoice | null {
-  if (!options.includes(text)) return null;
+export function choiceOf(options: readonly Option[], text: string): CapChoice | null {
+  if (!labelsOf(options).includes(text)) return null;
   return EARLIER_OPTION[text] ?? CHOICES.find((choice) => OPTION[choice] === text) ?? null;
 }
 

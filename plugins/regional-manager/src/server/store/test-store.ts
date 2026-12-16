@@ -79,13 +79,14 @@ export function failWrites(db: Database.Database, op: "INSERT" | "UPDATE" | "DEL
 
 /**
  * Stores a question as a release before crew_ask_user required an issue wrote it: on no issue,
- * with no recommended option (that column came later), asked by the regional manager at `at`.
+ * with no recommended option or context (those columns came later), and its options labels alone,
+ * as the store's upgrade leaves them, asked by the regional manager at `at`.
  */
 export function askedOnNoIssue(storage: Pick<PluginStorage, "database">, coordinatorId: CoordinatorId, question: string, options: readonly string[], at: number): DecisionId {
   const row = storage
     .database()
     .prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at) VALUES (?, NULL, ?, ?, ?) RETURNING id")
-    .get(coordinatorId, question, JSON.stringify(options), at);
+    .get(coordinatorId, question, JSON.stringify(options.map((label) => ({ label, details: null }))), at);
   return decisionIdSchema.parse(`d${z.object({ id: z.number().int() }).parse(row).id}`);
 }
 

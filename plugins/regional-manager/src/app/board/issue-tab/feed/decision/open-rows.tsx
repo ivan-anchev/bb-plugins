@@ -37,8 +37,8 @@ export function OpenRows({ coordinatorId, decision, sent, send }: OpenRowsProps)
   return (
     <ul ref={handFocusToCard} aria-label="Options" className="rmi-q-rows" data-busy={busy || undefined}>
       {options.map((option, index) => (
-        <li key={option}>
-          <OptionRow number={index + 1} option={option} recommended={option === recommended} busy={busy} sending={sendingRow === index + 1} onPress={() => sendFrom(index + 1)(option)} />
+        <li key={option.label}>
+          <OptionRow number={index + 1} option={option.label} recommended={option.label === recommended} busy={busy} sending={sendingRow === index + 1} onPress={() => sendFrom(index + 1)(option.label)} />
         </li>
       ))}
       <li>
