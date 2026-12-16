@@ -1,7 +1,9 @@
 import "../../../../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
+import { createPortal } from "react-dom";
 import { COORDINATOR } from "../../test-tab.ts";
 import { openQuestion, press, watchFocusDrops, type GivenOption } from "./test-question.ts";
 
@@ -14,7 +16,28 @@ import { openQuestion, press, watchFocusDrops, type GivenOption } from "./test-q
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  restoreMarkdown?.();
 });
+
+let restoreMarkdown: (() => void) | null = null;
+
+/**
+ * bb's Markdown for the rest of a test, as it draws a diagram: in place of the test runtime's, its
+ * source as text with a Copy button in the details, as a diagram's card has, and a viewer opened from
+ * it, a Zoom out button that bb renders in a portal on the page, outside the card.
+ */
+function withDiagramViewer(): void {
+  const host = globalThis as { __bbPluginRuntime?: { pluginSdkApp: object } };
+  const runtime = host.__bbPluginRuntime ?? assert.fail("no plugin runtime");
+  const Markdown = ({ content }: { content: string }) =>
+    createElement("div", { "data-testid": "bb-markdown" }, content, createElement("button", { type: "button" }, "Copy Mermaid source"), createPortal(createElement("button", { type: "button" }, "Zoom out"), document.body));
+  const own = runtime.pluginSdkApp;
+  runtime.pluginSdkApp = { ...own, Markdown };
+  restoreMarkdown = () => {
+    runtime.pluginSdkApp = own;
+    restoreMarkdown = null;
+  };
+}
 
 const THREE = "Three tries, then give up.\n\n| Retries | Waits |\n| --- | --- |\n| Three | 2 s, 4 s |";
 const FIVE = "Five tries, backing off to **30 s**.";
@@ -81,7 +104,7 @@ test("an option's number selects it and takes focus to its row, a second press k
   card().focus();
   press("2");
   assert.equal(shows(five), true);
-  assert.equal(document.activeElement, five);
+  assert.ok(document.activeElement === five, "focus is on option 2");
   press("2");
   assert.equal(shows(five), true, "the number selects; it never closes");
   assert.deepEqual(answers, []);
@@ -96,14 +119,61 @@ test("Esc closes the open details, from their row or their Answer, and focus goe
   three.focus();
   press("Escape");
   assert.equal(shows(three), false);
-  assert.equal(document.activeElement, three);
+  assert.ok(document.activeElement === three, "focus is on option 1");
 
   fireEvent.click(three);
   answerIn(three).focus();
   press("Escape");
   assert.equal(shows(three), false);
-  assert.equal(document.activeElement, three, "focus left the closing Answer for its row, never the page");
+  assert.ok(document.activeElement === three, "focus left the closing Answer for its row, never the page");
   assert.deepEqual(answers, []);
+});
+
+test("Esc closes the open details from another row too, and focus goes back to the row whose details closed", async () => {
+  const { rows } = await openQuestion({ options: DETAILED });
+  const [three, five] = rows();
+  assert.ok(three !== undefined && five !== undefined);
+  fireEvent.click(three);
+  three.focus();
+  press("ArrowDown");
+  assert.ok(document.activeElement === five, "focus is on option 2");
+  press("Escape");
+  assert.equal(shows(three), false);
+  assert.ok(document.activeElement === three, "focus is on option 1");
+});
+
+test("keys pressed in a diagram's viewer, which bb opens outside the card, are the viewer's: a number answers nothing and moves nothing, and Esc leaves the details open", async () => {
+  const { rows, answers } = await openQuestion({ options: DETAILED });
+  withDiagramViewer();
+  const three = rows()[0] ?? assert.fail("no option 1");
+  fireEvent.click(three);
+  const zoom = [...document.body.querySelectorAll("button")].find((button) => button.textContent === "Zoom out" && !button.closest("[inert]")) ?? assert.fail("no viewer");
+  zoom.focus();
+  press("3");
+  press("2");
+  press("Escape");
+  assert.deepEqual([shows(three), rows()[1]?.getAttribute("aria-expanded")], [true, "false"], "the selection stays on option 1");
+  assert.ok(document.activeElement === zoom, "focus stays in the viewer");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(answers, []);
+});
+
+test("answering by number while focus is on a control in the open details hands focus to their row as they close, never to the page", async () => {
+  const { card, rows, answers, answered } = await openQuestion({ options: DETAILED });
+  withDiagramViewer();
+  const three = rows()[0] ?? assert.fail("no option 1");
+  fireEvent.click(three);
+  const copy = within(detailsOf(three)).getByRole("button", { name: "Copy Mermaid source" });
+  copy.focus();
+  const focus = watchFocusDrops();
+  press("3");
+  await waitFor(() => assert.deepEqual(answers, [answer("Seven")]));
+  await answered("Seven");
+  await waitFor(() => assert.ok(card().querySelector(".rmi-q-rows[data-settled]")));
+  assert.equal(shows(rows()[0] ?? assert.fail("no option 1")), false);
+  assert.ok(document.activeElement === rows()[0], "focus went to the row of the details that closed");
+  assert.equal(focus.dropped(), false, "focus never dropped to the page");
+  focus.stop();
 });
 
 test("while Answer's answer sends, its row says Sending…, nothing presses and focus stays on Answer; as it lands the ✓ settles in, the details close and the card takes focus, never the page", async () => {
@@ -117,7 +187,7 @@ test("while Answer's answer sends, its row says Sending…, nothing presses and 
   await waitFor(() => assert.equal(answers.length, 1));
   assert.equal(within(three).getByRole("status").textContent, "Sending…");
   assert.equal(send.getAttribute("aria-disabled"), "true");
-  assert.equal(document.activeElement, send);
+  assert.ok(document.activeElement === send, "focus stays on Answer");
   fireEvent.click(rows()[1] ?? assert.fail("no option 2"));
   assert.equal(rows()[1]?.getAttribute("aria-expanded"), "false", "no other option opens while it sends");
   fireEvent.click(send);
@@ -127,7 +197,7 @@ test("while Answer's answer sends, its row says Sending…, nothing presses and 
   await waitFor(() => assert.ok(card().querySelector(".rmi-q-item[data-chosen] .rmi-result-glyph")));
   assert.ok(card().querySelector(".rmi-q-rows")?.hasAttribute("data-landed"), "the answer this card sent settles with its flourish");
   assert.equal(shows(rows()[0] ?? assert.fail("no option 1")), false, "the chosen option's details close");
-  assert.equal(document.activeElement, card());
+  assert.ok(document.activeElement === card(), "the card takes focus");
   assert.equal(focus.dropped(), false, "focus never dropped to the page");
   focus.stop();
 });
@@ -188,7 +258,7 @@ test("a question's context shows as Markdown between the question and its option
   assert.equal(within(card()).queryByRole("button", { name: "More" }), null, "a short context is never folded");
 });
 
-test("a context past eight lines folds behind More, which opens the rest and folds again as Less; focus reaching its folded part opens it", async () => {
+test("a context past eight lines folds behind More, which opens the rest and folds again as Less", async () => {
   const undo = contextStands(161);
   try {
     const { card } = await openQuestion({ context: CONTEXT });
@@ -205,10 +275,50 @@ test("a context past eight lines folds behind More, which opens the rest and fol
     fireEvent.click(more);
     assert.equal(fold.hasAttribute("data-open"), false);
 
-    fireEvent.focusIn(within(fold).getByTestId("bb-markdown"));
-    assert.ok(fold.hasAttribute("data-open"), "focus reaching the folded part, as on a link in it, opens it");
   } finally {
     undo();
+  }
+});
+
+/** Lays the context out as the browser would: the fold 160px tall, the text from its top, and every element in the text ending `bottom` px below it; returns the undo. */
+function textEndsAt(bottom: number): () => void {
+  const rect = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (this.classList.contains("rmi-unfold")) return DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 160 });
+    if (this.parentElement?.classList.contains("rmi-unfold-body")) return DOMRect.fromRect({ x: 0, y: 0, width: 400, height: 400 });
+    return DOMRect.fromRect({ x: 0, y: bottom - 18, width: 400, height: this.closest(".rmi-unfold-body") === null ? 0 : 18 });
+  };
+  return () => {
+    HTMLElement.prototype.getBoundingClientRect = rect;
+  };
+}
+
+test("focus reaching what a folded context hides opens it; focus on what it shows, or from a viewer bb opens outside it, leaves it folded", async () => {
+  const undo = [contextStands(400)];
+  try {
+    const { card } = await openQuestion({ context: CONTEXT });
+    withDiagramViewer();
+    const more = within(card()).getByRole("button", { name: "More" });
+    const fold = document.getElementById(more.getAttribute("aria-controls") ?? "") ?? assert.fail("More opens nothing");
+    // why twice: the context draws again, now with bb's renderer, and is folded as before.
+    fireEvent.click(more);
+    fireEvent.click(more);
+    const copy = within(fold).getByRole("button", { name: "Copy Mermaid source" });
+    const zoom = [...document.body.querySelectorAll("button")].find((button) => button.textContent === "Zoom out") ?? assert.fail("no viewer");
+
+    undo.push(textEndsAt(18));
+    act(() => copy.focus());
+    assert.equal(fold.hasAttribute("data-open"), false, "a control in the lines shown leaves the fold shut");
+    act(() => zoom.focus());
+    assert.equal(fold.hasAttribute("data-open"), false, "the viewer's focus is the viewer's");
+
+    undo.pop()?.();
+    undo.push(textEndsAt(240));
+    act(() => more.focus());
+    act(() => copy.focus());
+    assert.ok(fold.hasAttribute("data-open"), "a control past the fold's edge opens it");
+  } finally {
+    for (const done of undo.reverse()) done();
   }
 });
 
@@ -227,5 +337,5 @@ test("a question without context renders as before: the question, then its optio
   const { card } = await openQuestion();
   assert.equal(card().querySelector(".rmi-q-context"), null);
   const question = within(card()).getByText("How many retries?");
-  assert.equal(question.nextElementSibling, within(card()).getByRole("list", { name: "Options" }));
+  assert.ok(question.nextElementSibling === within(card()).getByRole("list", { name: "Options" }), "the options follow the question");
 });

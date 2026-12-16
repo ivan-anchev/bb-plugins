@@ -4,10 +4,11 @@
    selected surface with a ✓ in its slot, the rest receded. Theme tokens only; every class carries the
    `rmi-` prefix, since bb does not scope a plugin's stylesheet.
 
-   Motion, all of it ease-out, 150 to 260ms, and none of it under Reduce motion: the open item's tint
-   settles in around its row and details as they open (unfold.css); while an answer sends, the other
-   rows recede, their words to the muted ink and their number and tag fading out; as it lands, the
-   chosen row's surface fades in and its ✓ draws in from the left. */
+   Motion, all of it ease-out, 150 to 260ms, by opacity, scale and clip alone (the details' height is
+   unfold.css), and none of it under Reduce motion: the open item's tint settles in around its row and
+   details as they open; while an answer sends, the other rows recede, their number and tag fading out
+   as their words take the muted ink; as it lands, the chosen row's surface fades in and its ✓ draws in
+   from the left. A colour changes at once, as a row's hover does, so nothing repaints frame by frame. */
 
 /* why the negative inset: the key slots line up with the question's words above them. why under the
    card: the tab's own reset of a list's margin (issue-tab.css) would otherwise win. why a container:
@@ -62,7 +63,6 @@
 }
 button.rmi-q-row {
   cursor: pointer;
-  transition: background-color 150ms ease-out;
 }
 @media (hover: hover) {
   button.rmi-q-row:not([aria-disabled="true"]):hover {
@@ -106,7 +106,6 @@ button.rmi-q-row:focus-visible,
   min-width: 0;
   overflow-wrap: anywhere;
   text-wrap: pretty;
-  transition: color 200ms ease-out;
 }
 /* The option the regional manager recommended: a quiet tag at the row's end, never a louder row. */
 .rmi-q-tag {
@@ -185,8 +184,11 @@ button.rmi-q-row:focus-visible,
 .rmi-q-own textarea:focus-visible {
   box-shadow: none;
 }
+/* why no transition: the field's own eases its ink as it turns read-only while the answer sends, a
+   repaint every frame; it changes at once, as the other rows' words do. */
 .rmi-q-own textarea[readonly] {
   color: var(--muted-foreground);
+  transition: none;
 }
 .rmi-q-own > button {
   margin-block: -2px;
@@ -260,8 +262,6 @@ button.rmi-q-row:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .rmi-q-item::before,
-  button.rmi-q-row,
-  .rmi-q-label,
   .rmi-q-key,
   .rmi-q-tag {
     transition: none;

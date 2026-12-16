@@ -17,7 +17,7 @@ import { centerInTabPage } from "../../../../ui/tab-page.tsx";
 import { useAnswer } from "../../../use-answer.ts";
 import { ManagerName, When } from "../byline.tsx";
 import { Clamp } from "../clamp.tsx";
-import { pressAnswerKey } from "./options/answer-keys.ts";
+import { pressQuestionKey } from "./options/answer-keys.ts";
 import { OptionRows } from "./options/option-rows.tsx";
 import { QuestionContext } from "./question-context.tsx";
 import { chosenOf, SettledNote } from "./settled.tsx";
@@ -59,7 +59,7 @@ function Question({ coordinatorId, decision, status, onRevealed }: Omit<Decision
   const open = decision.outcome === null && stillWaits(decision, isClosed(status));
   const card = useRevealed(onRevealed);
   return (
-    <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={open ? pressAnswerKey : undefined} onAnimationEnd={ringGone}>
+    <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={pressQuestionKey} onAnimationEnd={ringGone}>
       <p className="rmi-decision-head">
         {/* why by its cap: the plugin itself asks at an issue's cap of failed verifications (rounds/cap.ts), not the regional manager. */}
         {decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>} asked you <When at={decision.at} />

@@ -2,9 +2,10 @@
 // opens and closes under it (unfold.tsx). Asked, the row is numbered and presses: with details it
 // selects the option and opens them, with Answer at their foot, and Enter on it answers; without, it
 // answers at once. Settled, the row is marked ✓ if it was the answer, and with details it opens them
-// again, a chevron at its end. Esc closes the open details and puts focus back on the row. The item
-// stays as the question settles, so its details close in place; only its row changes.
-import { useId, type KeyboardEvent } from "react";
+// again, a chevron at its end. Details that close around focus, as when the answer lands, hand it to
+// their row. The item stays as the question settles, so its details close in place; only its row
+// changes.
+import { useId, useRef, type KeyboardEvent } from "react";
 import type { Option } from "../../../../../../model/decision.ts";
 import { Button } from "../../../../../ui/button.tsx";
 import { handFocusTo } from "../../../../../ui/focus-hand-off.ts";
@@ -29,12 +30,13 @@ export const handFocusToCard = handFocusTo((leaving) => leaving.closest<HTMLElem
 
 export function OptionItem({ option, open, toggle, asked }: OptionItemProps) {
   const detailsId = useId();
+  const item = useRef<HTMLLIElement>(null);
   const details = option.details === null ? null : { id: detailsId, open, toggle };
   return (
-    <li className="rmi-q-item" data-open={open || undefined} data-chosen={(asked.kind === "settled" && asked.chosen !== null) || undefined} onKeyDown={open ? closeOnEscape(toggle) : undefined}>
+    <li ref={item} className="rmi-q-item" data-open={open || undefined} data-chosen={(asked.kind === "settled" && asked.chosen !== null) || undefined}>
       {asked.kind === "asking" ? <AskingRow label={option.label} asked={asked} details={details} /> : <SettledRow label={option.label} chosen={asked.chosen} details={details} />}
       {option.details !== null && (
-        <Unfold open={open} id={detailsId}>
+        <Unfold open={open} id={detailsId} onShutAroundFocus={() => item.current?.querySelector<HTMLElement>(":scope > .rmi-q-row")?.focus()}>
           <div className="rmi-q-details">
             <TabMarkdown text={option.details} />
             {asked.kind === "asking" && (
@@ -132,12 +134,3 @@ const answerOnEnter = (answer: () => void) => (event: KeyboardEvent<HTMLButtonEl
   answer();
 };
 
-/** Esc in an open item closes it, and focus goes back to its row, as nothing it held stays reachable. */
-const closeOnEscape = (toggle: () => void) => (event: KeyboardEvent<HTMLLIElement>) => {
-  if (event.key !== "Escape") return;
-  event.preventDefault();
-  // why: bb's own Esc must not take a key that closed the details.
-  event.stopPropagation();
-  event.currentTarget.querySelector<HTMLElement>(":scope > .rmi-q-row")?.focus();
-  toggle();
-};

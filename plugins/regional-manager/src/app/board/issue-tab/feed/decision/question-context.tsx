@@ -1,9 +1,9 @@
 // The context the regional manager gave with a question, as Markdown, between the question and its
 // options, in the card's own ink. Longer than about eight lines, it shows its first eight, the last
 // fading out, and More opens the rest the way an option's details open (unfold.tsx); Less folds it
-// again. Focus reaching a link in the folded part opens it, so focus never rests where it can't be
-// seen.
-import { useId, useLayoutEffect, useState } from "react";
+// again. Focus reaching a link the fold hides opens it, so focus never rests where it can't be seen;
+// one in the lines shown leaves it folded.
+import { useId, useLayoutEffect, useState, type FocusEvent } from "react";
 import { Unfold } from "../../../../ui/motion/unfold.tsx";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
 import { DiscloseGlyph } from "../../detail/disclose-glyph.tsx";
@@ -20,7 +20,7 @@ export function QuestionContext({ text }: { text: string }) {
     <div className="rmi-q-context">
       {/* why one height rule, folded or not: the fold shows the first eight lines, or all of shorter text, so nothing moves as the text is measured. */}
       <Unfold open={open} id={id} peek={{ px: PEEK, cut: folds }}>
-        <div ref={setContent} onFocus={() => setOpen(true)}>
+        <div ref={setContent} onFocus={(event) => hidesFocus(event) && setOpen(true)}>
           <TabMarkdown text={text} />
         </div>
       </Unfold>
@@ -32,6 +32,18 @@ export function QuestionContext({ text }: { text: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * Whether what took focus in the context sits past the fold's edge, so the fold hides it. why from
+ * the text's top, not the fold's: focus scrolls the folded box to show what took it, so on screen it
+ * always looks inside. why the target's own DOM: React brings a portal's focus here too, as a
+ * diagram's viewer opened from the context, which the fold never hides.
+ */
+function hidesFocus({ target, currentTarget }: FocusEvent<HTMLElement>): boolean {
+  const fold = currentTarget.closest(".rmi-unfold");
+  if (fold === null || !currentTarget.contains(target)) return false;
+  return target.getBoundingClientRect().bottom - currentTarget.getBoundingClientRect().top > fold.getBoundingClientRect().height;
 }
 
 /**
