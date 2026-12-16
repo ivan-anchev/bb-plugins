@@ -244,6 +244,15 @@ export const privateContract = defineRpcContract({
     input: z.object({ coordinatorId: coordinatorIdSchema }),
     output: z.object({}),
   },
+  /**
+   * Gives a started regional manager on Claude Code or Codex a chat: a thread the user talks to it
+   * in, on the plugin's desk, with its own thread hidden behind it as its work thread. Idempotent:
+   * a manager that has its chat answers with it. Returns the chat.
+   */
+  setChat: {
+    input: z.object({ coordinatorId: coordinatorIdSchema, on: z.literal(true) }),
+    output: z.object({ threadId: z.string() }),
+  },
   /** A regional manager's board. */
   board: {
     input: z.object({ coordinatorId: coordinatorIdSchema }),

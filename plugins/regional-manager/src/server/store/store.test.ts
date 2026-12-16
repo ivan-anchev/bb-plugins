@@ -25,7 +25,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
       .prepare("SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all(type)
       .map((row) => z.object({ name: z.string() }).parse(row).name);
-  assert.deepEqual(names("table"), ["agents", "attachment_files", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
+  assert.deepEqual(names("table"), ["agents", "attachment_files", "chat_replies", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
   const facts = ["agents", "checks", "decisions", "handoffs", "issue_relations", "issues", "pr_snapshots"];
   const feeds = ["agents_issue_id", "checks_issue_id", "comments_issue_id", "handoffs_issue_id", "issue_decisions_issue_id", "issue_log_issue_id", "issue_relations_depends_on", "issue_relations_issue_id", "issues_id"];
   const writes = (tables: string[]) => tables.flatMap((table) => ["deleted", "inserted", "updated"].map((write) => `${table}_${write}`));
@@ -40,6 +40,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
     "checks_unsettled",
     "comments_by_submission",
     "comments_of_issue",
+    "coordinators_chat_ticket",
     "decisions_of_coordinator",
     "events_of_issue",
     "events_own_tree",
@@ -239,9 +240,9 @@ const SCOUT = { name: "Scout", description: null, avatar: AVATAR };
 test("a ticket binds once: a second bind, to the same or another thread, changes nothing", () => {
   const store = openStore(memoryStorage().storage);
   store.insertCoordinator({ id: MANAGER, ticket: "ticket-1", ...SCOUT, createdAt: 1_000 });
-  assert.deepEqual(store.bindTicket("ticket-1", "thr_a"), { kind: "coordinator", coordinatorId: MANAGER });
-  assert.equal(store.bindTicket("ticket-1", "thr_a"), null);
-  assert.equal(store.bindTicket("ticket-1", "thr_b"), null);
+  assert.deepEqual(store.bindTicket("ticket-1", "thr_a", 1_000), { kind: "coordinator", coordinatorId: MANAGER });
+  assert.equal(store.bindTicket("ticket-1", "thr_a", 1_000), null);
+  assert.equal(store.bindTicket("ticket-1", "thr_b", 1_000), null);
   assert.deepEqual(store.roleOfThread("thr_a"), { kind: "coordinator", coordinatorId: MANAGER });
   assert.equal(store.roleOfThread("thr_b"), null);
 });
@@ -256,7 +257,7 @@ test("a regional manager is created not started, with its name and no project; i
   assert.equal(store.roleFor("thr_a", "ticket-1")?.kind, "coordinator");
 
   store.startsOn(MANAGER, "prj_1", issueKeyOf("Webhooks"));
-  store.bindTicket("ticket-1", "thr_a");
+  store.bindTicket("ticket-1", "thr_a", 1_000);
   assert.deepEqual(store.notStarted(), []);
   assert.deepEqual(store.startOf(MANAGER), { kind: "started", threadId: "thr_a" });
   assert.deepEqual(store.coordinators(), [{ id: MANAGER, threadId: "thr_a", workThreadId: "thr_a", projectId: "prj_1", description: null, avatar: AVATAR }]);
@@ -371,7 +372,7 @@ test("every write to what an issue's view is read from counts for its regional m
   counted("a dependency removed", () => store.updateIssue(MANAGER, i2, { dependsOn: { add: [], remove: [i1] } }, unheld));
   const next: NewAgent = { coordinatorId: MANAGER, issueId: i1, ticket: "agent-1", placement: { kind: "worktree" }, base: { kind: "default" }, checkout: { environmentId: null, branch: null, head: null }, execution: EXECUTION, at: 2_000 };
   const agentId = counted("an agent started", () => store.insertAgent(next)) ?? assert.fail("no agent");
-  counted("its thread bound", () => store.bindTicket("agent-1", "thr_agent-1"));
+  counted("its thread bound", () => store.bindTicket("agent-1", "thr_agent-1", 1_000));
   const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
   const done: Copied<NewHandoff> = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: i1, agentId, at: 3_000, turnSeq: 1, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
   counted("a done handoff", () => store.insertHandoff(done, { kind: "unread", reason: "unused" }, null));
@@ -398,7 +399,7 @@ function handingOver() {
   const done: Copied<NewHandoff> = { id: handoffId, coordinatorId: MANAGER, issueId, agentId: holder.id, at: 3_000, turnSeq: 1, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
   const check = store.insertHandoff(done, { kind: "read", branch: null, checkout: { headSha: "a".repeat(40), changedFiles: [], changedFileCount: 0 } }, null) ?? assert.fail("no check");
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId, checkId: check.id }, 3_000);
-  store.bindTicket("verifier-1", "thr_verifier");
+  store.bindTicket("verifier-1", "thr_verifier", 1_000);
   const next: NewAgent = { coordinatorId: MANAGER, issueId, ticket: "agent-2", placement: { kind: "worktree" }, base: { kind: "joined", from: holder.id }, checkout: { environmentId: "env_1", branch: "bb/a1", head: null }, execution: EXECUTION, at: 4_000 };
   return { db, store, holder, handoffId, check, next };
 }
@@ -456,7 +457,7 @@ test("both lists are newest first: the regional managers not started yet, and th
 
   for (const [id, n] of [[MANAGER, 1], [OTHER_MANAGER, 2]] as const) {
     store.startsOn(id, "prj_1", issueKeyOf("Webhooks"));
-    store.bindTicket(`ticket-${n}`, `thr_${n}`);
+    store.bindTicket(`ticket-${n}`, `thr_${n}`, 1_000);
   }
   assert.deepEqual(store.coordinators().map(({ threadId }) => threadId), ["thr_2", "thr_1"]);
 });
@@ -779,3 +780,79 @@ test("what the plugin's compaction left is written only over the reading it was 
   assert.equal(store.measuredAfterCompaction(MANAGER, measured, { ...measured, settled: true }), false, "a reading of the wake before the plugin compacted again is dropped");
   assert.deepEqual(store.afterCompaction(MANAGER), { kind: "awaiting", afterTurnSeq: 12 });
 });
+
+const chatRoles = (db: ReturnType<typeof freshStore>["db"]) => countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'");
+
+for (const [write, table] of [
+  ["INSERT", "roles"],
+  ["UPDATE", "coordinators"],
+] as const) {
+  test(`AC1, as amended: a chat ticket whose ${write} on ${table} fails writes nothing; the same call then mints it with its role, once, and tells the manager nothing yet`, () => {
+    const { db, store } = freshStore();
+    const restore = failWrites(db, write, table);
+
+    assert.throws(() => store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000), /forced failure/);
+    assert.equal(chatRoles(db), 0);
+    assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM coordinators WHERE chat_ticket IS NOT NULL"), 0);
+
+    restore();
+    const { ticket, threadId } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_100);
+    assert.equal(threadId, null);
+    assert.deepEqual(store.ensureChatTicket(MANAGER, "rm-chat-claude-code", 2_200), { ticket, threadId: null }, "a second call keeps the first ticket, and its desk");
+    assert.equal(chatRoles(db), 1);
+    assert.deepEqual(store.roleFor("thr_x", ticket), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+    assert.deepEqual(store.unannounced(MANAGER), [], "an unbound chat is none the manager is told of");
+  });
+}
+
+for (const [write, table] of [
+  ["UPDATE", "roles"],
+  ["INSERT", "events"],
+] as const) {
+  test(`AC1, as amended: a chat binding whose ${write} on ${table} fails leaves the chat unbound and the manager untold; the same bind then takes, with its update, once`, () => {
+    const { db, store } = freshStore();
+    const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+    const restore = failWrites(db, write, table);
+
+    assert.throws(() => store.bindTicket(ticket, "thr_chat", 2_100), /forced failure/);
+    assert.equal(store.chat(MANAGER), null);
+    assert.deepEqual(store.unannounced(MANAGER), []);
+
+    restore();
+    assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_200), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+    assert.equal(store.bindTicket(ticket, "thr_chat", 2_300), null, "a second bind changes nothing");
+    assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
+    assert.deepEqual(store.unannounced(MANAGER).map(({ event, at }) => [event, at]), [[{ kind: "chat-switched", on: true }, 2_200]]);
+  });
+}
+
+test("a manager's chat binds through its ticket: the thread the user opens is then the chat, its work thread stays its own, and the chat reads with its desk", () => {
+  const { store } = freshStore();
+  const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  assert.equal(store.chat(MANAGER), null, "not bound yet");
+  assert.equal(store.coordinator(MANAGER)?.threadId, "thr_manager_1");
+
+  assert.deepEqual(store.bindTicket(ticket, "thr_chat", 1_000), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+  assert.deepEqual(store.chat(MANAGER), { coordinatorId: MANAGER, threadId: "thr_chat", workThreadId: "thr_manager_1", deskId: "rm-chat-codex" });
+  assert.deepEqual([store.coordinator(MANAGER)?.threadId, store.coordinator(MANAGER)?.workThreadId], ["thr_chat", "thr_manager_1"]);
+  assert.deepEqual(store.coordinator(OTHER_MANAGER)?.threadId, "thr_manager_2", "another manager is untouched");
+});
+
+test("a work turn records one reply: a second reply in it is refused, one in the next turn is taken, and removing the manager removes them", () => {
+  const { db, store } = freshStore();
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
+  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
+  const reply = (id: string, workTurnSeq: number) => store.recordReply({ id, chat, workTurnSeq, anchorSeq: workTurnSeq + 1, at: 3_000 });
+
+  assert.equal(reply("reply-1", 10), true);
+  assert.equal(reply("reply-2", 10), false);
+  assert.equal(reply("reply-3", 20), true);
+
+  store.removeCoordinator(MANAGER);
+  assert.equal(store.coordinator(MANAGER), null);
+  assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM chat_replies"), 0);
+  assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'"), 0);
+});
+
+/** The count a COUNT(*) AS n query reads. */
+const countOf = (db: ReturnType<typeof freshStore>["db"], sql: string): number => z.object({ n: z.number() }).parse(db.prepare(sql).get()).n;

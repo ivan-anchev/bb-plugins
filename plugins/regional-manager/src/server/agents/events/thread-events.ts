@@ -128,6 +128,7 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
       case "reviewer":
         return { coordinatorId: role.coordinatorId, issueId: role.issueId };
       case "coordinator":
+      case "chat":
       case undefined:
         return null;
       default:

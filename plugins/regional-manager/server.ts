@@ -5,6 +5,11 @@ import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, privateCo
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
+import { chatHandlers } from "./src/server/chat/chats.ts";
+import { registerDesks } from "./src/server/chat/desk.ts";
+import { createRelay } from "./src/server/chat/relay.ts";
+import { registerReplyTool } from "./src/server/chat/reply-tool.ts";
+import { answerWorkThreadQuestions } from "./src/server/chat/work-asks.ts";
 import { defaultBranchReader, placementFactsReader } from "./src/server/agents/environments.ts";
 import { forwardThreadEvents } from "./src/server/agents/events/thread-events.ts";
 import { watchTurnEnds } from "./src/server/agents/events/turn-end.ts";
@@ -78,7 +83,14 @@ export default function plugin(host: BbPluginApi): void {
     issueTags.forget(id);
     refreshCoordinators();
   };
-  const spawner = createSpawner(bb, store, memory, (role: Role) => (role.kind === "coordinator" ? refreshCoordinators() : onChange(role.coordinatorId)));
+  // why a chat refreshes the list and wakes its manager: the thread the user opens is its chat once it binds, and its manager's chat-switched update was written as it bound.
+  function onBound(role: Role): void {
+    if (role.kind === "coordinator") return refreshCoordinators();
+    if (role.kind !== "chat") return onChange(role.coordinatorId);
+    refreshCoordinators();
+    inbox.recorded(role.coordinatorId);
+  }
+  const spawner = createSpawner(bb, store, memory, onBound);
   const board = createBoard(bb, store);
   const issueTags = issueTagPublisher({ store, invalidate: (tags) => bb.rpc.experimental_invalidate(tags) });
   const compacted = compactionReading({ bb, store });
@@ -102,8 +114,12 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
+  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now });
+  registerDesks(bb, relay);
+  registerReplyTool(bb, { store, relay });
+  answerWorkThreadQuestions(bb, store);
   const answer = answerer({ store, inbox, views });
-  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb) });
+  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly });
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -147,6 +163,7 @@ export default function plugin(host: BbPluginApi): void {
   bb.rpc.register(privateContract, {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
     ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
+    ...chatHandlers({ bb, store, spawner, onChange: refreshCoordinators, now: Date.now }),
     ...boardHandlers({ store, board, inbox, answer }),
     ...settingsHandlers({ bb, store, onChange: (id) => bb.rpc.experimental_invalidate([settingsTag(id)]) }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),

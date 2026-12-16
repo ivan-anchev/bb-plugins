@@ -8,9 +8,11 @@ import { checkIdSchema } from "./verdict/check.ts";
 export const coordinatorIdSchema = z.uuid().brand<"coordinatorId">();
 export type CoordinatorId = z.infer<typeof coordinatorIdSchema>;
 
-/** What a thread is to this plugin: a regional manager, one of its agents, or one of its verifiers or reviewers. */
+/** What a thread is to this plugin: a regional manager, its chat, one of its agents, or one of its verifiers or reviewers. */
 export const roleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("coordinator"), coordinatorId: coordinatorIdSchema }),
+  /** The thread the user talks to a regional manager in, run by the plugin's desk provider `deskId` (chat/desks.ts), in front of the manager's own thread. */
+  z.object({ kind: z.literal("chat"), coordinatorId: coordinatorIdSchema, deskId: z.string().min(1) }),
   /** A child thread holding one issue. */
   z.object({ kind: z.literal("agent"), coordinatorId: coordinatorIdSchema, agentId: agentIdSchema }),
   /** A hidden thread the plugin starts to run one check of an issue. */

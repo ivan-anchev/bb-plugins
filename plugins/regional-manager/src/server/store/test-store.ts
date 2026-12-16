@@ -31,7 +31,7 @@ export function freshStore() {
   for (const [id, n] of [[MANAGER, 1], [OTHER_MANAGER, 2]] as const) {
     store.insertCoordinator({ id, ticket: `manager-${n}`, name: `Manager ${n}`, description: null, avatar: AVATAR, createdAt: 1_000 });
     store.startsOn(id, "prj_1", issueKeySchema.parse("WEB"));
-    store.bindTicket(`manager-${n}`, `thr_manager_${n}`);
+    store.bindTicket(`manager-${n}`, `thr_manager_${n}`, 1_000);
   }
   return { db, storage, store };
 }
@@ -62,7 +62,7 @@ export function filedIssue(store: Store, coordinatorId: CoordinatorId, issue: Ne
 export function startAgent(store: Store, issueId: IssueId, ticket: string, coordinatorId = MANAGER): AgentId {
   const id = store.insertAgent({ coordinatorId, issueId, ticket, placement: { kind: "worktree" }, base: { kind: "default" }, checkout: { environmentId: null, branch: null, head: null }, execution: EXECUTION, at: 2_000 });
   if (id === null) throw new Error(`${issueId} already has an agent`);
-  store.bindTicket(ticket, `thr_${ticket}`);
+  store.bindTicket(ticket, `thr_${ticket}`, 1_000);
   return id;
 }
 
@@ -148,11 +148,11 @@ function settledRound(
   const on = { coordinatorId, issueId, checkId: check.id };
   const of = coordinatorId === MANAGER ? `${n}` : `${n}-${coordinatorId}`;
   store.insertCheckerTicket(`reviewer-${of}`, { kind: "reviewer", ...on }, at);
-  store.bindTicket(`reviewer-${of}`, `thr_reviewer-${of}`);
+  store.bindTicket(`reviewer-${of}`, `thr_reviewer-${of}`, 1_000);
   const model = { providerId: "codex", model: "gpt-default" };
   store.receiveReview(check.id, `thr_reviewer-${of}`, { findings: [{ file: "src/retry.ts", line: 10, origin: "new", ...finding }], earlier: [] }, model, at);
   store.insertCheckerTicket(`verifier-${of}`, { kind: "verifier", ...on }, at);
-  store.bindTicket(`verifier-${of}`, `thr_verifier-${of}`);
+  store.bindTicket(`verifier-${of}`, `thr_verifier-${of}`, 1_000);
   const criteria = [{ criterion: "npm test passes", result: "pass" as const, shows: "Ran it.", evidence: "ok" }];
   store.receiveVerdict(check.id, { state: "returned", attachments: [], verifierThreadId: `thr_verifier-${of}`, headSha, checkout, criteria, blocking: [], findings: [], triage: [triage], model, sameModel: false }, at);
   if (store.settleReturned(check.id, { kind: "checked", refused: null, ci: { kind: "none" } }, at, null) === null) throw new Error(`${issueId}'s round didn't settle`);

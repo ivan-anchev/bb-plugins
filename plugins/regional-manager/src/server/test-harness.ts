@@ -60,6 +60,12 @@ import { registerHandoffTool } from "./tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "./attachments/copy-in.ts";
 import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
+import { chatHandlers } from "./chat/chats.ts";
+import { registerDesks } from "./chat/desk.ts";
+import { fakeDesks } from "./chat/fake-desk.ts";
+import { createRelay } from "./chat/relay.ts";
+import { registerReplyTool } from "./chat/reply-tool.ts";
+import { answerWorkThreadQuestions } from "./chat/work-asks.ts";
 import { createFinalChecks } from "./verify/final-check/final-checks.ts";
 import { registerVerdictTool } from "./verify/verdict-tool.ts";
 import { createVerify } from "./verify/verify.ts";
@@ -122,10 +128,13 @@ type FakeEventName = keyof FakeEvents;
 type Handlers = { [E in FakeEventName]: ((payload: FakeEvents[E]) => void | Promise<void>)[] };
 
 /** An interaction as bb lists it, with the fields the plugin reads, and how it was settled (null: pending). */
-type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled"; payload: InteractionPayload };
+type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled"; origin: AskOrigin; payload: InteractionPayload };
 
-/** How the plugin said no to an ask: an approval denied, a question answered, a provider's request declined, a plugin's ask cancelled. */
-type AskSettled = { how: "deny"; freeText?: never } | { how: "answer"; freeText: string } | { how: "decline" | "cancel"; freeText?: never };
+/** Whose ask it is: a provider's own, or a plugin's form, with its renderer. */
+type AskOrigin = { kind: "provider" } | { kind: "plugin"; pluginId: string; rendererId: string };
+
+/** How the plugin settled an ask: an approval denied, a question answered, a provider's request declined, a plugin's form submitted with an answer or cancelled. */
+type AskSettled = { how: "deny"; freeText?: never } | { how: "answer" | "submit"; freeText: string } | { how: "decline" | "cancel"; freeText?: never };
 
 /** The model a thread runs on and its permission mode, as bb reports them for its latest turn. */
 type FakeExecution = { model: string; reasoningLevel: string; serviceTier: string; permissionMode: string };
@@ -147,7 +156,11 @@ type FakeThread = HolderThread & {
   /** Its title as bb keeps it (null: none given): spawned with one, or renamed. */
   title: string | null;
   spawnedWith: SpawnArgs;
+  /** Whether bb lists it in its sidebar: as spawned, or as the plugin updated it. */
+  visibility: "visible" | "hidden";
   turns: number[];
+  /** Each agent message bb completed in its turns, by its `item/completed` sequence, oldest first. */
+  messages: { seq: number; text: string }[];
   /** The sequence of each `turn/completed` bb wrote as one of its turns ended, oldest first. */
   ends: number[];
   /** Background commands its turns left running. As on bb 0.49 (seen live), a stop ends them, idle thread or not. */
@@ -548,8 +561,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /** Set `answered` to run as bb answers a thread's model lookup, as when someone acts at that moment. */
   const modelLookups: { answered: ((threadId: string) => void) | null } = { answered: null };
   let openedStore = openStore(storage);
-  /** The chat a test gave a manager (see withChat), by its id. */
-  const chats = new Map<CoordinatorId, string>();
   const memoryWrites: CoordinatorId[] = [];
   const memory = openMemoryRoot(join(mkdtempSync(join(tmpdir(), "coordinator-test-")), "data.db"), openedStore, (id) => memoryWrites.push(id));
   const metadata = new Map<string, Metadata>();
@@ -565,18 +576,20 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * asked (the thread that sent it, null: none), and the message. As bb does, each is numbered in
    * the thread's one sequence of events, which its turns' starts share.
    */
-  const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string }[] } }[]>();
+  const turnRequests = new Map<string, { seq: number; data: { initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] } }[]>();
   /**
    * bb records a turn of the thread requested by a message: one a person typed or a plugin spawned
    * with (`senderThreadId` null), or one another thread sent; with the plugin that sent it, as bb
-   * names it (`by` "plugin"), none for a person's or another thread's own.
+   * names it (`by` "plugin"), none for a person's or another thread's own; `agentOnly`, a message the
+   * thread shows nobody, as the plugin's wakes are.
    */
-  function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user"): void {
-    const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text }] };
+  function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): void {
+    const data = { initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text" as const, text, ...(agentOnly ? { visibility: "agent-only" as const } : {}) }] };
     turnRequests.set(threadId, [...(turnRequests.get(threadId) ?? []), { seq: ++sequence, data }]);
   }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
+  const isAgentOnly = (args: SendArgs): boolean => args.input.every((part) => part.type === "text" && part.visibility === "agent-only");
   const textOfInput = (args: SendArgs): string => args.input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
   const sent: SendArgs[] = [];
   const attempted: string[] = [];
@@ -592,6 +605,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   let spawned = 0;
   let bindings = 0;
   let sequence = 0;
+  /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
+  const desks = fakeDesks({ opened: (threadId) => startTurn(fakeThread(threadId)), ended: (threadId) => endTurn(fakeThread(threadId), null) });
   let queued = 0;
 
   function fakeThread(threadId: string): FakeThread {
@@ -623,7 +638,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As codex does, a turn is measured as it ends, before bb writes its turn/completed.
     if (thread.usage !== null && (thread.ends.at(-1) ?? 0) < turn) thread.measurement = { seq: ++sequence, turnSeq: turn, usedTokens: thread.usage.usedTokens };
     finalAnswers.set(thread.id, new Map(finalAnswers.get(thread.id)).set(turn, answer));
-    if ((thread.ends.at(-1) ?? 0) < turn) thread.ends.push(++sequence);
+    if ((thread.ends.at(-1) ?? 0) >= turn) return;
+    // As bb does, a turn's final answer is its last agent message's item/completed, written before its turn/completed.
+    if (answer !== null) thread.messages.push({ seq: ++sequence, text: answer });
+    thread.ends.push(++sequence);
   }
 
   /** What bb gives as the thread's output: its latest turn's final answer; null while that turn hasn't given one. */
@@ -658,15 +676,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /**
    * bb settles a pending ask as the plugin answered it, unless it refuses (see askAnswers). As bb
    * does, it takes each kind's own answer only: a deny for an approval, an answer to each question
-   * for a question, a value for a provider's own request, and a cancel only for a plugin's ask.
+   * for a question, a value for a provider's own request, and a submitted value or a cancel only for a plugin's ask.
    */
   function settleAsk(threadId: string, interactionId: string, settled: AskSettled): FakeAsk {
     const thread = fakeThread(threadId);
     const ask = thread.asks.find(({ id }) => id === interactionId);
     if (ask?.status !== "pending") throw bbHttpError(409, "interaction_not_pending", "Interaction is not pending");
     const { kind } = ask.payload;
-    const takes = kind === "approval" ? "deny" : kind === "user_question" ? "answer" : kind === "plugin" ? "cancel" : "decline";
-    if (settled.how !== takes) throw bbHttpError(400, "invalid_request", settled.how === "cancel" ? "Plugin interaction expected" : `A ${ask.payload.kind} interaction takes no ${settled.how}`);
+    const takes = kind === "approval" ? ["deny"] : kind === "user_question" ? ["answer"] : kind === "plugin" ? ["submit", "cancel"] : ["decline"];
+    if (!takes.includes(settled.how)) throw bbHttpError(400, "invalid_request", settled.how === "cancel" ? "Plugin interaction expected" : `A ${ask.payload.kind} interaction takes no ${settled.how}`);
     if (askAnswers.refusal !== null) throw askAnswers.refusal;
     askAnswers.answered.push({ threadId, interactionId, ...settled });
     ask.status = settled.how === "cancel" ? "cancelled" : "resolved";
@@ -726,6 +744,42 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     } else kinds.sandboxes.add(environmentId);
   }
 
+  /** A thread on one of the plugin's desks: idle, in no environment, until its desk opens a turn; bb submits its first message to the desk as it makes it. */
+  async function spawnDesk(id: string, deskId: string, args: SpawnArgs): Promise<{ id: string }> {
+    const refused = desks.refusal(deskId, args.reasoningLevel);
+    if (refused !== null) throw bbHttpError(400, "invalid_request", refused);
+    const { execution } = runsOn(args, null);
+    fakeThreads.set(id, {
+      id,
+      status: "idle",
+      hasPendingInteraction: false,
+      providerId: deskId,
+      execution,
+      environmentId: null,
+      environmentBranchName: null,
+      environmentHostId: null,
+      archivedAt: null,
+      deletedAt: null,
+      title: args.title ?? null,
+      spawnedWith: args,
+      visibility: args.visibility ?? "visible",
+      turns: [],
+      messages: [],
+      ends: [],
+      background: 0,
+      createdAt: clock.now,
+      activityAt: clock.now,
+      asks: [],
+      usage: null,
+      compacts: false,
+      measurement: null,
+    });
+    await desks.spawned(id, deskId, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }]);
+    if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
+    if (behaviour.answer === "lost") throw new Error("socket hang up");
+    return { id };
+  }
+
   const threads = {
     async spawn(args) {
       const reused = args.environment?.type === "reuse" ? args.environment.environmentId : null;
@@ -734,6 +788,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (behaviour.answer === "refused") throw bbHttpError(400, "invalid_request", "Invalid environment");
       const id = `thr_${++spawned}`;
       metadata.set(id, args.pluginMetadata ?? {});
+      // As bb does, a thread on a server-placed provider runs in no environment, and its spawn's first message is the desk's first turn.
+      if (args.providerId !== undefined && desks.isDesk(args.providerId)) return spawnDesk(id, args.providerId, args);
       const thread: FakeThread = {
         id,
         status: "active",
@@ -747,7 +803,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         deletedAt: null,
         title: args.title ?? null,
         spawnedWith: args,
+        visibility: args.visibility ?? "visible",
         turns: [],
+        messages: [],
         ends: [],
         background: 0,
         createdAt: clock.now,
@@ -812,12 +870,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       };
       if ((args.mode === "queue-if-active" && thread.status !== "idle") || (args.mode === "auto" && thread.hasPendingInteraction)) {
         const text = textOfInput(args);
-        const entry: (typeof queue)[number] = { id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "system", senderThreadId: args.senderThreadId ?? null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [] }], threadId: args.threadId, text };
+        const entry: (typeof queue)[number] = { id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "system", senderThreadId: args.senderThreadId ?? null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [], ...(isAgentOnly(args) ? { visibility: "agent-only" as const } : {}) }], threadId: args.threadId, text };
         queue.push(entry);
         return answer({ delivery: "queued", queuedMessage: { id: entry.id } });
       }
       // why "plugin": only the plugin sends through this SDK, and bb records the plugin that sent it.
-      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null, "plugin");
+      requestTurn(args.threadId, textOfInput(args), args.senderThreadId ?? null, "plugin", isAgentOnly(args));
       startTurn(thread);
       delivered.push({ threadId: args.threadId, text: textOfInput(args) });
       return answer({ delivery: "sent" });
@@ -845,7 +903,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the types the plugin reads:
     // the latest turn started (the plugin asks for one, newest first), every turn requested, or the turns ended, oldest first.
     events: {
-      list: async ({ threadId, types, afterSeq, order, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string | number; order?: "asc" | "desc"; limit?: string | number }) => {
+      list: async ({ threadId, types, afterSeq, beforeSeq, order, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string | number; beforeSeq?: string | number; order?: "asc" | "desc"; limit?: string | number }) => {
         await turnEvents.pending;
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const thread = fakeThread(threadId);
@@ -855,7 +913,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         // As bb does, every event is scoped: a turn's events to that turn, by its id, a request to the thread.
         const ofTurn = (turnSeq: number) => ({ kind: "turn" as const, turnId: turnIdOf(threadId, turnSeq) });
         if (types?.[0] === "client/turn/requested") {
-          return (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
+          const requests = (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
+          return upTo(order === "desc" ? requests.reverse() : requests).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
+        }
+        if (types?.[0] === "item/completed") {
+          const items = thread.messages.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
+          return upTo(order === "desc" ? items.reverse() : items).map(({ seq, text }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: { item: { type: "agentMessage", text } }, createdAt: thread.activityAt }));
         }
         if (types?.[0] === "turn/completed") {
           return upTo(thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: null, createdAt: thread.activityAt })));
@@ -890,9 +953,17 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (answers.length !== questions.length || answers.some(([id, { selected, freeText }]) => !questions.includes(id) || selected.length > 0 || freeText === undefined)) throw new Error("The plugin answers each question with free text only");
         return settleAsk(threadId, interactionId, { how: "answer", freeText: answers.map(([, { freeText }]) => freeText ?? "").join("\n") });
       },
+      // As bb does, a plugin's form takes its value as submitted (Codex's question form: an answer to each question, by its place); a provider's request takes a decline.
       async respond({ threadId, interactionId, value }: { threadId: string; interactionId: string; value: unknown }) {
-        if (JSON.stringify(value) !== JSON.stringify({ action: "decline" })) throw new Error("The plugin only ever declines a provider's request");
-        return settleAsk(threadId, interactionId, { how: "decline" });
+        const ask = fakeThread(threadId).asks.find(({ id }) => id === interactionId);
+        if (ask?.payload.kind !== "plugin") {
+          if (JSON.stringify(value) !== JSON.stringify({ action: "decline" })) throw new Error("The plugin only ever declines a provider's request");
+          return settleAsk(threadId, interactionId, { how: "decline" });
+        }
+        const questions = z.object({ questions: z.array(z.unknown()) }).parse(ask.payload.data).questions.map((_, i) => `question-${i + 1}`);
+        const { answers } = z.object({ answers: z.record(z.string(), z.object({ selected: z.array(z.string()).length(0), freeText: z.string().min(1) })) }).parse(value);
+        if (Object.keys(answers).join() !== questions.join()) throw bbHttpError(400, "invalid_request", "The form's answers don't match its questions");
+        return settleAsk(threadId, interactionId, { how: "submit", freeText: Object.values(answers).map(({ freeText }) => freeText).join("\n") });
       },
       cancel: async ({ threadId, interactionId }: { threadId: string; interactionId: string }) => settleAsk(threadId, interactionId, { how: "cancel" }),
     },
@@ -923,16 +994,17 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     output: async ({ threadId }: { threadId: string }) => ({ output: outputOf(threadId) }),
     // As bb does, an archived or deleted thread is still read by id.
     async get({ threadId }: { threadId: string }) {
-      const { title, status } = fakeThread(threadId);
-      return { title, status };
+      const { title, status, visibility } = fakeThread(threadId);
+      return { title, status, visibility };
     },
     // As bb does, a deleted thread refuses a rename; an archived one takes it.
-    async update({ threadId, title }: { threadId: string; title?: string | null }) {
+    async update({ threadId, title, visibility }: { threadId: string; title?: string | null; visibility?: "visible" | "hidden" }) {
       threadUpdates.asked.push(title ?? null);
       if (threadUpdates.holding) await new Promise<void>((release) => threadUpdates.held.push(release));
       const thread = fakeThread(threadId);
       if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
       if (title !== undefined) thread.title = title;
+      if (visibility !== undefined) thread.visibility = visibility;
     },
     // As bb does, a deleted thread refuses to be read.
     async context({ threadId }: { threadId: string }) {
@@ -958,7 +1030,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (providerId === undefined) throw new Error("The plugin names the provider whose models it reads");
       const models = providersAt(routing).find((provider) => provider.id === providerId)?.models ?? null;
       if (providers.holding) await new Promise<void>((release) => providers.held.push(release));
-      return models === null ? { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [] } : { modelLoadError: null, models };
+      // As bb does, each model comes with the name and description its pickers show, and each of its levels with one.
+      const described = models?.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
+      return described === undefined ? { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [] } : { modelLoadError: null, models: described };
     },
   } satisfies CatalogBb["sdk"]["providers"];
   const projects = {
@@ -1049,6 +1123,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       },
     },
     agents,
+    providers: { register: desks.register },
   };
 
   const refreshBoard = (id: CoordinatorId) => invalidated.push(`board:${id}`);
@@ -1060,7 +1135,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const instance = pluginInstance(fakeBb);
     const { bb } = instance;
     // why shadowed: the modules act through the store bound to their instance; the tests read the store as it is.
-    const written = toldWrites(withChats(openedStore, chats));
+    const written = toldWrites(openedStore);
     const store = instance.bind(written.store);
     // why the issues' tags with the board's, as server.ts does: whatever refreshes a board may have written to its issues.
     const refreshIssues = (id: CoordinatorId) => {
@@ -1079,7 +1154,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     };
     const spawner = createSpawner(bb, store, memory, (role) => {
       bindings++;
-      if (role.kind !== "coordinator") onChange(role.coordinatorId);
+      if (role.kind === "chat") inbox.recorded(role.coordinatorId);
+      else if (role.kind !== "coordinator") onChange(role.coordinatorId);
       if (role.kind === "reviewer" && reviewers.reportAtOnce) void reportsNothing(role.checkId);
     });
     const board = createBoard(bb, store);
@@ -1097,8 +1173,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: () => clock.now });
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
+    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now });
+    registerDesks(bb, relay);
+    registerReplyTool(bb, { store, relay });
+    answerWorkThreadQuestions(bb, store);
     const answer = answerer({ store, inbox, views });
-    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb) });
+    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly });
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -1110,7 +1190,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chatHandlers({ bb, store, spawner, onChange: refreshCoordinators, now: () => clock.now }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1187,12 +1267,22 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       return plugin.rpc;
     },
     /**
-     * The manager `id` gets a chat, `chatThreadId`, a thread of its own the user opens: its
-     * coordinator reads it as `threadId`, while its work thread stays the one it runs in. Ahead of
-     * the store keeping a chat, the plugin's modules read it so from here on.
+     * The started manager `id` gets its chat, as the Chat switch turns it on, and its work thread's
+     * turn ends, having read the update that says so: from here on its coordinator's `threadId` is the
+     * chat, and its work thread the one it runs in. Returns the chat.
      */
-    withChat(id: CoordinatorId, chatThreadId: string): void {
-      chats.set(id, chatThreadId);
+    async chatOn(id: CoordinatorId): Promise<string> {
+      const { threadId } = await plugin.rpc.setChat({ coordinatorId: id, on: true });
+      const { workThreadId } = openedStore.coordinator(id) ?? assert.fail(`${id} isn't started`);
+      await this.call("crew_catch_up", {}, workThreadId);
+      await idle(workThreadId, null);
+      return threadId;
+    },
+    /** bb's side of the plugin's desks: the user sends and stops in a chat, and a test reads its turns as bb shows them. */
+    desks,
+    /** The user starts a thread of their own on a desk from bb's new-thread picker, with `text` as its first message: no ticket, no chat. Returns it. */
+    async startedOnDesk(deskId: string, text: string): Promise<string> {
+      return (await threads.spawn({ projectId: "prj_1", providerId: deskId, environment: { type: "project-default" }, input: [{ type: "text", text, mentions: [] }] })).id;
     },
     /** The panel creates a regional manager named `name`, which waits, not started, for its goal; its id. */
     async createManager(name: string): Promise<CoordinatorId> {
@@ -1260,10 +1350,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     clock,
     /** How bb answers the plugin settling an ask; a test may make it refuse. */
     askAnswers,
-    /** The thread's provider asks a person something, as bb raises it: pending in the thread, which shows it waiting, and announced. */
-    async ask(threadId: string, payload: InteractionPayload): Promise<void> {
+    /** The thread's provider, or a plugin's form (`origin`), asks a person something, as bb raises it: pending in the thread, which shows it waiting, and announced. */
+    async ask(threadId: string, payload: InteractionPayload, origin: AskOrigin = { kind: "provider" }): Promise<void> {
       const thread = fakeThread(threadId);
-      thread.asks.push({ id: `pint_${++asked}`, status: "pending", payload });
+      thread.asks.push({ id: `pint_${++asked}`, status: "pending", origin, payload });
       thread.hasPendingInteraction = true;
       thread.activityAt = clock.now;
       await emit("interaction.pending", { thread: ref(threadId), interaction: { payload } });
@@ -1399,6 +1489,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     turnRequested(threadId: string, text: string, by: "user" | "plugin" = "user"): void {
       requestTurn(threadId, text, null, by);
     },
+    /** The plugin wakes the thread with `text`, as its doorbells and reminders do: bb records the turn requested, agent-only so the thread shows it nobody, and starts it. */
+    async woken(threadId: string, text: string): Promise<void> {
+      requestTurn(threadId, text, null, "plugin", true);
+      await starting(threadId);
+      await active(threadId);
+      delivered.push({ threadId, text });
+    },
     /** Another thread, `senderThreadId`, messages the thread itself, as with `bb thread tell`: bb records the turn requested from it, naming no plugin, and starts it. */
     async messagedBy(threadId: string, senderThreadId: string, text: string): Promise<void> {
       requestTurn(threadId, text, senderThreadId);
@@ -1411,7 +1508,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const at = queue.findIndex((entry) => entry.id === queuedMessageId);
       const [entry] = queue.splice(at, 1);
       if (entry === undefined) throw new Error(`Nothing queued as ${queuedMessageId}`);
-      requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user");
+      requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user", entry.content.every((part) => part.type === "text" && part.visibility === "agent-only"));
       startTurn(fakeThread(entry.threadId));
       delivered.push({ threadId: entry.threadId, text: entry.text });
       if (!silently) await emit("message.dispatched", { entry: { id: entry.id } });
@@ -1660,16 +1757,3 @@ export const ANCHOR_RULE_TEXT = {
     "Never blocking, so should-fix at most: a REVIEW.md or schrute-code principle violation, a missing test, unclear text, and a bug that needs a contrived setup to reach, such as a read held mid-await, a plugin disposed mid-call, calls interleaved by hand, a ref with shell or Markdown metacharacters, a reply lost in transit, or a state reachable only across an upgrade.",
   brief: "A CREW.md or REVIEW.md rule blocks only when the brief states it or a done-criterion names it.",
 };
-
-/** `store`, whose managers with a chat in `chats` open there (see withChat). */
-function withChats(store: Store, chats: ReadonlyMap<CoordinatorId, string>): Store {
-  const chatted = (coordinator: Coordinator): Coordinator => ({ ...coordinator, threadId: chats.get(coordinator.id) ?? coordinator.threadId });
-  return {
-    ...store,
-    coordinator: (id) => {
-      const coordinator = store.coordinator(id);
-      return coordinator === null ? null : chatted(coordinator);
-    },
-    coordinators: () => store.coordinators().map(chatted),
-  };
-}

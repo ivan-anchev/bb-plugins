@@ -7,6 +7,7 @@ import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type Plugin
 import type { coordinatorContract } from "../../contract.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import type { Spawner } from "../spawn.ts";
+import { serialBy } from "./in-turn.ts";
 import type { Store } from "../store/store.ts";
 
 // The part of bb the record uses, as narrow as the code reads it: an edit renames, and reads nothing back.
@@ -25,7 +26,7 @@ type ManagerMethods = Pick<typeof coordinatorContract, "createCoordinator" | "st
 export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginRpcHandlers<ManagerMethods> {
   // why one operation per regional manager at a time: a double submit of its goal then finds it started and spawns no second thread,
   // and two saves, from two tabs, never land half each, the title of one beside the description of the other.
-  const inTurn = turnsByCoordinator();
+  const inTurn = serialBy<CoordinatorId>();
 
   function startOf(id: CoordinatorId) {
     const start = store.startOf(id);
@@ -65,18 +66,5 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
         onChange();
         return {};
       }),
-  };
-}
-
-/** Runs each regional manager's operations one after another, in the order they were asked for. */
-function turnsByCoordinator() {
-  const tails = new Map<CoordinatorId, Promise<unknown>>();
-  return <T>(id: CoordinatorId, operation: () => Promise<T>): Promise<T> => {
-    const run = (tails.get(id) ?? Promise.resolve()).then(operation);
-    // why caught: a refused operation must not refuse the ones queued behind it.
-    const tail = run.catch(() => {});
-    tails.set(id, tail);
-    void tail.then(() => tails.get(id) === tail && tails.delete(id));
-    return run;
   };
 }

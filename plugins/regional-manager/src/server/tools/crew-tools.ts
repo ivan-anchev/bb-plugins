@@ -49,9 +49,11 @@ type Deps = {
   onChange(id: CoordinatorId): void;
   /** Copies in the images a question shows (copy-in.ts imageCopier). */
   copyImages: CopyImages;
+  /** Runs as the manager ends a turn quietly: its chat then posts nothing of that turn (chat/relay.ts). */
+  onQuietEnd(id: CoordinatorId): Promise<void>;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, onQuietEnd }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
@@ -233,7 +235,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     }),
   });
 
-  // why no side effect: the turn ends when the provider stops writing. Codex stops by itself; on
+  // why no other side effect: the turn ends when the provider stops writing. Codex stops by itself; on
   // Claude Code a PostToolUse hook returning {"continue": false} for this tool ends it (BBP-20).
   // Stopping the thread instead would leave a "Stopped manually" row and cold-start the next wake.
   bb.agents.registerTool({
@@ -242,7 +244,10 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       "End a turn that changes nothing for the user, instead of replying: a wake you expected, one for something the user did themselves, or one that only confirms work under way. Do your bookkeeping first, then call it last, with the reason in one line, such as \"BBP-4's CI passed; its agent is still shipping it\". After it, write nothing: no text, no whitespace and no other tool call.",
     presentation: { label: { pending: "Ending the turn", completed: "Ended the turn" }, icon: { glyph: "CircleCheck" } },
     parameters: z.object({ reason: z.string().min(1).max(200).describe("Why nothing here needs the user, in one line.") }),
-    execute: forManager(store, END_TURN, (_id, { reason }) => `${reason}\n\nYour turn is over. Write nothing more: no text, no whitespace and no other tool call.`),
+    execute: forManager(store, END_TURN, async (id, { reason }) => {
+      await onQuietEnd(id);
+      return `${reason}\n\nYour turn is over. Write nothing more: no text, no whitespace and no other tool call.`;
+    }),
   });
 }
 
@@ -257,6 +262,7 @@ function recommendedRefusal(options: readonly Option[], recommended: string): st
 function memoryOwner(role: Role): CoordinatorId {
   switch (role.kind) {
     case "coordinator":
+    case "chat":
     case "agent":
     case "verifier":
     case "reviewer":

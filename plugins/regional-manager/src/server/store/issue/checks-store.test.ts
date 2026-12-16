@@ -54,7 +54,7 @@ const returned = (verifierThreadId: string, result: "pass" | "fail"): Received =
 function runningCheck(store: Store, issueId: IssueId, agentId: AgentId, n: number): Check {
   const check = checkOf(store.insertHandoff(handoff(issueId, agentId, "done", 3_000 + n), CLEAN, null));
   store.insertCheckerTicket(`verifier-${n}`, { kind: "verifier", coordinatorId: MANAGER, issueId, checkId: check.id }, 3_000);
-  store.bindTicket(`verifier-${n}`, `thr_verifier_${n}`);
+  store.bindTicket(`verifier-${n}`, `thr_verifier_${n}`, 1_000);
   return check;
 }
 
@@ -69,10 +69,10 @@ function reviewedWith(store: Store, issueId: IssueId, agentId: AgentId, n: numbe
   const check = checkOf(store.insertHandoff(handoff(issueId, agentId, "done", 3_000 + n), CLEAN, null));
   const at = { coordinatorId: MANAGER, issueId, checkId: check.id };
   store.insertCheckerTicket(`reviewer-${n}`, { kind: "reviewer", ...at }, 3_000);
-  store.bindTicket(`reviewer-${n}`, `thr_reviewer_${n}`);
+  store.bindTicket(`reviewer-${n}`, `thr_reviewer_${n}`, 1_000);
   assert.equal(store.receiveReview(check.id, `thr_reviewer_${n}`, { findings, earlier: [] }, { providerId: "codex", model: "gpt-default" }, 3_000 + n), true);
   store.insertCheckerTicket(`verifier-${n}`, { kind: "verifier", ...at }, 3_000);
-  store.bindTicket(`verifier-${n}`, `thr_verifier_${n}`);
+  store.bindTicket(`verifier-${n}`, `thr_verifier_${n}`, 1_000);
   return check;
 }
 
@@ -138,7 +138,7 @@ test("a newer done handoff supersedes the issue's checks still waiting", () => {
   const queued = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done", 3_000), CLEAN, null));
   const running = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done", 3_100), CLEAN, null));
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: running.id }, 3_100);
-  store.bindTicket("verifier-1", "thr_verifier");
+  store.bindTicket("verifier-1", "thr_verifier", 1_000);
 
   const newest = store.insertHandoff(handoff(issue.id, agentId, "done", 3_200), CLEAN, null);
 
@@ -151,7 +151,7 @@ test("a check starts running as its verifier's ticket binds, is nudged once, un-
   const { store, issue, agentId } = withAgent();
   const check = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done"), CLEAN, null));
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id }, 3_000);
-  assert.deepEqual(store.bindTicket("verifier-1", "thr_verifier"), { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id });
+  assert.deepEqual(store.bindTicket("verifier-1", "thr_verifier", 1_000), { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id });
   assert.deepEqual(store.check(check.id)?.verdict, { state: "running", verifierThreadId: "thr_verifier", nudged: false, declined: [], checkout: CLEAN.checkout });
 
   assert.equal(store.markNudged(check.id, "thr_verifier", true), true);
@@ -171,7 +171,7 @@ test("a fix round claimed before its findings are sent survives a reload, and se
   const { storage, store, issue, agentId } = withAgent();
   const check = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done"), CLEAN, null));
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id }, 3_000);
-  store.bindTicket("verifier-1", "thr_verifier");
+  store.bindTicket("verifier-1", "thr_verifier", 1_000);
   const failed: Received = {
     state: "returned",
     attachments: [],
@@ -398,7 +398,7 @@ test("a verifier's ticket whose check fails to start stays unbound", () => {
   const check = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done"), CLEAN, null));
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id }, 3_000);
   failWrites(db, "UPDATE", "checks");
-  assert.throws(() => store.bindTicket("verifier-1", "thr_verifier_1"), /forced failure/);
+  assert.throws(() => store.bindTicket("verifier-1", "thr_verifier_1", 1_000), /forced failure/);
   assert.equal(store.roleOfThread("thr_verifier_1"), null);
 });
 
@@ -498,7 +498,7 @@ test("a review starts running as its reviewer's ticket binds, and takes its find
   const { store, issue, agentId } = withAgent();
   const check = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done"), CLEAN, null));
   store.insertCheckerTicket("reviewer-1", { kind: "reviewer", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id }, 3_000);
-  assert.deepEqual(store.bindTicket("reviewer-1", "thr_reviewer"), { kind: "reviewer", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id });
+  assert.deepEqual(store.bindTicket("reviewer-1", "thr_reviewer", 1_000), { kind: "reviewer", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id });
   assert.deepEqual(store.check(check.id)?.review, { state: "running", reviewerThreadId: "thr_reviewer", scoped: true });
   assert.deepEqual(store.check(check.id)?.verdict, { state: "queued", checkout: CLEAN.checkout }, "its verifier is still to start");
   assert.equal(store.rescopeReview(check.id, "thr_other"), false, "only its running reviewer is given its scope");
@@ -517,7 +517,7 @@ test("a review starts running as its reviewer's ticket binds, and takes its find
 
   const next = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done", 3_100), CLEAN, null));
   store.insertCheckerTicket("reviewer-2", { kind: "reviewer", coordinatorId: MANAGER, issueId: issue.id, checkId: next.id }, 3_100);
-  store.bindTicket("reviewer-2", "thr_reviewer_2");
+  store.bindTicket("reviewer-2", "thr_reviewer_2", 1_000);
   store.insertHandoff(handoff(issue.id, agentId, "done", 3_200), CLEAN, null);
   assert.equal(store.receiveReview(next.id, "thr_reviewer_2", { findings: [], earlier: [] }, model, 4_200), false, "its check was superseded");
   assert.deepEqual(store.check(next.id)?.review, { state: "running", reviewerThreadId: "thr_reviewer_2", scoped: true });
@@ -528,10 +528,10 @@ test("a reviewer's ticket whose review fails to start stays unbound, and binds o
   const check = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done"), CLEAN, null));
   store.insertCheckerTicket("reviewer-1", { kind: "reviewer", coordinatorId: MANAGER, issueId: issue.id, checkId: check.id }, 3_000);
   const allow = failWrites(db, "UPDATE", "checks");
-  assert.throws(() => store.bindTicket("reviewer-1", "thr_reviewer_1"), /forced failure/);
+  assert.throws(() => store.bindTicket("reviewer-1", "thr_reviewer_1", 1_000), /forced failure/);
   assert.deepEqual([store.roleOfThread("thr_reviewer_1"), store.check(check.id)?.review], [null, { state: "queued" }]);
   allow();
-  assert.equal(store.bindTicket("reviewer-1", "thr_reviewer_1")?.kind, "reviewer");
+  assert.equal(store.bindTicket("reviewer-1", "thr_reviewer_1", 1_000)?.kind, "reviewer");
   assert.deepEqual(store.check(check.id)?.review, { state: "running", reviewerThreadId: "thr_reviewer_1", scoped: true });
 });
 
@@ -540,7 +540,7 @@ test("a verifier's ticket that binds after its check was superseded leaves the c
   const stale = checkOf(store.insertHandoff(handoff(issue.id, agentId, "done", 3_000), CLEAN, null));
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: stale.id }, 3_000);
   store.insertHandoff(handoff(issue.id, agentId, "done", 3_100), CLEAN, null);
-  store.bindTicket("verifier-1", "thr_verifier_1");
+  store.bindTicket("verifier-1", "thr_verifier_1", 1_000);
   assert.deepEqual(store.check(stale.id)?.verdict, { state: "superseded" });
 });
 
@@ -566,7 +566,7 @@ test("a final check copies its parent's criteria and verifier, supersedes the on
 
   store.insertCheckerTicket("final-1", { kind: "verifier", coordinatorId: MANAGER, issueId: parent.id, checkId: first.id }, 4_100);
   const queued = writes();
-  store.bindTicket("final-1", "thr_final_1");
+  store.bindTicket("final-1", "thr_final_1", 1_000);
   assert.ok(writes() > queued, "started");
   const running = writes();
   assert.ok(store.receiveVerdict(first.id, { ...returned("thr_final_1", "pass"), headSha: "b".repeat(40), checkout: { headSha: "b".repeat(40), changedFiles: [], changedFileCount: 0 } }, 4_500));
@@ -778,7 +778,7 @@ test("a build parent's final check that passes with a should-fix of its verifier
   const { store, parent, sub } = withParent();
   const final = store.insertFinalCheck(MANAGER, parent.id, { defaultBranch: "main", merged: [sub.id] }, 4_000);
   store.insertCheckerTicket("final-1", { kind: "verifier", coordinatorId: MANAGER, issueId: parent.id, checkId: final.id }, 4_100);
-  store.bindTicket("final-1", "thr_final_1");
+  store.bindTicket("final-1", "thr_final_1", 1_000);
   const leak = { severity: "should-fix", title: "The vault client logs card numbers at debug level", detail: "Ran the suite with DEBUG=vault: the log holds one." } as const;
   const clean = { headSha: "b".repeat(40), changedFiles: [], changedFileCount: 0 };
   assert.ok(store.receiveVerdict(final.id, { ...returned("thr_final_1", "pass"), headSha: clean.headSha, checkout: clean, findings: [leak] }, 4_500));
@@ -867,7 +867,7 @@ test("a build parent whose own handoff left a should-fix files its follow-up whe
   const sub = filedIssue(store, MANAGER, newIssue({ parentId: issue.id }), 4_560);
   const final = store.insertFinalCheck(MANAGER, issue.id, { defaultBranch: "main", merged: [sub.id] }, 5_000);
   store.insertCheckerTicket("final-1", { kind: "verifier", coordinatorId: MANAGER, issueId: issue.id, checkId: final.id }, 5_000);
-  store.bindTicket("final-1", "thr_final_1");
+  store.bindTicket("final-1", "thr_final_1", 1_000);
   assert.ok(store.receiveVerdict(final.id, returned("thr_final_1", "pass"), 5_100));
   assert.equal(store.settleReturned(final.id, CHECKED, 5_200, null), MANAGER);
 

@@ -1,0 +1,81 @@
+// A regional manager's chat as the store keeps it: the ticket of a chat role on its coordinators row
+// (null: no chat). The ticket binds the chat's thread through the same path as every role (spawn.ts),
+// and its role names the desk the chat runs on, fixed as it is minted. And each reply the manager
+// posted there, with the work turn it was written in.
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
+import { insertTicket } from "./issue/agents-store.ts";
+import type { Db } from "./rows.ts";
+
+/** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
+export type Chat = z.infer<typeof chatSchema>;
+
+/** A reply the manager posted in its chat: its id, which keys its message there, and the work turn it was written in (see migrations.ts chat_replies). */
+type ChatReply = { id: string; chat: Chat; workTurnSeq: number; anchorSeq: number | null; at: number };
+
+export function chatStore(db: Db) {
+  /** The manager's chat ticket, and the thread it bound (null: none yet); null: the manager has no chat. */
+  function chatOf(id: CoordinatorId): { ticket: string; threadId: string | null } | null {
+    const row = db().prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?").get(id);
+    return row === undefined ? null : ticketRowSchema.parse(row);
+  }
+
+  return {
+    /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
+    chat(id: CoordinatorId): Chat | null {
+      const row = db()
+        .prepare(
+          `SELECT c.id AS coordinatorId, ch.thread_id AS threadId, r.thread_id AS workThreadId, json_extract(ch.role, '$.deskId') AS deskId
+             FROM coordinators c JOIN roles r ON r.ticket = c.ticket JOIN roles ch ON ch.ticket = c.chat_ticket
+            WHERE c.id = ? AND ch.thread_id IS NOT NULL AND r.thread_id IS NOT NULL`,
+        )
+        .get(id);
+      return row === undefined ? null : chatSchema.parse(row);
+    },
+
+    /**
+     * The manager's chat ticket, and the thread it bound (null: none yet): minted with its chat role
+     * on `deskId` and set on its row when it has none. Together or not at all; a manager that has one
+     * keeps it, and nothing is written. The manager hears of its chat only once the chat binds
+     * (store.ts bindTicket): until then it has none.
+     */
+    ensureChatTicket(id: CoordinatorId, deskId: string, at: number): { ticket: string; threadId: string | null } {
+      return db().transaction(() => {
+        const existing = chatOf(id);
+        if (existing !== null) return existing;
+        const ticket = randomUUID();
+        insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId }, at);
+        db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
+        return { ticket, threadId: null };
+      })();
+    },
+
+    /** The work thread's replies that have no anchor yet, each with its work turn, oldest first. */
+    unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
+      return db()
+        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND anchor_seq IS NULL ORDER BY work_turn_seq")
+        .all(workThreadId)
+        .map((row) => z.object({ id: z.string(), workTurnSeq: z.number().int() }).parse(row));
+    },
+
+    /** Anchors a reply on the work thread's message at `seq`. */
+    anchorReply(id: string, seq: number): void {
+      db().prepare("UPDATE chat_replies SET anchor_seq = ? WHERE id = ?").run(seq, id);
+    },
+
+    /** Records the reply, unless its work turn already has one: whether it did. */
+    recordReply({ id, chat, workTurnSeq, anchorSeq, at }: ChatReply): boolean {
+      const { changes } = db()
+        .prepare(
+          `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
+        )
+        .run(chat.coordinatorId, id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, at);
+      return changes === 1;
+    },
+  };
+}
+
+const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
+const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable() });

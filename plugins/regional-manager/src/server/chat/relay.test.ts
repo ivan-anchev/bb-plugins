@@ -1,0 +1,362 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { memoryStorage } from "../memory-storage.ts";
+import { coordinating, harness, isRefusal, newThreadRequest, settled, textOf } from "../test-harness.ts";
+import type { ShownTurn } from "./fake-desk.ts";
+
+const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
+const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
+
+/** A started Claude Code manager with its chat on, idle: its work thread read the update that says so. */
+async function chatting() {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  /** The chat's turns after its first, which only says it opened. */
+  const turns = (): ShownTurn[] => kit.desks.turns(chatThreadId).slice(1);
+  /** The user sends `text`, and whatever the relay does with it has run. */
+  const send = async (text: string, ...attached: { type: "localImage" | "localFile"; path: string }[]) => {
+    await kit.desks.send(chatThreadId, [{ type: "text", text, mentions: [] }, ...attached]);
+    await settled();
+  };
+  const reply = async (text: string) => textOf(await kit.call("crew_reply", { text }, workThreadId));
+  /** The work thread's turn ends with `lastWords` as its final text, and the relay has run on it. */
+  const workEnds = async (lastWords: string | null) => {
+    await kit.idle(workThreadId, lastWords);
+    await settled();
+  };
+  /** A wake from the plugin starts a work turn. */
+  const wake = async () => {
+    await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+    await settled();
+  };
+  return { kit, coordinatorId, workThreadId, chatThreadId, turns, send, reply, workEnds, wake };
+}
+
+const answered = (user: string, messages: string[], end: ShownTurn["end"] = { status: "completed", error: null }) => ({ by: "user", user: [user], messages, end });
+const textsOf = (turns: ShownTurn[]) => turns.map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+
+test("turning the chat on spawns it on the desk of the manager's provider, hides the work thread, opens the manager there and wakes it with the chat's rules; again, it answers with the same chat", async () => {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+
+  const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+
+  assert.deepEqual([kit.thread(chatThreadId).providerId, kit.thread(chatThreadId).title, kit.thread(chatThreadId).environmentId], ["rm-chat-claude-code", "Migrate the webhook service", null]);
+  assert.equal(kit.thread(workThreadId).visibility, "hidden");
+  assert.deepEqual([kit.store.coordinator(coordinatorId)?.threadId, kit.store.coordinator(coordinatorId)?.workThreadId], [chatThreadId, workThreadId]);
+  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)), [{ by: "desk", user: [], messages: [OPENED], end: { status: "completed", error: null } }], "the spawn's own message is shown to nobody");
+  assert.ok(kit.invalidated().includes("coordinators"));
+  const caughtUp = textOf(await kit.call("crew_catch_up", {}, workThreadId));
+  assert.match(caughtUp, /### The user gave you a chat\n\n[^\n]+ Until your next session, these rules replace "How you write to the user"[^\n]*\n\n## How you reach the user\n- The user never sees this thread\./);
+  assert.match(kit.configurationFor(workThreadId, {}).instructions ?? "", /## How you reach the user/, "its next session gets the chat's rules");
+
+  const spawned = kit.spawned();
+  assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: true }), { threadId: chatThreadId });
+  assert.equal(kit.spawned(), spawned, "nothing more spawned");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a message is forwarded to the work thread as sent, its image and file included; the chat shows Working until the work turn that read it ends, with the one crew_reply in it", async () => {
+  const { kit, workThreadId, turns, send, reply, workEnds } = await chatting();
+  const image = { type: "localImage" as const, path: "/attachments/prj_1/shot.png" };
+  const file = { type: "localFile" as const, path: "/attachments/prj_1/build.log" };
+
+  await send("Why did BBP-3's CI fail?", image, file);
+  assert.deepEqual(kit.sent().at(-1), { threadId: workThreadId, input: [{ type: "text", text: "Why did BBP-3's CI fail?", mentions: [] }, image, file], mode: "queue-if-active" });
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Why did BBP-3's CI fail?"], messages: [], end: null }], "Working");
+
+  assert.match(await reply("A flaky test; I've asked its agent to pin it."), /^Posted in the user's chat\./);
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Why did BBP-3's CI fail?"], messages: ["A flaky test; I've asked its agent to pin it."], end: null }], "still Working: the work turn goes on");
+
+  await workEnds("I've sent you this in your chat.");
+  assert.deepEqual(textsOf(turns()), [answered("Why did BBP-3's CI fail?", ["A flaky test; I've asked its agent to pin it."])], "the text after crew_reply is never posted");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a second crew_reply in one work turn is refused and shows nothing; the next work turn may reply again", async () => {
+  const { kit, turns, send, reply, workEnds, wake } = await chatting();
+  await send("Status?");
+  await reply("All green.");
+
+  const second = await kit.call("crew_reply", { text: "Also, BBP-4 merged." }, kit.store.coordinators()[0]?.workThreadId ?? "");
+  assert.ok(isRefusal(second));
+  assert.match(textOf(second), /you already replied this turn/);
+  await workEnds(null);
+  assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
+
+  await wake();
+  assert.match(await reply("BBP-4 merged."), /^Posted/);
+  assert.equal(turns().length, 2);
+});
+
+test("crew_reply on a wake, with no message of the user's open, posts a turn of its own; a wake with no crew_reply shows nothing at all", async () => {
+  const { kit, turns, reply, workEnds, wake } = await chatting();
+
+  await wake();
+  await workEnds("Nothing changed for the user.");
+  assert.deepEqual(turns(), [], "a quiet wake leaves no row");
+
+  await wake();
+  await reply("[BBP-12](/plugins/regional-manager/regional-managers/issue/x/BBP-12) passed. Merging is yours.");
+  assert.deepEqual(textsOf(turns()), [{ by: "desk", user: [], messages: ["[BBP-12](/plugins/regional-manager/regional-managers/issue/x/BBP-12) passed. Merging is yours."], end: { status: "completed", error: null } }]);
+  await workEnds("Sent.");
+  assert.equal(turns().length, 1, "the wake's end adds nothing");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a message's work turn that ends with neither crew_reply nor crew_end_turn posts its last words; with none, one notice pointing at the work thread; crew_end_turn posts nothing", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+
+  await send("What's next?");
+  await workEnds("Next is BBP-5's review.");
+  await send("And after?");
+  await workEnds(null);
+  await send("Thanks");
+  await kit.call("crew_end_turn", { reason: "Thanks needs no answer" }, workThreadId);
+  await workEnds("Ok.");
+
+  assert.deepEqual(textsOf(turns()), [answered("What's next?", ["Next is BBP-5's review."]), answered("And after?", [NO_WORDS]), answered("Thanks", [])]);
+});
+
+test("a message queued behind a wake waits in the chat turn: the wake's reply and end leave it open, and the work turn that reads it answers it", async () => {
+  const { kit, workThreadId, turns, send, reply, workEnds, wake } = await chatting();
+  await wake();
+
+  await send("Is BBP-2 blocked?");
+  const [queued] = kit.queued(workThreadId);
+  assert.ok(queued !== undefined, "the message waits behind the wake");
+  await reply("BBP-7 passed.");
+  await workEnds("Done with the wake.");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?"], messages: ["BBP-7 passed."], end: null }], "still Working: the message isn't read yet");
+
+  await kit.dispatch(queued);
+  await settled();
+  await workEnds("No: its dependency closed.");
+  assert.deepEqual(textsOf(turns()), [answered("Is BBP-2 blocked?", ["BBP-7 passed.", "No: its dependency closed."])], "the wake's reply didn't answer the message, so the reading turn's words are posted");
+});
+
+test("Stop in the chat stops the work turn and ends the chat's turn as interrupted", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send } = await chatting();
+  await send("Start BBP-9");
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.equal(kit.thread(workThreadId).status, "idle");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: [], end: { status: "interrupted", error: null } }]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a work turn that read the message and failed ends the chat's turn as failed, with bb's reason", async () => {
+  const { kit, workThreadId, turns, send } = await chatting();
+  await send("Start BBP-9");
+
+  kit.thread(workThreadId).status = "error";
+  await kit.emit("thread.failed", { thread: { id: workThreadId, originPluginId: "regional-manager" }, error: "Rate limited" });
+  await settled();
+
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: [], end: { status: "failed", error: "Rate limited" } }]);
+});
+
+test("crew_reply from a manager with no chat is refused, and its advice holds: the thread it writes in is the one the user opens", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+
+  const refused = await kit.call("crew_reply", { text: "Hello" }, threadId);
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), /you have no chat, so the user reads you in this thread\. Write your reply here/);
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, threadId, "the user opens the manager's own thread");
+  assert.doesNotMatch(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/, "its rules say it writes to the user in its thread");
+});
+
+test("a provider's own question in a chat manager's work thread is declined at once, telling it to ask with crew_ask_user, and its turn goes on", async () => {
+  const { kit, workThreadId, send } = await chatting();
+  await send("Pick the digest time for me");
+
+  await kit.ask(workThreadId, { kind: "user_question", questions: [{ id: "q1", prompt: "09:00 or 17:00?", shortLabel: "Time", multiSelect: false, allowFreeText: true, required: true, options: [] }] });
+  await settled();
+
+  const [declined] = kit.askAnswers.answered;
+  assert.equal(declined?.threadId, workThreadId);
+  assert.match(declined?.freeText ?? "", /The user never sees this thread[^]*ask them with crew_ask_user instead/);
+  assert.deepEqual([kit.thread(workThreadId).hasPendingInteraction, kit.thread(workThreadId).status], [false, "active"]);
+});
+
+test("a manager with no chat keeps its provider's question for the user, who reads its thread", async () => {
+  const { kit, threadId } = await coordinating({ verify: false });
+
+  await kit.ask(threadId, { kind: "user_question", questions: [{ id: "q1", prompt: "09:00 or 17:00?", shortLabel: "Time", multiSelect: false, allowFreeText: true, required: true, options: [] }] });
+  await settled();
+
+  assert.deepEqual(kit.askAnswers.answered, []);
+  assert.equal(kit.thread(threadId).hasPendingInteraction, true);
+});
+
+test("a thread the user started on a desk, no manager's chat, answers that nothing reads it, and forwards nothing", async () => {
+  const { kit } = await chatting();
+  const sends = kit.sent().length;
+
+  const threadId = await kit.startedOnDesk("rm-chat-codex", "Hi");
+  await settled();
+
+  assert.deepEqual(textsOf(kit.desks.turns(threadId)), [{ by: "desk", user: [], messages: ["This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it."], end: { status: "completed", error: null } }]);
+  assert.equal(kit.sent().length, sends);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("after the plugin reloads, a chat turn bb ended is forgotten: the next reply is a turn of its own, under a key never used before", async () => {
+  const { kit, chatThreadId, turns, send, reply } = await chatting();
+  await send("Status?");
+
+  kit.reload();
+  await kit.desks.recover(chatThreadId);
+  await reply("All green.");
+
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Status?"], messages: [], end: { status: "interrupted", error: null } }, { by: "desk", user: [], messages: ["All green."], end: { status: "completed", error: null } }]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("crew_reply before the chat's first turn gave it a provider session is refused, since bb would drop the message, and taken once it has one", async () => {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  kit.desks.firstTurns.holding = true;
+  const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+
+  const early = await kit.call("crew_reply", { text: "Hello" }, workThreadId);
+  assert.ok(isRefusal(early));
+  assert.match(textOf(early), /your chat is still opening[^]*Call crew_reply again in a moment/);
+
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  assert.match(textOf(await kit.call("crew_reply", { text: "Hello" }, workThreadId)), /^Posted/, "the refusal's advice works");
+  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("each reply is recorded with the work turn it was written in, and the message that started that turn, recorded just before it, where the work thread opens on it", async () => {
+  const storage = memoryStorage();
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }]);
+  await settled();
+  await kit.call("crew_reply", { text: "All green." }, workThreadId);
+
+  const work = kit.thread(workThreadId);
+  const [shown] = kit.desks.turns(chatThreadId).at(-1)?.messages ?? [];
+  const rows = storage.db.prepare("SELECT id, chat_thread_id AS chat, work_thread_id AS work, work_turn_seq AS turn, anchor_seq AS anchor FROM chat_replies").all();
+  assert.deepEqual(rows, [{ id: shown?.key, chat: chatThreadId, work: workThreadId, turn: work.turns.at(-1), anchor: (work.turns.at(-1) ?? 0) - 1 }], "the chat's message is keyed by the reply's id");
+  assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
+});
+
+test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends; one whose turn said nothing, on the last message shown before it", async () => {
+  const storage = memoryStorage();
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
+  await kit.chatOn(coordinatorId);
+  const anchors = () => storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies ORDER BY at, rowid").all();
+
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.call("crew_reply", { text: "BBP-4 merged." }, workThreadId);
+  assert.deepEqual(anchors(), [{ anchor: null }], "the wake's message isn't shown, so nothing yet");
+  await kit.idle(workThreadId, "I told the user BBP-4 merged.");
+  await settled();
+  const [lastWords] = kit.thread(workThreadId).messages.slice(-1);
+  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }]);
+
+  kit.clock.now += 1;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.call("crew_reply", { text: "BBP-5 merged." }, workThreadId);
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: lastWords?.seq }], "the wake's turn said nothing, so it opens on the last words before it");
+});
+
+test("Codex's own question form in a chat manager's work thread is submitted at once with the directions, which bb's Codex plugin passes to the manager", async () => {
+  const { kit, workThreadId } = await chatting();
+
+  await kit.ask(workThreadId, { kind: "plugin", title: "09:00 or 17:00?", data: { questions: [{ title: "09:00 or 17:00?", options: ["09:00", "17:00"] }, { title: "Daily?", options: null }] } }, { kind: "plugin", pluginId: "provider-codex", rendererId: "async-question" });
+  await settled();
+
+  const [answered] = kit.askAnswers.answered;
+  assert.equal(answered?.how, "submit");
+  assert.match(answered?.freeText ?? "", /^The user never sees this thread[^]*ask them with crew_ask_user instead[^]*\nThe user never sees this thread/, "each of its two questions gets the directions");
+  assert.equal(kit.thread(workThreadId).hasPendingInteraction, false);
+});
+
+test("an approval the work thread asks for is left for whoever opens it: the chat declines only questions", async () => {
+  const { kit, workThreadId } = await chatting();
+
+  await kit.ask(workThreadId, { kind: "approval", availableDecisions: ["allow_once", "deny"], reason: "It runs the tests", subject: { kind: "command", command: "npm test", cwd: null, itemId: "item_1", actions: [], sessionGrant: null } });
+  await kit.ask(workThreadId, { kind: "plugin", title: "Pick a file", data: { path: "/work" } }, { kind: "plugin", pluginId: "file-picker", rendererId: "pick" });
+  await settled();
+
+  assert.deepEqual(kit.askAnswers.answered, []);
+  assert.equal(kit.thread(workThreadId).hasPendingInteraction, true);
+});
+
+for (const [providerId, model, deskId] of [
+  ["claude-code", "opus", "rm-chat-claude-code"],
+  ["codex", "gpt-default", "rm-chat-codex"],
+] as const) {
+  test(`a ${providerId} manager on Max reasoning gets its chat on ${deskId}: each desk declares every level its provider runs`, async () => {
+    const kit = harness();
+    const { coordinatorId } = await kit.startManager("Webhooks", { request: { ...newThreadRequest("Webhooks"), providerId, model, reasoningLevel: "max" } });
+
+    const { threadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+
+    assert.deepEqual([kit.thread(threadId).providerId, kit.thread(threadId).execution?.reasoningLevel], [deskId, "max"]);
+    assert.equal(kit.store.coordinator(coordinatorId)?.threadId, threadId);
+  });
+}
+
+test("a switch whose chat bb refuses to spawn leaves the manager in its own thread, on its thread rules, untold of any chat; the switch then takes once bb spawns it", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+  kit.spawns.answer = "refused";
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: true }));
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, threadId);
+  assert.equal(kit.thread(threadId).visibility, "visible");
+  assert.doesNotMatch(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/);
+  assert.doesNotMatch(textOf(await kit.call("crew_catch_up", {}, threadId)), /The user gave you a chat/);
+  assert.match(textOf(await kit.call("crew_reply", { text: "Hi" }, threadId)), /you have no chat, so the user reads you in this thread/);
+
+  kit.spawns.answer = "thread";
+  const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, chatThreadId);
+  assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /### The user gave you a chat/);
+  assert.match(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/);
+});
+
+test("after the plugin reloads, a chat's next message resumes its session, restored from the store, and is answered", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, reply, workEnds } = await chatting();
+
+  kit.reload();
+  await send("Status?");
+  await reply("All green.");
+  await workEnds(null);
+
+  assert.deepEqual(kit.desks.sessions().filter(({ threadId }) => threadId === chatThreadId).map(({ call }) => call), ["threadStart", "threadResume"]);
+  assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
+  assert.equal(kit.thread(workThreadId).status, "idle");
+});
+
+test("a work turn's end whose event history can't be read still closes the chat's turn; a reply left unanchored is anchored at a later turn's end", async () => {
+  const storage = memoryStorage();
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  const anchors = () => storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies ORDER BY at, rowid").all();
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.call("crew_reply", { text: "BBP-4 merged." }, workThreadId);
+
+  kit.turnEvents.failure = new Error("bb is unreachable");
+  await kit.idle(workThreadId, "Told the user BBP-4 merged.");
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }]);
+  await settled();
+  await kit.idle(workThreadId, "All green.");
+  await settled();
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1), { by: "user", user: ["Status?"], messages: [kit.desks.turns(chatThreadId).at(-1)?.messages[0] ?? assert.fail()], end: { status: "completed", error: null } }, "the chat's turn closed");
+  assert.equal(kit.desks.turns(chatThreadId).at(-1)?.messages[0]?.text, "All green.");
+  assert.deepEqual(anchors(), [{ anchor: null }]);
+
+  kit.turnEvents.failure = null;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
+});

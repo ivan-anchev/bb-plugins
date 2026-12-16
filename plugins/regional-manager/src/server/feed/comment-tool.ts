@@ -33,6 +33,9 @@ export function registerCommentTool(bb: ToolsBb, { store, inbox, turns }: Deps):
       case "verifier":
       case "reviewer":
         return { refused: `this thread is a ${role.kind} of ${role.issueId}, and reports only through its own tool. ${ONLY_THESE}` };
+      // why: a chat runs no model, so nothing in it calls a tool.
+      case "chat":
+        return { refused: `this thread is a regional manager's chat, which comments on no issue. ${ONLY_THESE}` };
       default:
         return role satisfies never;
     }

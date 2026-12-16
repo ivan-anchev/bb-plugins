@@ -1,0 +1,27 @@
+// A question a chat manager's provider asks in its work thread, answered at once: the user never sees
+// that thread, so the question would hold the manager's turn (Claude Code's) or wait unread (Codex's
+// form) with nobody to answer it. The answer tells the manager to ask with crew_ask_user instead, and
+// its turn goes on. Anything else it asks, an approval included, stays for whoever opens the work
+// thread (hidden/asks.ts answerQuestions).
+import type { PluginLogger } from "@get-bb/plugin-sdk";
+import { answerQuestions, type AsksBb } from "../hidden/asks.ts";
+import type { Store } from "../store/store.ts";
+
+/** What a chat manager's own question is answered with. */
+const ASK_THE_PLUGIN_WAY =
+  "The user never sees this thread, so nobody answers a question here. Carry on with your turn, and ask them with crew_ask_user instead: it returns at once, and their answer wakes you.";
+
+type WorkAsksBb = AsksBb & {
+  log: Pick<PluginLogger, "warn">;
+  events: { on(event: "interaction.pending", handler: (payload: { thread: { id: string } }) => void | Promise<void>): void };
+};
+
+export function answerWorkThreadQuestions(bb: WorkAsksBb, store: Pick<Store, "roleOfThread" | "chat">): void {
+  bb.events.on("interaction.pending", async ({ thread }) => {
+    const role = store.roleOfThread(thread.id);
+    if (role?.kind !== "coordinator" || store.chat(role.coordinatorId)?.workThreadId !== thread.id) return;
+    for (const { asked, refused } of await answerQuestions(bb, thread.id, ASK_THE_PLUGIN_WAY)) {
+      if (refused !== null) bb.log.warn(`Could not answer "${asked}" in the work thread ${thread.id}; it waits there unseen: ${refused}`);
+    }
+  });
+}
