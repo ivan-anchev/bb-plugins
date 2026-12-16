@@ -55,10 +55,12 @@ const QUESTION_RULES = [
   ["details for every real choice", /every real choice details/],
   ["a one-line first sentence", /first sentence states the option in one line/],
   ["what gets built, cost and improvement", /what gets built, its cost \(S, M or L, and the risk\) and what it improves/],
+  ["no restating the question or another option", /restate the question or another option/],
   ["everything from the record", /from the record/],
   ["a table only for the same columns", /table only when the options compare on the same columns/],
   ["one mermaid diagram per option", /one mermaid diagram per option, on the option it explains/],
   ["quadrantChart and flowchart, no gantt", /`quadrantChart` for value against cost.*`flowchart LR` for a sequence.*[Nn]ever a gantt/],
+  ["a quadrant chart sized in frontmatter", /`chartWidth` up to 460, `chartHeight` up to 300 and its label font sizes at 12/],
   ["frozen once asked", /frozen once asked/],
 ] as const;
 

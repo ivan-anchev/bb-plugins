@@ -1106,12 +1106,17 @@ can build from your choice:
 - It gives every real choice details; only an option that means "not now",
   such as Hold, goes without. The first sentence states the option in one
   line, what it does and what it costs; then what gets built, its cost (S, M
-  or L, and the risk) and what it improves for you, in under 150 words.
+  or L, and the risk) and what it improves for you, in under 150 words. It
+  doesn't restate the question or another option, since you read them side
+  by side.
 - It takes everything from the record, and writes no detail it can't trace.
 - It uses a table only when the options compare on the same columns, and at
   most one mermaid diagram per option, on the option it explains: a
   `quadrantChart` for value against cost, a `flowchart LR` for a sequence,
-  never a gantt, which can't be read in the theme.
+  never a gantt, which can't be read in the theme. It sizes a quadrant chart
+  in its frontmatter (`config: quadrantChart:` with `chartWidth` up to 460,
+  `chartHeight` up to 300 and its label font sizes at 12), so it fits the
+  card with readable labels.
 - A question is frozen once asked: if its facts change, the manager
   withdraws it and asks again, so your answer never records a decision on
   stale facts.

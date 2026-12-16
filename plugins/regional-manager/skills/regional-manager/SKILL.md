@@ -938,9 +938,10 @@ for that.
 - **At most one mermaid diagram per option, on the option it explains,**
   usually the recommended one. Use `quadrantChart` for value against cost and
   `flowchart LR` for a sequence. Size a quadrant chart in its frontmatter
-  (`config: quadrantChart:` with `chartWidth` up to 460 and `chartHeight` up
-  to 300), so it fits the card. Never a gantt: its grid lines and labels
-  collide in the theme, and it can't be read.
+  (`config: quadrantChart:` with `chartWidth` up to 460, `chartHeight` up to
+  300 and its label font sizes at 12), so it fits the card without its labels
+  shrinking out of reach. Never a gantt: its grid lines and labels collide in
+  the theme, and it can't be read.
 - **A question is frozen once asked.** If the facts under it change, withdraw
   it with `crew_withdraw_question` and ask again: the user may already be
   deciding from the old text, and their answer would record a decision on
