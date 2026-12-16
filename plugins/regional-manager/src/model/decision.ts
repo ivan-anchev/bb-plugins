@@ -209,13 +209,15 @@ const chosenOption = (decision: Pick<AskedDecision, "options" | "outcome">): Opt
  */
 const imagesAsText = (text: string): string => replacedImages(text, (image) => `[Image: ${imageWords(image)}]`);
 
-/** An image's alt text as written, so a table it sits in stays whole, and its file's name. */
+/** An image's alt text as parsed, a link in it read as its words, and its file's name, each `|` escaped so a table it sits in stays whole. */
 const imageWords = (image: MarkdownImage): string => {
-  if (image.kind === "reference") return image.alt;
-  const name = image.title?.replace(/\|/g, "\\|") ?? null;
-  if (name === null) return image.altSource;
-  return image.altSource === "" ? name : `${image.altSource} (${name})`;
+  const alt = cellSafe(image.alt);
+  const name = image.kind === "inline" && image.title !== null ? cellSafe(image.title) : null;
+  if (name === null) return alt;
+  return alt === "" ? name : `${alt} (${name})`;
 };
+
+const cellSafe = (text: string): string => text.replace(/\|/g, "\\|");
 
 /** How a question was settled, as its decision entry ends. */
 function outcomeText(outcome: Outcome | null): string {

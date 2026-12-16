@@ -92,12 +92,16 @@ test("answered, issue_read and the next agent's brief name each image in the con
   const { kit, threadId, coordinatorId, ask, save } = await asking();
   const board = save("board.png");
   const on = save("quiet-on.png");
-  await ask({ context: `Where it stands:\n\n![The board today](${board})`, options: [{ label: "Quiet row", details: `Quiet:\n\n![Quiet row, on](${on})` }, "Hold"] });
+  const cell = save("before-after.png");
+  const context = `Where it stands:\n\n![The board today](${board})\n\n![Diagram of [the board](/workspace/design.md)](${board})\n\n| Preview |\n| --- |\n| ![Before \\| After](${cell}) |`;
+  await ask({ context, options: [{ label: "Quiet row", details: `Quiet:\n\n![Quiet row, on](${on})` }, "Hold"] });
   await kit.rpc.answerDecision({ coordinatorId, decisionId: decisionIdSchema.parse("d1"), answer: "Quiet row" });
   await settled();
 
   const read = textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId));
   assert.ok(read.includes("Where it stands:\n  \n  [Image: The board today (board.png)]"), read);
+  assert.ok(read.includes("[Image: Diagram of the board (board.png)]"), `an alt holding a link reads as its words: ${read}`);
+  assert.ok(read.includes("| [Image: Before \\| After (before-after.png)] |"), `a table cell keeps its pipes escaped: ${read}`);
   assert.ok(read.includes('The details of the option they chose, "Quiet row":\n  \n  Quiet:\n  \n  [Image: Quiet row, on (quiet-on.png)]'), read);
   assert.doesNotMatch(read, /\/api\/v1|\/storage\//);
   assert.doesNotMatch(textOf(await kit.call("crew_catch_up", {}, threadId)), /Image|board\.png/, "catch-up gives the answer's label alone");

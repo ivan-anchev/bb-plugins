@@ -81,7 +81,9 @@
   color: var(--subtle-foreground);
   cursor: pointer;
 }
+/* why center: .rmi-disclose sits at the top of a text row (issue-tab.css); here the square centres it. */
 .rmi-q-chevron > .rmi-disclose {
+  align-self: center;
   margin: 0;
 }
 .rmi-q-chevron[aria-expanded="true"] > .rmi-disclose {
