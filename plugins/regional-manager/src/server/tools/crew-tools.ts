@@ -14,6 +14,7 @@ import { AT_FORMS, parseAt, parseEvery, reminderIdSchema, reminderNoteSchema } f
 import type { CoordinatorId, Role } from "../../model/role.ts";
 import { askedQuestion, capQuestionsOf, isCapQuestion, type CapQuestion } from "../../model/verdict/rounds/cap.ts";
 import { choiceOf } from "../../model/verdict/rounds/cap-choice.ts";
+import { keptImages, type CopyImages } from "../attachments/question-images.ts";
 import type { Answer } from "../board/answer.ts";
 import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
@@ -46,9 +47,11 @@ type Deps = {
   answer: Answer;
   /** Runs after a decision is asked, to show it on the regional manager's board. */
   onChange(id: CoordinatorId): void;
+  /** Copies in the images a question shows (copy-in.ts imageCopier). */
+  copyImages: CopyImages;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
@@ -148,24 +151,27 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: ASK_USER,
     description:
-      "Ask the user to decide something only they can, about one of your issues: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. The question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. It returns at once: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. A question no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000. Details and context are frozen with the question: if the facts change, withdraw it and ask again.",
+      "Ask the user to decide something only they can, about one of your issues: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. The question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. It returns at once: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. A question no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000; an image's link doesn't count toward them. To show an image, such as each UI direction's capture, write it where it belongs in context or an option's details as Markdown, ![what it shows](/absolute/path.png): a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, at most 6 in one question. The plugin copies each in as you ask, so it shows as asked even once the file is gone; a missing file, a file whose bytes aren't one of those four types whatever its name, a larger file, a web address, a data: URI or a seventh image refuses the whole question, naming the image. Context, details and images are each optional: an option given as a plain string, or as { \"label\" } alone, has nothing to open, and the user answers with it at one press. Details, context and images are frozen with the question: if the facts change, withdraw it and ask again.",
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
       question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
-      context: contextSchema.optional().describe("Why you ask and what rides on the answer, in Markdown of up to 4,000 characters, with at most one ```mermaid diagram. Leave it out when the question says it all."),
+      context: contextSchema.optional().describe("Why you ask and what rides on the answer, in Markdown of up to 4,000 characters, with at most one ```mermaid diagram, and images as ![alt](/absolute/path.png). Leave it out when the question says it all."),
       options: optionsSchema
         .default([])
         .describe(
-          "Up to five answers to pick from. Each is its label, a few words on one line, alone as a string or with its details: Markdown on what choosing it means, up to 3,000 characters, with at most one ```mermaid diagram of up to 1,500; all options' details together up to 8,000. Such as [{ \"label\": \"release/2\", \"details\": \"Ships Friday with the fix; main waits a week.\" }, \"main\"]. Leave it out when only their own words will do.",
+          "Up to five answers to pick from. Each is its label, a few words on one line, alone as a string or with its details: Markdown on what choosing it means, up to 3,000 characters, with at most one ```mermaid diagram of up to 1,500, and images as ![alt](/absolute/path.png); all options' details together up to 8,000. Such as [{ \"label\": \"release/2\", \"details\": \"Ships Friday with the fix; main waits a week.\" }, \"main\"]. Leave it out when only their own words will do.",
         ),
       recommended: z.string().trim().optional().describe("The option you recommend, its label written exactly as in options, such as \"release/2\". It is recorded with the question, so issue_read and the agents on the issue see it. Leave it out when you have no view."),
       issue: issueIdSchema.describe("The issue the question is about, such as BBP-4: the question goes into its feed, flags it Needs you until the user answers, and is recorded among its decisions."),
     }),
-    execute: forManager(store, ASK_USER, (id, { question, context, options, recommended, issue }) => {
+    execute: forManager(store, ASK_USER, async (id, { question, context, options, recommended, issue }, { threadId }) => {
       if (store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
-      const decision = store.insertDecision(id, { question, context: context ?? null, options, recommended: recommended ?? null, issueId: issue }, Date.now());
+      // why nothing read before this await is read again after it: an issue is never deleted, and the rest is this call's own input.
+      const kept = await keptImages(copyImages, threadId, id, { context: context ?? null, options });
+      if ("refused" in kept) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${kept.refused}`);
+      const decision = store.insertDecision(id, { question, context: kept.context, options: kept.options, recommended: recommended ?? null, issueId: issue }, kept.files, Date.now());
       onChange(id);
       return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
     }),

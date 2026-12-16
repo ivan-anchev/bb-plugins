@@ -3,6 +3,7 @@
 // ({ id, name, about, type, size }) is kept inside that handoff's or verdict's JSON, so every reader
 // of the one reads the other; its bytes are kept once, in attachment_files (attachments-store.ts),
 // and served by the attachment route (attachment-route.ts). Nothing edits or deletes one but its manager's removal.
+// An image a question's Markdown shows is kept the same way (question-images.ts).
 import { z } from "zod";
 import { ONE_LINE } from "./one-line.ts";
 import type { CoordinatorId } from "./role.ts";
@@ -18,7 +19,7 @@ export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 /** The types the plugin serves attachments as. */
 export const attachmentTypeSchema = z.enum(["image/png", "image/jpeg", "image/gif", "image/webp", "video/mp4", "video/webm", "video/quicktime", "text/plain; charset=utf-8", "text/markdown; charset=utf-8", "application/json"]);
-type AttachmentType = z.infer<typeof attachmentTypeSchema>;
+export type AttachmentType = z.infer<typeof attachmentTypeSchema>;
 
 /**
  * The extensions the plugin keeps, each with the type it is served as. why this list and no other:
@@ -91,8 +92,11 @@ export const attachmentsSchema = z.array(attachmentSchema).max(MAX_ATTACHMENTS);
 /** A handoff's or verdict's attachments as stored. why the default: one stored before attachments existed has none. */
 export const storedAttachmentsSchema = attachmentsSchema.default([]);
 
+/** A file as the plugin copied it in, before attachment_files stores it: its id, its base name as given, the type it is served as, and its bytes. */
+export type CopiedFile = Pick<Attachment, "id" | "name" | "type"> & { bytes: Uint8Array };
+
 /** An attachment as the plugin copied it in, before it is stored: its record and its bytes. */
-export type CopiedAttachment = Attachment & { bytes: Uint8Array };
+export type CopiedAttachment = Attachment & CopiedFile;
 
 /** A handoff before its files are copied in. why distributive: a handoff is a union by status, and each arm keeps its own fields. */
 export type Unattached<T> = T extends unknown ? Omit<T, "attachments"> : never;
@@ -102,6 +106,20 @@ export type Unattached<T> = T extends unknown ? Omit<T, "attachments"> : never;
  * moves into attachment_files in the transaction that stores it (insertAttachments).
  */
 export type Copied<T> = T extends unknown ? Omit<T, "attachments"> & { attachments: CopiedAttachment[] } : never;
+
+/**
+ * The image type `bytes` hold, by the signature they open with: PNG, JPEG, GIF or WebP; null for
+ * anything else, as an error page saved under a .png name. why the bytes and not the name: an image
+ * a question shows is frozen as asked, so one that can't draw must be refused while it can be fixed.
+ */
+export function imageTypeOf(bytes: Uint8Array): AttachmentType | null {
+  const opens = (signature: readonly number[], at = 0) => signature.every((byte, i) => bytes[at + i] === byte);
+  if (opens([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  if (opens([0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (opens([0x47, 0x49, 0x46, 0x38]) && (opens([0x37, 0x61], 4) || opens([0x39, 0x61], 4))) return "image/gif";
+  if (opens([0x52, 0x49, 0x46, 0x46]) && opens([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
+  return null;
+}
 
 /** Whether the feed shows it as a picture. */
 export const isImage = (attachment: Pick<Attachment, "type">): boolean => attachment.type.startsWith("image/");

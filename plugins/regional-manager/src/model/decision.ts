@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { commentIdSchema } from "./feed/comment-id.ts";
 import { issueIdSchema, type IssueId } from "./issue/issue.ts";
-import { mermaidDiagrams } from "./markdown.ts";
+import { countedLength, mermaidDiagrams, replacedImages, type MarkdownImage } from "./markdown.ts";
 import { ONE_LINE } from "./one-line.ts";
 
 /** A decision's id: `d1`, `d2`… across every coordinating thread, never reused. */
@@ -24,16 +24,17 @@ const MAX_OPTION_DIAGRAM_CHARS = 1_500;
 
 /**
  * Markdown the manager writes for the user, `what` naming it in a refusal: up to `max` characters,
- * with at most one ```mermaid diagram, of up to `maxDiagram` characters when given, so a question's
- * card can't become a report.
+ * an image's link uncounted (markdown.ts countedLength), with at most one ```mermaid diagram, of up
+ * to `maxDiagram` characters when given, so a question's card can't become a report.
  */
 const markdownSchema = (what: string, max: number, maxDiagram: number | null) =>
   z
     .string()
     .trim()
     .min(1, `${capitalized(what)} can't be empty; leave it out instead`)
-    .max(max, { error: ({ input }) => `The limit for ${what} is ${count(max)} characters; this is ${count(String(input).length)}` })
     .superRefine((text, ctx) => {
+      const length = countedLength(text);
+      if (length > max) ctx.addIssue({ code: "custom", message: `The limit for ${what} is ${count(max)} characters, not counting an image's link; this is ${count(length)}` });
       const diagrams = mermaidDiagrams(text);
       if (diagrams.length > 1) ctx.addIssue({ code: "custom", message: `The limit is one \`\`\`mermaid diagram in ${what}; this has ${diagrams.length}` });
       if (maxDiagram === null) return;
@@ -82,8 +83,8 @@ export const optionsSchema = z
   .max(5)
   .refine((options) => new Set(labelsOf(options)).size === options.length, "Each option must differ from the others")
   .superRefine((options, ctx) => {
-    const length = options.reduce((sum, { details }) => sum + (details?.length ?? 0), 0);
-    if (length > MAX_ALL_DETAILS_CHARS) ctx.addIssue({ code: "custom", message: `The limit for all options' details together is ${count(MAX_ALL_DETAILS_CHARS)} characters; these are ${count(length)}` });
+    const length = options.reduce((sum, { details }) => sum + (details === null ? 0 : countedLength(details)), 0);
+    if (length > MAX_ALL_DETAILS_CHARS) ctx.addIssue({ code: "custom", message: `The limit for all options' details together is ${count(MAX_ALL_DETAILS_CHARS)} characters, not counting an image's link; these are ${count(length)}` });
   });
 
 /** The longest answer the board takes in the user's own words. */
@@ -184,8 +185,8 @@ export function decisionEntryText(decision: IssueDecision): string {
       const chosen = chosenOption(decision);
       return [
         `asked the user (${id}): ${question}${advised} ${outcomeText(outcome)}`,
-        ...(context === null ? [] : [`The context given with the question:\n\n${context}`]),
-        ...(chosen === null || chosen.details === null ? [] : [`The details of the option they chose, "${chosen.label}":\n\n${chosen.details}`]),
+        ...(context === null ? [] : [`The context given with the question:\n\n${imagesAsText(context)}`]),
+        ...(chosen === null || chosen.details === null ? [] : [`The details of the option they chose, "${chosen.label}":\n\n${imagesAsText(chosen.details)}`]),
       ].join("\n\n");
     }
     case "recorded":
@@ -201,6 +202,22 @@ const chosenOption = (decision: Pick<AskedDecision, "options" | "outcome">): Opt
   if (answer === null) return null;
   return decision.options.find(({ label }) => label === answer.text) ?? null;
 };
+
+/**
+ * A question's Markdown as a tool's text gives it: each image as its alt text and its file's name,
+ * which crew_ask_user set as its title (question-images.ts), never its URL, which reads only in the app.
+ */
+const imagesAsText = (text: string): string => replacedImages(text, (image) => `[Image: ${imageWords(image)}]`);
+
+/** An image's alt text as parsed, a link in it read as its words, and its file's name, each `|` escaped so a table it sits in stays whole. */
+const imageWords = (image: MarkdownImage): string => {
+  const alt = cellSafe(image.alt);
+  const name = image.kind === "inline" && image.title !== null ? cellSafe(image.title) : null;
+  if (name === null) return alt;
+  return alt === "" ? name : `${alt} (${name})`;
+};
+
+const cellSafe = (text: string): string => text.replace(/\|/g, "\\|");
 
 /** How a question was settled, as its decision entry ends. */
 function outcomeText(outcome: Outcome | null): string {

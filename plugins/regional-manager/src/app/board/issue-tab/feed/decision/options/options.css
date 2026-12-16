@@ -1,6 +1,6 @@
 /* A question's options in its card (option-rows.tsx, option-item.tsx): each an item of a row, a key
    slot then the option's words, and under it the option's details. Asked, the slot holds the row's
-   number and the row presses; settled, the rows keep that shape, the chosen one on the theme's
+   number, the row answers at a press, and an option with details has a chevron at its end; settled, the rows keep that shape, the chosen one on the theme's
    selected surface with a ✓ in its slot, the rest receded. Theme tokens only; every class carries the
    `rmi-` prefix, since bb does not scope a plugin's stylesheet.
 
@@ -23,12 +23,18 @@
   container: rmi-q-rows / inline-size;
 }
 
-/* An item, its row and its details; open, one tint around both. why a layer under them: its tint
-   fades in and out by opacity alone. */
+/* An item, its row, an asked option's chevron at the row's end, and its details under both; open,
+   one tint around them all. why a layer under them: its tint fades in and out by opacity alone. why a
+   grid: the row takes what the chevron leaves, and a row without one takes the whole width. */
 .rmi-q-item {
   position: relative;
   isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   border-radius: 6px;
+}
+.rmi-q-item > .rmi-unfold {
+  grid-column: 1 / -1;
 }
 .rmi-q-item::before {
   position: absolute;
@@ -61,33 +67,61 @@
   line-height: 20px;
   color: var(--foreground);
 }
+/* An asked option's chevron: a square at its row's end, the row's height, that opens its details. */
+.rmi-q-chevron {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin-left: 2px;
+  border-radius: 6px;
+  color: var(--subtle-foreground);
+  cursor: pointer;
+}
+/* why center: .rmi-disclose sits at the top of a text row (issue-tab.css); here the square centres it. */
+.rmi-q-chevron > .rmi-disclose {
+  align-self: center;
+  margin: 0;
+}
+.rmi-q-chevron[aria-expanded="true"] > .rmi-disclose {
+  transform: rotate(90deg);
+}
+@media (pointer: coarse) {
+  .rmi-q-chevron {
+    width: 40px;
+  }
+}
+
 button.rmi-q-row {
   cursor: pointer;
 }
 @media (hover: hover) {
-  button.rmi-q-row:not([aria-disabled="true"]):hover {
+  :is(button.rmi-q-row, .rmi-q-chevron):not([aria-disabled="true"]):hover {
     background: var(--state-hover);
+  }
+  .rmi-q-chevron:hover {
+    color: var(--foreground);
   }
   /* why: the open item's tint already holds the row. */
   .rmi-q-item[data-open] > button.rmi-q-row:hover {
     background: transparent;
   }
 }
-button.rmi-q-row:not([aria-disabled="true"]):active {
+:is(button.rmi-q-row, .rmi-q-chevron):not([aria-disabled="true"]):active {
   background: var(--state-active);
 }
 button.rmi-q-row[aria-disabled="true"] {
   cursor: default;
 }
 button.rmi-q-row:focus-visible,
+.rmi-q-chevron:focus-visible,
 .rmi-q-own:has(textarea:focus-visible) {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
-.rmi-q-item[data-open] > .rmi-q-row .rmi-q-label {
-  font-weight: 500;
-}
-
 .rmi-q-key {
   display: inline-flex;
   flex: 0 0 20px;
@@ -146,7 +180,7 @@ button.rmi-q-row:focus-visible,
   transform: rotate(90deg);
 }
 
-/* An option's details, under its words, and Answer at their foot. Narrow, they take the row's width. */
+/* An option's details, under its words. Narrow, they take the row's width. */
 .rmi-q-details {
   padding: 0 6px 10px 34px;
   font-size: 13px;
@@ -157,10 +191,6 @@ button.rmi-q-row:focus-visible,
   .rmi-q-details {
     padding-left: 6px;
   }
-}
-/* why under the details: the tab's reset of a paragraph's margin (issue-tab.css) would otherwise win. */
-.rmi-q-details > .rmi-q-answer {
-  margin-top: 12px;
 }
 
 /* While an answer sends, every row but its own recedes: its words to the muted ink, its number and tag out. */

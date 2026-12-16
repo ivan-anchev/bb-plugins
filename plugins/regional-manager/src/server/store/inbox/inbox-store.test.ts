@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { attachmentIdSchema, attachmentUrl, type CopiedFile } from "../../../model/attachment.ts";
 import { decisionIdSchema, type AnswerSource, type Outcome } from "../../../model/decision.ts";
 import { commentIdSchema } from "../../../model/feed/comment-id.ts";
 import { closesOf } from "../../../model/issue/relations.ts";
@@ -14,8 +15,8 @@ const OPTIONS = [{ label: "SQS", details: "Already deployed; **no** new infra." 
 test("a decision names the issue it flags, its context, its options' details and the option it recommends, and is answered once", () => {
   const { store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
-  const named = store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, options: OPTIONS, recommended: "SQS", issueId }, 3_000);
-  const open = store.insertDecision(MANAGER, { question: "Ship on Friday?", context: null, options: [], recommended: null, issueId }, 3_100);
+  const named = store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, options: OPTIONS, recommended: "SQS", issueId }, [], 3_000);
+  const open = store.insertDecision(MANAGER, { question: "Ship on Friday?", context: null, options: [], recommended: null, issueId }, [], 3_100);
 
   assert.deepEqual(named, { id: "d1", issueId, question: "Which queue?", context: CONTEXT, options: OPTIONS, recommended: "SQS", askedAt: 3_000, outcome: null, cap: null });
   assert.deepEqual(store.decision(named.id), named, "read back as stored");
@@ -25,6 +26,27 @@ test("a decision names the issue it flags, its context, its options' details and
   assert.equal(store.settleDecision(MANAGER, decisionIdSchema.parse("d9"), answered("Yes", 4_100)), "unknown");
   assert.deepEqual(store.decisions(MANAGER).map(({ id, outcome }) => [id, outcome]), [["d1", answered("SQS", 4_000)], ["d2", null]]);
   assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "decision-answered", decisionId: named.id }]);
+});
+
+test("a question is stored with the bytes of the images its Markdown shows in one transaction: a failed write of either stores neither, and a retry stores both", () => {
+  const { db, store } = freshStore();
+  const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
+  const image: CopiedFile = { id: attachmentIdSchema.parse("6f1d3c7e-2b4a-4c8e-9f0a-1b2c3d4e5f60"), name: "quiet-row.png", type: "image/png", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) };
+  const asked = { question: "Which switch?", context: `![Quiet row](${attachmentUrl(MANAGER, image.id)} "quiet-row.png")`, options: OPTIONS, recommended: null, issueId };
+  const stored = () => ({ decisions: store.decisions(MANAGER).length, file: store.attachmentFile(MANAGER, image.id) !== null });
+
+  for (const table of ["attachment_files", "decisions"]) {
+    const allow = failWrites(db, "INSERT", table);
+    assert.throws(() => store.insertDecision(MANAGER, asked, [image], 3_000), /forced failure/);
+    assert.deepEqual(stored(), { decisions: 0, file: false }, `a failed write to ${table} stores neither`);
+    allow();
+  }
+
+  const decision = store.insertDecision(MANAGER, asked, [image], 3_000);
+  assert.deepEqual(stored(), { decisions: 1, file: true }, "the retry stores both");
+  assert.equal(decision.context, asked.context);
+  assert.deepEqual(store.attachmentFile(MANAGER, image.id), { name: "quiet-row.png", type: "image/png", bytes: Buffer.from(image.bytes) });
+  assert.equal(store.attachmentFile(OTHER_MANAGER, image.id), null, "the image reads only within its manager");
 });
 
 test("a question stored before questions named an issue or a recommended option reads back on no issue, recommending none, and is answered", () => {
@@ -43,11 +65,11 @@ test("a question whose write count fails to write is not stored, and the same ca
   const writes = store.factWrites(MANAGER);
   const restore = failWrites(db, "UPDATE", "fact_writes");
 
-  assert.throws(() => store.insertDecision(MANAGER, asked, 3_000), /forced failure/);
+  assert.throws(() => store.insertDecision(MANAGER, asked, [], 3_000), /forced failure/);
   assert.deepEqual([store.decisions(MANAGER), store.factWrites(MANAGER)], [[], writes], "the question's row was undone with its count");
 
   restore();
-  const decision = store.insertDecision(MANAGER, asked, 3_100);
+  const decision = store.insertDecision(MANAGER, asked, [], 3_100);
   assert.deepEqual(store.decisions(MANAGER), [{ id: decision.id, issueId, question: "Which queue?", context: CONTEXT, options: OPTIONS, recommended: "Redis", askedAt: 3_100, outcome: null, cap: null }]);
   assert.equal(store.factWrites(MANAGER), writes + 1);
 });
@@ -55,7 +77,7 @@ test("a question whose write count fails to write is not stored, and the same ca
 test("an answer that fails before the manager is told leaves the decision unanswered, and retried is answered and told once", () => {
   const { db, store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
-  const decision = store.insertDecision(MANAGER, { question: "Which queue?", context: null, options: [{ label: "SQS", details: null }, { label: "Redis", details: null }], recommended: null, issueId }, 3_000);
+  const decision = store.insertDecision(MANAGER, { question: "Which queue?", context: null, options: [{ label: "SQS", details: null }, { label: "Redis", details: null }], recommended: null, issueId }, [], 3_000);
 
   const restore = failWrites(db, "INSERT", "events");
   assert.throws(() => store.settleDecision(MANAGER, decision.id, answered("SQS", 4_000)), /forced failure/);
@@ -71,7 +93,7 @@ test("an answer that fails before the manager is told leaves the decision unansw
 test("an answer the manager recorded from chat or a comment, or its withdrawal, settles a question for good and tells the manager nothing", () => {
   const { store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
-  const ask = (question: string, at: number) => store.insertDecision(MANAGER, { question, context: null, options: [{ label: "Yes", details: null }, { label: "No", details: null }], recommended: null, issueId }, at).id;
+  const ask = (question: string, at: number) => store.insertDecision(MANAGER, { question, context: null, options: [{ label: "Yes", details: null }, { label: "No", details: null }], recommended: null, issueId }, [], at).id;
   const [chat, comment, moot] = [ask("Ship on Friday?", 3_000), ask("Tag it?", 3_100), ask("Wait for CI?", 3_200)];
   const fromComment: Outcome = { kind: "answered", text: "Yes, tag it", source: { kind: "comment", commentId: commentIdSchema.parse("m4") }, at: 4_100 };
   const withdrawn: Outcome = { kind: "withdrawn", reason: "Superseded by d9", at: 4_200 };
@@ -90,7 +112,7 @@ test("canceling an issue withdraws the manager's questions still open on it, as 
   const { db, store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
   const { id: other } = filedIssue(store, MANAGER, newIssue(), 2_100);
-  const ask = (question: string, on = issueId) => store.insertDecision(MANAGER, { question, context: null, options: [], recommended: null, issueId: on }, 3_000).id;
+  const ask = (question: string, on = issueId) => store.insertDecision(MANAGER, { question, context: null, options: [], recommended: null, issueId: on }, [], 3_000).id;
   const [open, done, elsewhere] = [ask("Ship on Friday?"), ask("Tag it?"), ask("Rename it?", other)];
   store.settleDecision(MANAGER, done, answered("Yes", 3_500));
   db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at, cap) VALUES (?, ?, 'At its cap', '[]', 3600, 3)").run(MANAGER, issueId);

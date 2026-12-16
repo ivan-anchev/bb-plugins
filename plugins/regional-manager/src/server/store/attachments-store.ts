@@ -1,8 +1,9 @@
 // Attachment bytes: one row each in attachment_files, written in the transaction that stores the
-// handoff or verdict they belong to, and deleted only with their regional manager (removeCoordinator).
-// Their records live in that handoff's or verdict's JSON (model/attachment.ts).
+// handoff, verdict or question they belong to, and deleted only with their regional manager
+// (removeCoordinator). Their records live in that handoff's or verdict's JSON (model/attachment.ts),
+// and a question's images are named in its Markdown (question-images.ts).
 import { z } from "zod";
-import { attachmentTypeSchema, type Attachment, type AttachmentId, type CopiedAttachment } from "../../model/attachment.ts";
+import { attachmentTypeSchema, type Attachment, type AttachmentId, type CopiedAttachment, type CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Db } from "./rows.ts";
 
@@ -16,11 +17,14 @@ type AttachmentFile = z.infer<typeof fileRowSchema>;
  * the owner's, and a failed owner write undoes these.
  */
 export function insertAttachments(db: Db, coordinatorId: CoordinatorId, copied: readonly CopiedAttachment[]): Attachment[] {
+  insertFiles(db, coordinatorId, copied);
+  return copied.map(({ bytes: _bytes, ...attachment }) => attachment);
+}
+
+/** Stores each copied file's bytes under its manager. Call inside the transaction that stores what they belong to, so either undoes the other. */
+export function insertFiles(db: Db, coordinatorId: CoordinatorId, files: readonly CopiedFile[]): void {
   const insert = db().prepare("INSERT INTO attachment_files (id, coordinator_id, name, type, bytes) VALUES (?, ?, ?, ?, ?)");
-  return copied.map(({ bytes, ...attachment }) => {
-    insert.run(attachment.id, coordinatorId, attachment.name, attachment.type, bytes);
-    return attachment;
-  });
+  for (const { id, name, type, bytes } of files) insert.run(id, coordinatorId, name, type, bytes);
 }
 
 export function attachmentsStore(db: Db) {

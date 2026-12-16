@@ -112,7 +112,7 @@ and no tool can turn verification on or off.
 | `crew_memory_read` | regional manager, agent, verifier | Reads one memory file, such as `NOTES.md` or `notes/api.md`, with its version. |
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |
-| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with an optional Markdown context, up to five options, each with optional Markdown details, and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
+| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with an optional Markdown context, up to five options, each with optional Markdown details, images in either copied in as it asks, and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
@@ -1087,7 +1087,10 @@ context (Markdown, up to 4,000 characters), and up to five options, or none, eac
 characters, no two alike) with optional details (Markdown, up to 3,000
 characters, all options' details together up to 8,000); context and each
 option's details hold at most one ```` ```mermaid ```` diagram, an option's of
-up to 1,500 characters, and a refusal names the limit it broke. It names optionally the
+up to 1,500 characters, and a refusal names the limit it broke. Context,
+details and images are each optional: an option given as a plain label, or as
+`{ "label" }` alone, has nothing to open, and you answer with it at one
+press. It names optionally the
 option it recommends (it must be one of them), and the issue it is about,
 which every new question names. The card shows the options' labels; the
 context and details are stored with the question, and `issue_read` and the
@@ -1117,9 +1120,17 @@ can build from your choice:
   in its frontmatter (`config: quadrantChart:` with `chartWidth` up to 460,
   `chartHeight` up to 300 and its label font sizes at 12), so it fits the
   card with readable labels.
-- A question is frozen once asked: if its facts change, the manager
-  withdraws it and asks again, so your answer never records a decision on
-  stale facts.
+- It may show images, such as each UI direction's capture, where they
+  belong in context or an option's details, written as
+  `![what it shows](/absolute/path.png)`: each a PNG, JPEG, WebP or GIF of up
+  to 10 MB in its environment or thread storage, at most 6 in one question.
+  The plugin copies each in as it asks, so the image shows as asked even once
+  the file is gone; a missing file, another type, a larger file, a web
+  address or a data: URI refuses the whole question, naming the image.
+  `issue_read` and the agents name an image by its alt text and file name.
+- A question is frozen once asked, its images too: if its facts change, the
+  manager withdraws it and asks again, so your answer never records a
+  decision on stale facts.
 
 The question goes into that issue's **Activity** as a card, where you answer
 it, by an option or in your own words (see [The board](#the-board)), and the
@@ -1387,11 +1398,17 @@ issue, with its options, the one you chose marked, and your answer once under
 them only when it was in your own words. One still open is a card of numbered
 rows, one per option, the one the manager recommended tagged Recommended,
 then a last row, "Something else…", for your own words: pressing a row, or
-its number while focus is in the card, answers with it; the number after the
-options goes to the field, ↑ and ↓ move between the rows, and the field
+its number while focus is in the card, answers with it at once. An option
+with details has a chevron at its row's end, its own button: pressing it, or
+→ from the row and then Enter, opens them under the row as Markdown, its
+tables, diagrams and images drawn, an image opening larger on a press, and
+answers nothing; pressing it again, or Esc, closes them, focus going back to
+the row. The number after the options goes to the field, ↑ and ↓ move
+between the rows, and the field
 sends with Enter and Shift+Enter breaks the line, Esc not leaving the page while it has text, and a send that fails keeps your text beside its error. While
 your answer sends, its row says "Sending…" and the others dim; answered, the
-chosen row keeps the selected look with a ✓ where its number was. And each
+chosen row keeps the selected look with a ✓ where its number was, and a row
+with details opens them again from the chevron at its end. And each
 decision the manager recorded on it with
 `issue_update`, its first sentence whole and the rest cut to two lines, which
 a press opens (a later one stands over an earlier one, and every agent

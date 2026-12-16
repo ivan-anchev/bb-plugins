@@ -74,9 +74,22 @@ test("the manager's playbook and the crew-board skill hold the rules for writing
   }
 });
 
-// why: option images aren't built (BBP-235), and a manager told of a parameter crew_ask_user lacks has its question refused.
-test("neither skill documents an image on a question's option", () => {
+// why: a manager that knows how to show an image gives the user each UI direction to see, and one
+// that knows the limits never has its question refused for an image it couldn't know was wrong.
+const IMAGE_RULES = [
+  ["an image written as Markdown with an absolute path", /`!\[what it shows\]\(\/absolute\/path\.png\)`/],
+  ["its types and size", /PNG, JPEG, WebP or GIF of up to 10 MB in (?:your|its) environment or thread storage/],
+  ["at most 6 per question", /at most 6 in one question/],
+  ["copied in as asked", /copies each in as (?:you ask|it asks), so (?:it|the image) shows as asked even once the file is gone/],
+  ["what refuses the whole question", /[Aa] missing file, another type, a larger file, a web address,? (?:or )?a data: URI.*refuses the whole question, naming the image/],
+  ["what issue_read gives", /`issue_read` and (?:your|the) agents (?:get each image as|name an image by) its alt text and file name/],
+] as const;
+
+test("the manager's playbook and the crew-board skill tell how a question shows an image, and that context, details and images are each optional", () => {
   for (const [skill, heading] of ASKING) {
-    assert.doesNotMatch(section(skill, heading), /image/i, `${skill} ${heading} mentions an image`);
+    const text = section(skill, heading);
+    for (const [rule, pattern] of IMAGE_RULES) assert.match(text, pattern, `${skill} ${heading} lacks the rule on ${rule}`);
+    assert.match(text, /Context, details and images are each optional/, `${skill} ${heading} doesn't say each part is optional`);
+    assert.match(text, /plain label, or as `\{ "label"(?:: …)? \}` alone, has nothing to open, and (?:you answer|the user\s+answers) with it at one press/, `${skill} ${heading} doesn't say a label alone answers at one press`);
   }
 });

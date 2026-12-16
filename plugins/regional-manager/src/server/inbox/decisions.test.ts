@@ -112,12 +112,12 @@ test("crew_ask_user refuses details, context or a diagram past its limit, naming
   const diagram = (lines: number) => `\`\`\`mermaid\nflowchart LR\n${"  a --> b\n".repeat(lines)}\`\`\``;
   const quotedPair = `${diagram(1)}\n\n${diagram(1)}`.replace(/^/gm, "> ");
 
-  await assert.rejects(ask({ options: [{ label: "main", details: "x".repeat(3_001) }] }), /The limit for an option's details is 3,000 characters; this is 3,001/);
-  await assert.rejects(ask({ options: ["a", "b", "c"].map((label) => ({ label, details: "x".repeat(2_800) })) }), /The limit for all options' details together is 8,000 characters; these are 8,400/);
+  await assert.rejects(ask({ options: [{ label: "main", details: "x".repeat(3_001) }] }), /The limit for an option's details is 3,000 characters, not counting an image's link; this is 3,001/);
+  await assert.rejects(ask({ options: ["a", "b", "c"].map((label) => ({ label, details: "x".repeat(2_800) })) }), /The limit for all options' details together is 8,000 characters, not counting an image's link; these are 8,400/);
   await assert.rejects(ask({ options: [{ label: "main", details: `Two views.\n\n${diagram(1)}\n\n${diagram(1)}` }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/);
   await assert.rejects(ask({ options: [{ label: "main", details: quotedPair }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/, "two diagrams in a quote are two diagrams");
   await assert.rejects(ask({ options: [{ label: "main", details: diagram(160) }] }), /The limit for a ```mermaid diagram in an option's details is 1,500 characters; this one has 1,6\d\d/);
-  await assert.rejects(ask({ context: "x".repeat(4_001) }), /The limit for a question's context is 4,000 characters; this is 4,001/);
+  await assert.rejects(ask({ context: "x".repeat(4_001) }), /The limit for a question's context is 4,000 characters, not counting an image's link; this is 4,001/);
   await assert.rejects(ask({ context: `${diagram(1)}\n${diagram(1)}` }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
   await assert.rejects(ask({ context: quotedPair }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
