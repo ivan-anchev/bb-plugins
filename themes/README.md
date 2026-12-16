@@ -5,7 +5,7 @@ bb custom themes: plain CSS, not plugins. bb reads each one from
 
 | Theme | Look |
 | --- | --- |
-| [`zeron`](zeron/theme.css) | bb dressed as the Zeron desktop app: Geist type, a near-black frame with two rounded cards, a near-white primary and a violet accent. Dark and light. |
+| [`zeron`](zeron/theme.css) | Geist type and rounded cards in light and dark modes. Links, files, active controls and bullets use cobalt blue. List numbers and inline code stay neutral. An underline marks clickable paths in inline code. |
 
 ## Install
 
