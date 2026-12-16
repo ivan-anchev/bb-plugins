@@ -84,7 +84,7 @@ export async function quietIssue(bb: QuietBb, store: QuietStore, coordinatorId: 
     return threadName(thread);
   };
   const owedTo = to.kind === "new-agent" ? null : (holderOf(store.agents(coordinatorId), issueId)?.threadId ?? null);
-  const { withdrawn, left } = await withdrawQueued(bb, store, coordinator.threadId, threads, owedTo);
+  const { withdrawn, left } = await withdrawQueued(bb, store, coordinator.workThreadId, threads, owedTo);
   if (left.length > 0) return { kind: "left", withdrawn, stopped: [], left };
   const { stopped, unstopped } = await stopThreads(bb, threads.map(({ threadId }) => threadId));
   // why a verifier stopped while it ran is owed its reminder again: the plugin cut that turn short,

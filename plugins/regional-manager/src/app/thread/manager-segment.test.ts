@@ -27,7 +27,7 @@ afterEach(() => {
 /** bb's context row around the segment: its summary, then its details, expanded by its toggle. */
 function ContextRow({ threadId }: { threadId: string }) {
   const [isExpanded, setExpanded] = useState(false);
-  const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded, onToggle: () => setExpanded((expanded) => !expanded) };
+  const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded, onToggle: () => setExpanded((expanded) => !expanded), toggleRef: () => {}, collapseRef: () => {} };
   return createElement(Fragment, null, createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
 }
 
@@ -36,7 +36,7 @@ function ContextRow({ threadId }: { threadId: string }) {
  * profile it is sent, as setProfile does but for the title, which bb keeps, once `saved` settles.
  */
 function mount(threadId: string, saved: Promise<void> = Promise.resolve(), avatar: Avatar = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" }) {
-  let coordinator: Coordinator = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", projectId: PROJECT.id, description: "Moves webhooks off cron.", avatar };
+  let coordinator: Coordinator = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: "Moves webhooks off cron.", avatar };
   const saves: Profile[] = [];
   const rpc = {
     coordinators: () => ({ coordinators: [coordinator], notStarted: [] }),

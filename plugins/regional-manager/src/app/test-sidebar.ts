@@ -36,11 +36,13 @@ export function sidebarThread(id: string, title: string): PluginSidebarThread {
     href: `/threads/${id}`,
     isHidden: false,
     environment: null,
+    experimental_workEnvironmentIds: [],
     host: null,
     createdAt: 1_000,
     updatedAt: 1_000,
     lastReadAt: 1_000,
     latestAttentionAt: 1_000,
+    experimental_statusChangedAt: 1_000,
   };
 }
 

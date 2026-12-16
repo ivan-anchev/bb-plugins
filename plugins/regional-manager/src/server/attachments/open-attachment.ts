@@ -26,9 +26,9 @@ export function attachmentHandlers(bb: OpenAttachmentBb, store: Pick<Store, "coo
       if (!opensInPanel(file)) throw new Refusal({ code: "invalid", message: `${file.name} downloads; only a Markdown attachment opens in the panel.` });
       // why the id in it: two attachments may share a name, and an id is never reused.
       const path = `attachments/${id}/${file.name}`;
-      const { hostId, storageRootPath } = await bb.sdk.threads.storageLocation({ threadId: coordinator.threadId });
+      const { hostId, storageRootPath } = await bb.sdk.threads.storageLocation({ threadId: coordinator.workThreadId });
       await bb.sdk.files.write({ hostId, rootPath: storageRootPath, path: `${storageRootPath}/${path}`, content: Buffer.from(file.bytes).toString("base64"), contentEncoding: "base64", createParents: true });
-      return { threadId: coordinator.threadId, path };
+      return { threadId: coordinator.workThreadId, path };
     },
   };
 }

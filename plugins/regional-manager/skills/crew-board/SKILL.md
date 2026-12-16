@@ -1571,7 +1571,8 @@ method, input, outputSchema })`.
   // every started manager, newest first, its thread archived or deleted included
   coordinators: {
     id: string;           // the manager, keying its memory
-    threadId: string;     // its thread, which bb titles with its name
+    threadId: string;     // the thread the user opens, which bb titles with its name
+    workThreadId: string; // the thread its model runs in: wakes, agents, compaction
     projectId: string;
     description: string | null;
     avatar: { kind: "blob"; shape: string; hue: string; expression: string };
@@ -1585,6 +1586,8 @@ method, input, outputSchema })`.
   started manager keep their names and shapes. The Activity Sidebar's Managers
   view reads them, with its own copy of their schema; a test in this plugin pins
   them (`src/published-contract.test.ts`).
+- **`threadId` and `workThreadId`** are the same thread today. Open a manager
+  at `threadId`; its agents are children of `workThreadId`.
 - **A manager's name** is its thread's title, so it isn't in the read.
 - **Open managers only?** The read doesn't filter by the thread's state: a
   reader that shows open managers keeps the `threadId`s bb's thread list

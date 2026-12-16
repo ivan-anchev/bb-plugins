@@ -31,7 +31,7 @@ export function settingsHandlers({ bb, store, onChange }: Deps): PluginRpcHandle
 
   return {
     settings: async ({ coordinatorId }) => {
-      const { usage } = await bb.sdk.threads.context({ threadId: known(coordinatorId).threadId });
+      const { usage } = await bb.sdk.threads.context({ threadId: known(coordinatorId).workThreadId });
       // why read after bb answers: a set made meanwhile is the one the menu must show.
       return { compactAt: store.compactAt(coordinatorId), modelContextWindow: usage === null ? null : usage.modelContextWindow, showEmptyStatuses: store.showsEmptyStatuses(coordinatorId) };
     },

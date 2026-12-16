@@ -27,7 +27,7 @@ export function defaultBranchReader(bb: DefaultBranchBb, store: Pick<Store, "coo
     const coordinator = store.coordinator(id);
     // why throw: callers ask by the id of a regional manager they read.
     if (coordinator === null) throw new Error(`No regional manager ${id}.`);
-    const environmentId = (await listedThreads(bb, [coordinator.threadId])).get(coordinator.threadId)?.environmentId ?? null;
+    const environmentId = (await listedThreads(bb, [coordinator.workThreadId])).get(coordinator.workThreadId)?.environmentId ?? null;
     return environmentId === null ? null : (await bb.sdk.environments.get({ environmentId })).defaultBranch;
   };
 }

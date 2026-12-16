@@ -130,7 +130,7 @@ async function managerAsked(bb: RequestsBb, store: JudgeDeps["store"], agent: Ag
   const requests = await bb.sdk.threads.events.list({ threadId: agent.threadId, types: ["client/turn/requested"], afterSeq: String(since), order: "asc" });
   const fromManager = ({ data }: { data: unknown }): boolean => {
     const request = requestSchema.safeParse(data).data;
-    return request?.senderThreadId === manager.threadId && request.originPluginId === bb.pluginId;
+    return request?.senderThreadId === manager.workThreadId && request.originPluginId === bb.pluginId;
   };
   const requested = requests.filter(({ seq }) => seq < latestTurn).at(-1);
   return (requested !== undefined && fromManager(requested)) || requests.some((request) => request.seq > latestTurn && fromManager(request));

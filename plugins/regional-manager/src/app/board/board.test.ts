@@ -24,7 +24,7 @@ Object.assign(globalThis, {
 const { Board } = await import("./board.tsx");
 
 const COORDINATOR = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
-const MANAGER = { id: COORDINATOR, threadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
+const MANAGER = { id: COORDINATOR, threadId: "thr_manager", workThreadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
 const issue = (id: string, fields: Partial<IssueRow>): IssueRow => ({
   id: issueIdSchema.parse(id),
   kind: "build",

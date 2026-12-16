@@ -81,7 +81,7 @@ test("a read a change overtook logs nothing on its pass; the next read no change
 });
 
 test("a regional manager whose read bb never answers holds no other: the tick reads every manager side by side, and goes on after its wait", async () => {
-  const manager = (id: CoordinatorId, n: number): Coordinator => ({ id, threadId: `thr_manager_${n}`, projectId: "prj_1", description: null, avatar: AVATAR });
+  const manager = (id: CoordinatorId, n: number): Coordinator => ({ id, threadId: `thr_manager_${n}`, workThreadId: `thr_manager_${n}`, projectId: "prj_1", description: null, avatar: AVATAR });
   const read: CoordinatorId[] = [];
   const published: CoordinatorId[] = [];
   const unanswered = new Promise<never>(() => {});
@@ -136,7 +136,7 @@ function heldWatch(tickWaitMs = 50) {
     {
       bb: { log: { warn: (warning) => void warnings.push(warning) }, onDispose: () => {} },
       store: {
-        coordinators: () => [{ id: MANAGER, threadId: "thr_manager_1", projectId: "prj_1", description: null, avatar: AVATAR }],
+        coordinators: () => [{ id: MANAGER, threadId: "thr_manager_1", workThreadId: "thr_manager_1", projectId: "prj_1", description: null, avatar: AVATAR }],
         observeStatuses: () => {
           logged.push(logged.length);
           acting.onAct();

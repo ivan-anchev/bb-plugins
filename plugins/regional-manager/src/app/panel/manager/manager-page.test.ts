@@ -28,7 +28,7 @@ afterEach(() => {
  */
 function mount({ started = false, replied = Promise.resolve() }: { started?: boolean; replied?: Promise<void> } = {}) {
   const profileOf = { description: "Moves webhooks off cron.", avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
-  const stored: Coordinator = { id: COORDINATOR, threadId: "thr_1", projectId: PROJECT.id, ...profileOf };
+  const stored: Coordinator = { id: COORDINATOR, threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, ...profileOf };
   let waiting: NotStarted | null = started ? null : { id: COORDINATOR, name: "Scout", ...profileOf };
   const saves: Profile[] = [];
   const calls: { method: string; input: unknown }[] = [];

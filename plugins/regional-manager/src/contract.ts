@@ -24,12 +24,15 @@ import { newProfileSchema, profileSchema } from "./model/profile/profile.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "./model/role.ts";
 
 /**
- * A started regional manager: its memory is keyed by `id`, its conversation is `threadId`, which
- * works on `projectId`. Its profile without its name, which is its thread's title (profile.ts).
+ * A started regional manager: its memory is keyed by `id`, and it works on `projectId`. Its profile
+ * without its name, which is its thread's title (profile.ts).
  */
 export const coordinatorSchema = z.object({
   id: coordinatorIdSchema,
+  /** The thread the user opens: its chat, or its own thread while it has none. */
   threadId: z.string().min(1),
+  /** The thread the manager runs in: wakes, spawns, compaction and attachments. The same as threadId without a chat. */
+  workThreadId: z.string().min(1),
   projectId: z.string().min(1),
   description: profileSchema.shape.description,
   avatar: profileSchema.shape.avatar,
@@ -192,7 +195,7 @@ export const publishedContract = defineRpcContract({
     input: z.object({}),
     output: z.object({ coordinators: z.array(coordinatorSchema), notStarted: z.array(notStartedSchema) }),
     tags: () => [COORDINATORS_TAG],
-    experimental_description: "Every regional manager: a started one's thread, project, description and avatar; one not started yet with its name.",
+    experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name.",
   },
   /**
    * Each of these regional managers' open work (model/board/open-issues.ts), read from its board's
