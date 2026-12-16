@@ -1,13 +1,12 @@
 // One option of a question in its card: its row, then its details, if it has any, as Markdown that
-// opens and closes under it (unfold.tsx). Asked, the row is numbered and presses: with details it
-// selects the option and opens them, with Answer at their foot, and Enter on it answers; without, it
-// answers at once. Settled, the row is marked ✓ if it was the answer, and with details it opens them
-// again, a chevron at its end. Details that close around focus, as when the answer lands, hand it to
-// their row. The item stays as the question settles, so its details close in place; only its row
-// changes.
-import { useId, useRef, type KeyboardEvent } from "react";
+// opens and closes under it (unfold.tsx). Asked, the row is numbered and a press on it answers with
+// the option at once; an option with details has a chevron at the row's end, its own button, that
+// opens and closes them and answers nothing. Settled, the row is marked ✓ if it was the answer, and
+// with details it opens them again, a chevron at its end. Details that close around focus, as when
+// the answer lands, hand it to their row. The item stays as the question settles, so its details
+// close in place; only its row changes.
+import { useId, useRef } from "react";
 import type { Option } from "../../../../../../model/decision.ts";
-import { Button } from "../../../../../ui/button.tsx";
 import { handFocusTo } from "../../../../../ui/focus-hand-off.ts";
 import { Unfold } from "../../../../../ui/motion/unfold.tsx";
 import { TabMarkdown } from "../../../../../ui/tab-markdown/tab-markdown.tsx";
@@ -34,19 +33,12 @@ export function OptionItem({ option, open, toggle, asked }: OptionItemProps) {
   const details = option.details === null ? null : { id: detailsId, open, toggle };
   return (
     <li ref={item} className="rmi-q-item" data-open={open || undefined} data-chosen={(asked.kind === "settled" && asked.chosen !== null) || undefined}>
-      {asked.kind === "asking" ? <AskingRow label={option.label} asked={asked} details={details} /> : <SettledRow label={option.label} chosen={asked.chosen} details={details} />}
+      {asked.kind === "asking" ? <AskingRow label={option.label} asked={asked} /> : <SettledRow label={option.label} chosen={asked.chosen} details={details} />}
+      {asked.kind === "asking" && details !== null && <DetailsToggle label={option.label} details={details} />}
       {option.details !== null && (
         <Unfold open={open} id={detailsId} onShutAroundFocus={() => item.current?.querySelector<HTMLElement>(":scope > .rmi-q-row")?.focus()}>
           <div className="rmi-q-details">
             <TabMarkdown text={option.details} />
-            {asked.kind === "asking" && (
-              <p className="rmi-q-answer">
-                {/* why aria-disabled, not disabled: a disabled button drops focus to the page while the answer sends. */}
-                <Button ref={handFocusToCard} variant="default" size="xs" aria-disabled={asked.busy} onClick={asked.answer}>
-                  Answer
-                </Button>
-              </p>
-            )}
           </div>
         </Unfold>
       )}
@@ -57,27 +49,29 @@ export function OptionItem({ option, open, toggle, asked }: OptionItemProps) {
 /** A row's details: the id of the part that holds them, whether it is open, and the press that opens or closes it. null: the option has none. */
 type Details = { id: string; open: boolean; toggle(): void } | null;
 
-type AskingRowProps = { label: string; asked: Extract<Asked, { kind: "asking" }>; details: Details };
+type AskingRowProps = { label: string; asked: Extract<Asked, { kind: "asking" }> };
 
-function AskingRow({ label, asked, details }: AskingRowProps) {
+function AskingRow({ label, asked }: AskingRowProps) {
   const { number, recommended, busy, sending, answer } = asked;
   return (
     // why aria-disabled, not disabled: a disabled button drops focus to the page while the answer sends.
-    <button
-      ref={handFocusToCard}
-      type="button"
-      className="rmi-q-row"
-      aria-keyshortcuts={String(number)}
-      aria-expanded={details?.open}
-      aria-controls={details?.id}
-      aria-disabled={busy}
-      data-sending={sending || undefined}
-      onClick={details === null ? answer : details.toggle}
-      onKeyDown={details?.open ? answerOnEnter(answer) : undefined}
-    >
+    <button ref={handFocusToCard} type="button" className="rmi-q-row" aria-keyshortcuts={String(number)} aria-disabled={busy} data-sending={sending || undefined} onClick={answer}>
       <NumberKey number={number} sending={sending} />
       <span className="rmi-q-label">{label}</span>
       {sending ? <Sending /> : recommended && <span className="rmi-q-tag">Recommended</span>}
+    </button>
+  );
+}
+
+/**
+ * An asked option's chevron, at its row's end: it opens or closes the option's details, and never
+ * answers. why its own button: a press on the row answers, so opening the details needs a target of
+ * its own. why the card's focus hand-off: it leaves as the question settles, maybe holding focus.
+ */
+function DetailsToggle({ label, details }: { label: string; details: NonNullable<Details> }) {
+  return (
+    <button ref={handFocusToCard} type="button" className="rmi-q-more" aria-label={`Show details for ${label}`} aria-expanded={details.open} aria-controls={details.id} onClick={details.toggle}>
+      <DiscloseGlyph />
     </button>
   );
 }
@@ -126,11 +120,3 @@ export const Sending = () => (
     Sending…
   </span>
 );
-
-/** Enter on a selected row answers with it, where a plain press would close it. */
-const answerOnEnter = (answer: () => void) => (event: KeyboardEvent<HTMLButtonElement>) => {
-  if (event.key !== "Enter" || event.repeat) return;
-  event.preventDefault();
-  answer();
-};
-

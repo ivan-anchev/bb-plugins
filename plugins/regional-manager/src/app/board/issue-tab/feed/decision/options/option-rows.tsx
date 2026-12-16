@@ -1,8 +1,8 @@
 // A question's options in its card, one list from asked to settled, so an answer settles in place.
 // While the question takes an answer: a numbered row per option, the one the regional manager
-// recommended tagged so, then a last numbered row for the user's own words. A press on an option
-// with details, or its number, selects it and opens them under it, with Answer at their foot; a press
-// on one without details answers with it at once. While an answer sends, its row says so and the
+// recommended tagged so, then a last numbered row for the user's own words. A press on an option's
+// row, or its number, answers with it at once; an option with details opens them under its row from
+// the chevron at the row's end, which answers nothing. While an answer sends, its row says so and the
 // others recede. Settled, the rows stay, the chosen one marked ✓, and an option with details opens
 // them again from its chevron. None is ever disabled, so focus stays put, and what leaves as the
 // question settles hands the card the focus it held (option-item.tsx).
@@ -29,9 +29,9 @@ type OptionRowsProps = {
 
 export function OptionRows({ coordinatorId, decision, answering, chosen, landed }: OptionRowsProps) {
   const { options, recommended } = decision;
-  // The option open while asking, and the one opened again once settled, by index. why two: the one
-  // selected to answer with closes as the answer lands, and the settled rows start with none open.
-  const [selected, setSelected] = useState<number | null>(null);
+  // The option whose details show while asking, and the one opened again once settled, by index. why
+  // two: details open as the answer lands close with it, and the settled rows start with none open.
+  const [shown, setShown] = useState<number | null>(null);
   const [reopened, setReopened] = useState<number | null>(null);
   // The row whose answer is on its way, by its number. why kept, not matched by the answer's words:
   // words typed in the last row may be an option's too, and the row that sent them says so.
@@ -52,11 +52,8 @@ export function OptionRows({ coordinatorId, decision, answering, chosen, landed 
           <OptionItem
             key={option.label}
             option={option}
-            open={selected === index}
-            toggle={() => {
-              // why: while an answer sends, the choice is made, so no other option opens.
-              if (!busy) setSelected(selected === index ? null : index);
-            }}
+            open={shown === index}
+            toggle={() => setShown(shown === index ? null : index)}
             asked={{ kind: "asking", number, recommended: option.label === recommended, busy, sending: busy && pressed === number, answer: () => sendFrom(number)(option.label) }}
           />
         );
