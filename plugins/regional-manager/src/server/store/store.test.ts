@@ -259,7 +259,7 @@ test("a regional manager is created not started, with its name and no project; i
   store.bindTicket("ticket-1", "thr_a");
   assert.deepEqual(store.notStarted(), []);
   assert.deepEqual(store.startOf(MANAGER), { kind: "started", threadId: "thr_a" });
-  assert.deepEqual(store.coordinators(), [{ id: MANAGER, threadId: "thr_a", projectId: "prj_1", description: null, avatar: AVATAR }]);
+  assert.deepEqual(store.coordinators(), [{ id: MANAGER, threadId: "thr_a", workThreadId: "thr_a", projectId: "prj_1", description: null, avatar: AVATAR }]);
   assert.equal(store.roleFor("thr_b", "ticket-1"), null);
 });
 

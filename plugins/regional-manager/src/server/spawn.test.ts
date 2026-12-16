@@ -21,6 +21,15 @@ test("a started regional manager holds its role, is listed, its first turn runs,
   assert.equal(goalOf(kit, threadId), "Migrate the webhook service\n");
 });
 
+test("an agent of a manager whose chat is another thread is spawned under its work thread, which owns it, so archiving or deleting that thread takes it along", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  kit.withChat(coordinatorId, "thr_chat");
+  const { agentThreadId } = await startedAgent(kit, threadId);
+
+  const { spawnedWith } = kit.thread(agentThreadId);
+  assert.deepEqual({ parent: spawnedWith.parentThreadId, owner: spawnedWith.lifecycleOwnerThreadId }, { parent: threadId, owner: threadId });
+});
+
 test("binding twice, by the spawn answer and by thread.created, binds once", async () => {
   const kit = harness({ created: true, answer: "thread" });
   const { threadId } = await kit.startManager("Migrate the webhook service");
@@ -38,6 +47,17 @@ test("a ticket whose spawn answer was lost is bound by thread.created, and start
   assert.equal(coordinator?.threadId, "thr_1");
   assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId: coordinator.id, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_1" });
   assert.equal(kit.spawned(), 1);
+});
+
+test("a lost start's thread past bb's first page of the plugin's threads still answers starting it again", async () => {
+  const kit = harness({ created: false, answer: "thread" });
+  for (let n = 1; n <= 100; n++) await kit.startManager(`Manager ${n}`);
+  kit.spawns.answer = "lost";
+  const coordinatorId = await kit.createManager("Webhooks");
+  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
+
+  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_101" });
+  assert.equal(kit.spawned(), 101);
 });
 
 test("the spawn answer binds a thread whose thread.created never came", async () => {

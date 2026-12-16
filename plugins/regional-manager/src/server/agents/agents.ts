@@ -218,7 +218,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
    */
   async function executionFor(coordinator: Coordinator, requested: RequestedExecution | undefined, environment: EnvironmentArgs, where: string): Promise<RunsOn | { refused: string }> {
     if (requested === undefined) {
-      const own = await inheritedFrom(bb, coordinator.threadId);
+      const own = await inheritedFrom(bb, coordinator.workThreadId);
       return own === null ? { refused: "bb has no model on record for you yet, so the agent has none to inherit. Name one with execution." } : { execution: own.execution, inherited: { serviceTier: own.serviceTier } };
     }
     const resolved = await resolvedExecution(bb, catalogRouting(environment), requested);
@@ -276,7 +276,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     if ("refused" in handover) return handover;
     if (handover.kind === "join") return handover;
     const { placement, base, ref } = handover.kind === "cut" ? { ...handover, ref: refOf(handover.base) } : { placement: asked.placement ?? WORKTREE, base: { kind: "default" } as const, ref: null };
-    const manager = await listed(coordinatorOf(coordinatorId).threadId);
+    const manager = await listed(coordinatorOf(coordinatorId).workThreadId);
     // why its machine: a worktree agent gets its fresh worktree there, as a child of a live thread does from bb.
     return { placement, environment: environmentOf(placement, manager?.environmentHostId ?? null, ref), base, checkout: NO_CHECKOUT };
   }
@@ -445,7 +445,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     try {
       const prompt = agentBrief(
         agentId,
-        coordinatorOf(coordinatorId).threadId,
+        coordinatorOf(coordinatorId).workThreadId,
         { ...issue, brief, decisions: store.issueDecisions(coordinatorId, issue.id) },
         { base: spot.base, branch: carried?.branch ?? null, pr: carried?.pr ?? null, earlier: store.record(coordinatorId, issue.id) },
         { crewRules: files.read(CREW_FILE).text, index: files.read(MEMORY_INDEX).text },
@@ -578,7 +578,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
         if (quieted.kind !== "quiet") return { kind: "unquiet", unquiet: quieted };
         const { delivery } = await bb.sdk.threads.send({
           threadId: agent.threadId,
-          senderThreadId: coordinatorOf(coordinatorId).threadId,
+          senderThreadId: coordinatorOf(coordinatorId).workThreadId,
           mode: "auto",
           input: [{ type: "text", text, mentions: [] }],
         });
@@ -614,7 +614,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
      * thread's event comes first, so nothing is told to a thread that no longer exists.
      */
     async deleted(agent: Agent): Promise<void> {
-      const manager = await listed(coordinatorOf(agent.coordinatorId).threadId);
+      const manager = await listed(coordinatorOf(agent.coordinatorId).workThreadId);
       if (manager === null || manager.deletedAt !== null) return remove(agent.coordinatorId);
       await endIfFree(agent, "deleted");
     },
@@ -630,8 +630,8 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     async reconcile(): Promise<void> {
       for (const coordinator of store.coordinators()) {
         const holders = store.agents(coordinator.id).filter((agent): agent is Agent & { threadId: string } => agent.ended === null && agent.threadId !== null);
-        const threads = await threadsById(bb, [coordinator.threadId, ...holders.map(({ threadId }) => threadId)]);
-        const manager = threads.get(coordinator.threadId);
+        const threads = await threadsById(bb, [coordinator.workThreadId, ...holders.map(({ threadId }) => threadId)]);
+        const manager = threads.get(coordinator.workThreadId);
         if (manager === undefined || manager.deletedAt !== null) {
           remove(coordinator.id);
           continue;

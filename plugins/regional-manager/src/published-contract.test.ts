@@ -34,11 +34,21 @@ test("coordinators and openIssues are the methods published to other plugins, ea
   assert.match(publishedMethod("openIssues").methodDescription ?? "", /open work/);
 });
 
-test("its published output names each started manager's id, threadId, description and avatar", () => {
+test("its published output names each started manager's id, threadId, workThreadId, description and avatar", () => {
   const started = z
     .object({ properties: z.object({ coordinators: z.object({ items: objectSchema }) }) })
     .parse(publishedMethod("coordinators").outputSchema).properties.coordinators.items;
-  assertRequired(started, ["id", "threadId", "description", "avatar"], "coordinators");
+  assertRequired(started, ["id", "threadId", "workThreadId", "description", "avatar"], "coordinators");
+});
+
+test("a started manager is published as exactly its id, threadId, workThreadId, projectId, description and avatar, its work thread the thread it opens", async () => {
+  const loaded = harness().load(plugin);
+  const profile = profileNamed("Webhooks");
+  const { coordinatorId } = z.object({ coordinatorId: z.string() }).parse(await loaded.callRpc("createCoordinator", { profile }));
+  const { threadId } = z.object({ threadId: z.string() }).parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Move the webhooks off cron") }));
+
+  const read = z.object({ coordinators: z.array(z.record(z.string(), z.unknown())) }).parse(await loaded.callRpc("coordinators", {}, { experimental_caller: SIDEBAR }));
+  assert.deepEqual(read.coordinators, [{ id: coordinatorId, threadId, workThreadId: threadId, projectId: "prj_1", description: null, avatar: profile.avatar }]);
 });
 
 test("openIssues is keyed by managers' ids, and names each one's issues with their parentId, their reasons, the parents and the decisions", () => {

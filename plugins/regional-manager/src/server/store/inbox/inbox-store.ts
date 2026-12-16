@@ -124,15 +124,15 @@ export function inboxStore(db: Db) {
       return row === undefined ? null : z.object({ id: z.string() }).parse(row).id;
     },
 
-    /** Every queued doorbell, with the thread it waits in. */
-    doorbells(): { coordinatorId: CoordinatorId; threadId: string; queuedMessageId: string }[] {
+    /** Every queued doorbell, with the work thread it waits in. */
+    doorbells(): { coordinatorId: CoordinatorId; workThreadId: string; queuedMessageId: string }[] {
       return db()
         .prepare(
-          `SELECT d.coordinator_id AS coordinatorId, r.thread_id AS threadId, d.queued_message_id AS queuedMessageId
+          `SELECT d.coordinator_id AS coordinatorId, r.thread_id AS workThreadId, d.queued_message_id AS queuedMessageId
              FROM doorbells d JOIN coordinators c ON c.id = d.coordinator_id JOIN roles r ON r.ticket = c.ticket`,
         )
         .all()
-        .map((row) => z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string(), queuedMessageId: z.string() }).parse(row));
+        .map((row) => z.object({ coordinatorId: coordinatorIdSchema, workThreadId: z.string(), queuedMessageId: z.string() }).parse(row));
     },
 
     /** Forgets the queued doorbell with this message id, and returns whose it was (null: no doorbell has it). */
@@ -168,17 +168,17 @@ export function inboxStore(db: Db) {
       return row === undefined ? null : toReminder(row);
     },
 
-    /** Every reminder due at `now`, with its regional manager and that manager's thread. */
-    dueReminders(now: number): { id: ReminderId; coordinatorId: CoordinatorId; threadId: string }[] {
+    /** Every reminder due at `now`, with its regional manager and that manager's work thread. */
+    dueReminders(now: number): { id: ReminderId; coordinatorId: CoordinatorId; workThreadId: string }[] {
       return db()
         .prepare(
-          `SELECT m.id, m.coordinator_id AS coordinatorId, r.thread_id AS threadId
+          `SELECT m.id, m.coordinator_id AS coordinatorId, r.thread_id AS workThreadId
              FROM reminders m JOIN coordinators c ON c.id = m.coordinator_id JOIN roles r ON r.ticket = c.ticket
             WHERE m.due_at <= ? AND r.thread_id IS NOT NULL
             ORDER BY m.due_at, m.id`,
         )
         .all(now)
-        .map((row) => z.object({ id: reminderRowIdSchema, coordinatorId: coordinatorIdSchema, threadId: z.string() }).parse(row));
+        .map((row) => z.object({ id: reminderRowIdSchema, coordinatorId: coordinatorIdSchema, workThreadId: z.string() }).parse(row));
     },
 
     /**

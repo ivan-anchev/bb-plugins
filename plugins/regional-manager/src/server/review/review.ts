@@ -81,7 +81,7 @@ export function createReview({ bb, store, spawner, memory, turns, now }: Deps) {
     const environmentId = (await listedThreads(bb, [agent.threadId])).get(agent.threadId)?.environmentId ?? null;
     if (environmentId === null) throw new Error("the agent's thread has no environment to review");
     const [execution, { defaultBranch }] = await Promise.all([
-      reviewerExecution(bb, { named: check.reviewer, issueId: check.issueId, agentId: agent.id }, { named: check.verifier, manager: await threadExecution(bb, coordinator.threadId), theirs: [agent.execution], routing: { environmentId } }),
+      reviewerExecution(bb, { named: check.reviewer, issueId: check.issueId, agentId: agent.id }, { named: check.verifier, manager: await threadExecution(bb, coordinator.workThreadId), theirs: [agent.execution], routing: { environmentId } }),
       bb.sdk.environments.get({ environmentId }),
     ]);
     if ("none" in execution) return execution;

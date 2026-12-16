@@ -21,7 +21,7 @@ type SpawnBb = {
     threads: {
       spawn(args: SpawnArgs): Promise<{ id: string }>;
       getPluginMetadata: Threads["getPluginMetadata"];
-      list(args: { originPluginId: string; hasParent: false; archived: false; includeHidden: true }): Promise<readonly { id: string }[]>;
+      list(args: { originPluginId: string; hasParent: false; archived: false; includeHidden: true; limit: number; offset: number }): Promise<readonly { id: string }[]>;
     };
     projects: { get(args: { projectId: string }): Promise<{ name: string }> };
   };
@@ -47,6 +47,8 @@ export type CheckerRequest = ChildRequest & { role: CheckerRole };
 // the user answers. The regional manager starts with auto for the same reason, and so do a
 // verifier, which runs the agent's tests, and a reviewer, which runs what CREW.md names.
 const CHILD_PERMISSION_MODE = "auto";
+/** How many of the plugin's top-level threads one list asks bb for. */
+const THREADS_PER_PAGE = 100;
 
 export type Spawner = ReturnType<typeof createSpawner>;
 
@@ -70,12 +72,16 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
    * bb made it, but its answer and its thread.created were both lost. null: there is none. why the
    * plugin's top-level threads: a regional manager's is the only kind with no parent; why not archived
    * ones: bb lists them unless asked not to, and a thread the user archived is no start to answer with.
+   * why pages: bb lists a page at a time, and a page shorter than asked is its last.
    */
   async function unboundManagerThread(ticket: string): Promise<string | null> {
-    for (const { id } of await bb.sdk.threads.list({ originPluginId: bb.pluginId, hasParent: false, archived: false, includeHidden: true })) {
-      if (store.roleOfThread(id) === null && ticketIn(await bb.sdk.threads.getPluginMetadata({ threadId: id })) === ticket) return id;
+    for (let offset = 0; ; offset += THREADS_PER_PAGE) {
+      const page = await bb.sdk.threads.list({ originPluginId: bb.pluginId, hasParent: false, archived: false, includeHidden: true, limit: THREADS_PER_PAGE, offset });
+      for (const { id } of page) {
+        if (store.roleOfThread(id) === null && ticketIn(await bb.sdk.threads.getPluginMetadata({ threadId: id })) === ticket) return id;
+      }
+      if (page.length < THREADS_PER_PAGE) return null;
     }
-    return null;
   }
 
   async function spawnWith(ticket: string, args: SpawnArgs): Promise<string> {
@@ -91,7 +97,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       title,
       parentThreadId,
       // why: archiving or deleting the regional manager takes its agents and verifiers with it.
-      lifecycleOwnerThreadId: coordinator.threadId,
+      lifecycleOwnerThreadId: coordinator.workThreadId,
       // why off: bb's own report cuts an answer at 4,000 characters, and an agent must not be woken by
       // its verifier; the plugin owns wakes.
       parentNotifications: "off",
@@ -131,7 +137,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
      * (null: bb's default). Returns its thread; rejects as bb's spawn does.
      */
     agent(ticket: string, { serviceTier, ...request }: Omit<ChildRequest, "parentThreadId"> & { serviceTier: SpawnArgs["serviceTier"] | null }): Promise<string> {
-      return spawnChild(ticket, { ...request, parentThreadId: request.coordinator.threadId }, serviceTier === null ? {} : { serviceTier });
+      return spawnChild(ticket, { ...request, parentThreadId: request.coordinator.workThreadId }, serviceTier === null ? {} : { serviceTier });
     },
 
     /**

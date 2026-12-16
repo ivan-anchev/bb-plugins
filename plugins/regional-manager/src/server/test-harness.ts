@@ -9,7 +9,7 @@ import { createFakePluginHost, type FakePluginHarness } from "@get-bb/plugin-sdk
 import { z } from "zod";
 import type { EnvironmentProvider } from "../model/agent/agent.ts";
 import type { HolderThread } from "../model/issue/status.ts";
-import { issueTag, settingsTag, roundBodyKey, type ComposerRequest } from "../contract.ts";
+import { issueTag, settingsTag, roundBodyKey, type ComposerRequest, type Coordinator } from "../contract.ts";
 import type { Profile } from "../model/profile/profile.ts";
 import { roundKeySchema } from "../model/feed/round.ts";
 import type { IssueId } from "../model/issue/issue.ts";
@@ -52,7 +52,7 @@ import { createReview } from "./review/review.ts";
 import { registerReviewTool } from "./review/review-tool.ts";
 import { registerRoles } from "./roles.ts";
 import { createSpawner } from "./spawn.ts";
-import { openStore } from "./store/store.ts";
+import { openStore, type Store } from "./store/store.ts";
 import { toldWrites } from "./store/told-writes.ts";
 import { registerCommentTool } from "./feed/comment-tool.ts";
 import { registerCrewTools } from "./tools/crew-tools.ts";
@@ -548,6 +548,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /** Set `answered` to run as bb answers a thread's model lookup, as when someone acts at that moment. */
   const modelLookups: { answered: ((threadId: string) => void) | null } = { answered: null };
   let openedStore = openStore(storage);
+  /** The chat a test gave a manager (see withChat), by its id. */
+  const chats = new Map<CoordinatorId, string>();
   const memoryWrites: CoordinatorId[] = [];
   const memory = openMemoryRoot(join(mkdtempSync(join(tmpdir(), "coordinator-test-")), "data.db"), openedStore, (id) => memoryWrites.push(id));
   const metadata = new Map<string, Metadata>();
@@ -770,17 +772,19 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     // As bb does, listing by id includes archived and deleted threads; listing the plugin's top-level threads leaves deleted ones out, and archived ones too when `archived` is false.
     // As bb does, each row is a copy, its turns included: what the plugin read stays as read while the thread moves on.
-    list: async ({ threadIds, originPluginId, hasParent, archived }: { threadIds?: readonly string[]; originPluginId?: string; hasParent?: boolean; archived?: boolean } = {}) => {
+    // As bb does, it answers one page: `limit` rows from `offset`.
+    list: async ({ threadIds, originPluginId, hasParent, archived, limit, offset = 0 }: { threadIds?: readonly string[]; originPluginId?: string; hasParent?: boolean; archived?: boolean; limit: number; offset?: number }) => {
       if (threadLists.failure !== null) throw threadLists.failure;
+      const page = <T>(rows: T[]): T[] => rows.slice(offset, offset + limit);
       if (threadIds === undefined) {
         if (originPluginId !== PLUGIN_ID || hasParent !== false) throw new Error("The plugin lists threads by id, or its own top-level ones");
         const listed = [...fakeThreads.values()].filter((thread) => thread.spawnedWith.parentThreadId === undefined && thread.deletedAt === null && (archived === undefined || (thread.archivedAt !== null) === archived));
-        return listed.map((thread) => ({ ...thread, turns: [...thread.turns] }));
+        return page(listed).map((thread) => ({ ...thread, turns: [...thread.turns] }));
       }
-      const listed = threadIds.flatMap((id) => {
+      const listed = page(threadIds.flatMap((id) => {
         const thread = fakeThreads.get(id);
         return thread === undefined ? [] : [{ ...thread, turns: [...thread.turns] }];
-      });
+      }));
       if (threadLists.holding) await new Promise<void>((release) => threadLists.held.push(release));
       return listed;
     },
@@ -841,7 +845,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, a deleted thread's events are gone; an archived one's stay readable. As bb does for the types the plugin reads:
     // the latest turn started (the plugin asks for one, newest first), every turn requested, or the turns ended, oldest first.
     events: {
-      list: async ({ threadId, types, afterSeq, order, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string; order?: "asc" | "desc"; limit?: string }) => {
+      list: async ({ threadId, types, afterSeq, order, limit }: { threadId: string; types?: readonly string[]; afterSeq?: string | number; order?: "asc" | "desc"; limit?: string | number }) => {
         await turnEvents.pending;
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const thread = fakeThread(threadId);
@@ -1056,7 +1060,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const instance = pluginInstance(fakeBb);
     const { bb } = instance;
     // why shadowed: the modules act through the store bound to their instance; the tests read the store as it is.
-    const written = toldWrites(openedStore);
+    const written = toldWrites(withChats(openedStore, chats));
     const store = instance.bind(written.store);
     // why the issues' tags with the board's, as server.ts does: whatever refreshes a board may have written to its issues.
     const refreshIssues = (id: CoordinatorId) => {
@@ -1181,6 +1185,14 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     /** The app's RPC handlers, as server.ts registers them. */
     get rpc() {
       return plugin.rpc;
+    },
+    /**
+     * The manager `id` gets a chat, `chatThreadId`, a thread of its own the user opens: its
+     * coordinator reads it as `threadId`, while its work thread stays the one it runs in. Ahead of
+     * the store keeping a chat, the plugin's modules read it so from here on.
+     */
+    withChat(id: CoordinatorId, chatThreadId: string): void {
+      chats.set(id, chatThreadId);
     },
     /** The panel creates a regional manager named `name`, which waits, not started, for its goal; its id. */
     async createManager(name: string): Promise<CoordinatorId> {
@@ -1648,3 +1660,16 @@ export const ANCHOR_RULE_TEXT = {
     "Never blocking, so should-fix at most: a REVIEW.md or schrute-code principle violation, a missing test, unclear text, and a bug that needs a contrived setup to reach, such as a read held mid-await, a plugin disposed mid-call, calls interleaved by hand, a ref with shell or Markdown metacharacters, a reply lost in transit, or a state reachable only across an upgrade.",
   brief: "A CREW.md or REVIEW.md rule blocks only when the brief states it or a done-criterion names it.",
 };
+
+/** `store`, whose managers with a chat in `chats` open there (see withChat). */
+function withChats(store: Store, chats: ReadonlyMap<CoordinatorId, string>): Store {
+  const chatted = (coordinator: Coordinator): Coordinator => ({ ...coordinator, threadId: chats.get(coordinator.id) ?? coordinator.threadId });
+  return {
+    ...store,
+    coordinator: (id) => {
+      const coordinator = store.coordinator(id);
+      return coordinator === null ? null : chatted(coordinator);
+    },
+    coordinators: () => store.coordinators().map(chatted),
+  };
+}

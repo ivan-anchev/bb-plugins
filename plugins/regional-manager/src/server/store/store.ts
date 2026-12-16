@@ -36,10 +36,11 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   storage.migrate(db(), [...MIGRATIONS]);
   upgradeOldLooks(db);
 
+  /** why both ids from the role's thread: a manager's model runs in the thread its ticket binds, which is also the one the user opens until it has a chat. */
   function coordinators(id: CoordinatorId | null): Coordinator[] {
     return db()
       .prepare(
-        `SELECT c.id, r.thread_id AS threadId, c.project_id AS projectId, c.description, c.avatar
+        `SELECT c.id, r.thread_id AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
            FROM coordinators c JOIN roles r ON r.ticket = c.ticket
           WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?)
           ORDER BY c.created_at DESC, c.rowid DESC`,

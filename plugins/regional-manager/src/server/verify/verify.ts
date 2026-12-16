@@ -169,7 +169,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
   function managerThreadOf(coordinatorId: CoordinatorId): string {
     const coordinator = store.coordinator(coordinatorId);
     if (coordinator === null) throw new Error(`The regional manager ${coordinatorId} is missing.`);
-    return coordinator.threadId;
+    return coordinator.workThreadId;
   }
 
   /** The check. why throw: callers hold a check id the store gave them, and checks are kept while their regional manager is. */
@@ -224,7 +224,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
     if (thread.environmentId === null) throw new Error("the agent's thread has no environment to check");
     const execution = await verifierExecution(bb, {
       named: check.verifier,
-      manager: await threadExecution(bb, coordinator.threadId),
+      manager: await threadExecution(bb, coordinator.workThreadId),
       theirs: [agent.execution],
       routing: { environmentId: thread.environmentId },
     });

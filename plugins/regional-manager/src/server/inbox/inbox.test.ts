@@ -48,6 +48,16 @@ test("two agents that hand off at once to an idle regional manager: one doorbell
   assert.equal(kit.doorbellsDelivered(threadId).length, 1);
 });
 
+test("a manager whose chat is another thread is woken in its work thread, never in its chat", async () => {
+  const { kit, coordinatorId, agentThreads, doorbells } = await withAgents("Add retries");
+  kit.withChat(coordinatorId, "thr_chat");
+  await kit.call("agent_handoff", DONE, agentThreads[0]);
+  await settled();
+
+  assert.deepEqual(doorbells(), [doorbellOf(`WEB-1 "Add retries" (a1) handed off: done, unverified`)]);
+  assert.deepEqual(kit.doorbellsSent("thr_chat"), []);
+});
+
 test("two agents that hand off while the regional manager is busy reach it as one doorbell, then crew_catch_up with both", async () => {
   const { kit, threadId, agentThreads } = await withAgents("Add retries", "Dead letters");
   kit.thread(threadId).status = "active";

@@ -33,14 +33,14 @@ export async function finalCheckerRequest(
   bb: FinalVerifierBb,
   { check, coordinator, issue, theirs, prompt }: { check: FinalCheck; coordinator: Coordinator; issue: Issue; theirs: Execution[]; prompt: () => string },
 ): Promise<CheckerRequest> {
-  const manager = (await listedThreads<ListedThread>(bb, [coordinator.threadId])).get(coordinator.threadId);
+  const manager = (await listedThreads<ListedThread>(bb, [coordinator.workThreadId])).get(coordinator.workThreadId);
   if (manager === undefined) throw new Error("the regional manager's thread was archived or deleted");
   const environment = environmentOf({ kind: "worktree" }, manager.environmentHostId, `origin/${check.subject.defaultBranch}`);
-  const execution = await verifierExecution(bb, { named: check.verifier, manager: await threadExecution(bb, coordinator.threadId), theirs, routing: catalogRouting(environment) });
+  const execution = await verifierExecution(bb, { named: check.verifier, manager: await threadExecution(bb, coordinator.workThreadId), theirs, routing: catalogRouting(environment) });
   return {
     role: { kind: "verifier", coordinatorId: coordinator.id, issueId: issue.id, checkId: check.id },
     coordinator,
-    parentThreadId: coordinator.threadId,
+    parentThreadId: coordinator.workThreadId,
     title: `Final check of ${issue.id}: ${issue.title}`,
     environment,
     execution,

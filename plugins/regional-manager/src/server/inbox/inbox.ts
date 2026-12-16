@@ -136,12 +136,12 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
         check: store.check,
         decision: store.decision,
       });
-      const sent = await sendDoorbell(id, coordinator.threadId, text);
+      const sent = await sendDoorbell(id, coordinator.workThreadId, text);
       // why record a send that lands after a dispose: it happened, and announcing it again would ring twice.
       store.announce(id, events.map((event) => event.id), sent.delivery === "queued" ? sent.queuedMessage.id : null, Date.now());
       delivery = sent.delivery;
     } catch (error) {
-      bb.log.warn(`Could not wake the regional manager ${coordinator.threadId}; the next tick tries again: ${messageOf(error)}`);
+      bb.log.warn(`Could not wake the regional manager ${coordinator.workThreadId}; the next tick tries again: ${messageOf(error)}`);
       return;
     } finally {
       ringing.delete(id);
@@ -210,7 +210,7 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
     const coordinator = store.coordinator(id);
     if (disposed || queuedMessageId === null || coordinator === null || store.announcesUnread(id, queuedMessageId)) return;
     try {
-      await bb.sdk.threads.queuedMessages.delete({ threadId: coordinator.threadId, queuedMessageId });
+      await bb.sdk.threads.queuedMessages.delete({ threadId: coordinator.workThreadId, queuedMessageId });
     } catch (error) {
       bb.log.warn(`Could not take back the queued doorbell ${queuedMessageId}; it may have been sent already: ${messageOf(error)}`);
       return;
@@ -235,24 +235,24 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
   }
 
   /** The thread's queue, or null when bb can't be read: a failed read is not proof that the doorbell is gone. */
-  async function queueOf({ coordinatorId, threadId }: Doorbell): Promise<QueuedMessage[] | null> {
+  async function queueOf({ coordinatorId, workThreadId }: Doorbell): Promise<QueuedMessage[] | null> {
     try {
-      return await bb.sdk.threads.queuedMessages.list({ threadId });
+      return await bb.sdk.threads.queuedMessages.list({ threadId: workThreadId });
     } catch (error) {
-      bb.log.warn(`Could not read the queue of ${threadId} (${coordinatorId}); its doorbell stays: ${messageOf(error)}`);
+      bb.log.warn(`Could not read the queue of ${workThreadId} (${coordinatorId}); its doorbell stays: ${messageOf(error)}`);
       return null;
     }
   }
 
-  async function giveUp({ coordinatorId, threadId, queuedMessageId }: Doorbell, failureReason: string | null): Promise<void> {
-    bb.log.warn(`bb gave up sending the doorbell ${queuedMessageId} to ${threadId} (${coordinatorId}), so it rings again: ${failureReason ?? "no reason given"}`);
+  async function giveUp({ coordinatorId, workThreadId, queuedMessageId }: Doorbell, failureReason: string | null): Promise<void> {
+    bb.log.warn(`bb gave up sending the doorbell ${queuedMessageId} to ${workThreadId} (${coordinatorId}), so it rings again: ${failureReason ?? "no reason given"}`);
     // why reopen first: bb answers the delete with message.cancelled, whose handler clears the doorbell
     // and rings; that ring must already include what this doorbell announced.
     store.reopenDoorbell(queuedMessageId);
     try {
-      await bb.sdk.threads.queuedMessages.delete({ threadId, queuedMessageId });
+      await bb.sdk.threads.queuedMessages.delete({ threadId: workThreadId, queuedMessageId });
     } catch (error) {
-      bb.log.warn(`Could not take the failed doorbell ${queuedMessageId} out of the queue of ${threadId}; it stays there, failed: ${messageOf(error)}`);
+      bb.log.warn(`Could not take the failed doorbell ${queuedMessageId} out of the queue of ${workThreadId}; it stays there, failed: ${messageOf(error)}`);
     }
   }
 
@@ -266,10 +266,10 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
   async function fireDueReminders(now: number): Promise<void> {
     const due = store.dueReminders(now);
     if (due.length === 0) return;
-    const threads = await threadsById(bb, [...new Set(due.map((reminder) => reminder.threadId))]);
+    const threads = await threadsById(bb, [...new Set(due.map((reminder) => reminder.workThreadId))]);
     if (disposed) return;
-    for (const { id, threadId } of due) {
-      const thread = threads.get(threadId);
+    for (const { id, workThreadId } of due) {
+      const thread = threads.get(workThreadId);
       if (thread !== undefined && isLive(thread)) store.fireReminder(id, now);
     }
   }
