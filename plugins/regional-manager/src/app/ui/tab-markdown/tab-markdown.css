@@ -15,3 +15,53 @@
   font-size: 14px;
   line-height: 20px;
 }
+
+/* Tables, framed as Zeron frames them in chat (its theme.css scopes the frame to chat's message
+   column, so a tab's tables get none): a 12px rounded frame, the header in the muted ink, rows on
+   the theme's seams. bb sets a table in a band that may grow past the text; here it keeps to the
+   text's width, and a wider table scrolls inside its frame. why !important: bb sets the band's width
+   and margins inline. */
+[data-markdown-preview].rmi-markdown div:has(> div > table) {
+  width: 100% !important;
+  margin-inline: 0 !important;
+}
+[data-markdown-preview].rmi-markdown div:has(> table) {
+  width: 100% !important;
+  min-width: 0 !important;
+  margin-inline: 0 !important;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+[data-markdown-preview].rmi-markdown div.my-2:has(> table),
+[data-markdown-preview].rmi-markdown div.my-2:has(> div > table) {
+  margin-block: 1.25rem !important;
+}
+[data-markdown-preview].rmi-markdown table {
+  min-width: 100%;
+  border: 0;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+}
+[data-markdown-preview].rmi-markdown th,
+[data-markdown-preview].rmi-markdown td {
+  border-width: 0 0 1px;
+  border-color: var(--border-seam, var(--border));
+  padding: 0.5rem 0.75rem;
+}
+[data-markdown-preview].rmi-markdown th:first-child,
+[data-markdown-preview].rmi-markdown td:first-child {
+  padding-left: 1rem;
+}
+[data-markdown-preview].rmi-markdown th:last-child,
+[data-markdown-preview].rmi-markdown td:last-child {
+  padding-right: 1rem;
+}
+[data-markdown-preview].rmi-markdown th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+  background: transparent;
+  border-color: var(--border);
+}
+[data-markdown-preview].rmi-markdown tbody tr:last-child > td {
+  border-bottom-width: 0;
+}
