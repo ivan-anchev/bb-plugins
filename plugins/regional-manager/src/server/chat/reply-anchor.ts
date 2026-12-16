@@ -1,7 +1,8 @@
-// Where the work thread opens on a reply (front-desk 11): a message of the work turn the reply was
-// written in that the work thread shows. The user's message that started the turn, when it was the
-// user's; a wake's is agent-only, which bb shows nobody, so such a reply is anchored as its turn ends,
-// on that turn's last words. A turn that ended with none leaves its reply unanchored.
+// Where the work thread opens on a reply (front-desk 11): a message the work thread shows, of the work
+// turn the reply was written in, or the nearest before it. The user's message that started the turn,
+// when it was the user's. A wake's is agent-only, which bb shows nobody, and so is a tool call (bb
+// answers "Message not found" for either, seen live), so such a reply is anchored as its turn ends:
+// on that turn's last words, or, when it said nothing, the last message shown before them.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
@@ -21,24 +22,30 @@ export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReply" 
     return request !== undefined && isShown(request.data) ? request.seq : null;
   }
 
-  /** The seq of the last message with words in the work turn at `turnSeq`, once it ended; null while it runs, or when it said nothing. */
-  async function lastWords(workThreadId: string, turnSeq: number): Promise<number | null> {
+  /**
+   * The seq of the last message the work thread shows by the end of the work turn at `turnSeq`: an
+   * agent message with words, or a request of the user's; null while the turn runs, or when none of
+   * the last page of each before its end is one.
+   */
+  async function lastShown(workThreadId: string, turnSeq: number): Promise<number | null> {
     const [end] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["turn/completed"], afterSeq: String(turnSeq), order: "asc", limit: "1" });
     if (end === undefined) return null;
-    const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(turnSeq), beforeSeq: String(end.seq), order: "desc", limit: "100" });
-    return items.find(({ data }) => hasWords(data))?.seq ?? null;
+    const before = { threadId: workThreadId, beforeSeq: String(end.seq), order: "desc", limit: "100" } as const;
+    const [items, requests] = await Promise.all([bb.sdk.threads.events.list({ ...before, types: ["item/completed"] }), bb.sdk.threads.events.list({ ...before, types: ["client/turn/requested"] })]);
+    const shown = [items.find(({ data }) => hasWords(data))?.seq, requests.find(({ data }) => isShown(data))?.seq].filter((seq) => seq !== undefined);
+    return shown.length === 0 ? null : Math.max(...shown);
   }
 
   return {
     /** Where a reply written in the work turn at `turnSeq` is anchored as it is posted: the user's message that started the turn; null for a wake's. */
     atReply: shownRequest,
 
-    /** The work thread's latest turn ended: its reply, still unanchored, is anchored on that turn's last words. */
+    /** The work thread's latest turn ended: its reply, still unanchored, is anchored on the last message shown by then. */
     async atTurnEnd(workThreadId: string): Promise<void> {
       const turnSeq = await latestTurnSeq(bb, workThreadId);
       const replyId = turnSeq === null ? null : store.unanchoredReply(workThreadId, turnSeq);
       if (turnSeq === null || replyId === null) return;
-      const seq = await lastWords(workThreadId, turnSeq);
+      const seq = await lastShown(workThreadId, turnSeq);
       if (seq !== null) store.anchorReply(replyId, seq);
     },
   };

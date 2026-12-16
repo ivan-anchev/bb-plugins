@@ -245,7 +245,7 @@ test("each reply is recorded with the work turn it was written in, and the messa
   assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
 });
 
-test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends; one whose turn said nothing stays unanchored", async () => {
+test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends; one whose turn said nothing, on the last message shown before it", async () => {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   await kit.chatOn(coordinatorId);
@@ -264,7 +264,7 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
   await kit.call("crew_reply", { text: "BBP-5 merged." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: null }]);
+  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: lastWords?.seq }], "the wake's turn said nothing, so it opens on the last words before it");
 });
 
 test("Codex's own question form in a chat manager's work thread is submitted at once with the directions, which bb's Codex plugin passes to the manager", async () => {
