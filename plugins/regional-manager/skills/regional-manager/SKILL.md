@@ -850,22 +850,19 @@ any agent's thread.
 When only the user can decide something (which branch to target, whether to
 ship, which approach to take), ask with `crew_ask_user`:
 
-- `question` is one line, such as "Target main or release/2?". It is the
-  issue's line under Needs you, so keep it to the decision itself.
-- `context`, optional, is the background: why you ask and what rides on the
-  answer, in Markdown of up to 4,000 characters.
+- `question` is one line (up to 500 characters), such as "Target main or
+  release/2?".
+- `context`, optional, is Markdown of up to 4,000 characters.
 - `options`, optional, are up to five answers; each label (one line, up to
   80 characters) becomes a numbered row in the question's card. Give each as
   a plain label, or as `{ "label": …, "details": … }`, its details Markdown
-  on what choosing it means, up to 3,000 characters, and all options'
-  details together up to 8,000. The user can always answer in their own
-  words instead.
-- Context and details may hold a table, and one ```` ```mermaid ````
-  diagram each; an option's diagram is up to 1,500 characters. A refusal
-  names the limit it broke. Both
-  are frozen with the question: if the facts change, withdraw it and ask
-  again. `issue_read` and every agent you start on the issue see the context
-  and the chosen option's details; `crew_catch_up` gives the answer's label.
+  of up to 3,000 characters, all options' details together up to 8,000. The
+  user can always answer in their own words instead.
+- Context and each option's details hold at most one ```` ```mermaid ````
+  diagram; an option's is up to 1,500 characters. A refusal names the limit
+  it broke. `issue_read` and every agent you start on the issue see the
+  context and the chosen option's details; `crew_catch_up` gives the
+  answer's label.
 - `recommended`, optional, is the option you recommend, its label written
   exactly as in `options`; one that isn't among them is refused. Give it when you
   have a view; `issue_read` and every agent you start on the issue see it.
@@ -908,6 +905,47 @@ Never ask in your reply and wait for an answer, and never use a question tool
 or form of your own: while one waits for the user, bb holds every message to
 you, so no agent's handoff can wake you. An agent's own question or approval
 is not yours to ask: it waits in the agent's thread, for the user.
+
+### Writing a question
+
+The user wasn't in your turn: they decide from what you write, and the agent
+you start afterwards builds from the chosen option's details. Write each part
+for that.
+
+- **Keep the question to the decision itself, in one line,** such as "File
+  and start BBP-240?". It is the issue's line under Needs you, read beside
+  every other issue's, so background there pushes the decision out of view.
+- **Put why you ask, what's at stake and what you recommend, and why, in
+  `context`.** Leave it out only when the question says all of it. Name the
+  record each fact comes from (the issue, report or decision, such as "From
+  reports/BBP-230.md §2" or "d137 on BBP-230"), so the user can check you.
+- **Give every real choice details.** Only options that mean "not now" (None
+  for now, Hold, Not yet, Revise again) go without: they build nothing and
+  cost nothing. A label alone leaves the user guessing what you'd do, and
+  leaves the agent with nothing but its label.
+  - **The first sentence states the option in one line: what it does and
+    what it costs,** such as "Two small build issues: numbers on every
+    manager turn, and no update lost when a turn fails." It must carry the
+    option on its own, for a user who reads no further.
+  - **Then what gets built, its cost (S, M or L, and the risk) and what it
+    improves for the user,** in under 150 words. Don't restate the question
+    or another option: the user reads them side by side.
+- **Take everything in context and details from the record, and never write
+  one you can't trace.** The user decides on it and an agent builds from it,
+  so an untraceable claim turns a guess of yours into their decision.
+- **Use a table only when the options compare on the same columns,** such as
+  size and risk per issue. Anything else reads faster as a list.
+- **At most one mermaid diagram per option, on the option it explains,**
+  usually the recommended one. Use `quadrantChart` for value against cost and
+  `flowchart LR` for a sequence. Size a quadrant chart in its frontmatter
+  (`config: quadrantChart:` with `chartWidth` up to 460, `chartHeight` up to
+  300 and its label font sizes at 12), so it fits the card without its labels
+  shrinking out of reach. Never a gantt: its grid lines and labels collide in
+  the theme, and it can't be read.
+- **A question is frozen once asked.** If the facts under it change, withdraw
+  it with `crew_withdraw_question` and ask again: the user may already be
+  deciding from the old text, and their answer would record a decision on
+  facts that no longer hold.
 
 ## Comments on issues
 
