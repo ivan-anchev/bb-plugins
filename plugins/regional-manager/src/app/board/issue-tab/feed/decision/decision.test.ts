@@ -160,7 +160,7 @@ test("words typed into the own-words field survive a reload and send with Enter:
 });
 
 test("a question with no options is answered in the card's field alone, numbered 1, with no pointer to the Board", async () => {
-  const { card, field, answers } = await openQuestion([]);
+  const { card, field, answers } = await openQuestion({ options: [] });
   assert.equal(field().getAttribute("aria-label"), "Your answer");
   assert.equal(field().getAttribute("aria-keyshortcuts"), "1");
   assert.doesNotMatch(card().textContent ?? "", /Needs you|Board/);

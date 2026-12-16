@@ -5,21 +5,28 @@ import "../../../../test-browser.ts";
 import assert from "node:assert/strict";
 import { fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../../contract.ts";
-import { decisionIdSchema, type AskedDecision, type Outcome } from "../../../../../model/decision.ts";
+import { decisionIdSchema, type AskedDecision, type Option, type Outcome } from "../../../../../model/decision.ts";
 import { FEED, issue, opened } from "../../test-tab.ts";
 
 const WEB_1 = [issue("WEB-1", { status: "in-progress", headline: "Round 3 running" })];
 export const OPTIONS = ["Three", "Five", "Seven"];
 
-/** d9, "How many retries?", with OPTIONS (or `options`), Three recommended, settled as `outcome` (null: open). */
-function asking(outcome: Outcome | null, options: readonly string[]): AskedDecision {
+/** An option as a test gives it: a label alone, which has no details, or the option whole. */
+export type GivenOption = string | Option;
+
+/** A question as a test asks it: its options, OPTIONS by default, and its context, none by default. */
+type Asked = { options?: readonly GivenOption[]; context?: string | null };
+
+/** d9, "How many retries?", with `options`, Three recommended when one is, settled as `outcome` (null: open). */
+function asking(outcome: Outcome | null, { options = OPTIONS, context = null }: Asked): AskedDecision {
+  const given = options.map((option): Option => (typeof option === "string" ? { label: option, details: null } : option));
   return {
     kind: "asked",
     id: decisionIdSchema.parse("d9"),
     question: "How many retries?",
-    context: null,
-    options: options.map((label) => ({ label, details: null })),
-    recommended: options.includes("Three") ? "Three" : null,
+    context,
+    options: given,
+    recommended: given.some(({ label }) => label === "Three") ? "Three" : null,
     at: 6_400,
     outcome,
     cap: null,
@@ -29,24 +36,24 @@ function asking(outcome: Outcome | null, options: readonly string[]): AskedDecis
 /** FEED with d9 at its end. */
 const feedWith = (decision: AskedDecision) => (): IssueFeed => ({ ...FEED, entries: [...FEED.entries, { kind: "decision", decision }] });
 
-/** The tab open on WEB-1 with d9 open, and its card, its rows and its field as they are now. */
-export async function openQuestion(options: readonly string[] = OPTIONS) {
-  const mounted = await opened("WEB-1", WEB_1, { feedOf: feedWith(asking(null, options)) });
+/** The tab open on WEB-1 with d9 open, asked as `question`, and its card, its rows and its field as they are now. */
+export async function openQuestion(question: Asked = {}) {
+  const mounted = await opened("WEB-1", WEB_1, { feedOf: feedWith(asking(null, question)) });
   const card = () => mounted.tab().getByRole("article", { name: "Question d9" });
   return {
     ...mounted,
     card,
-    /** The option rows, each a button, in order. */
-    rows: () => within(card()).getAllByRole("button").filter((button) => button.closest("form") === null),
+    /** The option rows, in order: buttons while the question is open, and the rows a settled card draws. */
+    rows: () => [...card().querySelectorAll<HTMLElement>(".rmi-q-item > .rmi-q-row:not(form)")],
     field: (): HTMLTextAreaElement => {
       const field = within(card()).getByRole("textbox");
       assert.ok(field instanceof HTMLTextAreaElement);
       return field;
     },
     /** The feed reads d9 answered with `text` in its card. */
-    answered: (text: string) => mounted.refeed("WEB-1", feedWith(asking({ kind: "answered", text, source: { kind: "feed" }, at: 6_500 }, options))),
+    answered: (text: string) => mounted.refeed("WEB-1", feedWith(asking({ kind: "answered", text, source: { kind: "feed" }, at: 6_500 }, question))),
     /** The feed reads d9 settled as `outcome`. */
-    settled: (outcome: Outcome) => mounted.refeed("WEB-1", feedWith(asking(outcome, options))),
+    settled: (outcome: Outcome) => mounted.refeed("WEB-1", feedWith(asking(outcome, question))),
   };
 }
 

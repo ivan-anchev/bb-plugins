@@ -17,8 +17,10 @@ import { centerInTabPage } from "../../../../ui/tab-page.tsx";
 import { useAnswer } from "../../../use-answer.ts";
 import { ManagerName, When } from "../byline.tsx";
 import { Clamp } from "../clamp.tsx";
-import { OpenRows, pressAnswerKey } from "./open-rows.tsx";
-import { Lapsed, Settled } from "./settled-rows.tsx";
+import { pressQuestionKey } from "./options/answer-keys.ts";
+import { OptionRows } from "./options/option-rows.tsx";
+import { QuestionContext } from "./question-context.tsx";
+import { chosenOf, SettledNote } from "./settled.tsx";
 
 /** `status`: the issue's status now; `onRevealed`, for a question asked to be shown, called once it showed (null: none asked). */
 type DecisionCardProps = { coordinatorId: CoordinatorId; decision: IssueDecision; status: IssueStatus; onRevealed: (() => void) | null };
@@ -46,29 +48,27 @@ export function DecisionCard({ coordinatorId, decision, status, onRevealed }: De
 }
 
 /**
- * A question put to the user: open, its numbered rows answer it; settled, answered or withdrawn, as
- * settled-rows.tsx shows it; lapsed, its options and why none takes an answer. One component for all three, so the card stays as the rows go, and takes the focus
- * they held as they leave (open-rows.tsx), whatever took them: an answer from this card, the Board or
- * another window, or the issue's close.
+ * A question put to the user: its context, then its options (options/option-rows.tsx), open to an
+ * answer or settled, answered or withdrawn, or lapsed, with what settled.tsx shows under them. One
+ * component for all three, so the card and its rows stay as the question settles, the answer settling
+ * in place, and the card takes the focus held by what leaves, whatever settled it: an answer from
+ * this card, the Board or another window, or the issue's close.
  */
 function Question({ coordinatorId, decision, status, onRevealed }: Omit<DecisionCardProps, "decision"> & { decision: AskedDecision }) {
   const { sent, send, error } = useAnswer(coordinatorId, decision.id);
-  const takesAnswer = stillWaits(decision, isClosed(status));
+  const open = decision.outcome === null && stillWaits(decision, isClosed(status));
   const card = useRevealed(onRevealed);
   return (
-    <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={takesAnswer ? pressAnswerKey : undefined} onAnimationEnd={ringGone}>
+    <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={pressQuestionKey} onAnimationEnd={ringGone}>
       <p className="rmi-decision-head">
         {/* why by its cap: the plugin itself asks at an issue's cap of failed verifications (rounds/cap.ts), not the regional manager. */}
         {decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>} asked you <When at={decision.at} />
       </p>
       <p className="rmi-decision-text">{decision.question}</p>
-      {decision.outcome !== null ? (
-        <Settled decision={decision} outcome={decision.outcome} />
-      ) : takesAnswer ? (
-        <OpenRows coordinatorId={coordinatorId} decision={decision} sent={sent} send={send} />
-      ) : (
-        <Lapsed decision={decision} status={status} />
-      )}
+      {decision.context !== null && <QuestionContext text={decision.context} />}
+      {/* why `sent` read with the outcome: an answer that landed after this card sent it settles with a flourish; one read already settled doesn't. */}
+      <OptionRows coordinatorId={coordinatorId} decision={decision} answering={open ? { sent, send } : null} chosen={chosenOf(decision)} landed={sent !== null && decision.outcome !== null} />
+      {!open && <SettledNote decision={decision} status={status} />}
       {error !== null && (
         <p role="alert" className="rmi-decision-error">
           Could not send your answer: {error.message}
