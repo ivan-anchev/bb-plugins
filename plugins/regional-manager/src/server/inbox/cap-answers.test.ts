@@ -90,7 +90,7 @@ test("a third failed verification asks the user with three options, in order: ac
   const board = coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
   const [asked = assert.fail("nothing asked"), ...more] = board.decisions;
   assert.deepEqual(more, []);
-  assert.deepEqual(asked.options, [ACCEPT, "One more round", "Cancel the issue"]);
+  assert.deepEqual(asked.options, [ACCEPT, "One more round", "Cancel the issue"].map((label) => ({ label, details: null })));
   assert.match(asked.question, /^✗ Failed verification, 0 of 1 criteria passed\. WEB-1 has failed verification 3 times, its cap, and nothing goes back to an agent until you answer: accept it as is into In review and file what it leaves open as a follow-up, give it one more round, or cancel it and close its pull request\.$/);
 });
 

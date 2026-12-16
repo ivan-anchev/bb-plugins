@@ -83,7 +83,7 @@ const thread = (status: HolderThread["status"], hasPendingInteraction = false): 
 const facts = (over: Partial<IssueFacts>): IssueFacts => ({ issue, holder: null, ended: null, accepted: null, pr: null, openDecisions: [], finalCheck: null, verifierAsks: false, ...over });
 /** WEB-1 named by one unanswered question: the plugin's at its cap when `cap` is a count, else the regional manager's. */
 const asking = (cap: number | null): Partial<IssueFacts> => ({ openDecisions: [question(cap)] });
-const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", options: [], recommended: null, askedAt: 1_000, outcome: null, cap });
+const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", context: null, options: [], recommended: null, askedAt: 1_000, outcome: null, cap });
 const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current: current === null ? null : { handed: current, overtaken: false } } });
 /** WEB-1 held by an agent whose thread runs a later turn than the one its done handoff `handed` stands through, that turn's end not judged yet. */
 const overtaken = (handed: Handed): Partial<IssueFacts> => ({ holder: { agent, thread: thread("active"), current: { handed, overtaken: true } } });

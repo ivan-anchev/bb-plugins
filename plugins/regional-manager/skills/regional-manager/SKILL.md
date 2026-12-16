@@ -850,12 +850,24 @@ any agent's thread.
 When only the user can decide something (which branch to target, whether to
 ship, which approach to take), ask with `crew_ask_user`:
 
-- `question` is one line, such as "Target main or release/2?".
-- `options`, optional, are up to five short answers; each becomes a numbered
-  row in the question's card. The user can always answer in their own words
-  instead.
-- `recommended`, optional, is the option you recommend, written exactly as
-  one of `options`; one that isn't among them is refused. Give it when you
+- `question` is one line, such as "Target main or release/2?". It is the
+  issue's line under Needs you, so keep it to the decision itself.
+- `context`, optional, is the background: why you ask and what rides on the
+  answer, in Markdown of up to 4,000 characters.
+- `options`, optional, are up to five answers; each label (one line, up to
+  80 characters) becomes a numbered row in the question's card. Give each as
+  a plain label, or as `{ "label": …, "details": … }`, its details Markdown
+  on what choosing it means, up to 3,000 characters, and all options'
+  details together up to 8,000. The user can always answer in their own
+  words instead.
+- Context and details may hold a table, and one ```` ```mermaid ````
+  diagram each; an option's diagram is up to 1,500 characters. A refusal
+  names the limit it broke. Both
+  are frozen with the question: if the facts change, withdraw it and ask
+  again. `issue_read` and every agent you start on the issue see the context
+  and the chosen option's details; `crew_catch_up` gives the answer's label.
+- `recommended`, optional, is the option you recommend, its label written
+  exactly as in `options`; one that isn't among them is refused. Give it when you
   have a view; `issue_read` and every agent you start on the issue see it.
 - `issue`, required, names the issue it is about: the question goes into
   that issue's feed, the issue shows under Needs you until the user answers,

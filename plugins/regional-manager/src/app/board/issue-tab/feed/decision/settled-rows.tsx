@@ -5,7 +5,7 @@
 // reason; lapsed, its options and why none takes an answer. The rows keep the open card's shape, so
 // a choice reads as the row the user pressed, and only a press in the card marks one.
 import type { ReactNode } from "react";
-import { sourceText, type Answered, type AskedDecision, type Outcome } from "../../../../../model/decision.ts";
+import { sourceText, type Answered, type AskedDecision, type Option, type Outcome } from "../../../../../model/decision.ts";
 import { STATUS_LABELS, type IssueStatus } from "../../../../../model/issue/status.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
 import { shortTime } from "../../../../ui/time.ts";
@@ -51,7 +51,7 @@ function Answer({ decision, answer }: { decision: AskedDecision; answer: Answere
     );
   }
   // why one match, by index: it marks the option and hides the words, so neither can disagree with the other.
-  const index = decision.options.findIndex((option) => option === answer.text);
+  const index = decision.options.findIndex(({ label }) => label === answer.text);
   const chosen = index === -1 ? null : { index, at: answer.at };
   return (
     <>
@@ -96,25 +96,25 @@ export function Lapsed({ decision, status }: { decision: AskedDecision; status: 
 }
 
 /** Rows none can press, the one the user chose (null: none) marked, with when they chose it on hover and in its name. */
-function SettledRows({ options, chosen }: { options: readonly string[]; chosen: Chosen | null }) {
+function SettledRows({ options, chosen }: { options: readonly Option[]; chosen: Chosen | null }) {
   if (options.length === 0) return null;
   return (
     <ul aria-label="Options" className="rmi-q-rows" data-settled>
-      {options.map((option, index) =>
+      {options.map(({ label }, index) =>
         index === chosen?.index ? (
-          <li key={option} className="rmi-q-row" data-chosen title={`Your answer, ${shortTime(chosen.at)}`}>
+          <li key={label} className="rmi-q-row" data-chosen title={`Your answer, ${shortTime(chosen.at)}`}>
             <span className="rmi-q-key">
               <ResultGlyph result="pass" />
             </span>
-            <span className="rmi-q-label">{option}</span>
+            <span className="rmi-q-label">{label}</span>
             <span className="sr-only">
               , your answer, <When at={chosen.at} />
             </span>
           </li>
         ) : (
-          <li key={option} className="rmi-q-row">
+          <li key={label} className="rmi-q-row">
             <span className="rmi-q-key" />
-            <span className="rmi-q-label">{option}</span>
+            <span className="rmi-q-label">{label}</span>
           </li>
         ),
       )}

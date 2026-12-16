@@ -5,7 +5,7 @@
 // any client, plugin or the thread's own agent can write.
 import { z } from "zod";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
-import { answerSchema, decisionIdSchema, isOpen, optionsSchema, questionSchema, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId } from "../../model/decision.ts";
+import { answerSchema, contextSchema, decisionIdSchema, isOpen, labelsOf, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
 import { commentIdSchema } from "../../model/feed/comment-id.ts";
 import type { Comment } from "../../model/feed/comment.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
@@ -148,19 +148,24 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: ASK_USER,
     description:
-      "Ask the user to decide something only they can, about one of your issues: a one-line question, up to five short options, and the one you recommend if you have a view. The question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. It returns at once: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice. Answered, the question and its answer stay among the issue's decisions, which issue_read and the agents you start on it see. A question no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Not for an agent's own question or approval: that waits in the agent's thread, for the user.",
+      "Ask the user to decide something only they can, about one of your issues: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. The question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. It returns at once: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. A question no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000. Details and context are frozen with the question: if the facts change, withdraw it and ask again.",
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
-      question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\"."),
-      options: optionsSchema.default([]).describe("Up to five answers to pick from, each a few words, such as [\"main\", \"release/2\"]. Leave it out when only their own words will do."),
-      recommended: z.string().trim().optional().describe("The option you recommend, written exactly as one of options, such as \"release/2\". It is recorded with the question, so issue_read and the agents on the issue see it. Leave it out when you have no view."),
+      question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
+      context: contextSchema.optional().describe("Why you ask and what rides on the answer, in Markdown of up to 4,000 characters, with at most one ```mermaid diagram. Leave it out when the question says it all."),
+      options: optionsSchema
+        .default([])
+        .describe(
+          "Up to five answers to pick from. Each is its label, a few words on one line, alone as a string or with its details: Markdown on what choosing it means, up to 3,000 characters, with at most one ```mermaid diagram of up to 1,500; all options' details together up to 8,000. Such as [{ \"label\": \"release/2\", \"details\": \"Ships Friday with the fix; main waits a week.\" }, \"main\"]. Leave it out when only their own words will do.",
+        ),
+      recommended: z.string().trim().optional().describe("The option you recommend, its label written exactly as in options, such as \"release/2\". It is recorded with the question, so issue_read and the agents on the issue see it. Leave it out when you have no view."),
       issue: issueIdSchema.describe("The issue the question is about, such as BBP-4: the question goes into its feed, flags it Needs you until the user answers, and is recorded among its decisions."),
     }),
-    execute: forManager(store, ASK_USER, (id, { question, options, recommended, issue }) => {
+    execute: forManager(store, ASK_USER, (id, { question, context, options, recommended, issue }) => {
       if (store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
-      const decision = store.insertDecision(id, { question, options, recommended: recommended ?? null, issueId: issue }, Date.now());
+      const decision = store.insertDecision(id, { question, context: context ?? null, options, recommended: recommended ?? null, issueId: issue }, Date.now());
       onChange(id);
       return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
     }),
@@ -236,10 +241,10 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
 }
 
 /** Why `recommended` can't be the question's recommended option, or null when it can: it must be one of the options, as written. */
-function recommendedRefusal(options: readonly string[], recommended: string): string | null {
-  if (options.includes(recommended)) return null;
+function recommendedRefusal(options: readonly Option[], recommended: string): string | null {
+  if (labelsOf(options).includes(recommended)) return null;
   if (options.length === 0) return `${ASK_USER} is refused: recommended "${recommended}" names no option, and the question offers none. Give options, or leave recommended out.`;
-  return `${ASK_USER} is refused: recommended "${recommended}" is not one of the options, ${options.map((option) => `"${option}"`).join(", ")}. Give one of them as written, or leave recommended out.`;
+  return `${ASK_USER} is refused: recommended "${recommended}" is not one of the options, ${quotedLabels(options)}. Give one of them as written, or leave recommended out.`;
 }
 
 /** Whose memory a role reads. why the return type: a new role kind fails to compile here until it is given one. */
@@ -280,7 +285,7 @@ function sourceRefusal({ id, issueId }: Decision, source: AnswerSource, comments
 /** Why `text` can't answer the plugin's question at a cap: it names none of its choices as written (cap-choice.ts choiceOf). null when it does, or for any other question. */
 function capAnswerRefusal({ id, cap, issueId, options }: Decision, text: string): string | null {
   if (cap === null || choiceOf(options, text) !== null) return null;
-  return `${RECORD_ANSWER} is refused: ${id} is the plugin's question at ${issueId ?? "its issue"}'s cap, and the plugin reads an answer to it only as one of its choices, as written: ${options.map((option) => `"${option}"`).join(", ")}. Give the one the user chose; if their words choose none, reply to them instead.`;
+  return `${RECORD_ANSWER} is refused: ${id} is the plugin's question at ${issueId ?? "its issue"}'s cap, and the plugin reads an answer to it only as one of its choices, as written: ${quotedLabels(options)}. Give the one the user chose; if their words choose none, reply to them instead.`;
 }
 
 /** What recording the answer to `asked` from `source` did, and, for the plugin's question at a cap, what their choice leaves to do (`capStep`, inbox-text.ts capNextStep). */

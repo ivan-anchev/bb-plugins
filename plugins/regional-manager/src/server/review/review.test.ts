@@ -670,7 +670,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   ]);
 
   // As the release before reviews left it: no review column, no triage or time on a verdict, none of the
-  // issue feed's tables, no recommended option on a question, no named reviewer, and every migration from the review column on still to run.
+  // issue feed's tables, no recommended option or context on a question, no named reviewer, and every migration from the review column on still to run.
   for (const { name } of z.array(z.object({ name: z.string() })).parse(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%issue_writes%'").all())) db.exec(`DROP TRIGGER ${name}`);
   db.exec("DROP TABLE issue_writes");
   db.exec("DROP TABLE issue_log");
@@ -692,6 +692,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE coordinators DROP COLUMN compact_at");
   db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
+  db.exec("ALTER TABLE decisions DROP COLUMN context");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
   migrated.applied = MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
@@ -726,7 +727,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
 
   // As the release before this rule left a verdict that passed with the must-fix finding confirmed: settled, and its last migration still to run.
   db.exec(`UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0].result', 'confirmed'), '$.mustFixFails')`);
-  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction dropped too: they came after this rule, and their migrations run again.
+  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction, and the questions' context dropped too: they came after this rule, and their migrations run again.
   db.exec("DROP TABLE issue_log");
   db.exec("DROP TABLE comments");
   db.exec("DROP TABLE attachment_files");
@@ -745,6 +746,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE coordinators DROP COLUMN compact_at");
   db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
+  db.exec("ALTER TABLE decisions DROP COLUMN context");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
   const kept = settledBefore.check().verdict;
@@ -839,7 +841,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   assert.equal(stored.state === "returned" && stored.settlement.kind, left, "as the release before this rule left it");
   // The release before this rule let a confirmed must-fix finding pass, and stored no mustFixFails.
   before.db.prepare("UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0]', json(?)), '$.mustFixFails')").run(JSON.stringify({ result: triaged, reason: "It never caps." }));
-  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction dropped too: they came after this rule, and their migrations run again.
+  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction, and the questions' context dropped too: they came after this rule, and their migrations run again.
   before.db.exec("DROP TABLE issue_log");
   before.db.exec("DROP TABLE comments");
   before.db.exec("DROP TABLE attachment_files");
@@ -850,6 +852,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE coordinators DROP COLUMN compact_at");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
+  before.db.exec("ALTER TABLE decisions DROP COLUMN context");
   before.db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   before.db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE issues DROP COLUMN reviewer");

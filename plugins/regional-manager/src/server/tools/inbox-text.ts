@@ -3,7 +3,7 @@
 // answers reach the regional manager, as a tool result, each marked as whose they are.
 import { sameModel } from "../../model/agent/execution.ts";
 import { issueBranch, type Agent } from "../../model/agent/agent.ts";
-import { answerOf, type Decision, type DecisionId } from "../../model/decision.ts";
+import { answerOf, labelsOf, quotedLabels, type Decision, type DecisionId } from "../../model/decision.ts";
 import { compactAtText } from "../../model/compaction/compact-at.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../model/feed/comment.ts";
@@ -244,8 +244,8 @@ function answeredText(decision: Decision, when: string, lookups: Pick<Lookups, "
   const answer = answerOf(decision);
   // why throw: the event is recorded with the answer from the card, in one transaction (inbox-store.ts settleDecision).
   if (answer === null) throw new Error(`The decision ${id} is announced as answered, but has no answer.`);
-  const offered = options.map((option) => `"${option}"`).join(", ");
-  const theirs = options.includes(answer.text) ? `They chose "${answer.text}".` : `Their answer, in their own words:\n\n${answer.text}`;
+  const offered = quotedLabels(options);
+  const theirs = labelsOf(options).includes(answer.text) ? `They chose "${answer.text}".` : `Their answer, in their own words:\n\n${answer.text}`;
   if (!isCapQuestion(decision)) return `### The user answered your question ${id}\n\n${when} You asked: ${question} ${options.length === 0 ? "You offered no options." : `You offered: ${offered}.`} ${theirs}`;
   return `### The user answered ${id}, the plugin's question at ${decision.issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${capNextStep(decision, lookups)}`;
 }
@@ -266,7 +266,7 @@ export function capNextStep(decision: CapQuestion, { record, view, agents }: Pic
 /** The decisions still waiting for the user (`open`, board-groups.ts waitingDecisions), as catch-up lists them. */
 export function openDecisionsText(open: readonly Decision[]): string {
   if (open.length === 0) return "## Decisions\n\nNone waiting for the user. Ask one with crew_ask_user when only the user can decide.";
-  const lines = open.map(({ id, issueId, question, options, askedAt }) => `- ${id} on ${issueId ?? "no issue"}, asked ${new Date(askedAt).toISOString()}: ${question}${options.length === 0 ? "" : ` Options: ${options.map((option) => `"${option}"`).join(", ")}.`}${issueId === null ? UNFILED_ANSWER : ""}`);
+  const lines = open.map(({ id, issueId, question, options, askedAt }) => `- ${id} on ${issueId ?? "no issue"}, asked ${new Date(askedAt).toISOString()}: ${question}${options.length === 0 ? "" : ` Options: ${quotedLabels(options)}.`}${issueId === null ? UNFILED_ANSWER : ""}`);
   return ["## Decisions\n\nWaiting for the user under Needs you on the board: a question on an issue as that issue's line there, answered in its feed. Their answer there wakes you; don't ask again meanwhile. One they answer in your thread or a comment instead, record with crew_record_answer; withdraw one that's moot with crew_withdraw_question.", ...lines].join("\n\n");
 }
 

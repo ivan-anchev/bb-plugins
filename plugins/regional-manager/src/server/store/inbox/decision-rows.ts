@@ -3,16 +3,16 @@
 // the issues' store withdraws an issue's open questions as it cancels it, and the inbox's store
 // imports the issues' store.
 import { z } from "zod";
-import { decisionIdSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
+import { contextSchema, decisionIdSchema, optionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { json, nullableJson, type Db } from "../rows.ts";
 
 /** Puts a decision to the user, flagging `issueId` Needs you until settled, and returns it with its id; `cap` and `recommended` as decision.ts says. Call inside the transaction that decides to ask. */
-export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, options, recommended, issueId, cap }: NewDecision, at: number): Decision {
+export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, context, options, recommended, issueId, cap }: NewDecision, at: number): Decision {
   const row = db()
-    .prepare(`INSERT INTO decisions (coordinator_id, issue_id, question, options, recommended, asked_at, cap) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${DECISION_COLUMNS}`)
-    .get(coordinatorId, issueId, question, JSON.stringify(options), recommended, at, cap);
+    .prepare(`INSERT INTO decisions (coordinator_id, issue_id, question, context, options, recommended, asked_at, cap) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING ${DECISION_COLUMNS}`)
+    .get(coordinatorId, issueId, question, context, JSON.stringify(options), recommended, at, cap);
   return toDecision(row);
 }
 
@@ -44,12 +44,13 @@ export function withdrawOpenOf(db: Db, coordinatorId: CoordinatorId, issueId: Is
 
 /** A decision's row id is its number: `d7` is row 7. */
 const rowIdOf = (id: DecisionId): number => Number(id.slice(1));
-const DECISION_COLUMNS = "id, issue_id AS issueId, question, options, recommended, asked_at AS askedAt, outcome, cap";
+const DECISION_COLUMNS = "id, issue_id AS issueId, question, context, options, recommended, asked_at AS askedAt, outcome, cap";
 const decisionRowSchema = z.object({
   id: z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`)),
   issueId: issueIdSchema.nullable(),
   question: z.string(),
-  options: json(z.array(z.string())),
+  context: contextSchema.nullable(),
+  options: json(z.array(optionSchema)),
   recommended: z.string().nullable(),
   askedAt: z.number(),
   outcome: nullableJson(outcomeSchema),

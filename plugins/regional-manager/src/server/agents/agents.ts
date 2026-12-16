@@ -27,6 +27,7 @@ import {
   type RequestedPlacement,
   type StartFrom,
 } from "../../model/agent/agent.ts";
+import { quotedLabels } from "../../model/decision.ts";
 import type { Kind } from "../../model/issue/kind.ts";
 import { catalogRouting, sameModel, type Execution, type RequestedExecution } from "../../model/agent/execution.ts";
 import { currencyOf, type HandoffId } from "../../model/agent/handoff.ts";
@@ -656,7 +657,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
 function capRefusal(view: IssueView): string | null {
   const { issue: { id }, capLock } = view;
   if (capLock === null) return null;
-  const offered = capLock.options.map((option) => `"${option}"`).join(", ");
+  const offered = quotedLabels(capLock.options);
   return `${id} failed verification ${capLock.cap} times, so the plugin asked the user (${capLock.id}) to choose ${offered}, and until they answer no agent starts on ${id} and none is messaged on it. ${capMovesText(id, capLock.id, view)}`;
 }
 

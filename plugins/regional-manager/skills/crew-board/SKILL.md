@@ -112,7 +112,7 @@ and no tool can turn verification on or off.
 | `crew_memory_read` | regional manager, agent, verifier | Reads one memory file, such as `NOTES.md` or `notes/api.md`, with its version. |
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |
-| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with up to five options and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
+| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with an optional Markdown context, up to five options, each with optional Markdown details, and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
@@ -1082,10 +1082,17 @@ catch-up without waking it.
 ## Decisions
 
 When only you can decide something, a regional manager asks with
-`crew_ask_user`: a one-line question (up to 500 characters) and up to five
-options (each one line, up to 80 characters, no two alike), or none,
-optionally the one it recommends (it must be one of them), and the issue it
-is about, which every new question names. It returns at once and the thread keeps
+`crew_ask_user`: a one-line question (up to 500 characters), optionally its
+context (Markdown, up to 4,000 characters: why it asks and what rides on the
+answer), and up to five options, or none, each a label (one line, up to 80
+characters, no two alike) with optional details (Markdown, up to 3,000
+characters, all options' details together up to 8,000); context and each
+option's details hold at most one ```` ```mermaid ```` diagram, an option's of
+up to 1,500 characters, and a refusal names the limit it broke. It names optionally the
+option it recommends (it must be one of them), and the issue it is about,
+which every new question names. The card shows the options' labels; the
+context and details are stored with the question, and `issue_read` and the
+agents started on the issue get the context and the chosen option's details. It returns at once and the thread keeps
 working: the question never waits as a form in its thread, where it would
 hold every update meant to wake it. It gets an id: `d1`, `d2`… An id is never
 reused.

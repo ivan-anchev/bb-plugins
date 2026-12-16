@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { agentIdSchema } from "../../agent/agent.ts";
 import { handoffIdSchema } from "../../agent/handoff.ts";
-import { decisionIdSchema, type Decision } from "../../decision.ts";
+import { decisionIdSchema, type Decision, type Option } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
 import { checkIdSchema, type Check, type CheckSubject } from "../check.ts";
@@ -68,7 +68,8 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   id: decisionIdSchema.parse(`d${n}`),
   issueId: ISSUE,
   question: "Anything",
-  options: ["One more round", "Cancel it"],
+  context: null,
+  options: [{ label: "One more round", details: null }, { label: "Cancel it", details: null }],
   recommended: null,
   askedAt: 6_000,
   outcome: answered ? { kind: "answered", text: "One more round", source: { kind: "feed" }, at: 7_000 } : null,
@@ -76,14 +77,19 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
 });
 
 /** A cap question about WEB-1, asked at `cap` with `options` (today's by default), answered `text`, or unanswered (null). */
-const answeredAs = (n: number, cap: number, text: string | null, options: readonly string[] = CAP_OPTIONS): CapQuestion => ({
+const answeredAs = (n: number, cap: number, text: string | null, options: readonly Option[] = CAP_OPTIONS): CapQuestion => ({
   ...question(n, cap, false),
   options: [...options],
   outcome: text === null ? null : { kind: "answered", text, source: { kind: "feed" }, at: 7_000 },
 });
 
 /** The options questions offered while the cap's first choice was to merge as is. */
-const MERGE_ERA = ["Merge as is, file follow-ups", "One more round", "Cancel the issue"];
+const MERGE_ERA = labelled("Merge as is, file follow-ups", "One more round", "Cancel the issue");
+
+/** Options with these labels and no details, as every cap question offers them. */
+function labelled(...labels: string[]): Option[] {
+  return labels.map((label) => ({ label, details: null }));
+}
 
 /** What settling one more failure on this record asks at (null: nothing), as the settle transaction counts it, the failure included. */
 const asksAfter = (record: readonly { check: Check | null }[], questions: readonly CapQuestion[]): number | null => capAsks(countedFailures([...record, handed(FAILED)]).length, questions);
@@ -167,8 +173,8 @@ test("any answer at the cap allows one more round: the next failure asks again, 
 });
 
 test("an answer reads as the choice of the option it names, only when its question offered that option; any other answer is in the user's own words", () => {
-  const earlier = ["One more round", "Cancel it"];
-  const chosen = (options: string[], text: string) => capChoice({ options, outcome: { kind: "answered", text, source: { kind: "feed" }, at: 7_000 } });
+  const earlier = labelled("One more round", "Cancel it");
+  const chosen = (options: Option[], text: string) => capChoice({ options, outcome: { kind: "answered", text, source: { kind: "feed" }, at: 7_000 } });
   assert.deepEqual(
     [chosen(CAP_OPTIONS, "Accept as is, file follow-ups"), chosen(CAP_OPTIONS, "One more round"), chosen(CAP_OPTIONS, "Cancel the issue"), chosen(CAP_OPTIONS, "Accept it, but fix the cap first")],
     ["accept", "round", "cancel", null],
