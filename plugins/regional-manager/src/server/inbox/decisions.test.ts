@@ -105,24 +105,36 @@ test("crew_ask_user takes options as labels or with their details, and a context
   assert.ok(decisions.includes("The context given with the question:\n  \n  The release branch freezes Friday.") && decisions.includes(`The details of the option they chose, "release/2":\n  \n  Ships Friday with the fix.`), decisions);
 });
 
-test("crew_ask_user refuses details, context or a diagram past its limit, naming the limit, and asks nothing; a ```mermaid line inside another code block is no diagram", async () => {
+test("crew_ask_user refuses details, context or a diagram past its limit, naming the limit, and asks nothing; a ```mermaid line inside another code block is no diagram, and one in a quote is", async () => {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
   const ask = (input: object) => kit.call("crew_ask_user", { question: QUESTION, issue: "WEB-1", ...input }, threadId);
   const diagram = (lines: number) => `\`\`\`mermaid\nflowchart LR\n${"  a --> b\n".repeat(lines)}\`\`\``;
+  const quotedPair = `${diagram(1)}\n\n${diagram(1)}`.replace(/^/gm, "> ");
 
   await assert.rejects(ask({ options: [{ label: "main", details: "x".repeat(3_001) }] }), /The limit for an option's details is 3,000 characters; this is 3,001/);
   await assert.rejects(ask({ options: ["a", "b", "c"].map((label) => ({ label, details: "x".repeat(2_800) })) }), /The limit for all options' details together is 8,000 characters; these are 8,400/);
   await assert.rejects(ask({ options: [{ label: "main", details: `Two views.\n\n${diagram(1)}\n\n${diagram(1)}` }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/);
-  await assert.rejects(ask({ options: [{ label: "main", details: diagram(160) }] }), /The limit for a ```mermaid diagram is 1,500 characters; this one in an option's details has 1,6\d\d/);
+  await assert.rejects(ask({ options: [{ label: "main", details: quotedPair }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/, "two diagrams in a quote are two diagrams");
+  await assert.rejects(ask({ options: [{ label: "main", details: diagram(160) }] }), /The limit for a ```mermaid diagram in an option's details is 1,500 characters; this one has 1,6\d\d/);
   await assert.rejects(ask({ context: "x".repeat(4_001) }), /The limit for a question's context is 4,000 characters; this is 4,001/);
   await assert.rejects(ask({ context: `${diagram(1)}\n${diagram(1)}` }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
-  await assert.rejects(ask({ context: diagram(160) }), /The limit for a ```mermaid diagram is 1,500 characters; this one in a question's context has 1,6\d\d/);
+  await assert.rejects(ask({ context: quotedPair }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 
   const quoted = `How to write one:\n\n~~~markdown\n${diagram(1)}\n~~~\n\n${diagram(1)}`;
   const atLimits = ["a", "b"].map((label) => ({ label, details: "x".repeat(3_000) }));
   assert.match(textOf(await ask({ context: quoted, options: [...atLimits, { label: "c", details: "x".repeat(2_000) }] })), /^Asked the user d1/, "each limit reached, and a diagram quoted in another block, is taken");
+  assert.match(textOf(await ask({ context: diagram(300) })), /^Asked the user d2/, "a context's one diagram has no limit of its own but the context's (d139)");
+});
+
+test("the board's contract holds an option to its rules: a label on one line of up to 80 characters, details of up to 3,000", () => {
+  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
+  assert.equal(board({ label: "main", details: "Ships Friday." }), true);
+  assert.equal(board({ label: "main", details: null }), true);
+  assert.equal(board({ label: "main\nrelease/2", details: null }), false);
+  assert.equal(board({ label: "x".repeat(81), details: null }), false);
+  assert.equal(board({ label: "main", details: "x".repeat(3_001) }), false);
 });
 
 test("crew_ask_user refuses a question that names no issue, and asks nothing", async () => {

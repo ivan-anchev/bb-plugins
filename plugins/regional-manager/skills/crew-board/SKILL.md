@@ -1087,8 +1087,8 @@ context (Markdown, up to 4,000 characters: why it asks and what rides on the
 answer), and up to five options, or none, each a label (one line, up to 80
 characters, no two alike) with optional details (Markdown, up to 3,000
 characters, all options' details together up to 8,000); context and each
-option's details hold at most one ```` ```mermaid ```` diagram, of up to 1,500
-characters, and a refusal names the limit it broke. It names optionally the
+option's details hold at most one ```` ```mermaid ```` diagram, an option's of
+up to 1,500 characters, and a refusal names the limit it broke. It names optionally the
 option it recommends (it must be one of them), and the issue it is about,
 which every new question names. The card shows the options' labels; the
 context and details are stored with the question, and `issue_read` and the

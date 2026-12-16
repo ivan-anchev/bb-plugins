@@ -10,14 +10,13 @@
 // text's words once parsed, escapes undone, so the words of `<a href="https://example.com">the
 // guide</a>` would link `https://example.com">the`; nothing is linked in code.
 import type { Nodes, Parent, RootContent } from "mdast";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown, gfmToMarkdown } from "mdast-util-gfm";
+import { gfmToMarkdown } from "mdast-util-gfm";
 import { toMarkdown } from "mdast-util-to-markdown";
-import { gfm } from "micromark-extension-gfm";
+import { parsedMarkdown } from "../../../model/markdown.ts";
 
 /** `text` as Markdown that holds no raw HTML: each piece of it, a tag, comment or block, is code, as written. */
 export function inertHtml(text: string): string {
-  const tree = fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+  const tree = parsedMarkdown(text);
   if (!holdsHtml(tree)) return text;
   htmlAsCode(tree);
   return toMarkdown(tree, { extensions: [gfmToMarkdown()] });

@@ -860,8 +860,9 @@ ship, which approach to take), ask with `crew_ask_user`:
   on what choosing it means, up to 3,000 characters, and all options'
   details together up to 8,000. The user can always answer in their own
   words instead.
-- Context and details may hold a table, and one ```` ```mermaid ```` diagram
-  each, of up to 1,500 characters. A refusal names the limit it broke. Both
+- Context and details may hold a table, and one ```` ```mermaid ````
+  diagram each; an option's diagram is up to 1,500 characters. A refusal
+  names the limit it broke. Both
   are frozen with the question: if the facts change, withdraw it and ask
   again. `issue_read` and every agent you start on the issue see the context
   and the chosen option's details; `crew_catch_up` gives the answer's label.

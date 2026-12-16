@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { commentIdSchema } from "./feed/comment-id.ts";
 import { issueIdSchema, type IssueId } from "./issue/issue.ts";
+import { mermaidDiagrams } from "./markdown.ts";
 import { ONE_LINE } from "./one-line.ts";
 
 /** A decision's id: `d1`, `d2`… across every coordinating thread, never reused. */
@@ -16,30 +17,17 @@ export type DecisionId = z.infer<typeof decisionIdSchema>;
 
 export const questionSchema = z.string().trim().min(1).max(500).regex(ONE_LINE, "A question is one line");
 
-/**
- * An option a question offers: its label, a row in its question's card, so one short line, and its
- * details, Markdown on what choosing it means; null: none. The one shape of an option, from the
- * store through the RPCs to the card.
- */
-export const optionSchema = z.object({ label: z.string(), details: z.string().nullable() });
-export type Option = z.infer<typeof optionSchema>;
-
-/** The labels of a question's options, in its order. */
-export const labelsOf = (options: readonly Option[]): string[] => options.map(({ label }) => label);
-
-/** A question's options as a tool's text names them: their labels quoted, as written: "SQS", "Redis". */
-export const quotedLabels = (options: readonly Option[]): string => options.map(({ label }) => `"${label}"`).join(", ");
-
 const MAX_DETAILS_CHARS = 3_000;
 const MAX_ALL_DETAILS_CHARS = 8_000;
 const MAX_CONTEXT_CHARS = 4_000;
-const MAX_DIAGRAM_CHARS = 1_500;
+const MAX_OPTION_DIAGRAM_CHARS = 1_500;
 
 /**
  * Markdown the manager writes for the user, `what` naming it in a refusal: up to `max` characters,
- * with at most one ```mermaid diagram of up to 1,500, so a question's card can't become a report.
+ * with at most one ```mermaid diagram, of up to `maxDiagram` characters when given, so a question's
+ * card can't become a report.
  */
-const markdownSchema = (what: string, max: number) =>
+const markdownSchema = (what: string, max: number, maxDiagram: number | null) =>
   z
     .string()
     .trim()
@@ -48,8 +36,9 @@ const markdownSchema = (what: string, max: number) =>
     .superRefine((text, ctx) => {
       const diagrams = mermaidDiagrams(text);
       if (diagrams.length > 1) ctx.addIssue({ code: "custom", message: `The limit is one \`\`\`mermaid diagram in ${what}; this has ${diagrams.length}` });
-      for (const diagram of diagrams.filter((each) => each.length > MAX_DIAGRAM_CHARS)) {
-        ctx.addIssue({ code: "custom", message: `The limit for a \`\`\`mermaid diagram is ${count(MAX_DIAGRAM_CHARS)} characters; this one in ${what} has ${count(diagram.length)}` });
+      if (maxDiagram === null) return;
+      for (const diagram of diagrams.filter((each) => each.length > maxDiagram)) {
+        ctx.addIssue({ code: "custom", message: `The limit for a \`\`\`mermaid diagram in ${what} is ${count(maxDiagram)} characters; this one has ${count(diagram.length)}` });
       }
     });
 
@@ -57,14 +46,34 @@ const markdownSchema = (what: string, max: number) =>
 const count = (n: number): string => n.toLocaleString("en-US");
 const capitalized = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** Why the question is asked and what rides on it, as crew_ask_user takes it: the question itself stays its one-line headline. */
-export const contextSchema = markdownSchema("a question's context", MAX_CONTEXT_CHARS);
+/** Why the question is asked and what rides on it, in Markdown (d139): the question itself stays its one-line headline. */
+export const contextSchema = markdownSchema("a question's context", MAX_CONTEXT_CHARS, null);
 
-const labelSchema = z.string().trim().min(1).max(80, { error: ({ input }) => `The limit for an option's label is 80 characters; this is ${count(String(input).length)}` }).regex(ONE_LINE, "An option is one line");
+const labelSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80, { error: ({ input }) => `The limit for an option's label is 80 characters; this is ${count(String(input).length)}` })
+  .regex(ONE_LINE, "An option is one line");
+const detailsSchema = markdownSchema("an option's details", MAX_DETAILS_CHARS, MAX_OPTION_DIAGRAM_CHARS);
+
+/**
+ * An option a question offers: its label, a row in its question's card, so one short line, and its
+ * details, Markdown on what choosing it means; null: none. The one shape of an option, with its
+ * rules, from crew_ask_user through the store and the RPCs to the card.
+ */
+export const optionSchema = z.object({ label: labelSchema, details: detailsSchema.nullable() });
+export type Option = z.infer<typeof optionSchema>;
+
+/** The labels of a question's options, in its order. */
+export const labelsOf = (options: readonly Option[]): string[] => options.map(({ label }) => label);
+
+/** A question's options as a tool's text names them: their labels quoted, as written: "SQS", "Redis". */
+export const quotedLabels = (options: readonly Option[]): string => options.map(({ label }) => `"${label}"`).join(", ");
 
 /** An option as crew_ask_user takes it: a label alone, or a label with its details. why converted here: the tool's boundary, so nothing past it knows the string form. */
 const askedOptionSchema = z
-  .union([labelSchema, z.object({ label: labelSchema, details: markdownSchema("an option's details", MAX_DETAILS_CHARS).optional() })])
+  .union([labelSchema, optionSchema.extend({ details: detailsSchema.optional() })])
   .transform((option): Option => (typeof option === "string" ? { label: option, details: null } : { label: option.label, details: option.details ?? null }));
 
 /** A question's options as crew_ask_user takes them: up to five, no two labels alike (they would be one choice), and their details together short enough to read. */
@@ -76,32 +85,6 @@ export const optionsSchema = z
     const length = options.reduce((sum, { details }) => sum + (details?.length ?? 0), 0);
     if (length > MAX_ALL_DETAILS_CHARS) ctx.addIssue({ code: "custom", message: `The limit for all options' details together is ${count(MAX_ALL_DETAILS_CHARS)} characters; these are ${count(length)}` });
   });
-
-/**
- * The body of each ```mermaid fenced block in Markdown, as CommonMark reads fences: a fence opens
- * on a line of three or more backticks or tildes, indented up to three spaces, and closes on a line
- * of at least as many of the same; an unclosed one runs to the end. why every fence tracked: a
- * ```mermaid line inside another code block is its text, not a diagram.
- */
-function mermaidDiagrams(markdown: string): string[] {
-  const diagrams: string[] = [];
-  let open: { fence: string; body: string[] | null } | null = null;
-  for (const line of markdown.split(/\r?\n/)) {
-    if (open === null) {
-      const start = FENCE_OPENS.exec(line);
-      if (start !== null) open = { fence: start[1] ?? "", body: start[2]?.toLowerCase() === "mermaid" ? [] : null };
-    } else if (closes(line, open.fence)) {
-      if (open.body !== null) diagrams.push(open.body.join("\n"));
-      open = null;
-    } else open.body?.push(line);
-  }
-  if (open?.body) diagrams.push(open.body.join("\n"));
-  return diagrams;
-}
-
-/** A fence's opening line: its run of backticks or tildes, and its info string's first word. */
-const FENCE_OPENS = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)/;
-const closes = (line: string, fence: string): boolean => new RegExp(`^ {0,3}${fence[0] === "`" ? "`" : "~"}{${fence.length},}\\s*$`).test(line);
 
 /** The longest answer the board takes in the user's own words. */
 export const MAX_ANSWER_CHARS = 5_000;
@@ -145,7 +128,7 @@ export const decisionSchema = z.object({
   id: decisionIdSchema,
   issueId: issueIdSchema.nullable(),
   question: z.string(),
-  context: z.string().nullable(),
+  context: contextSchema.nullable(),
   options: z.array(optionSchema),
   recommended: z.string().nullable(),
   askedAt: z.number(),

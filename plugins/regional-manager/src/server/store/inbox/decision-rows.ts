@@ -3,7 +3,7 @@
 // the issues' store withdraws an issue's open questions as it cancels it, and the inbox's store
 // imports the issues' store.
 import { z } from "zod";
-import { decisionIdSchema, optionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
+import { contextSchema, decisionIdSchema, optionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { json, nullableJson, type Db } from "../rows.ts";
@@ -49,7 +49,7 @@ const decisionRowSchema = z.object({
   id: z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`)),
   issueId: issueIdSchema.nullable(),
   question: z.string(),
-  context: z.string().nullable(),
+  context: contextSchema.nullable(),
   options: json(z.array(optionSchema)),
   recommended: z.string().nullable(),
   askedAt: z.number(),
