@@ -930,7 +930,23 @@ test("Stop while the manager reads one message and a second waits queued, with b
   assert.deepEqual(textsOf(turns()), [stopped(["Start BBP-9", "And BBP-10"], ["I couldn't confirm that I took back your message from my work thread's queue, so I may still read it: bb is unreachable"])]);
 });
 
-test("Send now on the chat's queued message in the work thread's queue: it is answered once", async () => {
+test("Send now on the chat's queued message in the work thread's queue, which bb steers into the running wake: the wake's reply answers it, once", async () => {
+  const chat = await chatting();
+  const { kit, workThreadId, turns, send, reply, workEnds, wake } = chat;
+  await wake();
+  await send("Which tree did I name last?");
+
+  await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"), { steer: true });
+  await settled();
+  await reply("You last named Oak.");
+  await workEnds("You last named Oak.");
+  await kit.tick();
+
+  assert.deepEqual(textsOf(turns()), [answered("Which tree did I name last?", ["You last named Oak."])]);
+  assert.deepEqual(stalePosts(chat), []);
+});
+
+test("Send now on the chat's queued message once the wake ended: it is answered once", async () => {
   const chat = await chatting();
   const { kit, workThreadId, turns, send, reply, workEnds, wake } = chat;
   await wake();

@@ -21,7 +21,7 @@ import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { lastWords, readWork, requestOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
+import { lastWords, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -293,12 +293,12 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         if ((await latestTurnSeq(bb, chat.threadId)) === null) return "not-open";
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
-        const request = await requestOfTurn(bb, chat.workThreadId, workTurnSeq);
+        const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
         const replyId = `reply-${randomUUID()}`;
-        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: request?.shown === true ? request.seq : null, at: now() })) return "already-said";
+        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now() })) return "already-said";
         if (isOpen(chat)) emit(chat.deskId, chat.threadId, said({ providerItemId: replyId }, text));
         else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said({ providerItemId: replyId }, text), { kind: "turn.boundary", status: "completed" }]);
-        if (request !== null) apply(chat, { kind: "spoke", request: request.seq });
+        apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
         return "posted";
       },
       "no-chat",
@@ -310,17 +310,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     withChat(
       id,
       async (chat) => {
-        const request = await requestBeforeTurn(chat);
-        if (request !== null) apply(chat, { kind: "spoke", request });
+        const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
+        if (workTurnSeq === null) return;
+        const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
+        apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
       },
       undefined,
     );
-
-  /** The seq of the request the work thread's running turn read, shown or not (a retry's "Please continue." counts); null: none. */
-  async function requestBeforeTurn(chat: Chat): Promise<number | null> {
-    const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
-    return workTurnSeq === null ? null : ((await requestOfTurn(bb, chat.workThreadId, workTurnSeq))?.seq ?? null);
-  }
 
   // ---- bb's signals about the work thread -------------------------------------------------------
   /**

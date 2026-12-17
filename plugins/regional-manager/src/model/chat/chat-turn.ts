@@ -81,8 +81,8 @@ export type ChatEvent =
   | { kind: "dispatched"; id: QueuedMessageId }
   /** A queue row was removed before it was sent (message.cancelled). */
   | { kind: "cancelled"; id: QueuedMessageId }
-  /** The manager answered with crew_reply, or ended its turn on purpose with crew_end_turn, in the work turn of the request at `request`. */
-  | { kind: "spoke"; request: number }
+  /** The manager answered with crew_reply, or ended its turn on purpose with crew_end_turn, in the work turn that read the requests at `requests` (shown or not: a retry's "Please continue." counts). */
+  | { kind: "spoke"; requests: readonly number[] }
   /** Stop took back what it could: `left`, the user's messages it couldn't take back, which may still be read. */
   | { kind: "stopped"; left: ReadonlySet<QueuedMessageId> }
   /** What bb reads of the work thread now. */
@@ -114,7 +114,7 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
       return unchanged({ ...state, queued: without(state.queued, [event.id]) });
     case "spoke":
       // why only while the chat waits on something: a wake's reply with nothing of the user's open answers none of their requests.
-      return unchanged(state.open || state.queued.size > 0 ? { ...state, answered: new Set([...state.answered, event.request]) } : state);
+      return unchanged(state.open || state.queued.size > 0 ? { ...state, answered: new Set([...state.answered, ...event.requests]) } : state);
     case "stopped":
       return state.open ? closed({ ...state, queued: new Map([...state.queued].filter(([id]) => event.left.has(id))), blockedBy: null }, { kind: "interrupted" }) : unchanged(state);
     case "work":

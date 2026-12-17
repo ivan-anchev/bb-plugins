@@ -647,13 +647,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /**
    * bb sends a queued message: it leaves the queue, its turn is requested (a retry's as bb's own
    * request, naming the one it re-submits) and starts, and only then does bb announce it dispatched
-   * (`silently`: the announcement is missed, as during a reload).
+   * (`silently`: the announcement is missed, as during a reload). `steer`: as bb does for a message
+   * sent now while a turn runs (seen live, bb 0.52), its request joins that turn, and no turn starts.
    */
-  async function dispatchQueued(entry: (typeof queue)[number], silently = false): Promise<void> {
+  async function dispatchQueued(entry: (typeof queue)[number], silently = false, steer = false): Promise<void> {
     queue.splice(queue.indexOf(entry), 1);
     if (entry.retryOf !== undefined) retryTurn(entry.threadId, entry.retryOf);
     else requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user", entry.content.every((part) => part.type === "text" && part.visibility === "agent-only"));
-    startTurn(fakeThread(entry.threadId));
+    if (steer && fakeThread(entry.threadId).status !== "active") throw new Error(`Only a running turn takes a steer, and ${entry.threadId} is ${fakeThread(entry.threadId).status}`);
+    if (!steer) startTurn(fakeThread(entry.threadId));
     delivered.push({ threadId: entry.threadId, text: entry.text });
     if (!silently) await emit("message.dispatched", { entry: { id: entry.id, threadId: entry.threadId } });
   }
@@ -1660,11 +1662,11 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       thread.messages.push({ seq: ++sequence, text, ...(nested ? { nested: true as const } : {}) });
       for (let n = 0; n < tools; n++) thread.tools.push(++sequence);
     },
-    /** bb sends a queued message and announces it; `silently`: the announcement is missed, as during a reload. */
-    async dispatch(queuedMessageId: string, { silently = false } = {}): Promise<void> {
+    /** bb sends a queued message and announces it; `silently`: the announcement is missed, as during a reload; `steer`: sent now into the running turn, as bb's Send now does while one runs. */
+    async dispatch(queuedMessageId: string, { silently = false, steer = false } = {}): Promise<void> {
       const entry = queue.find((each) => each.id === queuedMessageId);
       if (entry === undefined) throw new Error(`Nothing queued as ${queuedMessageId}`);
-      await dispatchQueued(entry, silently);
+      await dispatchQueued(entry, silently, steer);
     },
     /** bb claims a queued message to send it, and runs its dispatch hooks: the queue no longer lists it, and nothing is recorded yet. `dispatch` finishes sending it. */
     claim(queuedMessageId: string): void {

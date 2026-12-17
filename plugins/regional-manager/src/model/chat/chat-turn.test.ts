@@ -16,7 +16,7 @@ const ahead: ChatEvent = { kind: "forwarded", delivery: { kind: "ahead" } };
 const asked: ChatEvent = { kind: "asked" };
 const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id });
 const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
-const spoke = (request: number): ChatEvent => ({ kind: "spoke", request });
+const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
 /** bb's read of the work thread: the user's requests after the floor, and the rows the chat waits on that bb gave up. */
 const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, End | null][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
@@ -107,6 +107,16 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, queued: [[q1, message(3)]], answered: [6] })),
       shown(chat({ open: true, floor: 3, answered: [6] })),
       shown(chat(), { close: completedClose }),
+    ],
+  },
+  {
+    name: "a wake's reply after bb steered the queued message into the wake's turn answers that message too: no fallback",
+    events: [queued(q1), dispatched(q1), spoke(2, 6), work(idle, { requests: [[6, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ open: true, floor: 3 })),
+      shown(chat({ open: true, floor: 3, answered: [2, 6] })),
+      shown(chat({ answered: [2] }), { close: completedClose }),
     ],
   },
   {

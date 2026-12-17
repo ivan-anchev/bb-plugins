@@ -103,10 +103,23 @@ async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited
   }
 }
 
-/** The request the work turn at `turnSeq` read, recorded right before it, and whether the work thread shows it (a message of the user's); null: none. */
-export async function requestOfTurn(bb: WorkEventsBb, workThreadId: string, turnSeq: number): Promise<{ seq: number; shown: boolean } | null> {
-  const [request] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
-  return request === undefined ? null : { seq: request.seq, shown: isShown(request.data) };
+/**
+ * The requests the running work turn at `turnSeq` has read: `started`, the one recorded right
+ * before it started, with whether the work thread shows it (a message of the user's), null: none;
+ * and `steered`, any bb steered into it since, oldest first, as it does with a queued message sent
+ * now while the turn runs. why every one after its start: while it runs, bb records a request only
+ * as it joins this turn.
+ */
+export async function requestsOfTurn(bb: WorkEventsBb, workThreadId: string, turnSeq: number): Promise<{ started: { seq: number; shown: boolean } | null; steered: readonly number[] }> {
+  const [before] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
+  const steered: number[] = [];
+  for (let after = turnSeq; ; ) {
+    const page = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], afterSeq: String(after), order: "asc", limit: String(PAGE) });
+    steered.push(...page.map(({ seq }) => seq));
+    const last = page.at(-1);
+    if (page.length < PAGE || last === undefined) return { started: before === undefined ? null : { seq: before.seq, shown: isShown(before.data) }, steered };
+    after = last.seq;
+  }
 }
 
 /**
