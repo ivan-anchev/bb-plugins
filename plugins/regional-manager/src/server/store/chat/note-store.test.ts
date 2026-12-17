@@ -19,6 +19,7 @@ const noteOf = (n: number, details: string | null): Note => ({
   summary: `Summary ${n}.`,
   visual: null,
   details,
+  urgency: "answer",
 });
 const posted = (note: Note, workTurnSeq: number) => ({ note, chat: CHAT, workTurnSeq, anchorSeq: null, at: 2_000, files: [{ id: IMAGE, name: "board.png", type: "image/png" as const, bytes: new Uint8Array([1, 2, 3]) }] });
 
@@ -107,4 +108,69 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
   store.insertNotes([fallback]);
 
   assert.deepEqual(store.notes([reply.id, fallback.id]), [reply, fallback]);
+});
+
+// News waits unposted until it is due; posting it shows its message and stamps it in one
+// transaction, and turning the chat off drops what still waits with the switch.
+
+const newsOf = (n: number, urgency: "news" | "now", at: number): Note => ({ ...noteOf(n, null), urgency, at });
+
+test("news is kept waiting, oldest first; once posted it is news sent since any earlier read, and waits no more", () => {
+  const { store } = freshStore();
+  const [first, second, answer] = [newsOf(1, "news", 3_000), newsOf(2, "now", 2_500), noteOf(3, null)];
+  store.recordNote({ ...posted(first, 10), files: [] });
+  store.recordNote({ ...posted(second, 12), files: [] });
+  store.recordNote({ ...posted(answer, 14), files: [] });
+
+  assert.deepEqual(store.waitingNotes(MANAGER), [second, first]);
+  assert.deepEqual(store.managersWithNewsWaiting(), [MANAGER]);
+  assert.deepEqual(store.newsSentSince(MANAGER, 0), []);
+
+  const shown: string[] = [];
+  store.markPosted([second.id, first.id], 4_000, () => shown.push("batch"));
+
+  assert.deepEqual(shown, ["batch"]);
+  assert.deepEqual(store.waitingNotes(MANAGER), []);
+  assert.deepEqual(store.managersWithNewsWaiting(), []);
+  assert.deepEqual(store.newsSentSince(MANAGER, 3_999), [second, first]);
+  assert.deepEqual(store.newsSentSince(MANAGER, 4_000), [], "read at the moment it was posted");
+});
+
+test("a post whose show throws, or whose stamp fails after it, leaves its news waiting; the retry posts it", () => {
+  const { db, store } = freshStore();
+  const [first, second] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100)];
+  store.recordNote({ ...posted(first, 10), files: [] });
+  store.recordNote({ ...posted(second, 12), files: [] });
+
+  assert.throws(() => store.markPosted([first.id, second.id], 4_000, () => assert.fail("bb is gone")), /bb is gone/);
+  assert.deepEqual(store.waitingNotes(MANAGER), [first, second]);
+
+  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${second.id}'`);
+  assert.throws(() => store.markPosted([first.id, second.id], 4_000, () => {}), /forced failure/);
+  assert.deepEqual(store.waitingNotes(MANAGER), [first, second], "the first stamp was undone with the second");
+
+  allow();
+  store.markPosted([first.id, second.id], 4_000, () => {});
+  assert.deepEqual(store.waitingNotes(MANAGER), []);
+});
+
+test("turning the chat off drops its waiting news with the switch, keeping what was posted; a failed drop keeps the chat and its news, and the retry drops both", () => {
+  const { db, store } = freshStore();
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
+  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
+  const [sent, kept] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100)];
+  store.recordNote({ ...posted(sent, 10), chat, files: [] });
+  store.recordNote({ ...posted(kept, 12), chat, files: [] });
+  store.markPosted([sent.id], 3_050, () => {});
+
+  const allow = failWrites(db, "DELETE", "chat_notes");
+  assert.throws(() => store.dropChat(MANAGER, 4_000), /forced failure/);
+  assert.equal(store.coordinator(MANAGER)?.threadId, "thr_chat");
+  assert.deepEqual(store.waitingNotes(MANAGER), [kept]);
+
+  allow();
+  store.dropChat(MANAGER, 4_000);
+  assert.equal(store.chat(MANAGER), null);
+  assert.deepEqual(store.waitingNotes(MANAGER), []);
+  assert.deepEqual(store.notes([sent.id, kept.id]), [sent], "what was posted stays readable");
 });

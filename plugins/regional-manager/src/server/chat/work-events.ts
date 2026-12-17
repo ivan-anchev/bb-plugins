@@ -126,20 +126,31 @@ export async function requestBound(bb: WorkEventsBb, workThreadId: string): Prom
 /**
  * The requests the running work turn at `turnSeq` has read: `started`, the one recorded right
  * before it started, with whether the work thread shows it (a message of the user's), null: none;
- * and `steered`, any bb steered into it since, oldest first, as it does with a queued message sent
- * now while the turn runs. why every one after its start: while it runs, bb records a request only
- * as it joins this turn.
+ * `steered`, any bb steered into it since, oldest first, as it does with a queued message sent now
+ * while the turn runs; and `readsUsers`, whether any of them carries the user's message (`retried`:
+ * the requests whose failure closed a chat turn, whose retries carry it too). why every one after
+ * its start: while it runs, bb records a request only as it joins this turn.
  */
-export async function requestsOfTurn(bb: WorkEventsBb, workThreadId: string, turnSeq: number): Promise<{ started: { seq: number; shown: boolean } | null; steered: readonly number[] }> {
-  const [before] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
-  const steered: number[] = [];
+export async function requestsOfTurn(
+  bb: WorkEventsBb,
+  workThreadId: string,
+  turnSeq: number,
+  retried: ReadonlySet<string>,
+): Promise<{ started: { seq: number; shown: boolean } | null; steered: readonly number[]; readsUsers: boolean }> {
+  const [before] = parsedRequests(await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" }));
+  const steered: ReturnType<typeof parsedRequests> = [];
   for (let after = turnSeq; ; ) {
     const page = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], afterSeq: String(after), order: "asc", limit: String(PAGE) });
-    steered.push(...page.map(({ seq }) => seq));
+    steered.push(...parsedRequests(page));
     const last = page.at(-1);
-    if (page.length < PAGE || last === undefined) return { started: before === undefined ? null : { seq: before.seq, shown: isShown(before.data) }, steered };
+    if (page.length < PAGE || last === undefined) break;
     after = last.seq;
   }
+  return {
+    started: before === undefined ? null : { seq: before.seq, shown: shows(before) },
+    steered: steered.map(({ seq }) => seq),
+    readsUsers: [...(before === undefined ? [] : [before]), ...steered].some((request) => isUsers(bb, request, retried)),
+  };
 }
 
 /**

@@ -33,7 +33,10 @@ async function chatting() {
     kit.thread(chatThreadId).asks.map(({ status, payload }) => ({ status, ...(payload.kind === "user_question" ? { question: payload.questions[0]?.prompt, options: payload.questions[0]?.options?.map(({ label, description }) => [label, description ?? null]) } : {}) }));
   const outcome = (id = d1) => kit.store.decision(id)?.outcome ?? null;
   /** What the chat's last message's Details row opens to. */
-  const opened = async () => (await kit.rpc.chatNotes({ ids: await idsShown(turns) }))?.notes;
+  const opened = async () => {
+    const read = await kit.rpc.chatNotes({ ids: await idsShown(turns) });
+    return read?.message.kind === "note" ? [read.message.note] : read?.message.rows;
+  };
   return { kit, coordinatorId, workThreadId, chatThreadId, ask, turns, cards, outcome, opened };
 }
 
@@ -41,6 +44,8 @@ async function chatting() {
 const idsShown = async (turns: () => { messages: string[] }[]): Promise<NoteId[]> => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(turns().at(-1)?.messages.at(-1) ?? "")?.[1]);
 
 const open = (messages: string[]) => ({ by: "desk", user: [], messages, end: null });
+/** The turns, each message by its first paragraph: a note's summary, without the directive line news always carries. */
+const leads = (turns: { messages: string[] }[]) => turns.map((turn) => ({ ...turn, messages: turn.messages.map((text) => text.split("\n\n")[0]) }));
 const ended = (messages: string[], status: "completed" | "interrupted" = "completed") => ({ by: "desk", user: [], messages, end: { status, error: null } });
 
 test("crew_ask_user with no issue returns at once; the chat shows the context's line with each option's details under its Details row, then bb's card holding its turn; the question waits under Needs you", async () => {
@@ -109,21 +114,25 @@ test("a question bb's card can't show, five options, is refused before bb sees i
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []]);
 });
 
-test("a wake while the card waits runs at once: its reply lands in the card's turn, which the card still holds open", async () => {
+test("a wake while the card waits runs at once: its news waits for the card to settle and goes out after it, while a now note lands in the card's turn above it", async () => {
   const { kit, workThreadId, chatThreadId, ask, turns, cards } = await chatting();
+  await kit.readChat(chatThreadId);
   await ask({ options: ["09:00", "17:00"] });
 
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   assert.equal(kit.thread(workThreadId).status, "active", "the wake runs");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId)), /^Posted/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId)), /^Kept/);
+  await kit.idle(workThreadId, null);
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice.", now: true }, workThreadId)), /^Sent/);
   await kit.idle(workThreadId, null);
   await settled();
 
-  assert.deepEqual(turns(), [open(["BBP-4 merged."])]);
+  assert.deepEqual(leads(turns()), [open(["BBP-5's CI failed twice."])], "only the now note, in the turn the card holds open");
   assert.equal(cards()[0]?.status, "pending");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
-  assert.deepEqual(turns(), [ended(["BBP-4 merged."])]);
+  assert.deepEqual(leads(turns()), [ended(["BBP-5's CI failed twice."]), ended(["BBP-4 merged."])], "the news goes out as the card's turn closes");
   assert.deepEqual(kit.desks.problems(), []);
 });
 

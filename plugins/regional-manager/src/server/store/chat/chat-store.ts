@@ -55,7 +55,8 @@ export function chatStore(db: Db) {
 
     /**
      * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
-     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes. Together or not at all; a
+     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes, with its
+     * news still waiting: those notes' calls stay in the work thread. Together or not at all; a
      * manager with no chat is left as it is. Its chat roles stay, so an old chat's thread still
      * resolves to its manager, and the relay answers there that the chat is closed.
      */
@@ -64,6 +65,7 @@ export function chatStore(db: Db) {
         const dropped = chatOf(id);
         if (dropped === null) return;
         db().prepare("UPDATE coordinators SET chat_ticket = NULL, chat_refusal = NULL WHERE id = ?").run(id);
+        db().prepare("DELETE FROM chat_notes WHERE coordinator_id = ? AND urgency <> 'answer' AND posted_at IS NULL").run(id);
         if (dropped.threadId !== null) insertEvent(db, id, { kind: "chat-switched", on: false }, at);
       })();
     },

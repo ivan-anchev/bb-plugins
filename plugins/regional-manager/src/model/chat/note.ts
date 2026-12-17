@@ -25,8 +25,16 @@ export type NoteId = z.infer<typeof noteIdSchema>;
 /** What the manager wrote: its summary, and its picture and details (null: none). */
 export type Written = { summary: string; visual: string | null; details: string | null };
 
-/** A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy. */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId };
+/**
+ * A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy, and
+ * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
+ * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
+ * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
+ * must act, or something failed.
+ */
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number });
+/** A note of news, sent or waiting. */
+export type News = Extract<Note, { urgency: "news" | "now" }>;
 
 /**
  * The note as written, or why it is refused, a line per problem, each saying what to move where.
@@ -134,7 +142,7 @@ const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph",
 const WORDS_A_MINUTE = 230;
 
 /** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
-const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
+export const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
 /** What a tool calls a note's summary. */
 type SummaryField = keyof typeof SUMMARY_WORDS;

@@ -1,28 +1,29 @@
 // A manager's note in its chat: bb hands the plugin each `::rm-notes{ids="…"}` line of a manager's
-// message (model/chat/note.ts messageMarkdown), and this draws it under the message's first
-// paragraph, which is the note's summary: its picture shown open, then its details folded under one
-// quiet row, "Details · 2 min read", that opens them in place, with Copy for their Markdown at their
-// foot (bb's Copy on the message copies only the summary). Every word but the row's is the manager's.
-//
-// The picture and the details are drawn by bb's own Markdown, as a chat message is, as a message of
-// the work thread the manager wrote them in. why: an ::inline-vis file in its thread storage resolves
-// only against the message's thread, and the chat, on the plugin's desk, has no storage of its own;
-// tables, Mermaid, images and issue links draw as they do anywhere bb draws a message. A local file
-// link bb draws as a `file://` anchor that opens nothing in a message, so a press on one opens the
-// file in bb's preview, from the work thread's host.
+// message (model/chat/note.ts messageMarkdown, model/chat/news/batch.ts), and this draws it under the
+// message's first paragraph. One note's first paragraph is its summary: under it, its time when it is
+// news, its picture shown open, then its details folded under one quiet row, "Details · 2 min read",
+// that opens them in place, with Copy for their Markdown at their foot (bb's Copy on the message
+// copies only the summary). A batch of news leads with its first row's summary: under it, a line of
+// facts, "3 updates · 14:10 to 15:38", then a row per note, its summary on one line and its time,
+// each opening in place to the summary whole, its picture and its details. Every word but the
+// plugin's facts and labels is the manager's, drawn as work-markdown.tsx draws it.
 import "./notes.css";
-import { experimental_copyToClipboard, experimental_Icon as Icon, experimental_useRpcQuery, Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
-import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
+import { experimental_copyToClipboard, experimental_Icon as Icon, experimental_useRpcQuery, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import { useEffect, useRef, useState } from "react";
 import { coordinatorContract as contract, type ChatNotes } from "../../contract.ts";
-import { idsOfDirective, NOTES_DIRECTIVE, readingMinutes } from "../../model/chat/note.ts";
+import { span } from "../../model/chat/news/batch.ts";
+import { idsOfDirective, NOTES_DIRECTIVE, readingMinutes, visibleText } from "../../model/chat/note.ts";
 import { Unfold } from "../ui/motion/unfold.tsx";
 import { ReadFailure } from "../ui/read-failure.tsx";
-import { useKeptInView } from "./kept-in-view.ts";
+import { shortTime } from "../ui/time.ts";
+import { useFold, WorkMarkdown } from "./work-markdown.tsx";
 
 export const notesDirective = { id: NOTES_DIRECTIVE, component: MessageNotes };
 
 type Work = ChatNotes["work"];
-type ShownNote = ChatNotes["notes"][number];
+type ShownNote = Extract<ChatNotes["message"], { kind: "note" }>["note"];
+type BatchRows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
+type Row = BatchRows[number];
 /** The chat message the directive is in, as bb hands it. */
 type InMessage = PluginMessageDirectiveProps["message"];
 
@@ -32,20 +33,19 @@ function MessageNotes({ attributes, message }: PluginMessageDirectiveProps) {
   if (read.data === undefined) return <PendingRow />;
   // why nothing: the manager is gone, and its notes with it.
   if (read.data === null) return null;
-  const { work, notes } = read.data;
+  const { work, message: shown } = read.data;
   return (
     <div className="rmi-notes">
-      {notes.map((note) => (
-        <OneNote key={note.id} note={note} work={work} message={message} />
-      ))}
+      {shown.kind === "note" ? <OneNote note={shown.note} at={shown.at} work={work} message={message} /> : <Batch rows={shown.rows} work={work} message={message} />}
     </div>
   );
 }
 
-/** A note under its summary: its picture shown open, then its details, folded. */
-function OneNote({ note, work, message }: { note: ShownNote; work: Work; message: InMessage }) {
+/** A note under its summary: its time when it is news, its picture shown open, then its details, folded. */
+function OneNote({ note, at, work, message }: { note: ShownNote; at: number | null; work: Work; message: InMessage }) {
   return (
     <>
+      {at !== null && <p className="rmi-notes-facts">{shortTime(at)}</p>}
       {note.visual !== null && <WorkMarkdown content={note.visual} work={work} message={message} />}
       {note.details !== null && <Details details={note.details} work={work} message={message} />}
     </>
@@ -54,23 +54,15 @@ function OneNote({ note, work, message }: { note: ShownNote; work: Work; message
 
 /** The details' row, "Details · 2 min read", and the details it opens in place, under the row where the reader pressed it. */
 function Details({ details, work, message }: { details: string; work: Work; message: InMessage }) {
-  const [open, setOpen] = useState(false);
-  const row = useRef<HTMLButtonElement>(null);
-  const body = useId();
-  const inView = useKeptInView();
-  const toggle = () => {
-    if (open) inView.release();
-    else if (row.current !== null) inView.keep(row.current);
-    setOpen(!open);
-  };
+  const fold = useFold();
   return (
     <div className="rmi-notes-details">
-      <button ref={row} type="button" className="rmi-notes-row" aria-expanded={open} aria-controls={body} onClick={toggle}>
+      <button ref={fold.row} type="button" className="rmi-notes-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
         <span className="rmi-notes-label">Details</span>
         <span className="rmi-notes-meta">· {readingMinutes(details)} min read</span>
         <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
       </button>
-      <Unfold open={open} id={body} onShutAroundFocus={() => row.current?.focus()}>
+      <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>
         <div className="rmi-notes-open">
           <WorkMarkdown content={details} work={work} message={message} />
           <CopyDetails details={details} />
@@ -80,20 +72,40 @@ function Details({ details, work, message }: { details: string; work: Work; mess
   );
 }
 
-/**
- * Markdown the manager wrote, drawn by bb as a message of its work thread, with its local paths
- * resolved from that thread's storage, and its file links opening in bb's preview.
- */
-function WorkMarkdown({ content, work, message }: { content: string; work: Work; message: InMessage }) {
-  const openFileLink = useFileLinkOpener(work.hostId);
+/** A batch of news: its facts, then a row per note, in the order the plugin gives them. */
+function Batch({ rows, work, message }: { rows: BatchRows; work: Work; message: InMessage }) {
   return (
-    <div className="rmi-notes-markdown" onClickCapture={openFileLink}>
-      <Markdown
-        content={content}
-        experimental_message={{ id: message.id, threadId: work.threadId, turnId: null, projectId: work.projectId }}
-        // why a document at the root of the work thread's storage: a relative path the manager writes there resolves as it does in the work thread.
-        experimental_document={{ threadId: work.threadId, rootPath: work.storageRootPath, target: { kind: "thread-storage", threadId: work.threadId, path: NOTE_DOCUMENT } }}
-      />
+    <>
+      <p className="rmi-notes-facts">{factsOf(rows)}</p>
+      <ul className="rmi-news-rows">
+        {rows.map((row) => (
+          <li key={row.id}>
+            <NewsRow row={row} work={work} message={message} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** One note of a batch: its summary on one line and its time; opened, the summary whole, its picture and its details. */
+function NewsRow({ row, work, message }: { row: Row; work: Work; message: InMessage }) {
+  const fold = useFold();
+  return (
+    <div className="rmi-notes-details">
+      <button ref={fold.row} type="button" className="rmi-notes-row rmi-news-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
+        <span className="rmi-news-line">{visibleText(row.summary)}</span>
+        <span className="rmi-notes-meta">{shortTime(row.at)}</span>
+        <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
+      </button>
+      <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>
+        <div className="rmi-notes-open">
+          <WorkMarkdown content={row.summary} work={work} message={message} />
+          {row.visual !== null && <WorkMarkdown content={row.visual} work={work} message={message} />}
+          {row.details !== null && <WorkMarkdown content={row.details} work={work} message={message} />}
+          {row.details !== null && <CopyDetails details={row.details} />}
+        </div>
+      </Unfold>
     </div>
   );
 }
@@ -131,8 +143,12 @@ function PendingRow() {
 
 // ------------------------------------------------------------------ layer 2
 
-/** The name the details are drawn under, at the root of the work thread's storage: no file is read from it. */
-const NOTE_DOCUMENT = "details.md";
+/** A batch's facts, "3 updates · 14:10 to 15:38": how many, and when the oldest and newest were written. */
+function factsOf(rows: BatchRows): string {
+  const { count, from, to } = span(rows);
+  return `${count} updates · ${shortTime(from)} to ${shortTime(to)}`;
+}
+
 /** How long Copy shows whether it copied. */
 const SHOWN_FOR_MS = 1_500;
 
@@ -143,30 +159,3 @@ const COPY_LOOKS: Record<Copied | "idle", { label: string; title: string; icon: 
   copied: { label: "Copied the details", title: "Copied", icon: "Check" },
   failed: { label: "Couldn't copy the details", title: "Couldn't copy", icon: "X" },
 };
-
-/**
- * A press on a local file link, a `file://` anchor bb's Markdown draws, opens the file in bb's
- * preview, from the work thread's host. why the host's file, not the thread storage's: bb's preview
- * opens a host path and declines a thread-storage target (bb 0.52, BBP-262).
- */
-function useFileLinkOpener(hostId: string) {
-  const navigate = useBbNavigate();
-  return (event: MouseEvent<HTMLElement>) => {
-    const link = event.target instanceof Element ? event.target.closest("a") : null;
-    if (link === null || !link.href.startsWith("file:")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    navigate.experimental_openFilePreview({ target: { kind: "host", hostId, path: hostPath(new URL(link.href)) }, location: null });
-  };
-}
-
-/**
- * The host's path a `file://` URL names: `/home/me/a.md` as it is; a drive path, `file:///C:/work/a.md`,
- * as `C:/work/a.md`, without the slash a URL puts before it; a share, `file://server/share/a.md`, as
- * `//server/share/a.md`.
- */
-function hostPath(url: URL): string {
-  const path = decodeURIComponent(url.pathname);
-  if (url.host !== "") return `//${url.host}${path}`;
-  return /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path;
-}

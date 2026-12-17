@@ -1,0 +1,53 @@
+// News: what a manager writes to its chat on a wake, sent when model/chat/news/delivery.ts says it
+// is due, several notes as one message (model/chat/news/batch.ts). The relay holds each chat's serial
+// path and its turn, and calls this inside that path: on a new note, as bb says the user read the
+// chat (experimental_thread.read), as a chat turn closes, and on the chats' tick, so a missed
+// event or a restart only delays news, never loses it.
+//
+// Whether the user has read the chat is bb's lastReadAt >= latestAttentionAt, and no news posted
+// since lastReadAt. why the second half: bb counts a message it was just given only once the turn
+// lands, so without it a burst of two notes would post two unread messages (graft 1).
+import type { News } from "../../../model/chat/note.ts";
+import { composed, type Batch } from "../../../model/chat/news/batch.ts";
+import { due, type ChatView } from "../../../model/chat/news/delivery.ts";
+import type { Chat } from "../../store/chat/chat-store.ts";
+import type { Store } from "../../store/store.ts";
+
+/** The part of bb news reads: a chat's read state. */
+export type NewsBb = { sdk: { threads: { get(args: { threadId: string }): Promise<{ lastReadAt: number | null; latestAttentionAt: number }> } } };
+
+type Deps = { bb: NewsBb; store: Pick<Store, "waitingNotes" | "newsSentSince" | "markPosted">; now(): number };
+
+/** The manager's news the user hasn't read: sent since their last read, and still waiting. */
+export type Unread = { sent: readonly News[]; waiting: readonly News[] };
+
+/** The chat as the user left it: whether they have read all of it, and when they last read it. */
+type Seen = { read: boolean; lastReadAt: number };
+
+export function createNews({ bb, store, now }: Deps) {
+  return {
+    /** The chat as the user left it, read from bb. */
+    async seen(chat: Chat): Promise<Seen> {
+      const { lastReadAt, latestAttentionAt } = await bb.sdk.threads.get({ threadId: chat.threadId });
+      // why 0: bb has no read of a chat the user never opened.
+      const readAt = lastReadAt ?? 0;
+      return { read: readAt >= latestAttentionAt && store.newsSentSince(chat.coordinatorId, readAt).length === 0, lastReadAt: readAt };
+    },
+
+    /**
+     * Sends the chat's waiting news that is due in `view` as one message, shown with `show`; the notes
+     * sent. why stamped and shown in one transaction: a show that throws leaves them waiting, and the
+     * stamp is in place before bb counts the message, which the read gate leans on.
+     */
+    send(chat: Chat, view: ChatView, show: (batch: Batch) => void): readonly News[] {
+      const [first, ...rest] = due(store.waitingNotes(chat.coordinatorId), view);
+      if (first === undefined) return [];
+      const batch = composed([first, ...rest]);
+      store.markPosted([first, ...rest].map(({ id }) => id), now(), () => show(batch));
+      return [first, ...rest];
+    },
+
+    /** The manager's news the user hasn't read, each oldest first: sent since their last read, and waiting. */
+    unread: (chat: Chat, { lastReadAt }: Seen): Unread => ({ sent: store.newsSentSince(chat.coordinatorId, lastReadAt), waiting: store.waitingNotes(chat.coordinatorId) }),
+  };
+}

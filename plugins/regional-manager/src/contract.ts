@@ -211,15 +211,25 @@ export const publishedContract = defineRpcContract({
   },
 });
 
+/** A note's picture and details, as a chat message draws them under its summary. */
+const shownNoteSchema = z.object({ id: noteIdSchema, visual: z.string().nullable(), details: z.string().nullable() });
+/** A note's row in a batch of news: its picture and details, its summary, and when it was written. */
+const newsRowSchema = shownNoteSchema.extend({ summary: z.string(), at: z.number() });
+
 /**
- * A chat message's notes as its Details row draws them (app/chat/notes.tsx): each one's picture and
- * details, and the work thread they were written in, whose files they name: its id and project, which
- * bb's Markdown resolves inline-vis files from, and where its storage is, which local paths and file
- * links resolve against.
+ * A chat message's notes as the plugin's directive draws them (app/chat/notes.tsx), and the work
+ * thread they were written in, whose files they name: its id and project, which bb's Markdown
+ * resolves inline-vis files from, and where its storage is, which local paths and file links resolve
+ * against. One note is its picture and details, with when it was written if it is news (null: an
+ * answer, which shows no time); several are a batch of news, one row per note, now notes first, then
+ * newest first, each with its summary and when it was written.
  */
 const chatNotesSchema = z.object({
   work: z.object({ threadId: z.string(), projectId: z.string(), hostId: z.string(), storageRootPath: z.string() }),
-  notes: z.array(z.object({ id: noteIdSchema, visual: z.string().nullable(), details: z.string().nullable() })),
+  message: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("note"), note: shownNoteSchema, at: z.number().nullable() }),
+    z.object({ kind: z.literal("batch"), rows: z.tuple([newsRowSchema, newsRowSchema], newsRowSchema) }),
+  ]),
 });
 export type ChatNotes = z.infer<typeof chatNotesSchema>;
 
@@ -365,11 +375,12 @@ export const privateContract = defineRpcContract({
     output: writeOutcomeSchema,
   },
   /**
-   * The notes a manager's chat message names, in its order, for its Details row: only notes of one
-   * started manager, the first named; null when it has none of them, as once the manager is gone.
+   * The notes a manager's chat message names, for its directive: only notes of one started manager,
+   * the first named; null when it has none of them, as once the manager is gone. why up to 500: a
+   * batch carries every piece of news that waited while the user was away.
    */
   chatNotes: {
-    input: z.object({ ids: z.array(noteIdSchema).min(1).max(20) }),
+    input: z.object({ ids: z.array(noteIdSchema).min(1).max(500) }),
     output: chatNotesSchema.nullable(),
   },
   /**

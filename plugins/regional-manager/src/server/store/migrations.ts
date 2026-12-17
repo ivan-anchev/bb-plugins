@@ -389,6 +389,13 @@ export const MIGRATIONS: readonly string[] = [
   // The details folded under a question's context in the manager's chat (decision.ts): the context is
   // its one-line summary there. Null: none, as for every question asked before, and any on an issue.
   `ALTER TABLE decisions ADD COLUMN details TEXT`,
+  // How a note reaches the chat (model/chat/note.ts): 'answer', with the user's own turn; 'news' or
+  // 'now', from a wake, written at `at`, which waits until it is due (posted_at null) and is then
+  // posted with the rest of the chat's waiting news at posted_at. why posted_at: a chat with news
+  // posted since the user's last read counts as unread before bb counts the message (news.ts).
+  `ALTER TABLE chat_notes ADD COLUMN urgency TEXT NOT NULL DEFAULT 'answer'`,
+  `ALTER TABLE chat_notes ADD COLUMN at INTEGER`,
+  `ALTER TABLE chat_notes ADD COLUMN posted_at INTEGER`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

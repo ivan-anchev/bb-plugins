@@ -19,10 +19,11 @@ async function asked() {
   await settled();
   const reply = (note: object) => kit.call("crew_reply", note, workThreadId);
   const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages.map(({ text }) => text));
-  /** The notes the chat's last message names, as its Details row reads them. */
+  /** The note the chat's last message names, as its Details row reads it. */
   const opened = async () => {
     const directive = /::rm-notes\{ids="([^"]+)"\}/.exec(messages().at(-1) ?? "")?.[1];
-    return kit.rpc.chatNotes({ ids: idsOfDirective(directive) });
+    const read = await kit.rpc.chatNotes({ ids: idsOfDirective(directive) });
+    return read?.message.kind === "note" ? read.message.note : assert.fail("the last message is no one note");
   };
   /** Saves `name` in the work thread's storage, as the manager would before naming it. */
   const save = (name: string) => {
@@ -67,7 +68,7 @@ for (const [what, summary] of [
 }
 
 test("a reply with details shows its summary with the Details row's directive under it; opening it reads the details, the visual, and the work thread they resolve from", async () => {
-  const { kit, coordinatorId, workThreadId, reply, messages, opened } = await asked();
+  const { kit, coordinatorId, workThreadId, reply, messages } = await asked();
   const details = `## Why\n\n| check | state |\n| - | - |\n| CI | green |\n\n\`\`\`mermaid\ngraph TD; a-->b\n\`\`\`\n\n::inline-vis{source="thread-storage" file="visuals/migration.html"}\n\nSee ${LINK("BBP-15")}.`;
   const visual = '::inline-vis{source="thread-storage" file="visuals/chart.html"}';
 
@@ -75,11 +76,11 @@ test("a reply with details shows its summary with the Details row's directive un
 
   const [message] = messages();
   assert.match(message ?? "", /^Yes: \[BBP-14\]\([^)]+\) can ship today, behind the flag\.\n\n::rm-notes\{ids="reply-[0-9a-f-]{36}"\}$/);
-  const read = await opened();
-  assert.deepEqual(read, {
+  const ids = idsOfDirective(/ids="([^"]+)"/.exec(message ?? "")?.[1]);
+  assert.deepEqual(await kit.rpc.chatNotes({ ids }), {
     work: { threadId: workThreadId, projectId: kit.store.coordinator(coordinatorId)?.projectId ?? "", hostId: LOCAL_HOST, storageRootPath: `/storage/${workThreadId}` },
-    notes: [{ id: idsOfDirective(/ids="([^"]+)"/.exec(message ?? "")?.[1])[0], visual, details }],
-  });
+    message: { kind: "note", note: { id: ids[0], visual, details }, at: null },
+  }, "an answer is one note, with no time");
 });
 
 test("an image the details or visual name by a local path is copied in and shown from the copy; one the plugin can't take refuses the reply, and nothing is sent", async () => {
@@ -92,7 +93,7 @@ test("an image the details or visual name by a local path is copied in and shown
   assert.deepEqual(messages(), []);
 
   assert.match(textOf(await reply({ summary: "The board.", visual: `![the board](${board})`, details: `Again: ![the board](${board})` })), /^Posted/);
-  const note = (await opened())?.notes[0];
+  const note = await opened();
   const copy = /^!\[the board\]\((\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+) "board\.png"\)$/;
   assert.match(note?.visual ?? "", copy);
   assert.equal(note?.details, `Again: ${note?.visual}`, "one file, one copy");
@@ -106,7 +107,7 @@ test("an image bb draws from where it is, a web address, a data: URI or a refere
 
   assert.match(textOf(await reply({ summary: "The build.", details })), /^Posted/);
 
-  const kept = (await opened())?.notes[0]?.details ?? "";
+  const kept = (await opened()).details ?? "";
   assert.equal(kept.replace(/!\[local\]\([^)]+\)/, "![local](COPY)"), details.replace(`![local](${board})`, "![local](COPY)"), "only the local image changed");
   assert.match(kept, /!\[local\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)/);
 });
@@ -117,7 +118,7 @@ test("details are kept exactly as written: an indented code block at their start
 
   assert.match(textOf(await reply({ summary: "Code.", details })), /^Posted/);
 
-  assert.deepEqual((await opened())?.notes.map((note) => note.details), [details]);
+  assert.equal((await opened()).details, details);
 });
 
 test("a visual is kept trimmed, so one indented four spaces draws as the picture it was checked as, not as code", async () => {
@@ -126,7 +127,7 @@ test("a visual is kept trimmed, so one indented four spaces draws as the picture
 
   assert.match(textOf(await reply({ summary: "The board.", visual: `    ![the board](${board})\n` })), /^Posted/);
 
-  assert.match((await opened())?.notes[0]?.visual ?? "", /^!\[the board\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)$/);
+  assert.match((await opened()).visual ?? "", /^!\[the board\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)$/);
 });
 
 test("an image given by a path relative to the work thread's storage is copied in from there; one that isn't there refuses the reply, naming it", async () => {
@@ -139,7 +140,7 @@ test("an image given by a path relative to the work thread's storage is copied i
   assert.deepEqual(messages(), []);
 
   assert.match(textOf(await reply({ summary: "The chat.", details: "Today: ![chat](captures/chat-today.png)" })), /^Posted/);
-  assert.match((await opened())?.notes[0]?.details ?? "", /^Today: !\[chat\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "chat-today\.png"\)$/);
+  assert.match((await opened()).details ?? "", /^Today: !\[chat\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "chat-today\.png"\)$/);
 });
 
 test("a reference image whose definition names a local file is copied in, its definition pointed at the copy; a web reference stays as written", async () => {
@@ -149,7 +150,7 @@ test("a reference image whose definition names a local file is copied in, its de
 
   assert.match(textOf(await reply({ summary: "The plot.", details })), /^Posted/);
 
-  const kept = (await opened())?.notes[0]?.details ?? "";
+  const kept = (await opened()).details ?? "";
   assert.match(kept, /^!\[plot\]\[p\] and !\[web\]\[w\]\n\n\[p\]: \/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "plot\.png"\n\[w\]: https:\/\/example\.com\/w\.png$/);
 });
 
