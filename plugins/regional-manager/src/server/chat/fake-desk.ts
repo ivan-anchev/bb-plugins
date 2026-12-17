@@ -1,8 +1,9 @@
 // Tests only: bb's side of the plugin's server-placed desks, as strict as bb in what the relay leans
 // on. bb starts a desk thread's provider session (threadStart) before its first turn, and drops what
 // a desk emits into a thread with none; a turn opens before its items, and nothing lands after its
-// boundary until another opens; each message's key is the thread's own; and what a test reads is a
-// copy, never the live state.
+// boundary until another opens; each message's key is the thread's own; each turn carries the
+// model and level the thread's picker holds, which is one the desk lists; and what a test reads is
+// a copy, never the live state.
 import type {
   experimental_PluginServerBridge as Bridge,
   experimental_PluginServerBridgeHost as Host,
@@ -21,8 +22,15 @@ export type ShownTurn = {
   end: { status: "completed" | "interrupted" | "failed"; error: string | null } | null;
 };
 
-/** A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for them, every request bb sent it, and the id of the user's last, which bb's Retry re-submits. */
-type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: string | null };
+/** A model and reasoning level, as the chat's picker holds them. */
+type Picked = { model: string; reasoningLevel: string };
+
+/**
+ * A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for
+ * them, every request bb sent it, the id of the user's last, which bb's Retry re-submits, and what
+ * its picker holds: what it was spawned on, until the user picks another.
+ */
+type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: string | null; picked: Picked };
 
 /** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message. */
 type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
@@ -128,7 +136,7 @@ export function fakeDesks(hooks: TurnHooks) {
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
     if (by === "user" && turn !== null) turn.user.push(...text);
     else if (by === "user") thread.waiting.push(...text);
-    const options = { model: "opus", reasoningLevel: "high", permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
+    const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
     if (!thread.attached) {
       const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };
       sessions.push({ call: thread.session ? "threadResume" : "threadStart", threadId });
@@ -157,14 +165,38 @@ export function fakeDesks(hooks: TurnHooks) {
       reasoningLevel === undefined || levels.get(deskId)?.includes(reasoningLevel) === true ? null : `Reasoning level ${reasoningLevel} is not supported by ${deskId}`,
     /** Whether the provider is one of the plugin's desks. */
     isDesk: (providerId: string): boolean => bridges.has(providerId),
-    /** bb made the desk thread with its spawn's first message, which it submits as the thread's first turn. */
-    async spawned(threadId: string, deskId: string, input: Input): Promise<void> {
-      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), accepted: new Set(), lastRequest: null });
+    /** bb made the desk thread on `picked` with its spawn's first message, which it submits as the thread's first turn. */
+    async spawned(threadId: string, deskId: string, picked: Picked, input: Input): Promise<void> {
+      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), accepted: new Set(), lastRequest: null, picked });
       if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
     },
     /** The user sends a message in the chat. */
     send: (threadId: string, input: Input): Promise<void> => submit(threadId, input, "user"),
+    /** Someone sends the chat a message on `picked`, as `bb thread tell --model` does: bb takes any model and level, and the chat keeps them. */
+    async tell(threadId: string, input: Input, picked: Picked): Promise<void> {
+      deskThread(threadId).picked = { ...picked };
+      await submit(threadId, input, "user");
+    },
+    /**
+     * The user picks a model and level in the chat's picker, which it holds for this and every later
+     * message. As bb does, the picker offers only the models the desk lists, with each one's levels.
+     */
+    async pick(threadId: string, picked: Picked): Promise<void> {
+      const thread = deskThread(threadId);
+      const list = await bridges.get(thread.deskId)?.listModels?.();
+      const listed = [...(list?.models ?? []), ...(list?.selectedOnlyModels ?? [])].find(({ id }) => id === picked.model);
+      if (!listed?.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === picked.reasoningLevel)) throw new Error(`The picker of ${thread.deskId} offers no ${picked.model} at ${picked.reasoningLevel}`);
+      thread.picked = { ...picked };
+    },
+    /** The models the desk's picker lists, and those it shows only once selected or searched for, as bb asks its bridge for them. */
+    async models(deskId: string) {
+      const bridge = bridges.get(deskId);
+      if (bridge?.listModels === undefined) throw new Error(`No bridge lists models for ${deskId}`);
+      return bridge.listModels();
+    },
+    /** What the chat's picker holds now: a copy. */
+    picked: (threadId: string): Picked => ({ ...deskThread(threadId).picked }),
     /** bb sends the chat its own notice, as when a thread is moved under it: "[bb system]", then what happened, marked on its request as bb's. */
     notice: (threadId: string, text: string): Promise<void> => submit(threadId, [{ type: "text", text: `[bb system]\n\n${text}`, mentions: [] }], "bb"),
     /**

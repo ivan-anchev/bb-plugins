@@ -7,6 +7,9 @@ import { z } from "zod";
 
 type PromptInput = TurnStart["input"][number];
 
+/** A message's parts as bb takes them in a send: the user's message, as the chat holds one to send again. */
+export type PromptInputs = TurnStart["input"];
+
 const visibility = { visibility: z.literal("agent-only").optional() };
 
 const resourceSchema = z.discriminatedUnion("kind", [

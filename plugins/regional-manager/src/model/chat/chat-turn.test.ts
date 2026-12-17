@@ -42,8 +42,8 @@ function run(...events: ChatEvent[]): ChatStep[] {
   return steps;
 }
 
-type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean };
-const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false }: Shape = {}): ChatState => ({
+type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean; refused?: ChatState["refused"] };
+const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false, refused = null }: Shape = {}): ChatState => ({
   open,
   queued: new Map(queued),
   floor,
@@ -52,13 +52,41 @@ const chat = ({ open = false, queued = [], floor = null, answered = [], read = f
   retried: new Set(retried),
   blockedBy,
   failing,
+  refused,
 });
 const shown = (state: ChatState, { opened = false, fallbacks = [], close = null, failure = null }: Partial<Omit<ChatStep, "state">> = {}): ChatStep => ({ state, opened, fallbacks, close, failure });
 const completedClose = { kind: "completed" } as const;
 const interruptedClose = { kind: "interrupted" } as const;
 const failedClose = (message = "Rate limited") => ({ kind: "failed", message }) as const;
 
+const R7 = { reason: "Model x is not available", input: [{ type: "text" as const, text: "C7", mentions: [] }] };
+const R8 = { reason: "Model y is not available", input: [{ type: "text" as const, text: "C8", mentions: [] }] };
+const refused = (refusal: typeof R7): ChatEvent => ({ kind: "refused", ...refusal });
+
 const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
+  {
+    name: "a message bb refused while the turn is open ends that turn failed with bb's reason once the rest is answered, and is kept, so Continue sends exactly it",
+    events: [sent(5), refused(R7), asked, spoke(5), work(idle, { requests: [[5, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, refused: R7 })),
+      shown(chat({ open: true, floor: 4, refused: R7 })),
+      shown(chat({ open: true, floor: 4, answered: [5], refused: R7 })),
+      shown(chat({ refused: R7 }), { close: failedClose(R7.reason) }),
+    ],
+  },
+  {
+    name: "a second refusal in the open turn keeps the first; a refusal with no turn open is kept for Continue; a new message after drops it",
+    events: [sent(5), refused(R7), refused(R8), stopped(), refused(R8), asked],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, refused: R7 })),
+      shown(chat({ open: true, floor: 4, refused: R7 })),
+      shown(chat(), { close: interruptedClose }),
+      shown(chat({ refused: R8 })),
+      shown(chat()),
+    ],
+  },
   {
     name: "a message sent at once opens the turn, its request the first after the floor",
     events: [sent(5)],

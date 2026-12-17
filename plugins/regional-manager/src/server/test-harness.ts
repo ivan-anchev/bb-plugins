@@ -108,7 +108,7 @@ type QueuedMessage = Awaited<ReturnType<InboxBb["sdk"]["threads"]["queuedMessage
 
 type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
-type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null };
+type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null; model?: string | null; reasoningLevel?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
 type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
@@ -166,6 +166,8 @@ type FakeThread = HolderThread & {
   /** Whether bb lists it in its sidebar: as spawned, or as the plugin updated it. */
   visibility: "visible" | "hidden";
   turns: number[];
+  /** The model and reasoning level each of its turns started on, oldest first, as its provider's session records them. */
+  ranOn: { model: string; reasoningLevel: string }[];
   /** Each agent message bb completed in its turns, by its `item/completed` sequence, oldest first; `nested`, a nested agent's, under a tool call. */
   messages: { seq: number; text: string; nested?: true }[];
   /** Each tool call bb completed in its turns, by its `item/completed` sequence, oldest first. */
@@ -228,8 +230,8 @@ function runsOn(args: SpawnArgs, parent: FakeThread | null): { providerId: strin
  */
 type SpawnBehaviour = { created: boolean; answer: "thread" | "lost" | "refused" };
 
-/** A provider bb can run in every environment, with its models (null: bb can't load them). */
-type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null };
+/** A provider bb can run in every environment, with its models (null: bb can't load them), and those its pickers show only once selected or searched for (an alias such as sonnet): none unless a test sets them. */
+type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[] };
 
 /** The reasoning levels a model lists in bb's catalog, lowest first. */
 export const levels = (...efforts: string[]): CatalogModel["supportedReasoningEfforts"] => efforts.map((reasoningEffort) => ({ reasoningEffort }));
@@ -759,10 +761,24 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const turnIdOf = (threadId: string, turnSeq: number): string => `${threadId}-t${turnSeq}`;
 
   /** A new turn starts in the thread, as when someone sends it a message. */
+  /** bb's override of the model and reasoning level a thread runs on, as it validates them against the thread's catalog where it runs. */
+  function runOn(thread: FakeThread, model: string | undefined, reasoningLevel: string | undefined): void {
+    const { execution } = thread;
+    if (execution === null) throw new Error(`The fake keeps no model for ${thread.id}`);
+    const provider = providersAt(thread.environmentId === null ? {} : { environmentId: thread.environmentId }).find(({ id }) => id === thread.providerId);
+    const catalog = [...(provider?.models ?? []), ...(provider?.selectedOnly ?? [])];
+    const next = catalog.find((entry) => entry.model === (model ?? execution.model));
+    if (next === undefined) throw bbHttpError(400, "invalid_request", `Model "${model}" is not available in this thread's ${thread.providerId} model catalog. Choose a model offered by ${thread.providerId}; changing providers requires starting a new thread.`);
+    const supported = next.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
+    if (reasoningLevel !== undefined && !supported.includes(reasoningLevel)) throw bbHttpError(400, "invalid_request", `Reasoning level "${reasoningLevel}" is not supported by model "${next.model}". Supported reasoning levels: ${supported.join(", ")}.`);
+    thread.execution = { ...execution, model: next.model, reasoningLevel: reasoningLevel ?? execution.reasoningLevel };
+  }
+
   function startTurn(thread: FakeThread): void {
     thread.status = "active";
     thread.activityAt = clock.now;
     thread.turns.push(++sequence);
+    if (thread.execution !== null) thread.ranOn.push({ model: thread.execution.model, reasoningLevel: thread.execution.reasoningLevel });
   }
 
   /**
@@ -904,6 +920,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       spawnedWith: args,
       visibility: args.visibility ?? "visible",
       turns: [],
+      ranOn: [],
       messages: [],
       tools: [],
       ends: [],
@@ -917,7 +934,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       compacts: false,
       measurement: null,
     });
-    await desks.spawned(id, deskId, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }]);
+    await desks.spawned(id, deskId, { model: execution.model, reasoningLevel: execution.reasoningLevel }, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }]);
     if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
     if (behaviour.answer === "lost") throw new Error("socket hang up");
     return { id };
@@ -949,6 +966,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         spawnedWith: args,
         visibility: args.visibility ?? "visible",
         turns: [],
+        ranOn: [],
         messages: [],
         tools: [],
         ends: [],
@@ -1204,8 +1222,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
       return { title, status, visibility };
     },
-    // As bb does, a deleted thread refuses an update; an archived one takes it; a thread moves only under a parent neither archived nor deleted.
-    async update({ threadId, title, visibility, parentThreadId }: { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null }) {
+    // As bb does, a deleted thread refuses an update; an archived one takes it; a thread moves only under a parent neither archived nor deleted;
+    // and a model or reasoning level becomes the thread's own for every later turn, refused when its catalog where it runs lacks them (resolveThreadExecutionOverrideUpdate).
+    async update({ threadId, title, visibility, parentThreadId, model, reasoningLevel }: ThreadUpdate) {
       threadUpdates.asked.push(title ?? null);
       if (threadUpdates.holding) await new Promise<void>((release) => threadUpdates.held.push(release));
       const failing = threadUpdates.failNext.shift();
@@ -1213,7 +1232,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       const thread = fakeThread(threadId);
       if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
       if (typeof parentThreadId === "string" && (fakeThread(parentThreadId).archivedAt !== null || fakeThread(parentThreadId).deletedAt !== null)) throw bbHttpError(400, "parent_thread_invalid", "Parent thread is archived or deleted");
-      threadUpdates.made.push({ threadId, ...(title === undefined ? {} : { title }), ...(visibility === undefined ? {} : { visibility }), ...(parentThreadId === undefined ? {} : { parentThreadId }) });
+      if (model === null || reasoningLevel === null) throw new Error("The fake bb clears no model of a thread: the plugin never asks it to");
+      if (model !== undefined || reasoningLevel !== undefined) runOn(thread, model, reasoningLevel);
+      threadUpdates.made.push({ threadId, ...(title === undefined ? {} : { title }), ...(visibility === undefined ? {} : { visibility }), ...(parentThreadId === undefined ? {} : { parentThreadId }), ...(model === undefined ? {} : { model }), ...(reasoningLevel === undefined ? {} : { reasoningLevel }) });
       if (title !== undefined) thread.title = title;
       if (visibility !== undefined) thread.visibility = visibility;
       if (parentThreadId !== undefined) thread.parentThreadId = parentThreadId;
@@ -1240,11 +1261,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     list: async (routing: CatalogRouting = {}) => providersAt(routing).map(({ id, available }) => ({ id, available })),
     async models({ providerId, ...routing }: CatalogRouting & { providerId?: string } = {}) {
       if (providerId === undefined) throw new Error("The plugin names the provider whose models it reads");
-      const models = providersAt(routing).find((provider) => provider.id === providerId)?.models ?? null;
+      const provider = providersAt(routing).find(({ id }) => id === providerId);
       if (providers.holding) await new Promise<void>((release) => providers.held.push(release));
       // As bb does, each model comes with the name and description its pickers show, and each of its levels with one.
-      const described = models?.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
-      return described === undefined ? { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [] } : { modelLoadError: null, models: described };
+      const described = (models: readonly CatalogModel[]) =>
+        models.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
+      if (provider?.models == null) return { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [], selectedOnlyModels: [] };
+      return { modelLoadError: null, models: described(provider.models), selectedOnlyModels: described(provider.selectedOnly ?? []) };
     },
   } satisfies CatalogBb["sdk"]["providers"];
   const projects = {

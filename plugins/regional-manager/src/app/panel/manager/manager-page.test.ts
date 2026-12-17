@@ -176,15 +176,16 @@ test("Esc closes an edit nothing changed in, and keeps one that has changes", as
   assert.equal(view.queryByRole("form", { name: "Edit profile" }), null);
 });
 
-test("the page shows the profile above bb's composer, asking for its goal on a fresh worktree and auto", async () => {
+test("the page shows the profile above bb's composer, asking for its goal on a fresh worktree, auto and high reasoning", async () => {
   const { view } = mount();
 
   assert.equal((await view.findByRole("heading", { level: 1 })).textContent, "Scout");
   const composer = await view.findByTestId("bb-new-thread-composer");
   assert.equal(view.getByTestId("bb-new-thread-composer-input").getAttribute("placeholder"), "What should Scout get done?");
-  assert.deepEqual([composer.dataset.defaultProjectId, composer.dataset.defaultPermissionMode, JSON.parse(composer.dataset.defaultEnvironment ?? "null")], [
+  assert.deepEqual([composer.dataset.defaultProjectId, composer.dataset.defaultPermissionMode, composer.dataset.defaultReasoningLevel, JSON.parse(composer.dataset.defaultEnvironment ?? "null")], [
     PROJECT.id,
     "auto",
+    "high",
     { type: "host", hostId: "host_1", workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } },
   ]);
 });
