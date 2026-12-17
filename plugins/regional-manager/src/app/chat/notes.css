@@ -8,6 +8,14 @@
   max-width: 100%;
 }
 
+/* why bb's wide-block width pinned to the row: bb widens an inline-vis page past a message's text
+   column, which the folded details would clip and their rail would misalign; here a page fits the
+   row it is in, the details' or the note's. */
+.rmi-notes-markdown {
+  --md-wide-block-max: 100%;
+  --md-wide-block-start-offset: 0px;
+}
+
 /* why min-width 0 down the column: a wide table or page scrolls inside the message, never past it. */
 .rmi-notes-markdown,
 .rmi-notes-details,

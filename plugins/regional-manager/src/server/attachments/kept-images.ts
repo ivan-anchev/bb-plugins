@@ -14,7 +14,7 @@ import type { imageCopier } from "./copy-in.ts";
 export type CopyImages = ReturnType<typeof imageCopier>;
 
 /** The most images one call shows, and where, as its refusal names them: in `scope` ("one question"), counted in `counted` ("its context and options' details together"). */
-export type ImageLimit = { max: number; scope: string; counted: string };
+type ImageLimit = { max: number; scope: string; counted: string };
 
 /**
  * Each image the Markdown `texts` show copied in, with `kept`, which points a text's images at their
