@@ -100,7 +100,9 @@ export default function plugin(host: BbPluginApi): void {
   written.tell((id) => viewWatch.changed(id));
   const turns = issueTurns(instance.signal);
   const prWatch = createPrWatch({ bb, store, inbox, run: runHostCli, now: Date.now });
-  const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, onRemoved });
+  // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
+  const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
+  const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
   const issues = createIssues({ bb, store, views, onChange });
   const review = createReview({ bb, store, spawner, memory, turns, now: Date.now });
   const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: Date.now });
@@ -114,8 +116,6 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
-  // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
-  const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
   const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
   registerDesks(bb, relay);
   registerReplyTool(bb, { store, relay });

@@ -206,3 +206,63 @@ test("a converge that fails halfway is finished by the next tick, which repeats 
   await kit.tick();
   assert.equal(kit.threadUpdates.made.length, 3, "a converged pair takes no step");
 });
+
+test("switching the chat off moves an archived agent under the work thread too, still archived, so deleting the closed chat leaves it", async () => {
+  const { kit, workThreadId, agentThreadId, chatThreadId, coordinatorId } = await paired();
+  await kit.sidebar.archive(agentThreadId);
+  await settled();
+
+  await kit.rpc.setChat({ coordinatorId, on: false });
+  assert.deepEqual(states(kit, agentThreadId)[0], { visibility: "visible", parentThreadId: workThreadId, archived: true, deleted: false });
+
+  await kit.sidebar.delete(chatThreadId);
+  await settled();
+  assert.deepEqual(states(kit, agentThreadId, workThreadId).map(({ deleted }) => deleted), [false, false]);
+});
+
+test("bb's notice steered into a chat turn reading the user's message leaves that turn open until the work turn ends, with its reply", async () => {
+  const { kit, workThreadId, agentThreadId, chatThreadId } = await paired();
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }]);
+  await settled();
+
+  await kit.desks.notice(chatThreadId, `@thread:${agentThreadId} is now a child of this thread.`);
+  await settled();
+  assert.equal(kit.desks.turns(chatThreadId).at(-1)?.end, null, "still Working");
+
+  assert.match(textOf(await kit.call("crew_reply", { text: "All green." }, workThreadId)), /^Posted in the user's chat\./);
+  await kit.idle(workThreadId, null);
+  await settled();
+  const last = kit.desks.turns(chatThreadId).at(-1);
+  assert.deepEqual([last?.user, last?.messages.map(({ text }) => text), last?.end], [["Status?"], ["All green."], { status: "completed", error: null }]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("deleting the work thread, as from its split, deletes the chat too and removes the manager; a chat delete bb refuses keeps the manager until the next tick", async () => {
+  const { kit, workThreadId, chatThreadId, coordinatorId } = await paired();
+  kit.threadDeletes.failure = bbHttpError(503, "host_unavailable", "bb is restarting");
+
+  await kit.sidebar.delete(workThreadId);
+  await settled();
+  await kit.tick();
+  assert.deepEqual([kit.thread(chatThreadId).deletedAt, kit.store.coordinator(coordinatorId)?.threadId], [null, chatThreadId], "the manager stays while its chat does");
+
+  kit.threadDeletes.failure = null;
+  await kit.tick();
+  assert.notEqual(kit.thread(chatThreadId).deletedAt, null);
+  assert.equal(kit.store.coordinator(coordinatorId), null);
+});
+
+test("with the chat gone, the work thread is read again before its delete: a failed read deletes nothing, and one bb no longer has isn't deleted again", async () => {
+  const { kit, workThreadId, chatThreadId, coordinatorId } = await paired();
+  kit.thread(chatThreadId).deletedAt = 5_000;
+  kit.threadReads.byThread.set(workThreadId, bbHttpError(503, "host_unavailable", "bb is restarting"));
+
+  await kit.tick();
+  assert.deepEqual([kit.threadDeletes.asked, kit.thread(workThreadId).deletedAt], [[], null]);
+
+  kit.threadReads.byThread.delete(workThreadId);
+  kit.thread(workThreadId).deletedAt = 6_000;
+  await kit.tick();
+  assert.deepEqual(kit.threadDeletes.asked, [], "already gone");
+  assert.equal(kit.store.coordinator(coordinatorId), null);
+});

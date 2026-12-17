@@ -604,8 +604,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    */
   /** Each update bb took, with what it changed; `failNext`, how the next updates go, in order: an error fails one before any change, null lets it through. */
   const threadUpdates: { asked: (string | null)[]; made: ThreadUpdate[]; failNext: (Error | null)[]; holding: boolean; held: (() => void)[] } = { asked: [], made: [], failNext: [], holding: false, held: [] };
-  /** Each thread the plugin asked bb to delete, in order. */
-  const threadDeletes: { asked: string[] } = { asked: [] };
+  /** Each thread the plugin asked bb to delete, in order; while `failure` is set, bb refuses each with it before any change. */
+  const threadDeletes: { asked: string[]; failure: Error | null } = { asked: [], failure: null };
   /** Set `answered` to run as bb answers a thread's model lookup, as when someone acts at that moment. */
   const modelLookups: { answered: ((threadId: string) => void) | null } = { answered: null };
   let openedStore = openStore(storage);
@@ -1181,6 +1181,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     async delete({ threadId, childThreadsConfirmed }: { threadId: string; childThreadsConfirmed: boolean }) {
       threadDeletes.asked.push(threadId);
+      if (threadDeletes.failure !== null) throw threadDeletes.failure;
       await deleteTree(threadId, childThreadsConfirmed);
     },
     output: async ({ threadId }: { threadId: string }) => ({ output: outputOf(threadId) }),
@@ -1369,13 +1370,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     written.tell((id) => viewWatch.changed(id));
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));
     const prWatch = createPrWatch({ bb, store, inbox, run, now: () => clock.now });
-    const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, onRemoved });
+    const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
+    const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
     const issues = createIssues({ bb, store, views, onChange });
     const review = createReview({ bb, store, spawner, memory, turns, now: () => clock.now });
     const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: () => clock.now });
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
-    const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
     const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal });
     registerDesks(bb, relay);
     registerReplyTool(bb, { store, relay });

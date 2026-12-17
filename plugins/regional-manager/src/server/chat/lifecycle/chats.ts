@@ -78,8 +78,8 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
     const work = threads.get(workThreadId);
     if (work === undefined || work.deletedAt !== null) return;
     if (chat === undefined || chat.deletedAt !== null) return deleteIfChatGone(chatThreadId, workThreadId, chats.filter((old) => old !== chatThreadId && isListed(threads.get(old))));
+    // why only under a live chat: bb refuses an archived parent, and the archive took the agents with it.
     if (work.visibility !== "hidden") await bb.sdk.threads.update({ threadId: workThreadId, visibility: "hidden" });
-    // why only while the chat is live: bb refuses an archived parent, and the archive took the agents with it.
     if (chat.archivedAt === null) await moveAgents(agents, threads, { from: new Set([workThreadId, ...chats]), to: chatThreadId });
     // why the chat leads: it is the thread the user archives and unarchives; bb's cascade from each then takes their children.
     if (chat.archivedAt !== null && work.archivedAt === null) await bb.sdk.threads.archive({ threadId: workThreadId });
@@ -89,15 +89,33 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
   /**
    * Once bb says the chat is gone, deletes the manager's `oldChats` (those the switch closed), then
    * its work thread: the user deleted the manager the only way they see it, and the agents'
-   * reconcile then removes its rows. why read the chat again, by itself: a delete can't be undone,
-   * so only bb answering that the chat is not found may lead to one; a read that fails otherwise
+   * reconcile then removes its rows. why read the chat, then the work thread, again, each by itself
+   * and just before: a delete can't be undone, so only bb answering that the chat is not found
+   * leads to one, and a work thread bb no longer has is left alone; a read that fails otherwise
    * throws, and deletes nothing. why the old chats first: the work thread's goes with the manager's
    * rows, after which no chat of it is known.
    */
   async function deleteIfChatGone(chatThreadId: string, workThreadId: string, oldChats: readonly string[]): Promise<void> {
     if (!(await isGone(chatThreadId))) return;
     for (const old of oldChats) await bb.sdk.threads.delete({ threadId: old, childThreadsConfirmed: true });
+    if (await isGone(workThreadId)) return;
     await bb.sdk.threads.delete({ threadId: workThreadId, childThreadsConfirmed: true });
+  }
+
+  /**
+   * Deletes every chat the manager had that bb still has, once bb says its work thread is gone: the
+   * user deleted that thread, as from its split, and a chat left behind would have no manager. why
+   * outside the manager's serial path: the converge's own delete of the work thread leads here
+   * through bb's event, and waiting on that path would wait on itself; it reads bb first and
+   * deletes only what is there, so running beside a converge changes nothing.
+   */
+  async function deleteChats(id: CoordinatorId): Promise<void> {
+    const coordinator = store.coordinator(id);
+    if (coordinator === null) return;
+    if (!(await isGone(coordinator.workThreadId))) throw new Error(`The work thread ${coordinator.workThreadId} of ${id} is still there, so its chats stay.`);
+    const chats = store.chatThreadsOf(id);
+    const threads = await threadsById(bb, chats);
+    for (const chat of chats) if (isListed(threads.get(chat))) await bb.sdk.threads.delete({ threadId: chat, childThreadsConfirmed: true });
   }
 
   async function isGone(threadId: string): Promise<boolean> {
@@ -124,17 +142,19 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
   }
 
   // ---- shared steps ------------------------------------------------------------------------------
-  /** Every agent thread the manager has had, bound, ended ones included: each is listed under the manager until it is archived. */
+  /** Every agent thread the manager has had, bound, ended ones included: bb keeps each under the manager's threads until it is deleted. */
   const agentThreadsOf = (id: CoordinatorId): string[] => store.agents(id).flatMap(({ threadId }) => (threadId === null ? [] : [threadId]));
 
   /**
-   * Moves each live agent thread under one of the manager's threads in `from` to `to`. why only
-   * those: an agent the user moved under a thread of their own stays where they put it.
+   * Moves each agent thread bb still has (archived ones too, which stay archived) under one of the
+   * manager's threads in `from` to `to`, a live thread. why only those: an agent the user moved
+   * under a thread of their own stays where they put it. why archived ones: an agent left under a
+   * chat the switch closed would go with that chat if the user deleted it.
    */
   async function moveAgents(agents: readonly string[], threads: ReadonlyMap<string, Listed>, { from, to }: { from: ReadonlySet<string>; to: string }): Promise<void> {
     for (const agent of agents) {
       const thread = threads.get(agent);
-      if (isLive(thread) && thread.parentThreadId !== null && thread.parentThreadId !== to && from.has(thread.parentThreadId)) await bb.sdk.threads.update({ threadId: agent, parentThreadId: to });
+      if (isListed(thread) && thread.parentThreadId !== null && thread.parentThreadId !== to && from.has(thread.parentThreadId)) await bb.sdk.threads.update({ threadId: agent, parentThreadId: to });
     }
   }
 
@@ -201,6 +221,7 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
 
   return {
     handlers,
+    deleteChats,
     /** The tick's pass: every manager converged, each failure logged for the next tick. */
     async reconcile(): Promise<void> {
       for (const { id } of store.coordinators()) await converge(id).catch(warned(id));

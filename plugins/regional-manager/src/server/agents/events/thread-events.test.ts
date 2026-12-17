@@ -43,7 +43,7 @@ function forwarded() {
     },
     {
       store: { roleOfThread: (threadId) => roles.get(threadId) ?? null, agent: (id, agentId) => (id === MANAGER && agentId === "a1" ? ENDED_A1 : null) },
-      agents: { archived: async () => undefined, deleted: async () => undefined, remove: () => undefined },
+      agents: { archived: async () => undefined, deleted: async () => undefined, remove: async () => undefined },
       verify: { lookAgain: async () => undefined },
       onChange: (id: CoordinatorId) => void calls.push(`change ${id === MANAGER ? "manager" : "other"}`),
       refreshBoard: (id: CoordinatorId) => void calls.push(`board ${id === MANAGER ? "manager" : "other"}`),

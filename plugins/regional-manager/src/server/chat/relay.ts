@@ -162,7 +162,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       // why a chat of the manager's that isn't its chat: the user turned the chat off, or off and on again, which closed it.
       if (chat?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
       // why bb's own notices go no further: the one a chat gets is that the plugin moved an agent under it (chat/lifecycle/chats.ts).
-      if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
+      // why only accepted into an open turn: bb steers it into the turn reading the user's message, which must stay open until that turn ends.
+      if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
