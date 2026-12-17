@@ -336,6 +336,19 @@ const signalled: { name: string; setup(chat: Chatting): Promise<void>; signals(c
   },
 ];
 
+/**
+ * Asserts the chat shows only what a run with no failure shows, as far as it got: each turn shown is
+ * the expected one, its messages the first of the expected ones, and its end the expected one, or
+ * none yet.
+ */
+function assertSoFar(shown: ReturnType<typeof textsOf>, expected: ReturnType<typeof textsOf>, message: string): void {
+  assert.ok(shown.length <= expected.length, message);
+  shown.forEach((turn, at) => {
+    const want = expected[at] ?? assert.fail(message);
+    assert.deepEqual({ ...turn, end: turn.end ?? want.end }, { ...want, messages: want.messages.slice(0, turn.messages.length) }, message);
+  });
+}
+
 for (const { name, setup, signals } of signalled) {
   test(`each read of bb failing once as ${name} posts nothing it shouldn't; the next tick shows what a run with no failure shows`, async () => {
     const quiet = await chatting();
@@ -350,6 +363,7 @@ for (const { name, setup, signals } of signalled) {
         await setup(chat);
         failingReads[read](chat.kit, [...Array<null>(nth).fill(null), new Error("bb is unreachable")]);
         await signals(chat);
+        assertSoFar(textsOf(chat.turns()), expected, `as the ${read} read ${nth + 1} failed`);
         failingReads[read](chat.kit, []);
         await chat.kit.tick();
         assert.deepEqual(textsOf(chat.turns()), expected, `after the ${read} read ${nth + 1} failed`);
@@ -1066,4 +1080,109 @@ test("Stop as bb has given up on the first of two queued messages: the second is
   assert.deepEqual(kit.queued(workThreadId), []);
   assert.deepEqual(kit.stopRequests.asked, []);
   assert.equal(kit.thread(workThreadId).status, "idle");
+});
+
+test("Stop as bb has given up on an older queued message while the work turn reads a newer one: that work turn stops", async () => {
+  const { kit, workThreadId, chatThreadId, send, workEnds, wake } = await chatting();
+  await wake();
+  await send("first");
+  await workEnds("Done with the wake.");
+  kit.exhaust(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
+  await send("second");
+  assert.equal(kit.thread(workThreadId).status, "active", "bb sent the second at once");
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.stopRequests.asked, [workThreadId]);
+  assert.equal(kit.thread(workThreadId).status, "idle");
+});
+
+test("Stop as bb has given up on a queued message it then refuses to delete: the chat says it couldn't take that message out of the work thread's queue", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, workEnds, wake } = await chatting();
+  await wake();
+  await send("first");
+  await workEnds("Done with the wake.");
+  kit.exhaust(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
+  kit.queueDeletes.failure = new Error("bb is unreachable");
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.equal(kit.queued(workThreadId).length, 1);
+  assert.deepEqual(textsOf(turns()), [
+    { by: "user", user: ["first"], messages: [], end: { status: "failed", error: "The provider exited before the turn started" } },
+    { by: "desk", user: [], messages: ["bb gave up sending your message, and I couldn't take it out of my work thread's queue: bb is unreachable"], end: { status: "completed", error: null } },
+  ]);
+});
+
+test("bb's Continue in a chat whose requests bb answers only one at a time (8 MiB): it reads the Continue's request alone, and the message it re-submits only when it sends it again", async () => {
+  for (const movedOn of [false, true]) {
+    const { kit, workThreadId, chatThreadId, turns, send, wake, workEnds } = await chatting();
+    await send("Start BBP-9");
+    await kit.turnFailed(workThreadId, "Rate limited");
+    if (movedOn) {
+      await wake();
+      await workEnds("Recovered.");
+    }
+    kit.turnEvents.tooLarge = { threadId: chatThreadId, limit: 1 };
+    const chatReads = () => kit.turnEvents.reads.filter(({ threadId, type }) => threadId === chatThreadId && type === "client/turn/requested").length;
+    const before = chatReads();
+    const sends = kit.sent().length;
+
+    await kit.desks.retry(chatThreadId);
+    await settled();
+
+    assert.equal(chatReads() - before, movedOn ? 2 : 1, movedOn ? "the Continue's request, then the message it re-submits" : "the Continue's request alone");
+    if (movedOn) assert.deepEqual(kit.sent().slice(sends), [{ threadId: workThreadId, input: [{ type: "text", text: "Start BBP-9", mentions: [] }], mode: "queue-if-active" }]);
+    else assert.equal(kit.retried().length, 1);
+    await workEnds("Started.");
+    assert.deepEqual(textsOf(turns()).at(-1), { by: "desk", user: [], messages: ["Started."], end: { status: "completed", error: null } });
+  }
+});
+
+test("a wake failing in a quiet chat whose latest request bb refuses as too large (413) still adds bb's announced reason", async () => {
+  const { kit, workThreadId, turns, wake } = await chatting();
+  await wake();
+  kit.turnEvents.tooLarge = { threadId: workThreadId, limit: 0 };
+
+  await kit.turnFailed(workThreadId, "Overloaded");
+
+  assert.deepEqual(textsOf(turns()), [{ by: "desk", user: [], messages: [failedNote("Overloaded")], end: { status: "completed", error: null } }]);
+});
+
+test("a short message after a request bb refuses to read as too large (413) is still passed on to the work thread", async () => {
+  const { kit, workThreadId, turns, send } = await chatting();
+  kit.turnEvents.tooLarge = { threadId: workThreadId, limit: 0 };
+  const sends = kit.sent().length;
+
+  await send("Status?");
+
+  assert.deepEqual(kit.sent().slice(sends), [{ threadId: workThreadId, input: [{ type: "text", text: "Status?", mentions: [] }], mode: "queue-if-active" }]);
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Status?"], messages: [], end: null }]);
+});
+
+test("a fallback reads its work turn's end once: the walk's read carries it to the last words", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+  await send("Status?");
+  const ends = () => kit.turnEvents.reads.filter(({ threadId, type }) => threadId === workThreadId && type === "turn/completed").length;
+  const before = ends();
+
+  await workEnds("All green.");
+
+  assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
+  assert.equal(ends() - before, 1);
+});
+
+test("Stop while bb can't read the work thread's requests: no stop reaches the work thread, and the chat says it couldn't confirm what the work turn reads", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send } = await chatting();
+  await send("Start BBP-9");
+  kit.turnEvents.failType = { type: "client/turn/requested", error: new Error("bb is unreachable") };
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.stopRequests.asked, []);
+  assert.equal(kit.thread(workThreadId).status, "active", "left running");
+  assert.deepEqual(textsOf(turns()), [stopped(["Start BBP-9"], ["I couldn't confirm whether my work turn is reading your message, so I left it running: bb is unreachable"])]);
 });

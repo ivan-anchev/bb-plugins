@@ -56,15 +56,18 @@ export type WorkNow = {
   thread: WorkThread;
 };
 
-/** A work turn's end: its seq, which requests bb steered into one turn share, and how it ended. */
-export type TurnEnd = { seq: number; kind: End };
-
-/** How a work turn ended: it completed (or was interrupted, when its words are as far as it got), or failed (or bb refused its request). */
-export type End = "completed" | "failed";
+/**
+ * A work turn's end: its seq, which requests bb steered into one turn share, and how it ended: it
+ * completed (or was interrupted, when its words are as far as it got), or failed (or bb refused its
+ * request).
+ */
+export type TurnEnd = { seq: number; kind: "completed" | "failed" };
 
 /**
- * The work thread: running, idle, or failed, with its latest request (null: none), whether that
- * request carries the user's message (or is bb's retry of one), and bb's reason.
+ * The work thread: running, idle, or failed, with its latest request, whether that request carries
+ * the user's message (or is bb's retry of one), and bb's reason. The request is null when there is
+ * none, or when it isn't read as no turn of the chat's is open or blocked: a failure then only adds
+ * its row.
  */
 export type WorkThread = { kind: "running" } | { kind: "idle" } | { kind: "failed"; request: { id: string; ofRead: boolean } | null; reason: string };
 
@@ -95,12 +98,15 @@ export type ChatEvent =
 export type Close = { kind: "completed" } | { kind: "failed"; message: string } | { kind: "interrupted" };
 
 /**
- * One step: the chat's next state; `opened`, this step opened its turn; `fallbacks`, the seqs of
- * the user's requests whose work turns ended without speaking, oldest first, whose last words are
- * posted now; `close`, how the turn ended, when it did; `failure`, a failure told in a row of its
- * own, with no turn open.
+ * One step: the chat's next state; `opened`, this step opened its turn; `fallbacks`, the user's
+ * requests whose work turns ended without speaking, oldest first, whose last words are posted now;
+ * `close`, how the turn ended, when it did; `failure`, a failure told in a row of its own, with no
+ * turn open.
  */
-export type ChatStep = { state: ChatState; opened: boolean; fallbacks: readonly number[]; close: Close | null; failure: string | null };
+export type ChatStep = { state: ChatState; opened: boolean; fallbacks: readonly Fallback[]; close: Close | null; failure: string | null };
+
+/** A request of the user's whose work turn ended with nobody speaking for it: its seq, and its work turn's end, between which that turn's last words are. */
+export type Fallback = { request: number; end: number };
 
 /** A chat with nothing open, waiting or standing. */
 export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false };
@@ -168,7 +174,7 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
   const lost = now.gaveUp.find(({ id }) => state.queued.has(id));
   const walk = walked(state, now.requests);
   // why compared with blockedBy: a failure the chat already closed on still reads failed until Continue's retry runs.
-  const failure = thread.kind === "failed" && thread.request?.id !== state.blockedBy?.request ? thread : null;
+  const failure = thread.kind === "failed" && (state.blockedBy === null || thread.request?.id !== state.blockedBy.request) ? thread : null;
   const next: ChatState = {
     ...state,
     queued: raised(without(state.queued, now.gaveUp.map(({ id }) => id)), walk.passed.at(-1)),
@@ -195,14 +201,14 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
  * request; `passed`, every one it moved over; `read`, one completed. why one per turn: requests bb
  * steered into one work turn share its end, and its last words answer them all.
  */
-function walked(state: ChatState, requests: WorkNow["requests"]): { floor: number | null; fallbacks: number[]; passed: number[]; read: boolean } {
+function walked(state: ChatState, requests: WorkNow["requests"]): { floor: number | null; fallbacks: Fallback[]; passed: number[]; read: boolean } {
   const ended = requests.slice(0, prefixEnded(requests));
   const completed = ended.flatMap(({ seq, end }) => (end?.kind === "completed" ? [{ seq, end: end.seq }] : []));
   const unanswered = completed.filter(({ seq }) => !state.answered.has(seq));
   const last = ended.at(-1)?.seq ?? state.floor;
   return {
     floor: ended.length === requests.length ? null : last,
-    fallbacks: unanswered.filter(({ end }, at) => unanswered.findIndex((other) => other.end === end) === at).map(({ seq }) => seq),
+    fallbacks: unanswered.filter(({ end }, at) => unanswered.findIndex((other) => other.end === end) === at).map(({ seq, end }) => ({ request: seq, end })),
     passed: ended.map(({ seq }) => seq),
     read: completed.length > 0,
   };

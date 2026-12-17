@@ -1077,6 +1077,11 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const items = all.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? items.reverse() : items).map(({ seq, data }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data, createdAt: thread.activityAt }));
         }
+        // As bb does for a read of a turn's start with other types: every turn start and end in the thread's one sequence (the fake refuses no request at the door).
+        if (types?.[0] === "turn/started" && types.length > 1) {
+          const lifecycle = [...thread.turns, ...thread.ends].filter((seq) => seq > after).sort((a, b) => a - b);
+          return upTo(order === "desc" ? lifecycle.reverse() : lifecycle).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn <= seq))), data: null, createdAt: thread.activityAt }));
+        }
         if (types?.[0] === "turn/completed") {
           // As bb does for a Claude Code turn, a failed turn's end gives no reason: bb's is its provider/error.
           const how = (seq: number) => ({ status: thread.failedEnds.has(seq) ? "failed" : "completed" });

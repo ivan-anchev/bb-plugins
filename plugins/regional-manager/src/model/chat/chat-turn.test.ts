@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type End, type QueuedMessageId, type Row, type WorkThread } from "./chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type QueuedMessageId, type TurnEnd, type Row, type WorkThread } from "./chat-turn.ts";
 
 type Blocked = ChatState["blockedBy"];
 
@@ -19,7 +19,7 @@ const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id }
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
 /** bb's read of the work thread: the user's requests after the floor, each with how its work turn ended and that end's seq (the next one, unless given), and the rows the chat waits on that bb gave up. */
-const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, End | null, number?][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
+const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, TurnEnd["kind"] | null, number?][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
   kind: "work",
   now: { gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), requests: requests.map(([seq, kind, end = seq + 1]) => ({ seq, end: kind === null ? null : { seq: end, kind } })), thread },
 });
@@ -87,7 +87,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
     name: "the reading turn's end, while a wake already runs, closes the turn with the fallback when it didn't speak",
     events: [sent(5), work(running, { requests: [[5, "completed"]] })],
-    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [5], close: completedClose })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [{ request: 5, end: 6 }], close: completedClose })],
   },
   {
     name: "a wake's crew_reply while the message still waits answers the wake's request, not the message",
@@ -96,7 +96,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
       shown(chat({ open: true, queued: [[q1, message(3)]], answered: [2] })),
       shown(chat({ open: true, floor: 3, answered: [2] })),
-      shown(chat({ answered: [2] }), { fallbacks: [6], close: completedClose }),
+      shown(chat({ answered: [2] }), { fallbacks: [{ request: 6, end: 7 }], close: completedClose }),
     ],
   },
   {
@@ -126,9 +126,9 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
       shown(chat({ open: true, queued: [[q1, message(3)], [q2, message(3)]] })),
       shown(chat({ open: true, queued: [[q2, message(3)]], floor: 3 })),
-      shown(chat({ open: true, queued: [[q2, message(6)]], read: true }), { fallbacks: [6] }),
+      shown(chat({ open: true, queued: [[q2, message(6)]], read: true }), { fallbacks: [{ request: 6, end: 7 }] }),
       shown(chat({ open: true, floor: 6, read: true })),
-      shown(chat(), { fallbacks: [8], close: completedClose }),
+      shown(chat(), { fallbacks: [{ request: 8, end: 9 }], close: completedClose }),
     ],
   },
   {
@@ -138,8 +138,8 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
       shown(chat({ open: true, floor: 4 })),
-      shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [5] }),
-      shown(chat(), { fallbacks: [8], close: completedClose }),
+      shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [{ request: 5, end: 6 }] }),
+      shown(chat(), { fallbacks: [{ request: 8, end: 9 }], close: completedClose }),
     ],
   },
   {
@@ -149,7 +149,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
       shown(chat({ open: true, floor: 4 })),
-      shown(chat(), { fallbacks: [5], close: completedClose }),
+      shown(chat(), { fallbacks: [{ request: 5, end: 9 }], close: completedClose }),
     ],
   },
   {
@@ -206,7 +206,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
     name: "the reading turn completing and then a wake failing, with nothing queued, closes the turn as completed and adds a failure row",
     events: [sent(5), work(failed("creq_w", false, "Overloaded"), { requests: [[5, "completed"]] })],
-    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ failing: true }), { fallbacks: [5], close: completedClose, failure: "Overloaded" })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ failing: true }), { fallbacks: [{ request: 5, end: 6 }], close: completedClose, failure: "Overloaded" })],
   },
   {
     name: "a message bb gave up sending closes the turn as failed with bb's reason; with no turn open it is dropped",
@@ -229,6 +229,11 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat()),
       shown(chat({ failing: true }), { failure: "Overloaded" }),
     ],
+  },
+  {
+    name: "a wake failing in a quiet chat, its request unread, shows one failure row",
+    events: [work({ kind: "failed", request: null, reason: "Overloaded" }), work({ kind: "failed", request: null, reason: "Overloaded" })],
+    steps: [shown(chat({ failing: true }), { failure: "Overloaded" }), shown(chat({ failing: true }))],
   },
   {
     name: "Stop closes the turn as interrupted, keeping what it couldn't take back, and no failure stands for Continue; a new message clears one too",
