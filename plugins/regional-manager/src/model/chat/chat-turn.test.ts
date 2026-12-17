@@ -14,11 +14,11 @@ const behind: ChatEvent = { kind: "forwarded", delivery: { kind: "behind" } };
 const asked: ChatEvent = { kind: "asked" };
 const spoke: ChatEvent = { kind: "spoke" };
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
-/** bb's read of the work thread on a signal: `left`, the chat's messages still queued; `completed`, the signal was a turn completing. */
+/** bb's read of the work thread on a signal: `left`, the chat's messages still queued; `completed`, the signal was a turn completing (thread.idle), else the tick. */
 const work = (thread: WorkThread, { left = [], gaveUp = [], completed = false }: { left?: QueuedMessageId[]; gaveUp?: QueuedMessageId[]; completed?: boolean } = {}): ChatEvent => ({
   kind: "work",
   now: { left: new Set(left), gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), thread },
-  completed,
+  signal: completed ? { kind: "idle" } : { kind: "tick" },
 });
 const running = (readEnded: boolean): WorkThread => ({ kind: "running", readEnded });
 const idle: WorkThread = { kind: "idle" };
@@ -54,6 +54,11 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
     name: "a message queued behind a wake opens the turn, waiting; once bb reads it gone from the queue, it is being read",
     events: [queued(q1), work(running(false))],
     steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(reading()))],
+  },
+  {
+    name: "a message gone from the queue as a turn completes and nothing runs may only be claimed: it waits on until bb reads it sent",
+    events: [queued(q1), work(idle, { completed: true }), work(running(false))],
+    steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(waiting, { queued: [q1] })), shown(chat(reading()))],
   },
   {
     name: "the wake's end while the message waits in the queue leaves the turn open, with no fallback",

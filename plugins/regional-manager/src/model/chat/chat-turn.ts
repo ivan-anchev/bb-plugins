@@ -62,8 +62,11 @@ export type ChatEvent =
   | { kind: "spoke" }
   /** Stop took back what it could: `left`, the user's messages it couldn't take back, which may still be read. */
   | { kind: "stopped"; left: ReadonlySet<QueuedMessageId> }
-  /** bb signalled the work thread (an idle, a failure, a dispatch, or the tick), and this is what it reads now; `completed`, the signal was a turn completing. */
-  | { kind: "work"; now: WorkNow; completed: boolean };
+  /** bb signalled the work thread, or the tick came, and this is what bb reads of it now. */
+  | { kind: "work"; now: WorkNow; signal: Signal };
+
+/** What woke the chat: a turn of the work thread completed (thread.idle) or failed, bb sent a queued message, or the tick. */
+export type Signal = { kind: "idle" } | { kind: "failed" } | { kind: "dispatched" } | { kind: "tick" };
 
 /** How the chat turn ends. */
 export type Close = { kind: "completed" } | { kind: "failed"; message: string } | { kind: "interrupted" };
@@ -90,7 +93,7 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
     case "stopped":
       return state.turn === null ? unchanged(state) : closed({ ...state, queued: event.left, blockedBy: null }, { kind: "interrupted" });
     case "work":
-      return settled(state, event.now, event.completed);
+      return settled(state, event.now, event.signal);
     default:
       return event satisfies never;
   }
@@ -107,11 +110,16 @@ export function stopping(state: ChatState): { takeBack: readonly QueuedMessageId
  * a new failure closes it as failed, with bb's reason, when it failed the user's message or left
  * some waiting; with no turn open, it is a row of its own, once per failing streak.
  */
-function settled(state: ChatState, now: WorkNow, completed: boolean): ChatStep {
+function settled(state: ChatState, now: WorkNow, signal: Signal): ChatStep {
   const { thread } = now;
   const lost = now.gaveUp.find(({ id }) => state.queued.has(id));
-  const queued = new Set([...state.queued].filter((id) => now.left.has(id)));
-  const dispatched = [...state.queued].some((id) => !queued.has(id) && !now.gaveUp.some((each) => each.id === id));
+  const gone = [...state.queued].filter((id) => !now.left.has(id) && !now.gaveUp.some((each) => each.id === id));
+  // why not on an idle while nothing runs: bb drains the queue as a turn completes, and its queue
+  // hides a message it has claimed before it records the message's turn (bb 0.52, seen live), so
+  // the message may not be sent yet; message.dispatched follows once it is, and the tick backs it up.
+  const claimable = signal.kind === "idle" && thread.kind !== "running";
+  const dispatched = gone.length > 0 && !claimable;
+  const queued = new Set([...state.queued].filter((id) => now.left.has(id) || (claimable && gone.includes(id))));
   const before = dispatched ? READING : state.turn;
   // why compared with blockedBy: a failure the chat already closed on still reads failed until Continue's retry runs.
   const failure = thread.kind === "failed" && thread.request !== state.blockedBy?.request ? thread : null;
@@ -121,7 +129,7 @@ function settled(state: ChatState, now: WorkNow, completed: boolean): ChatStep {
     turn,
     queued,
     blockedBy: thread.kind === "failed" ? state.blockedBy : null,
-    failing: state.failing && !completed && !readEnded && thread.kind !== "idle",
+    failing: state.failing && signal.kind !== "idle" && !readEnded && thread.kind !== "idle",
   };
   const opened = dispatched && state.turn === null;
   const fallback = readEnded && before.kind === "reading" && !before.spoke;

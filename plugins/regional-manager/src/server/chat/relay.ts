@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId } from "../../model/chat/chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Signal } from "../../model/chat/chat-turn.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
@@ -58,9 +58,9 @@ type Deps = {
 /** What crew_reply came to: posted in the chat; refused, as the work turn already replied, the manager has no chat, or its chat isn't open yet. */
 type Said = "posted" | "already-said" | "no-chat" | "not-open";
 
-/** What bb's signal says beyond waking the chat: a turn completed (thread.idle), and the reason it announced a failure with (thread.failed). */
-type Heard = { completed: boolean; announced: string | null };
-const POLLED: Heard = { completed: false, announced: null };
+/** What woke the chat, and the reason bb announced a failure with (thread.failed): the one bb shows. */
+type Heard = { signal: Signal; announced: string | null };
+const TICK: Heard = { signal: { kind: "tick" }, announced: null };
 
 export type Relay = ReturnType<typeof createRelay>;
 
@@ -309,7 +309,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     const state = stateOf(chat);
     const work = await readWork(bb, chat.workThreadId, state, heard.announced);
     signal.throwIfAborted();
-    const next = step(state, { kind: "work", now: work, completed: heard.completed });
+    const next = step(state, { kind: "work", now: work, signal: heard.signal });
     // why a failed read gives no words: the fallback never holds the turn open.
     const words = next.fallback ? await lastWords(bb, chat.workThreadId).catch(unreadWords(chat)) : null;
     show(chat, next, words);
@@ -352,18 +352,18 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     const queued = queuedMessageIdSchema.parse(entry.id);
     const chatThreadId = [...chats].find(([, { queued: ids }]) => ids.has(queued))?.[0];
     const role = chatThreadId === undefined ? null : store.roleOfThread(chatThreadId);
-    if (chatThreadId !== undefined && role?.kind === "chat") settleUnwaited(chatThreadId, role.coordinatorId, POLLED);
+    if (chatThreadId !== undefined && role?.kind === "chat") settleUnwaited(chatThreadId, role.coordinatorId, { signal: { kind: "dispatched" }, announced: null });
   });
   bb.events.on("thread.idle", ({ thread }) => {
     const work = chatOfWork(thread.id);
     if (work === null) return;
     // why unwaited: the chat's turn never waits on anchoring, and a reply anchoring missed is tried again at the next idle.
     unwaited(anchors.atTurnEnd(thread.id));
-    settleUnwaited(work.chat.threadId, work.id, { completed: true, announced: null });
+    settleUnwaited(work.chat.threadId, work.id, { signal: { kind: "idle" }, announced: null });
   });
   bb.events.on("thread.failed", ({ thread, error }) => {
     const work = chatOfWork(thread.id);
-    if (work !== null) settleUnwaited(work.chat.threadId, work.id, { completed: false, announced: error });
+    if (work !== null) settleUnwaited(work.chat.threadId, work.id, { signal: { kind: "failed" }, announced: error });
   });
 
   return {
@@ -389,7 +389,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     async tick(): Promise<void> {
       for (const threadId of new Set([...chats.keys(), ...unsettled])) {
         const role = store.roleOfThread(threadId);
-        if (role?.kind === "chat") await withChat(role.coordinatorId, (chat) => settle(chat, POLLED), undefined);
+        if (role?.kind === "chat") await withChat(role.coordinatorId, (chat) => settle(chat, TICK), undefined);
         else unsettled.delete(threadId);
       }
     },
