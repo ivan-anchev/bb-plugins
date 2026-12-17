@@ -1,5 +1,5 @@
 // A regional manager not started yet, on its page: bb's own new-thread composer, seeded with a fresh
-// worktree and auto permissions. The message sent is its goal: the server spawns its thread on what
+// worktree, auto permissions and high reasoning. The message sent is its goal: the server spawns its thread on what
 // the composer picked, titled with its name, and the page opens it.
 import {
   experimental_NewThreadComposer as NewThreadComposer,
@@ -37,6 +37,8 @@ export function GoalComposer({ coordinatorId, name, onStarted }: GoalComposerPro
           defaultEnvironment={seed.defaultEnvironment}
           // why auto: a permission prompt on the regional manager would hold everything behind it.
           defaultPermissionMode="auto"
+          // why high: a Codex model's own default is low, and the user runs no manager on low; a model with no high gets its closest level.
+          defaultReasoningLevel="high"
           placeholder={`What should ${name} get done?`}
           draftKey={`coordinator-goal:${coordinatorId}`}
           layout="document"

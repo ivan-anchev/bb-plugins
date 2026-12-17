@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Row } from "../../model/chat/chat-turn.ts";
+import { isManagerLevel } from "../../model/chat/desks.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
@@ -236,8 +237,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       // why said in the chat: bb refused the message, so no work turn will answer it; any turn open goes on for the messages before it.
       // why a message before the failed boundary: bb's failure row shows no reason (bb 0.52), and Continue on it sends the message again.
       const why = `I couldn't pass that on to my work thread: ${messageOf(error)}`;
-      if (isOpen(chat)) emit(chat.deskId, chat.threadId, said(newKey(), why));
-      else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
+      if (isOpen(chat)) {
+        emit(chat.deskId, chat.threadId, said(newKey(), why));
+        apply(chat, { kind: "refused", reason: why });
+      } else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
     }
   }
 
@@ -245,9 +248,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    * The work thread runs on the user's pick from now on. why its update, not the send's options: bb
    * keeps only a thread's own model as it wakes, so the plugin's wakes after this message run on the
    * pick too. why every message, picked or not: bb sends the chat's model with each, and an update
-   * to the model the work thread runs on changes nothing.
+   * to the model the work thread runs on changes nothing. why a level below Medium is refused: no
+   * manager runs on one; the picker offers none, but `bb thread tell --model` can send any.
    */
   async function picked(chat: Chat, { model, reasoningLevel }: ModelPick): Promise<void> {
+    if (reasoningLevel !== undefined && !isManagerLevel(reasoningLevel)) throw new Error(`a manager doesn't run on ${reasoningLevel} reasoning. Pick Medium or higher in the chat's picker.`);
     if (model === undefined) return;
     await bb.sdk.threads.update({ threadId: chat.workThreadId, model, ...(reasoningLevel === undefined ? {} : { reasoningLevel }) });
   }

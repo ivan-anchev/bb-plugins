@@ -173,21 +173,27 @@ export function fakeDesks(hooks: TurnHooks) {
     },
     /** The user sends a message in the chat. */
     send: (threadId: string, input: Input): Promise<void> => submit(threadId, input, "user"),
+    /** Someone sends the chat a message on `picked`, as `bb thread tell --model` does: bb takes any model and level, and the chat keeps them. */
+    async tell(threadId: string, input: Input, picked: Picked): Promise<void> {
+      deskThread(threadId).picked = { ...picked };
+      await submit(threadId, input, "user");
+    },
     /**
      * The user picks a model and level in the chat's picker, which it holds for this and every later
      * message. As bb does, the picker offers only the models the desk lists, with each one's levels.
      */
     async pick(threadId: string, picked: Picked): Promise<void> {
       const thread = deskThread(threadId);
-      const listed = (await bridges.get(thread.deskId)?.listModels?.())?.models.find(({ id }) => id === picked.model);
+      const list = await bridges.get(thread.deskId)?.listModels?.();
+      const listed = [...(list?.models ?? []), ...(list?.selectedOnlyModels ?? [])].find(({ id }) => id === picked.model);
       if (!listed?.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === picked.reasoningLevel)) throw new Error(`The picker of ${thread.deskId} offers no ${picked.model} at ${picked.reasoningLevel}`);
       thread.picked = { ...picked };
     },
-    /** The models the desk's picker lists, as bb asks its bridge for them. */
+    /** The models the desk's picker lists, and those it shows only once selected or searched for, as bb asks its bridge for them. */
     async models(deskId: string) {
       const bridge = bridges.get(deskId);
       if (bridge?.listModels === undefined) throw new Error(`No bridge lists models for ${deskId}`);
-      return (await bridge.listModels()).models;
+      return bridge.listModels();
     },
     /** What the chat's picker holds now: a copy. */
     picked: (threadId: string): Picked => ({ ...deskThread(threadId).picked }),

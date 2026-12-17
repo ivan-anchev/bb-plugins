@@ -29,7 +29,8 @@ board](#the-board)).
    "What should <name> get done?". It starts with your first project (in the
    sidebar's order) in a fresh worktree of the default branch, so a stray edit
    never lands in your checkout, on **auto** permissions, so no approval holds
-   the thread. Every picker works as in any new thread: project, environment,
+   the thread, and on **High** reasoning (a model with no High gets its
+   closest level), since a Codex model's own default is Low. Every picker works as in any new thread: project, environment,
    base branch, model and reasoning, permission mode, attachments.
 6. Type the goal and send it. That starts the regional manager: its thread,
    titled with its name, on exactly what the composer shows, with the goal as
@@ -1648,12 +1649,16 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   thread as you wrote it. The chat shows Working until the work turn that read
   your message ends, and Stop stops that turn.
 - The model picker in the chat's composer is the manager's: it lists its
-  provider's models, each with its own reasoning levels, and opens on the
-  model and level the work thread runs on. A model's level defaults to High
-  where it lists High, so picking a Codex model never drops a manager to Low.
+  provider's models (an alias such as `sonnet` only when selected or searched
+  for, as in any picker), each with its own reasoning levels from Medium up,
+  and opens on the model and level the work thread runs on. A model with
+  nothing above Low isn't listed, and a model's level defaults to High where it
+  lists High, so a pick never drops a manager to Low; a message sent on Low
+  some other way (`bb thread tell --model`) is refused, and nothing is sent.
   A pick moves the work thread to it as you send your next message, and every
-  wake after runs on it too. A pick bb refuses for the work thread fails that
-  turn with bb's reason, and the message isn't sent. Its limits:
+  wake after runs on it too. A pick bb refuses for the work thread isn't
+  sent: the chat says bb's reason, and the turn ends failed, with Continue to
+  send it again, once anything you sent before it is answered. Its limits:
   - A pick applies from your next message, not at once: bb tells the plugin
     nothing of a pick until a message carries it, so a wake that comes first
     runs on the old model, and a pick you never send is gone after a reload.

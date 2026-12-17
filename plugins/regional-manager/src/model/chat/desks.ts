@@ -17,6 +17,12 @@ export const CHAT_PROVIDERS: readonly { id: string; name: string; reasoningLevel
 
 export type ChatProvider = (typeof CHAT_PROVIDERS)[number];
 
+/** The reasoning levels below Medium, which no manager runs on: the user runs no real work on low. */
+const BELOW_MEDIUM: ReadonlySet<string> = new Set(["none", "minimal", "low"]);
+
+/** Whether a manager may run on `level`, as the chat's picker offers and its relay passes on: Medium or higher. */
+export const isManagerLevel = (level: string): boolean => !BELOW_MEDIUM.has(level);
+
 /** The desk provider's id. why namespaced: bb's provider ids are global, and threads keep theirs for good. */
 export const deskIdOf = (backing: ChatProvider): string => `rm-chat-${backing.id}`;
 

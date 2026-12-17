@@ -43,6 +43,8 @@ export type ChatState = {
   blockedBy: Blocked | null;
   /** A failure row, or a turn closed failed, stands for the work thread's failing streak. */
   failing: boolean;
+  /** bb's reason for refusing a message the user sent into the open turn, which nothing will answer: the turn then ends failed, with Continue to send it again. Null: none. */
+  refused: string | null;
 };
 
 /**
@@ -81,6 +83,8 @@ export type Delivery = { kind: "sent"; after: number } | { kind: "queued"; id: Q
 export type ChatEvent =
   /** The user sent a new message: no earlier failure is what Continue retries now. */
   | { kind: "asked" }
+  /** bb refused to take a message of the user's for the work thread, for `reason`: nothing will answer it. */
+  | { kind: "refused"; reason: string }
   /** The user's message, or Continue's retry, reached the work thread. */
   | { kind: "forwarded"; delivery: Delivery }
   /** bb sent a queue row (message.dispatched): its request is recorded. */
@@ -109,12 +113,14 @@ export type ChatStep = { state: ChatState; opened: boolean; fallbacks: readonly 
 export type Fallback = { request: number; end: number };
 
 /** A chat with nothing open, waiting or standing. */
-export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false };
+export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false, refused: null };
 
 export function step(state: ChatState, event: ChatEvent): ChatStep {
   switch (event.kind) {
     case "asked":
       return unchanged({ ...state, blockedBy: null });
+    case "refused":
+      return unchanged(state.open ? { ...state, refused: event.reason } : state);
     case "forwarded":
       return { ...unchanged(forwarded(state, event.delivery)), opened: !state.open };
     case "dispatched":
@@ -232,5 +238,9 @@ function closedOn(state: ChatState, failure: Extract<WorkThread, { kind: "failed
 const raised = (queued: ChatState["queued"], passed: number | undefined): ChatState["queued"] =>
   passed === undefined ? queued : new Map([...queued].map(([id, row]) => [id, row.kind === "message" ? { kind: "message", after: Math.max(row.after, passed) } : row]));
 const without = (queued: ChatState["queued"], ids: readonly QueuedMessageId[]): ChatState["queued"] => new Map([...queued].filter(([id]) => !ids.includes(id)));
-const closed = (state: ChatState, close: Close): ChatStep => ({ ...unchanged({ ...state, open: false, floor: null, read: false }), close });
+/** The turn ends as `close`; why a completed one with a refused message ends failed: nothing answered that message, and bb's Continue on a failed turn sends it again. */
+const closed = (state: ChatState, close: Close): ChatStep => ({
+  ...unchanged({ ...state, open: false, floor: null, read: false, refused: null }),
+  close: close.kind === "completed" && state.refused !== null ? { kind: "failed", message: state.refused } : close,
+});
 const unchanged = (state: ChatState): ChatStep => ({ state, opened: false, fallbacks: [], close: null, failure: null });

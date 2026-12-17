@@ -4,7 +4,7 @@
 // and a chat's open turn is the relay's. Experimental: it rests on bb's server bridge.
 import type { BbPluginApi, experimental_PluginServerBridge as Bridge, experimental_PluginServerBridgeModel as DeskModel } from "@get-bb/plugin-sdk";
 import { pickedReasoningLevel, type CatalogModel } from "../../model/agent/execution.ts";
-import { CHAT_PROVIDERS, deskIdOf, type ChatProvider } from "../../model/chat/desks.ts";
+import { CHAT_PROVIDERS, deskIdOf, isManagerLevel, type ChatProvider } from "../../model/chat/desks.ts";
 import type { Relay } from "./relay.ts";
 
 type SdkCatalogModel = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["models"]>>["models"][number];
@@ -16,7 +16,7 @@ type PickerModel = Omit<CatalogModel, "supportedReasoningEfforts"> &
 
 type DeskBb = {
   providers: Pick<BbPluginApi["providers"], "register">;
-  sdk: { providers: { models(args: { providerId: string }): Promise<{ models: PickerModel[] }> } };
+  sdk: { providers: { models(args: { providerId: string }): Promise<{ models: PickerModel[]; selectedOnlyModels: PickerModel[] }> } };
 };
 
 export function registerDesks(bb: DeskBb, relay: Relay): void {
@@ -65,21 +65,32 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
         return { inFlight: [] };
       },
       // why the backing provider's: the chat's picker offers the models its work thread runs on, and a pick moves the work thread (relay.ts).
-      listModels: async () => ({ models: (await bb.sdk.providers.models({ providerId: backing.id })).models.map(deskModelOf) }),
+      // why its selected-only models too: a manager can run on one (an alias such as sonnet), and its chat's picker must show it.
+      listModels: async () => {
+        const { models, selectedOnlyModels } = await bb.sdk.providers.models({ providerId: backing.id });
+        return { models: models.flatMap(deskModelOf), selectedOnlyModels: selectedOnlyModels.flatMap(deskModelOf) };
+      },
     };
   }
 }
 
 /**
  * A model of the backing provider's catalog as the chat's picker lists it, under the id the work
- * thread takes. why its default level is the plugin's pick: a Codex model's own is low, and the
- * picker would move a manager to low as the user picks the model.
+ * thread takes, with only the levels a manager runs on (Medium or higher); none, for a model that
+ * lists none of them. why its default level is the plugin's pick: a Codex model's own is low, and
+ * the picker would move a manager to low as the user picks the model.
  */
-const deskModelOf = (catalogModel: PickerModel): DeskModel => ({
-  id: catalogModel.model,
-  displayName: catalogModel.displayName,
-  description: catalogModel.description,
-  isDefault: catalogModel.isDefault,
-  defaultReasoningEffort: pickedReasoningLevel(catalogModel),
-  supportedReasoningEfforts: catalogModel.supportedReasoningEfforts.map(({ reasoningEffort, description: level }) => ({ reasoningEffort, description: level })),
-});
+function deskModelOf(catalogModel: PickerModel): DeskModel[] {
+  const levels = catalogModel.supportedReasoningEfforts.filter(({ reasoningEffort }) => isManagerLevel(reasoningEffort));
+  if (levels.length === 0) return [];
+  return [
+    {
+      id: catalogModel.model,
+      displayName: catalogModel.displayName,
+      description: catalogModel.description,
+      isDefault: catalogModel.isDefault,
+      defaultReasoningEffort: pickedReasoningLevel(catalogModel),
+      supportedReasoningEfforts: levels.map(({ reasoningEffort, description }) => ({ reasoningEffort, description })),
+    },
+  ];
+}

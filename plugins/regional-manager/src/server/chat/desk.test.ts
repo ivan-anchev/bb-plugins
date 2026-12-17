@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bbHttpError, harness, levels, newThreadRequest, settled } from "../test-harness.ts";
 
-/** Each provider's catalog in bb for these tests: Codex with a second model, each of whose own default is low, as bb lists Codex models. */
+/**
+ * Each provider's catalog in bb for these tests: Claude Code with a model that lists only Low (as
+ * Haiku 4.5 does) and an alias bb shows only once selected; Codex with a second model, each of whose
+ * own default is low, as bb lists Codex models.
+ */
 const CATALOG = [
   {
     id: "claude-code",
@@ -10,7 +14,9 @@ const CATALOG = [
     models: [
       { model: "opus", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: levels("low", "medium", "high", "max") },
       { model: "sonnet", isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: levels("low", "medium", "high") },
+      { model: "haiku-old", isDefault: false, defaultReasoningEffort: "low", supportedReasoningEfforts: levels("low") },
     ],
+    selectedOnly: [{ model: "sonnet-alias", isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: levels("low", "medium", "high") }],
   },
   {
     id: "codex",
@@ -48,22 +54,39 @@ async function chatting({ providerId, model, reasoningLevel }: (typeof PROVIDERS
   return { kit, workThreadId, chatThreadId, send, workEnds, lastRanOn };
 }
 
-test("each desk's picker lists only its own provider's models, with each model's own levels and their names; a model's default level is high where it lists high, so a Codex model never defaults to low", async () => {
+const described = (...levels: string[]) => levels.map((level) => ({ reasoningEffort: level, description: `${level} reasoning` }));
+
+test("each desk's picker lists only its own provider's models, its selected-only ones apart, each with its own levels from Medium up and their names; a model's default level is high where it lists high; a model with nothing above Low is left out", async () => {
   const kit = harness();
   kit.providers.list = structuredClone(CATALOG);
 
-  assert.deepEqual(await kit.desks.models("rm-chat-claude-code"), [
-    { id: "opus", displayName: "opus (display)", description: "The opus model", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: ["low", "medium", "high", "max"].map((level) => ({ reasoningEffort: level, description: `${level} reasoning` })) },
-    { id: "sonnet", displayName: "sonnet (display)", description: "The sonnet model", isDefault: false, defaultReasoningEffort: "high", supportedReasoningEfforts: ["low", "medium", "high"].map((level) => ({ reasoningEffort: level, description: `${level} reasoning` })) },
-  ]);
-  assert.deepEqual(
-    (await kit.desks.models("rm-chat-codex")).map(({ id, defaultReasoningEffort }) => [id, defaultReasoningEffort]),
-    [
-      ["gpt-default", "high"],
-      ["gpt-mini", "medium"],
+  assert.deepEqual(await kit.desks.models("rm-chat-claude-code"), {
+    models: [
+      { id: "opus", displayName: "opus (display)", description: "The opus model", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high", "max") },
+      { id: "sonnet", displayName: "sonnet (display)", description: "The sonnet model", isDefault: false, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high") },
     ],
-    "no Claude Code model, and no default of low",
+    selectedOnlyModels: [{ id: "sonnet-alias", displayName: "sonnet-alias (display)", description: "The sonnet-alias model", isDefault: false, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high") }],
+  });
+  const codex = await kit.desks.models("rm-chat-codex");
+  assert.deepEqual(
+    codex.models.map(({ id, defaultReasoningEffort, supportedReasoningEfforts }) => [id, defaultReasoningEffort, supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort)]),
+    [
+      ["gpt-default", "high", ["medium", "high", "xhigh"]],
+      ["gpt-mini", "medium", ["medium"]],
+    ],
+    "no Claude Code model, and no Low",
   );
+});
+
+test("a manager started on a model bb shows only once selected, an alias, gets a chat whose picker lists it and opens on it", async () => {
+  const kit = harness();
+  kit.providers.list = structuredClone(CATALOG);
+  const { coordinatorId } = await kit.startManager("Webhooks", { verify: false, request: { ...newThreadRequest("Webhooks"), providerId: "claude-code", model: "sonnet-alias", reasoningLevel: "high" } });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+
+  assert.deepEqual(kit.desks.picked(chatThreadId), { model: "sonnet-alias", reasoningLevel: "high" });
+  assert.deepEqual((await kit.desks.models("rm-chat-claude-code")).selectedOnlyModels?.map(({ id }) => id), ["sonnet-alias"]);
+  await kit.desks.pick(chatThreadId, { model: "sonnet-alias", reasoningLevel: "high" });
 });
 
 for (const manager of PROVIDERS) {
@@ -128,4 +151,40 @@ test("a move bb fails, then a send bb fails, each leave the message unsent and s
     ["failed", "failed", "working"],
   );
   assert.equal(kit.sent().length, sent + 1);
+});
+
+test("a message on Low, as bb thread tell --model can send it, is refused with why and sends nothing: no manager runs below Medium", async () => {
+  const { kit, workThreadId, chatThreadId } = await chatting(PROVIDERS[1]);
+  const sent = kit.sent().length;
+
+  await kit.desks.tell(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }], { model: "gpt-default", reasoningLevel: "low" });
+  await settled();
+
+  const why = "I couldn't pass that on to my work thread: a manager doesn't run on low reasoning. Pick Medium or higher in the chat's picker.";
+  const [, turn] = kit.desks.turns(chatThreadId);
+  assert.deepEqual([turn?.messages.map(({ text }) => text), turn?.end], [[why], { status: "failed", error: why }]);
+  assert.equal(kit.sent().length, sent);
+  assert.equal(kit.thread(workThreadId).execution?.reasoningLevel, "xhigh");
+});
+
+test("a message bb refuses while the chat's turn is open is said at once, and the turn ends failed with its reason once the earlier message is answered", async () => {
+  const { kit, workThreadId, chatThreadId, send, workEnds } = await chatting(PROVIDERS[0]);
+  const { environmentId } = kit.thread(workThreadId);
+  assert.ok(environmentId !== null);
+  kit.providers.inEnvironment.set(environmentId, [{ ...CATALOG[0], models: CATALOG[0].models.filter(({ model }) => model === "opus") }]);
+  await send("Status?");
+  const sent = kit.sent().length;
+
+  await kit.desks.tell(chatThreadId, [{ type: "text", text: "And BBP-3?", mentions: [] }], { model: "sonnet", reasoningLevel: "high" });
+  await settled();
+  assert.equal(kit.sent().length, sent, "the second message isn't sent");
+  await workEnds();
+
+  const why = `I couldn't pass that on to my work thread: HTTP 400: Model "sonnet" is not available in this thread's claude-code model catalog. Choose a model offered by claude-code; changing providers requires starting a new thread.`;
+  const [, turn] = kit.desks.turns(chatThreadId);
+  assert.deepEqual(
+    [turn?.user, turn?.messages.map(({ text }) => text), turn?.end],
+    [["Status?", "And BBP-3?"], [why, "ok"], { status: "failed", error: why }],
+  );
+  assert.deepEqual(kit.desks.problems(), []);
 });

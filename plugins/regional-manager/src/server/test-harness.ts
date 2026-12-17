@@ -230,8 +230,8 @@ function runsOn(args: SpawnArgs, parent: FakeThread | null): { providerId: strin
  */
 type SpawnBehaviour = { created: boolean; answer: "thread" | "lost" | "refused" };
 
-/** A provider bb can run in every environment, with its models (null: bb can't load them). */
-type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null };
+/** A provider bb can run in every environment, with its models (null: bb can't load them), and those its pickers show only once selected or searched for (an alias such as sonnet): none unless a test sets them. */
+type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[] };
 
 /** The reasoning levels a model lists in bb's catalog, lowest first. */
 export const levels = (...efforts: string[]): CatalogModel["supportedReasoningEfforts"] => efforts.map((reasoningEffort) => ({ reasoningEffort }));
@@ -765,7 +765,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   function runOn(thread: FakeThread, model: string | undefined, reasoningLevel: string | undefined): void {
     const { execution } = thread;
     if (execution === null) throw new Error(`The fake keeps no model for ${thread.id}`);
-    const catalog = providersAt(thread.environmentId === null ? {} : { environmentId: thread.environmentId }).find(({ id }) => id === thread.providerId)?.models ?? [];
+    const provider = providersAt(thread.environmentId === null ? {} : { environmentId: thread.environmentId }).find(({ id }) => id === thread.providerId);
+    const catalog = [...(provider?.models ?? []), ...(provider?.selectedOnly ?? [])];
     const next = catalog.find((entry) => entry.model === (model ?? execution.model));
     if (next === undefined) throw bbHttpError(400, "invalid_request", `Model "${model}" is not available in this thread's ${thread.providerId} model catalog. Choose a model offered by ${thread.providerId}; changing providers requires starting a new thread.`);
     const supported = next.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
@@ -1260,11 +1261,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     list: async (routing: CatalogRouting = {}) => providersAt(routing).map(({ id, available }) => ({ id, available })),
     async models({ providerId, ...routing }: CatalogRouting & { providerId?: string } = {}) {
       if (providerId === undefined) throw new Error("The plugin names the provider whose models it reads");
-      const models = providersAt(routing).find((provider) => provider.id === providerId)?.models ?? null;
+      const provider = providersAt(routing).find(({ id }) => id === providerId);
       if (providers.holding) await new Promise<void>((release) => providers.held.push(release));
       // As bb does, each model comes with the name and description its pickers show, and each of its levels with one.
-      const described = models?.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
-      return described === undefined ? { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [] } : { modelLoadError: null, models: described };
+      const described = (models: readonly CatalogModel[]) =>
+        models.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
+      if (provider?.models == null) return { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [], selectedOnlyModels: [] };
+      return { modelLoadError: null, models: described(provider.models), selectedOnlyModels: described(provider.selectedOnly ?? []) };
     },
   } satisfies CatalogBb["sdk"]["providers"];
   const projects = {
