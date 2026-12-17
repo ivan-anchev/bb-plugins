@@ -444,9 +444,11 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * Set `failure` to make every send to its thread reject with its error: before bb takes the
    * message, or after, when `taken`, as when the connection drops while bb answers. Set `pending`
    * to hold every send until it settles, as a slow bb does. Set `unanswered` to have bb take every
-   * send and never answer, as when the plugin crashes during the call.
+   * send and never answer, as when the plugin crashes during the call. Add a thread to `held` to have
+   * bb queue every message to it behind a plugin's wait, even while it is idle, as a concurrency
+   * limit of 0 does, until a test dispatches it.
    */
-  const sends: { failure: SendFailure | null; pending: Promise<void> | null; unanswered: boolean } = { failure: null, pending: null, unanswered: false };
+  const sends: { failure: SendFailure | null; pending: Promise<void> | null; unanswered: boolean; held: Set<string> } = { failure: null, pending: null, unanswered: false, held: new Set() };
   /** The project as bb gives it: its git remote (null: none), or the error bb refuses to say it with instead (null: says it). A test may change it between ticks. */
   const project: { remote: string | null; failure: Error | null } = { remote: "https://github.com/acme/webhooks.git", failure: null };
   /**
@@ -957,7 +959,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (failure !== null) throw failure.error;
         return sends.unanswered ? new Promise(() => {}) : delivery;
       };
-      if ((args.mode === "queue-if-active" && thread.status !== "idle" && thread.status !== "error") || (args.mode === "auto" && thread.hasPendingInteraction)) {
+      if ((args.mode === "queue-if-active" && (sends.held.has(args.threadId) || (thread.status !== "idle" && thread.status !== "error"))) || (args.mode === "auto" && thread.hasPendingInteraction)) {
         const text = textOfInput(args);
         const entry: (typeof queue)[number] = { id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "system", senderThreadId: args.senderThreadId ?? null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [], ...(isAgentOnly(args) ? { visibility: "agent-only" as const } : {}) }], threadId: args.threadId, text };
         queue.push(entry);

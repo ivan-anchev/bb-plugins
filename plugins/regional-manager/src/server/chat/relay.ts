@@ -21,7 +21,7 @@ import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { lastWords, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
+import { lastWords, latestRequestSeq, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -175,12 +175,12 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   }
 
   /**
-   * A seq of the work thread every request bb records from now on comes after: its latest turn's
-   * start (0: none yet). Read before a send or retry, as bb's answer names no seq for a queued row
-   * or a retry. why a turn's start, not a request: its event is small, where a request carries
-   * the message and may be too large for bb to answer.
+   * A seq of the work thread every request bb records from now on comes after: its latest request.
+   * Read before a send or retry, as bb's answer names no seq for a queued row or a retry. why a
+   * request, not a turn's start: bb records a message it steers into a running turn after that
+   * turn's start, and such a request is one an earlier chat turn already accounted for.
    */
-  const boundOf = async (chat: Chat): Promise<number> => (await latestTurnSeq(bb, chat.workThreadId)) ?? 0;
+  const boundOf = (chat: Chat): Promise<number> => latestRequestSeq(bb, chat.workThreadId);
 
   const send = (chat: Chat, input: Input): Promise<Sent> => bb.sdk.threads.send({ threadId: chat.workThreadId, input, mode: "queue-if-active" });
 
@@ -227,9 +227,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /**
    * Stop in the chat: takes back the user's messages still queued in the work thread, stops the work
    * thread while a request of theirs is unaccounted, and leaves a wake running ahead of them alone;
-   * then ends the chat's turn as interrupted. why it decides from the chat's state, with no read: a
-   * read could fail, and the state is what the chat shows. why it always ends: bb ends the turn
-   * whatever the desk answers, so what couldn't be taken back or confirmed is said in the chat.
+   * then ends the chat's turn as interrupted. It settles the chat first, so a request of theirs
+   * that ended unread is accounted for, and decides from the chat's state then: when bb can't be
+   * read, from the state as it stands. why it always ends: bb ends the turn whatever the desk
+   * answers, so what couldn't be taken back or confirmed is said in the chat.
    */
   async function stop(threadId: string): Promise<void> {
     const id = await managerOfChat(threadId);
@@ -237,6 +238,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     await withChat(
       id,
       async (chat) => {
+        await settle(chat, null).catch((error: unknown) => bb.log.warn(`Could not read ${chat.workThreadId} as the chat was stopped; Stop goes on from what the chat holds: ${messageOf(error)}`));
         const state = stateOf(chat);
         if (!state.open) return;
         const { takeBack, stopWork } = stopping(state);
@@ -283,7 +285,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /**
    * crew_reply from the manager's work thread: one message per work turn, posted into the chat's open
    * turn, or a turn of its own when none is open. Recorded with the work turn it was written in,
-   * which also refuses a second reply in that turn.
+   * which also refuses a second reply in that turn. why an open turn is settled first: an earlier
+   * message's work turn may have ended unread, and its words come before this answer; a read that
+   * fails fails the call, which the manager makes again.
    */
   function reply(id: CoordinatorId, text: string): Promise<Said> {
     return withChat(
@@ -294,6 +298,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
+        if (isOpen(chat)) await settle(chat, null);
         const replyId = `reply-${randomUUID()}`;
         if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now() })) return "already-said";
         if (isOpen(chat)) emit(chat.deskId, chat.threadId, said({ providerItemId: replyId }, text));

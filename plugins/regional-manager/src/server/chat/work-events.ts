@@ -10,7 +10,7 @@
 // later one may already be (bb records a queued message's request only as it sends it).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { queuedMessageIdSchema, type ChatState, type End, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
+import { queuedMessageIdSchema, type ChatState, type TurnEnd, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
 import { promptInputsSchema } from "../../model/chat/prompt-input.ts";
 import type { TurnsBb } from "../agents/threads.ts";
 
@@ -68,11 +68,11 @@ async function gaveUpOf(bb: WorkBb, workThreadId: string, state: ChatState): Pro
  */
 async function usersRequests(bb: WorkEventsBb, workThreadId: string, { floor, retried }: ChatState): Promise<WorkNow["requests"]> {
   if (floor === null) return [];
-  const read: { seq: number; end: End | null }[] = [];
+  const read: { seq: number; end: TurnEnd | null }[] = [];
   for (let after = floor; ; ) {
     const page = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], afterSeq: String(after), order: "asc", limit: String(PAGE) });
     for (const { seq } of parsedRequests(page).filter((request) => isUsers(bb, request, retried))) {
-      const end = await endOf(bb, workThreadId, seq);
+      const end = await endAfter(bb, workThreadId, seq);
       read.push({ seq, end });
       if (end === null) return read;
     }
@@ -101,6 +101,12 @@ async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited
       status satisfies never;
       return { kind: "running" };
   }
+}
+
+/** The seq of the work thread's latest request, steered ones included; 0: none. Every request bb records from now on comes after it. */
+export async function latestRequestSeq(bb: WorkEventsBb, workThreadId: string): Promise<number> {
+  const [latest] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], order: "desc", limit: "1" });
+  return latest?.seq ?? 0;
 }
 
 /**
@@ -151,16 +157,13 @@ export async function retriedMessage(bb: WorkEventsBb, chatThreadId: string, cli
   return { original: original.success ? original.data : null };
 }
 
-/** How the work turn that read the request at `seq` ended; null: it hasn't. */
-const endOf = async (bb: WorkEventsBb, workThreadId: string, seq: number): Promise<End | null> => (await endAfter(bb, workThreadId, seq))?.end ?? null;
-
-/** The first turn end after `seq`: a turn's `turn/completed`, failed or not, or a request bb refused at the door; null: none yet. */
-async function endAfter(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<{ seq: number; end: End } | null> {
+/** The first turn end after `seq`, the end of the work turn that read the request there: a turn's `turn/completed`, failed or not, or a request bb refused at the door; null: none yet. */
+async function endAfter(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<TurnEnd | null> {
   const after = { threadId: workThreadId, afterSeq: String(seq), order: "asc", limit: "1" } as const;
   const [[completed], [rejected]] = await Promise.all([bb.sdk.threads.events.list({ ...after, types: ["turn/completed"] }), bb.sdk.threads.events.list({ ...after, types: ["client/turn/rejected"] })]);
   const ends = [
-    ...(completed === undefined ? [] : [{ seq: completed.seq, end: completionSchema.safeParse(completed.data).data?.status === "failed" ? ("failed" as const) : ("completed" as const) }]),
-    ...(rejected === undefined ? [] : [{ seq: rejected.seq, end: "failed" as const }]),
+    ...(completed === undefined ? [] : [{ seq: completed.seq, kind: completionSchema.safeParse(completed.data).data?.status === "failed" ? ("failed" as const) : ("completed" as const) }]),
+    ...(rejected === undefined ? [] : [{ seq: rejected.seq, kind: "failed" as const }]),
   ];
   return ends.sort((a, b) => a.seq - b.seq)[0] ?? null;
 }

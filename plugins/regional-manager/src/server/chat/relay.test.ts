@@ -962,3 +962,74 @@ test("Send now on the chat's queued message once the wake ended: it is answered 
   assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
   assert.deepEqual(stalePosts(chat), []);
 });
+
+test("a message held in the queue after an earlier one was steered into a running turn and answered: its turn posts only its own answer, nothing of the earlier turn's", async () => {
+  const chat = await chatting();
+  const { kit, workThreadId, turns, send, reply, workEnds, wake } = chat;
+  await wake();
+  await send("first");
+  await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"), { steer: true });
+  await settled();
+  await reply("Compass");
+  await workEnds("old work detail");
+  kit.sends.held.add(workThreadId);
+
+  await send("second");
+  await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
+  await settled();
+  await reply("Cedar");
+  await workEnds("new work detail");
+
+  assert.deepEqual(textsOf(turns()), [answered("first", ["Compass"]), answered("second", ["Cedar"])]);
+  assert.deepEqual(stalePosts(chat), []);
+});
+
+test("Stop after the message's work turn ended, its end unread as bb's status read failed, and a wake started: the wake runs on, and the chat shows the turn's words", async () => {
+  const chat = await chatting();
+  const { kit, workThreadId, chatThreadId, turns, send, workEnds, wake } = chat;
+  await send("first");
+  kit.threadReads.failNext = [new Error("bb is unreachable")];
+  await workEnds("first words");
+  await wake();
+  assert.equal(turns().at(-1)?.end, null, "Working: no settle read the turn's end");
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.stopRequests.asked, []);
+  assert.equal(kit.thread(workThreadId).status, "active", "the wake runs on");
+  assert.deepEqual(textsOf(turns()), [answered("first", ["first words"])]);
+});
+
+test("a second message's reply, before its dispatch is heard and with the first's end unread once, comes after the first message's words", async () => {
+  const chat = await chatting();
+  const { kit, workThreadId, turns, send, reply, workEnds } = chat;
+  await send("first");
+  await send("second");
+  const [second] = kit.queued(workThreadId);
+  kit.threadReads.failNext = [new Error("bb is unreachable")];
+  await workEnds("first words");
+
+  await kit.dispatch(second ?? assert.fail("not queued"), { silently: true });
+  await reply("second answer");
+  await kit.emit("message.dispatched", { entry: { id: second, threadId: workThreadId } });
+  await settled();
+  await workEnds(null);
+  await kit.tick();
+
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["first", "second"], messages: ["first words", "second answer"], end: { status: "completed", error: null } }]);
+  assert.deepEqual(stalePosts(chat), []);
+});
+
+test("Send now on a second message while the first's work turn runs, and that shared turn ending with no crew_reply: its words are posted once", async () => {
+  const chat = await chatting();
+  const { kit, workThreadId, turns, send, workEnds } = chat;
+  await send("first");
+  await send("second");
+
+  await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"), { steer: true });
+  await settled();
+  await workEnds("shared answer");
+
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["first", "second"], messages: ["shared answer"], end: { status: "completed", error: null } }]);
+});

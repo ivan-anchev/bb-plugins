@@ -47,14 +47,17 @@ export type ChatState = {
 
 /**
  * The work thread as bb reads it for the chat: the rows it waits on that bb gave up sending; the
- * user's requests after the floor, oldest first, each with how its work turn ended (null: not yet;
+ * user's requests after the floor, oldest first, each with its work turn's end (null: not yet;
  * read up to the first that hasn't), none while the floor is null; and the thread.
  */
 export type WorkNow = {
   gaveUp: readonly { id: QueuedMessageId; reason: string }[];
-  requests: readonly { seq: number; end: End | null }[];
+  requests: readonly { seq: number; end: TurnEnd | null }[];
   thread: WorkThread;
 };
+
+/** A work turn's end: its seq, which requests bb steered into one turn share, and how it ended. */
+export type TurnEnd = { seq: number; kind: End };
 
 /** How a work turn ended: it completed (or was interrupted, when its words are as far as it got), or failed (or bb refused its request). */
 export type End = "completed" | "failed";
@@ -187,16 +190,19 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
 
 /**
  * The user's requests after the floor, walked oldest first up to the first whose turn hasn't ended:
- * the floor moves over each that ended, and is null once none is left unended; `fallbacks`, those
- * that completed with nobody speaking for them; `passed`, every one it moved over; `read`, one completed.
+ * the floor moves over each that ended, and is null once none is left unended; `fallbacks`, for
+ * each work turn that completed with nobody speaking for a request it read, the first such
+ * request; `passed`, every one it moved over; `read`, one completed. why one per turn: requests bb
+ * steered into one work turn share its end, and its last words answer them all.
  */
 function walked(state: ChatState, requests: WorkNow["requests"]): { floor: number | null; fallbacks: number[]; passed: number[]; read: boolean } {
   const ended = requests.slice(0, prefixEnded(requests));
-  const completed = ended.filter(({ end }) => end === "completed").map(({ seq }) => seq);
+  const completed = ended.flatMap(({ seq, end }) => (end?.kind === "completed" ? [{ seq, end: end.seq }] : []));
+  const unanswered = completed.filter(({ seq }) => !state.answered.has(seq));
   const last = ended.at(-1)?.seq ?? state.floor;
   return {
     floor: ended.length === requests.length ? null : last,
-    fallbacks: completed.filter((seq) => !state.answered.has(seq)),
+    fallbacks: unanswered.filter(({ end }, at) => unanswered.findIndex((other) => other.end === end) === at).map(({ seq }) => seq),
     passed: ended.map(({ seq }) => seq),
     read: completed.length > 0,
   };

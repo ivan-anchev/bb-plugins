@@ -18,10 +18,10 @@ const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id
 const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
-/** bb's read of the work thread: the user's requests after the floor, and the rows the chat waits on that bb gave up. */
-const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, End | null][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
+/** bb's read of the work thread: the user's requests after the floor, each with how its work turn ended and that end's seq (the next one, unless given), and the rows the chat waits on that bb gave up. */
+const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, End | null, number?][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
   kind: "work",
-  now: { gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), requests: requests.map(([seq, end]) => ({ seq, end })), thread },
+  now: { gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), requests: requests.map(([seq, kind, end = seq + 1]) => ({ seq, end: kind === null ? null : { seq: end, kind } })), thread },
 });
 const running: WorkThread = { kind: "running" };
 const idle: WorkThread = { kind: "idle" };
@@ -140,6 +140,16 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 })),
       shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [5] }),
       shown(chat(), { fallbacks: [8], close: completedClose }),
+    ],
+  },
+  {
+    name: "two messages whose requests one work turn read, as bb steered the second into it, ending with no reply: its words once, for the first",
+    events: [sent(5), queued(q2), dispatched(q2), work(idle, { requests: [[5, "completed", 9], [7, "completed", 9]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
+      shown(chat({ open: true, floor: 4 })),
+      shown(chat(), { fallbacks: [5], close: completedClose }),
     ],
   },
   {
