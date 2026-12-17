@@ -3,13 +3,14 @@
 // when it was the user's. A wake's is agent-only, which bb shows nobody, and so is a tool call (bb
 // answers "Message not found" for either, seen live), so such a reply is anchored as its turn ends:
 // on that turn's last words, or, when it said nothing, the last message shown before them.
+import type { PluginLogger } from "@get-bb/plugin-sdk";
 import type { Store } from "../store/store.ts";
 import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
 
 /** What a search for a reply's anchor came to: its turn still runs; or it ended, and the message shown by then, or none (final). */
 type Search = { kind: "pending" } | { kind: "found"; seq: number } | { kind: "none" };
 
-export function replyAnchors(bb: WorkEventsBb, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
+export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"> }, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
   /** Each work thread whose scan runs, and whether a turn's end asked for one more pass while it did. */
   const scans = new Map<string, { again: boolean }>();
 
@@ -50,21 +51,19 @@ export function replyAnchors(bb: WorkEventsBb, store: Pick<Store, "unanchoredRep
      * anchored on the last message shown by then. why every one, not the latest turn's: one whose
      * search failed (bb's events unread) or found its turn running is tried again at a later end.
      * why one scan at a time: an end announced while one runs asks it for one more pass, so a
-     * busy work thread never reads the same events twice over in parallel.
+     * busy work thread never reads the same events twice over in parallel. why a failed pass is
+     * logged and the loop goes on: an end announced meanwhile still gets its pass.
      */
     async atTurnEnd(workThreadId: string): Promise<void> {
       const running = scans.get(workThreadId);
       if (running !== undefined) return void (running.again = true);
       const state = { again: true };
       scans.set(workThreadId, state);
-      try {
-        while (state.again) {
-          state.again = false;
-          await scan(workThreadId);
-        }
-      } finally {
-        scans.delete(workThreadId);
+      while (state.again) {
+        state.again = false;
+        await scan(workThreadId).catch((error: unknown) => bb.log.warn(`Could not anchor the replies of ${workThreadId}; a later turn's end tries again: ${error instanceof Error ? error.message : String(error)}`));
       }
+      scans.delete(workThreadId);
     },
   };
 }

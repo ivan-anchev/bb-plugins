@@ -14,7 +14,9 @@ const readFailed: ChatEvent = { kind: "read-ended", how: { kind: "failed", messa
 const wakeEnded: ChatEvent = { kind: "other-ended", how: { kind: "completed" } };
 const wakeFailed: ChatEvent = { kind: "other-ended", how: { kind: "failed", message: "Overloaded" } };
 const stopped: ChatEvent = { kind: "stopped" };
-const settled: ChatEvent = { kind: "settled" };
+const settled: ChatEvent = { kind: "settled", how: { kind: "completed" } };
+const settledFailed: ChatEvent = { kind: "settled", how: { kind: "failed", message: "Rate limited" } };
+const undeliverable = (id: QueuedMessageId): ChatEvent => ({ kind: "undeliverable", id, reason: "The provider exited before the turn started" });
 
 const reading = (spoke: boolean, ...queuedIds: QueuedMessageId[]): ChatTurn => ({ queued: new Set(queuedIds), work: { kind: "reading", spoke } });
 const waiting = (...queuedIds: QueuedMessageId[]): ChatTurn => ({ queued: new Set(queuedIds), work: { kind: "waiting" } });
@@ -32,12 +34,13 @@ function run(...events: ChatEvent[]): ChatStep[] {
 }
 
 const shown = (turn: ChatTurn | null, failing = false) => ({ turn, failing });
-const open = (turn: ChatTurn): ChatStep => ({ state: shown(turn), opened: true, fallback: false, close: null, failureRow: null });
-const held = (turn: ChatTurn, failing = false): ChatStep => ({ state: shown(turn, failing), opened: false, fallback: false, close: null, failureRow: null });
-const none: ChatStep = { state: QUIET, opened: false, fallback: false, close: null, failureRow: null };
-const completed = (fallback: boolean): ChatStep => ({ state: QUIET, opened: false, fallback, close: { kind: "completed" }, failureRow: null });
-const failureRow: ChatStep = { state: shown(null, true), opened: false, fallback: false, close: null, failureRow: "Overloaded" };
-const stillFailing: ChatStep = { ...failureRow, failureRow: null };
+const open = (turn: ChatTurn): ChatStep => ({ state: shown(turn), opened: true, fallback: false, failure: null, close: null });
+const held = (turn: ChatTurn, failing = false): ChatStep => ({ state: shown(turn, failing), opened: false, fallback: false, failure: null, close: null });
+const none: ChatStep = { state: QUIET, opened: false, fallback: false, failure: null, close: null };
+const completed = (fallback: boolean): ChatStep => ({ state: QUIET, opened: false, fallback, failure: null, close: { kind: "completed" } });
+const failedClose = (message: string, failing: boolean): ChatStep => ({ state: shown(null, failing), opened: false, fallback: false, failure: null, close: { kind: "failed", message } });
+const failureRow: ChatStep = { state: shown(null, true), opened: false, fallback: false, failure: "Overloaded", close: null };
+const stillFailing: ChatStep = { ...failureRow, failure: null };
 
 const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
@@ -91,14 +94,31 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
     steps: [open(reading(false)), held(reading(false, q2)), { ...held(waiting(q2)), fallback: true }, held(reading(false)), held(reading(true)), completed(false)],
   },
   {
-    name: "a work turn that read the message and failed closes the turn as failed, with no fallback, and its row stands for the streak",
+    name: "a work turn that read the message and failed closes the turn as failed, with no fallback, and its failure stands for the streak",
     events: [sent, readFailed, wakeFailed],
-    steps: [open(reading(false)), { state: shown(null, true), opened: false, fallback: false, close: { kind: "failed", message: "Rate limited" }, failureRow: null }, stillFailing],
+    steps: [open(reading(false)), failedClose("Rate limited", true), stillFailing],
   },
   {
-    name: "a wake that fails while the message waits leaves the turn open and shows no row",
-    events: [queued(q1), wakeFailed],
-    steps: [open(waiting(q1)), held(waiting(q1))],
+    name: "the first message's work turn failing while a second waits tells the failure inside the turn, which waits on, and closes after the second's turn",
+    events: [queued(q1), queued(q2), dispatched(q1), readFailed, dispatched(q2), readEnded],
+    steps: [open(waiting(q1)), held(waiting(q1, q2)), held(reading(false, q2)), { ...held(waiting(q2), true), failure: "Rate limited" }, held(reading(false), true), completed(true)],
+  },
+  {
+    name: "a wake that fails while the message waits tells the failure inside the turn, once for the streak, and the turn waits on",
+    events: [queued(q1), wakeFailed, wakeFailed, wakeFailed, dispatched(q1), readEnded],
+    steps: [open(waiting(q1)), { ...held(waiting(q1), true), failure: "Overloaded" }, held(waiting(q1), true), held(waiting(q1), true), held(reading(false), true), completed(true)],
+  },
+  {
+    name: "a message bb gave up sending: alone it closes the turn as failed with bb's reason; beside another, the reason is told and the turn waits on",
+    events: [queued(q1), undeliverable(q1), queued(q1), queued(q2), undeliverable(q1), undeliverable(q1)],
+    steps: [
+      open(waiting(q1)),
+      failedClose("The provider exited before the turn started", false),
+      open(waiting(q1)),
+      held(waiting(q1, q2)),
+      { ...held(waiting(q2)), failure: "The provider exited before the turn started" },
+      held(waiting(q2)),
+    ],
   },
   {
     name: "three failing wakes in a row show one failure row; a completed work turn ends the streak, and the next failure shows another",
@@ -113,7 +133,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
     name: "Stop closes the turn as interrupted",
     events: [sent, stopped],
-    steps: [open(reading(false)), { state: QUIET, opened: false, fallback: false, close: { kind: "interrupted" }, failureRow: null }],
+    steps: [open(reading(false)), { state: QUIET, opened: false, fallback: false, failure: null, close: { kind: "interrupted" } }],
   },
   {
     name: "the backstop closes a turn bb reads settled: with the fallback when it was reading and silent, without while its message waited",
@@ -121,9 +141,14 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
     steps: [open(reading(false)), completed(true), open(waiting(q1)), completed(false), open(reading(false)), held(reading(true)), completed(false)],
   },
   {
-    name: "with no turn open, a reply, a turn's end, a Stop, a dispatch and the backstop change nothing",
-    events: [spoke, readEnded, wakeEnded, stopped, dispatched(q1), settled],
-    steps: [none, none, none, none, none, none],
+    name: "the backstop closes a turn bb reads failed as failed, with the work turn's reason",
+    events: [sent, settledFailed],
+    steps: [open(reading(false)), failedClose("Rate limited", true)],
+  },
+  {
+    name: "with no turn open, a reply, a turn's end, a Stop, a dispatch, a lost message and the backstop change nothing",
+    events: [spoke, readEnded, wakeEnded, stopped, dispatched(q1), undeliverable(q1), settled],
+    steps: [none, none, none, none, none, none, none],
   },
 ];
 
