@@ -1,6 +1,8 @@
 // A chat's notes as the store keeps them: each message a manager wrote to the user with crew_reply,
 // recorded as the reply of the work turn it was written in, with what it says and the images it
-// shows, so the chat's Details row can read it back when the user opens it (the chatNotes RPC).
+// shows; and each the plugin posts of the manager's words otherwise, a turn's fallback or a
+// question's context; so the chat's Details row can read it back when the user opens it (the
+// chatNotes RPC).
 // Deleted only with their manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
@@ -33,10 +35,15 @@ export function noteStore(db: Db) {
           )
           .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, anchorSeq === null ? 0 : 1, at);
         if (changes === 0) return false;
-        db().prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details) VALUES (?, ?, ?, ?, ?)").run(note.id, note.coordinatorId, note.summary, note.visual, note.details);
+        insertNote(db, note);
         insertFiles(db, note.coordinatorId, files);
         return true;
       })();
+    },
+
+    /** Keeps notes no reply row stands for, a turn's fallbacks or a question's context, in one transaction: any failed write keeps none of them. Their images are kept already, with the question they came from, or are the work thread's own. */
+    insertNotes(notes: readonly Note[]): void {
+      db().transaction(() => notes.forEach((note) => insertNote(db, note)))();
     },
 
     /** The notes kept under these ids, in the order asked; an id that names none is left out. */
@@ -49,6 +56,10 @@ export function noteStore(db: Db) {
       return ids.flatMap((id) => rows.filter((row) => row.id === id));
     },
   };
+}
+
+function insertNote(db: Db, { id, coordinatorId, summary, visual, details }: Note): void {
+  db().prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details) VALUES (?, ?, ?, ?, ?)").run(id, coordinatorId, summary, visual, details);
 }
 
 const noteRowSchema = z.object({ id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() }) satisfies z.ZodType<Note>;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idsOfDirective, messageMarkdown, noteIdSchema, parsedWritten, readingMinutes, type Written } from "./note.ts";
+import { fallbackNote, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
 
 // A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
@@ -79,4 +79,45 @@ const minutes: [string, string, number][] = [
 
 for (const [label, details, expected] of minutes) {
   test(`readingMinutes: ${label} reads in ${expected} min, at 230 words a minute`, () => assert.equal(readingMinutes(details), expected));
+}
+
+test("parsedWritten names crew_ask_user's context where crew_reply names its summary, with what to keep", () => {
+  const refused = parsedWritten(note("a".repeat(400)), "context");
+  assert.deepEqual(refused, { refused: "context shows 400 characters; the chat shows at most 180. Keep why you ask, and move the rest into details." });
+  assert.deepEqual(parsedWritten(note("- a"), "context"), { refused: "context is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details." });
+});
+
+// The fallback: a user's turn that ended with no reply posts the manager's words as a note, its
+// summary their lead sentence, all of them under Details. It writes no word of its own.
+
+const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
+const fallbacks: [string, string, Written][] = [
+  ["one short sentence is the whole message, with no Details row", "BBP-5's review is next.", note("BBP-5's review is next.")],
+  ["one sentence wrapped by hand is still one sentence", "BBP-5's review\nis next.", note("BBP-5's review is next.")],
+  ["900 characters: the first sentence, with all 900 under Details", NINE_HUNDRED, note("BBP-12 merged and its agent is archived.", { details: NINE_HUNDRED })],
+  ["a first sentence keeps its link, bold and code", "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.", note("**[BBP-12](/x/BBP-12)** merged with `npm test` green.", { details: "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14." })],
+  ["a heading first: the first paragraph's sentence leads", "## Status\n\nAll green. Two left.", note("All green.", { details: "## Status\n\nAll green. Two left." })],
+  ["a list alone: its words as a reader sees them, one item a line made one", "- one\n- two", note("one two", { details: "- one\n- two" })],
+  ["a numbered list: the first item's sentence, escaped of nothing it doesn't need", "1. Ship it. Then tag.", note("Ship it.", { details: "1. Ship it. Then tag." })],
+  ["an indented code block: its text leads, and the block stays code under Details, its indent kept", "    npm test\n    npm run build", note("npm test npm run build", { details: "    npm test\n    npm run build" })],
+  ["a first sentence past 180 characters as shown is cut to 180 with an ellipsis", "a".repeat(300), note(`${"a".repeat(179)}…`, { details: "a".repeat(300) })],
+  ["a list whose words start like a heading has them escaped, so they draw as text", "- `# 12` is the tag", note("\\# 12 is the tag", { details: "- `# 12` is the tag" })],
+];
+
+for (const [label, words, expected] of fallbacks) {
+  test(`fallbackNote: ${label}`, () => {
+    const made = fallbackNote(words);
+    assert.deepEqual(made, expected);
+    assert.equal("refused" in parsedWritten(made), false, "it shows as written: one paragraph of at most 180 characters");
+  });
+}
+
+const refusedReplies: [string, Written, Written][] = [
+  ["a summary refused for length: its first sentence, with the summary and details under Details", note(`BBP-14 can ship today. ${"b".repeat(200)}`, { details: "## Why\nThe flag." }), note("BBP-14 can ship today.", { details: `BBP-14 can ship today. ${"b".repeat(200)}\n\n## Why\nThe flag.` })],
+  ["a summary refused for its list: the list's words lead, and the visual folds too", note("- BBP-14 ships\n- BBP-15 waits", { visual: "words, not a picture" }), note("BBP-14 ships BBP-15 waits", { details: "- BBP-14 ships\n- BBP-15 waits\n\nwords, not a picture" })],
+  ["a short summary whose image was refused: no Details row, since it is all of it", note("BBP-14 ships."), note("BBP-14 ships.")],
+];
+
+for (const [label, written, expected] of refusedReplies) {
+  test(`noteOfRefused: ${label}`, () => assert.deepEqual(noteOfRefused(written), expected));
 }

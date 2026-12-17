@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Written } from "./note.ts";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type QueuedMessageId, type TurnEnd, type Row, type WorkThread } from "./chat-turn.ts";
 
 type Blocked = ChatState["blockedBy"];
@@ -17,6 +18,10 @@ const asked: ChatEvent = { kind: "asked" };
 const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id });
 const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
+/** crew_reply refused `written` in the work turn that read the requests at `requests`. */
+const tried = (written: Written, ...requests: number[]): ChatEvent => ({ kind: "tried", requests, written });
+const LONG: Written = { summary: "a".repeat(200), visual: null, details: "## Why\nBecause." };
+const LIST: Written = { summary: "- one\n- two", visual: null, details: null };
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
 const cardShown: ChatEvent = { kind: "card-shown" };
 const cardSettled: ChatEvent = { kind: "card-settled" };
@@ -44,12 +49,13 @@ function run(...events: ChatEvent[]): ChatStep[] {
   return steps;
 }
 
-type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean; refused?: ChatState["refused"]; card?: ChatState["card"] };
-const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false, refused = null, card = null }: Shape = {}): ChatState => ({
+type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; tried?: [number, Written][]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean; refused?: ChatState["refused"]; card?: ChatState["card"] };
+const chat = ({ open = false, queued = [], floor = null, answered = [], tried = [], read = false, retried = [], blockedBy = null, failing = false, refused = null, card = null }: Shape = {}): ChatState => ({
   open,
   queued: new Map(queued),
   floor,
   answered: new Set(answered),
+  tried: new Map(tried),
   read,
   retried: new Set(retried),
   blockedBy,
@@ -116,9 +122,34 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
     steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ open: true, floor: 4, answered: [5] })), shown(chat(), { close: completedClose })],
   },
   {
+    name: "a reply refused in the turn that read the message is its fallback once that turn ends with none accepted; the latest refused one wins",
+    events: [sent(5), tried(LIST, 5), tried(LONG, 5), work(idle, { requests: [[5, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, tried: [[5, LIST]] })),
+      shown(chat({ open: true, floor: 4, tried: [[5, LONG]] })),
+      shown(chat(), { fallbacks: [{ request: 5, end: 6, tried: LONG }], close: completedClose }),
+    ],
+  },
+  {
+    name: "a refused reply followed by an accepted one leaves no fallback",
+    events: [sent(5), tried(LONG, 5), spoke(5), work(idle, { requests: [[5, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, tried: [[5, LONG]] })),
+      shown(chat({ open: true, floor: 4, answered: [5], tried: [[5, LONG]] })),
+      shown(chat(), { close: completedClose }),
+    ],
+  },
+  {
+    name: "a wake's refused reply with nothing of the user's open is kept for none of their requests: the next message's fallback is its own words",
+    events: [tried(LONG, 2), sent(5), work(idle, { requests: [[5, "completed"]] })],
+    steps: [shown(chat()), shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [{ request: 5, end: 6, tried: null }], close: completedClose })],
+  },
+  {
     name: "the reading turn's end, while a wake already runs, closes the turn with the fallback when it didn't speak",
     events: [sent(5), work(running, { requests: [[5, "completed"]] })],
-    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [{ request: 5, end: 6 }], close: completedClose })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [{ request: 5, end: 6, tried: null }], close: completedClose })],
   },
   {
     name: "a wake's crew_reply while the message still waits answers the wake's request, not the message",
@@ -127,7 +158,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
       shown(chat({ open: true, queued: [[q1, message(3)]], answered: [2] })),
       shown(chat({ open: true, floor: 3, answered: [2] })),
-      shown(chat({ answered: [2] }), { fallbacks: [{ request: 6, end: 7 }], close: completedClose }),
+      shown(chat({ answered: [2] }), { fallbacks: [{ request: 6, end: 7, tried: null }], close: completedClose }),
     ],
   },
   {
@@ -157,9 +188,9 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
       shown(chat({ open: true, queued: [[q1, message(3)], [q2, message(3)]] })),
       shown(chat({ open: true, queued: [[q2, message(3)]], floor: 3 })),
-      shown(chat({ open: true, queued: [[q2, message(6)]], read: true }), { fallbacks: [{ request: 6, end: 7 }] }),
+      shown(chat({ open: true, queued: [[q2, message(6)]], read: true }), { fallbacks: [{ request: 6, end: 7, tried: null }] }),
       shown(chat({ open: true, floor: 6, read: true })),
-      shown(chat(), { fallbacks: [{ request: 8, end: 9 }], close: completedClose }),
+      shown(chat(), { fallbacks: [{ request: 8, end: 9, tried: null }], close: completedClose }),
     ],
   },
   {
@@ -169,8 +200,8 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
       shown(chat({ open: true, floor: 4 })),
-      shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [{ request: 5, end: 6 }] }),
-      shown(chat(), { fallbacks: [{ request: 8, end: 9 }], close: completedClose }),
+      shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [{ request: 5, end: 6, tried: null }] }),
+      shown(chat(), { fallbacks: [{ request: 8, end: 9, tried: null }], close: completedClose }),
     ],
   },
   {
@@ -180,7 +211,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
       shown(chat({ open: true, floor: 4 })),
-      shown(chat(), { fallbacks: [{ request: 5, end: 9 }], close: completedClose }),
+      shown(chat(), { fallbacks: [{ request: 5, end: 9, tried: null }], close: completedClose }),
     ],
   },
   {
@@ -237,7 +268,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
     name: "the reading turn completing and then a wake failing, with nothing queued, closes the turn as completed and adds a failure row",
     events: [sent(5), work(failed("creq_w", false, "Overloaded"), { requests: [[5, "completed"]] })],
-    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ failing: true }), { fallbacks: [{ request: 5, end: 6 }], close: completedClose, failure: "Overloaded" })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ failing: true }), { fallbacks: [{ request: 5, end: 6, tried: null }], close: completedClose, failure: "Overloaded" })],
   },
   {
     name: "a message bb gave up sending closes the turn as failed with bb's reason; with no turn open it is dropped",
@@ -288,7 +319,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
     steps: [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, card: { held: null } })),
-      shown(chat({ open: true, read: true, card: { held: null } }), { fallbacks: [{ request: 5, end: 6 }] }),
+      shown(chat({ open: true, read: true, card: { held: null } }), { fallbacks: [{ request: 5, end: 6, tried: null }] }),
       shown(QUIET, { close: completedClose }),
     ],
   },
@@ -299,7 +330,7 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ open: true, floor: 4 }), { opened: true }),
       shown(chat({ open: true, floor: 4, card: { held: null } })),
       shown(chat({ open: true, floor: 4 })),
-      shown(QUIET, { fallbacks: [{ request: 5, end: 6 }], close: completedClose }),
+      shown(QUIET, { fallbacks: [{ request: 5, end: 6, tried: null }], close: completedClose }),
     ],
   },
   {

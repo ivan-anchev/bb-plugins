@@ -278,7 +278,7 @@ test("removing a regional manager removes everything it owns, and nothing of ano
       { kind: "unread", reason: "unused" },
       null,
     );
-    store.insertDecision(manager, { question: "Which queue?", context: null, options: [], recommended: null, issueId: id }, [], 3_000);
+    store.insertDecision(manager, { question: "Which queue?", context: null, details: null, options: [], recommended: null, issueId: id }, [], 3_000);
     store.insertReminder(manager, { note: "Look again", dueAt: 9_000, everyMs: null });
     store.memoryRevision(manager, memoryFileSchema.parse("MEMORY.md"), "v1");
     store.savePrRead(manager, "bb/retries", { issueId: id, agentId }, null, null, 3_000);
@@ -379,7 +379,7 @@ test("every write to what an issue's view is read from counts for its regional m
   const done: Copied<NewHandoff> = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: i1, agentId, at: 3_000, turnSeq: 1, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
   counted("a done handoff", () => store.insertHandoff(done, { kind: "unread", reason: "unused" }, null));
   counted("a pull request read", () => store.savePrRead(MANAGER, "bb/retries", { issueId: i1, agentId }, null, null, 3_000));
-  const decision = counted("a decision asked", () => store.insertDecision(MANAGER, { question: "Which queue?", context: null, options: [], recommended: null, issueId: i1 }, [], 3_000));
+  const decision = counted("a decision asked", () => store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [], recommended: null, issueId: i1 }, [], 3_000));
   counted("a decision answered", () => store.settleDecision(MANAGER, decision.id, { kind: "answered", text: "SQS", source: { kind: "feed" }, at: 3_100 }));
   counted("the agent ended", () => store.endAgent({ coordinatorId: MANAGER, id: agentId, issueId: i1 }, "stopped", null, false, 4_000));
 
@@ -493,7 +493,7 @@ test("every write to what an issue's feed reads counts for that issue as it comm
 
   assert.deepEqual(moved(() => store.insertHandoff(done(3_000), { kind: "unread", reason: "unused" }, null)), [bbp19], "a handoff");
   assert.deepEqual(moved(() => store.updateIssue(MANAGER, bbp19, { dependsOn: { add: [bbp7], remove: [] } }, unheld)).sort(), [bbp19, bbp7].sort(), "a dependency");
-  assert.deepEqual(moved(() => store.insertDecision(MANAGER, { question: "Which queue?", context: null, options: [], recommended: null, issueId: bbp7 }, [], 3_100)), [bbp7], "a question about it");
+  assert.deepEqual(moved(() => store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [], recommended: null, issueId: bbp7 }, [], 3_100)), [bbp7], "a question about it");
   assert.deepEqual(moved(() => store.updateIssue(MANAGER, bbp19, { decision: { text: "SQS", at: 3_200 } }, unheld)), [bbp19], "a decision recorded on it");
   assert.deepEqual(moved(() => store.insertEvent(MANAGER, { kind: "unblocked", issueId: bbp19, by: bbp7, closedAs: "done" }, 3_300)), [bbp19], "an inbox event naming it");
   assert.deepEqual(moved(() => store.insertEvent(MANAGER, { kind: "verification-toggled", verify: false }, 3_400)), [], "an event naming no issue");

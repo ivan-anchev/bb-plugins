@@ -4,9 +4,11 @@
 // everything else, as long and as rich as bb's chat draws, folded until the user opens them.
 // Pure: checking what the manager wrote, and the Markdown the chat shows for it.
 import type { Nodes, Root, RootContent } from "mdast";
+import { toMarkdown } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import { z } from "zod";
-import { countedLength, parsedMarkdown } from "../markdown.ts";
+import { countedLength, parsedMarkdown, sourceOf } from "../markdown.ts";
+import { clipped, headline } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
@@ -24,9 +26,12 @@ export type Written = { summary: string; visual: string | null; details: string 
 /** A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy. */
 export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId };
 
-/** The note as written, or why crew_reply refuses it, a line per problem, each saying what to move where. */
-export function parsedWritten(written: Written): Written | { refused: string } {
-  const problems = [summaryProblem(written.summary), written.visual === null ? null : visualProblem(written.visual), written.details === null ? null : detailsProblem(written.details)].filter((problem) => problem !== null);
+/**
+ * The note as written, or why it is refused, a line per problem, each saying what to move where.
+ * `summaryField`: what the tool calls the summary: crew_reply's summary, or crew_ask_user's context.
+ */
+export function parsedWritten(written: Written, summaryField: SummaryField = "summary"): Written | { refused: string } {
+  const problems = [summaryProblem(written.summary, summaryField), written.visual === null ? null : visualProblem(written.visual), written.details === null ? null : detailsProblem(written.details)].filter((problem) => problem !== null);
   return problems.length === 0 ? written : { refused: problems.join("\n") };
 }
 
@@ -43,21 +48,76 @@ export const NOTES_DIRECTIVE = "rm-notes";
 /** The ids a notes directive names, as its attribute holds them; none that isn't a note's. */
 export const idsOfDirective = (ids: string | undefined): NoteId[] => (ids ?? "").split(",").flatMap((id) => noteIdSchema.safeParse(id.trim()).data ?? []);
 
+/**
+ * The one note the plugin makes of the manager's words: a user's turn that ended with no reply
+ * (relay.ts's fallback). Its summary is their lead sentence, and its details all of the words when
+ * they hold more. why the plugin splits here and nowhere else: no call means no summary was written,
+ * and posting the words whole is the wall a note replaces. The split adds no word of the plugin's.
+ */
+export const fallbackNote = (words: string): Written => withDetails(leadSentence(words), words);
+
+/**
+ * A note the manager wrote that won't show as written, as the plugin posts it: a crew_reply refused
+ * in a turn that ended with no reply accepted, or a question's context asked before the chat took
+ * one line. Its summary is the lead sentence of the one written, and under Details are its summary,
+ * visual and details together, as written.
+ */
+export const noteOfRefused = ({ summary, visual, details }: Written): Written =>
+  withDetails(leadSentence(summary), [summary, visual, details].filter((part) => part !== null).join("\n\n"));
+
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
 
 // ------------------------------------------------------------------ layer 2
+
+/** `summary` with `words` folded under it, unless it already shows them whole: they are one paragraph, and it is all of it. */
+const withDetails = (summary: string, words: string): Written => ({
+  summary,
+  visual: null,
+  details: isOneParagraph(parsedMarkdown(words)) && summary === clipped(words, Number.POSITIVE_INFINITY) ? null : words,
+});
+
+/**
+ * The first sentence of the words' lead block (their first paragraph, else their first block), on
+ * one line, as written when it passes as a summary; else its words as a reader sees them, cut to
+ * the summary's limit, escaped so they draw as one plain paragraph.
+ */
+function leadSentence(words: string): string {
+  const blocks = parsedMarkdown(words).children;
+  const lead = blocks.find((block) => block.type === "paragraph") ?? blocks[0];
+  if (lead === undefined) return clipped(words, MAX_SUMMARY);
+  const { start, end } = sourceOf(lead);
+  const sentence = headline(words.slice(start, end), Number.POSITIVE_INFINITY);
+  return summaryProblem(sentence, "summary") === null ? sentence : plainParagraph(headline(readerText(lead), MAX_SUMMARY));
+}
+
+/** What a reader sees of a block, a line per block inside it. why not toString alone: it runs a list's items and a table's cells together. */
+const readerText = (node: Nodes): string => ("children" in node && !PHRASING_PARENTS.includes(node.type) ? node.children.map(readerText).join("\n") : toString(node));
+const PHRASING_PARENTS = ["paragraph", "heading", "tableCell", "link", "linkReference", "emphasis", "strong", "delete"];
+
+/** `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would start a heading or a list. */
+const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim();
 
 const WORDS_A_MINUTE = 230;
 
 /** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
 const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
-function summaryProblem(summary: string): string | null {
-  if (!isOneParagraph(parsedMarkdown(summary)) || /^\s*::/mu.test(summary)) return "summary is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details.";
+/** What a tool calls a note's summary. */
+type SummaryField = keyof typeof SUMMARY_WORDS;
+
+/** How each tool's refusal names what its summary holds, and what goes elsewhere. */
+const SUMMARY_WORDS = {
+  summary: { keep: "Keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
+  context: { keep: "Keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
+};
+
+function summaryProblem(summary: string, field: SummaryField): string | null {
+  const words = SUMMARY_WORDS[field];
+  if (!isOneParagraph(parsedMarkdown(summary)) || /^\s*::/mu.test(summary)) return `${field} is one paragraph of plain words, links, bold and code. ${words.elsewhere}`;
   const shown = visibleText(summary).length;
   // why the count and the move: the model fixes it in one call when the refusal names both.
-  return shown > MAX_SUMMARY ? `summary shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. Keep the result and its main caveat, and move the rest into details.` : null;
+  return shown > MAX_SUMMARY ? `${field} shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. ${words.keep}, and move the rest into details.` : null;
 }
 
 /** One picture: a ```mermaid or ```inline-vis fence, an ::inline-vis directive, or a paragraph that is only an image. */

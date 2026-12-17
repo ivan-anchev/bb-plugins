@@ -14,6 +14,7 @@
 // work turn that ended before the floor is ever posted. And a card holds its turn open until it
 // settles: bb rejects a card whose turn ends, and leaves its row standing in place of the composer.
 import { z } from "zod";
+import type { Written } from "./note.ts";
 
 /** bb's id of a message queued in the work thread. */
 export const queuedMessageIdSchema = z.string().min(1).brand<"queuedMessageId">();
@@ -43,6 +44,8 @@ export type ChatState = {
   floor: number | null;
   /** The seqs of the user's requests the manager spoke for (crew_reply or crew_end_turn), so their words are never posted. */
   answered: ReadonlySet<number>;
+  /** The latest crew_reply refused in the work turn that read each of the user's requests, by the request's seq: its fallback posts that, not the turn's last words. */
+  tried: ReadonlyMap<number, Written>;
   /** A work turn read one of the user's messages in this chat turn. */
   read: boolean;
   /** The user's requests whose failure closed a chat turn: bb's retries name them, and carry the user's message too. */
@@ -107,6 +110,8 @@ export type ChatEvent =
   | { kind: "cancelled"; id: QueuedMessageId }
   /** The manager answered with crew_reply, or ended its turn on purpose with crew_end_turn, in the work turn that read the requests at `requests` (shown or not: a retry's "Please continue." counts). */
   | { kind: "spoke"; requests: readonly number[] }
+  /** crew_reply refused what the manager wrote, in the work turn that read the requests at `requests`. */
+  | { kind: "tried"; requests: readonly number[]; written: Written }
   /** Stop took back what it could: `left`, the user's messages it couldn't take back, which may still be read. */
   | { kind: "stopped"; left: ReadonlySet<QueuedMessageId> }
   /** What bb reads of the work thread now. */
@@ -127,11 +132,15 @@ export type Close = { kind: "completed" } | { kind: "failed"; message: string } 
  */
 export type ChatStep = { state: ChatState; opened: boolean; fallbacks: readonly Fallback[]; close: Close | null; failure: string | null };
 
-/** A request of the user's whose work turn ended with nobody speaking for it: its seq, and its work turn's end, between which that turn's last words are. */
-export type Fallback = { request: number; end: number };
+/**
+ * A request of the user's whose work turn ended with nobody speaking for it: its seq, and its work
+ * turn's end, between which that turn's last words are; and the reply that turn tried to send,
+ * refused (null: none), which the fallback posts instead.
+ */
+export type Fallback = { request: number; end: number; tried: Written | null };
 
 /** A chat with nothing open, waiting or standing. */
-export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false, refused: null, card: null };
+export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), tried: new Map(), read: false, retried: new Set(), blockedBy: null, failing: false, refused: null, card: null };
 
 export function step(state: ChatState, event: ChatEvent): ChatStep {
   switch (event.kind) {
@@ -150,6 +159,9 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
     case "spoke":
       // why only while the chat waits on something: a wake's reply with nothing of the user's open answers none of their requests.
       return unchanged(state.open || state.queued.size > 0 ? { ...state, answered: new Set([...state.answered, ...event.requests]) } : state);
+    case "tried":
+      // why only while the chat waits on something, as spoke: a wake's refused reply stands for none of the user's requests.
+      return unchanged(state.open || state.queued.size > 0 ? { ...state, tried: new Map([...state.tried, ...event.requests.map((seq) => [seq, event.written] as const)]) } : state);
     case "stopped":
       return state.open ? closed({ ...state, queued: new Map([...state.queued].filter(([id]) => event.left.has(id))), blockedBy: null }, { kind: "interrupted" }) : unchanged(state);
     case "work":
@@ -210,6 +222,7 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
     queued: raised(without(state.queued, now.gaveUp.map(({ id }) => id)), walk.passed.at(-1)),
     floor: walk.floor,
     answered: new Set([...state.answered].filter((seq) => !walk.passed.includes(seq))),
+    tried: new Map([...state.tried].filter(([seq]) => !walk.passed.includes(seq))),
     read: state.read || walk.read,
     blockedBy: thread.kind === "failed" ? state.blockedBy : null,
     failing: state.failing && thread.kind !== "idle" && !walk.read,
@@ -229,7 +242,7 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
  * The user's requests after the floor, walked oldest first up to the first whose turn hasn't ended:
  * the floor moves over each that ended, and is null once none is left unended; `fallbacks`, for
  * each work turn that completed with nobody speaking for a request it read, the first such
- * request; `passed`, every one it moved over; `read`, one completed. why one per turn: requests bb
+ * request, with the reply that turn tried to send; `passed`, every one it moved over; `read`, one completed. why one per turn: requests bb
  * steered into one work turn share its end, and its last words answer them all.
  */
 function walked(state: ChatState, requests: WorkNow["requests"]): { floor: number | null; fallbacks: Fallback[]; passed: number[]; read: boolean } {
@@ -239,7 +252,7 @@ function walked(state: ChatState, requests: WorkNow["requests"]): { floor: numbe
   const last = ended.at(-1)?.seq ?? state.floor;
   return {
     floor: ended.length === requests.length ? null : last,
-    fallbacks: unanswered.filter(({ end }, at) => unanswered.findIndex((other) => other.end === end) === at).map(({ seq, end }) => ({ request: seq, end })),
+    fallbacks: unanswered.filter(({ end }, at) => unanswered.findIndex((other) => other.end === end) === at).map(({ seq, end }) => ({ request: seq, end, tried: state.tried.get(seq) ?? null })),
     passed: ended.map(({ seq }) => seq),
     read: completed.length > 0,
   };

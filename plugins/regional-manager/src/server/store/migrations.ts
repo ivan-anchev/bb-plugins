@@ -379,6 +379,16 @@ export const MIGRATIONS: readonly string[] = [
   // work turn's one reply, and that id keys its message in the chat.
   `CREATE TABLE chat_notes (id TEXT PRIMARY KEY REFERENCES chat_replies (id), coordinator_id TEXT NOT NULL REFERENCES coordinators (id),
      summary TEXT NOT NULL, visual TEXT, details TEXT)`,
+  // A note is any message the plugin posts in the chat as a summary and folded details: a reply, and
+  // now also a turn's fallback and a question's context (note-store.ts insertNotes), which no reply
+  // row stands for. why rebuilt: SQLite can't drop a column's REFERENCES in place; nothing refers to chat_notes.
+  `CREATE TABLE chat_notes_unbound (id TEXT PRIMARY KEY, coordinator_id TEXT NOT NULL REFERENCES coordinators (id), summary TEXT NOT NULL, visual TEXT, details TEXT)`,
+  `INSERT INTO chat_notes_unbound (id, coordinator_id, summary, visual, details) SELECT id, coordinator_id, summary, visual, details FROM chat_notes`,
+  `DROP TABLE chat_notes`,
+  `ALTER TABLE chat_notes_unbound RENAME TO chat_notes`,
+  // The details folded under a question's context in the manager's chat (decision.ts): the context is
+  // its one-line summary there. Null: none, as for every question asked before, and any on an issue.
+  `ALTER TABLE decisions ADD COLUMN details TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

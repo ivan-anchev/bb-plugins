@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { memoryStorage } from "../memory-storage.ts";
 import { bbHttpError, coordinating, harness, isRefusal, newThreadRequest, settled, textOf } from "../test-harness.ts";
+import { idsOfDirective, type NoteId } from "../../model/chat/note.ts";
 import type { ShownTurn } from "./fake-desk.ts";
 
 const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
@@ -33,6 +34,8 @@ async function chatting() {
 }
 
 const answered = (user: string, messages: string[], end: ShownTurn["end"] = { status: "completed", error: null }) => ({ by: "user", user: [user], messages, end });
+/** The note ids the chat's messages name in their Details rows, in order. */
+const idsIn = (turns: ShownTurn[]): NoteId[] => turns.flatMap(({ messages }) => messages.flatMap(({ text }) => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(text)?.[1])));
 const textsOf = (turns: ShownTurn[]) => turns.map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
 
 test("turning the chat on spawns it on the desk of the manager's provider, hides the work thread, opens the manager there and wakes it with the chat's rules; again, it answers with the same chat", async () => {
@@ -404,7 +407,7 @@ test("a nested agent's message is never posted as the manager's words: the fallb
   assert.deepEqual(textsOf(turns()), [answered("Run the checks", ["I've asked a helper to run them."])]);
 });
 
-test("the fallback posts the work turn's last words as written, leading spaces included, however many tool calls came after them", async () => {
+test("the fallback posts the work turn's last words, its lead under Details as written, leading spaces included, however many tool calls came after them", async () => {
   const { kit, workThreadId, turns, send, workEnds } = await chatting();
   const code = "    npm test\n    npm run build";
 
@@ -414,7 +417,68 @@ test("the fallback posts the work turn's last words as written, leading spaces i
   kit.wrote(workThreadId, "Update: the migration runs.", { tools: 150 });
   await workEnds(null);
 
-  assert.deepEqual(textsOf(turns()), [answered("How do I check it?", [code]), answered("And the update?", ["Update: the migration runs."])]);
+  const [first] = idsIn(turns());
+  assert.deepEqual(textsOf(turns()), [answered("How do I check it?", [`npm test npm run build\n\n::rm-notes{ids="${first}"}`]), answered("And the update?", ["Update: the migration runs."])]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.notes, [{ id: first, visual: null, details: code }], "the code block, as written");
+});
+
+// No path posts a wall: a user's turn that ends with no crew_reply posts the manager's words as a
+// note, its first sentence with the rest under Details; or, when its crew_reply was refused and
+// none accepted, what it tried to send.
+
+const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
+
+test("a user's turn ending with 900 characters and no crew_reply shows one message: its first sentence, and a Details row holding all 900", async () => {
+  const { kit, turns, send, workEnds } = await chatting();
+
+  await send("Where are we?");
+  await workEnds(NINE_HUNDRED);
+
+  const [id] = idsIn(turns());
+  assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`BBP-12 merged and its agent is archived.\n\n::rm-notes{ids="${id}"}`])]);
+  assert.equal(NINE_HUNDRED.length, 900);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: NINE_HUNDRED }]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a user's turn whose only crew_reply was refused for length shows that call's first sentence, with its whole summary and details under Details, not the turn's last words", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+  const summary = `BBP-14 can ship today, behind the flag. ${"The migration isn't reversible, so the flag stays off until the backfill ends. ".repeat(2)}`.trim();
+  const details = "## Why the flag\nThe backfill takes two hours.";
+  await send("Can BBP-14 ship?");
+
+  const refused = await kit.call("crew_reply", { summary, details }, workThreadId);
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), /^crew_reply is refused, and nothing was sent:\nsummary shows \d+ characters/);
+  await workEnds("I'll answer in the chat.");
+
+  const [id] = idsIn(turns());
+  assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today, behind the flag.\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: `${summary}\n\n${details}` }]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a refused crew_reply followed by an accepted one shows only the accepted one", async () => {
+  const { kit, workThreadId, turns, send, reply, workEnds } = await chatting();
+  await send("Can BBP-14 ship?");
+
+  assert.ok(isRefusal(await kit.call("crew_reply", { summary: "- yes\n- behind the flag" }, workThreadId)));
+  assert.match(await reply("Yes, behind the flag."), /^Posted/);
+  await workEnds("Sent.");
+
+  assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", ["Yes, behind the flag."])]);
+});
+
+test("a wake's refused crew_reply is no answer to a message sent after it: that message's turn posts its own words", async () => {
+  const { kit, workThreadId, turns, send, wake, workEnds } = await chatting();
+  await wake();
+  assert.ok(isRefusal(await kit.call("crew_reply", { summary: "a".repeat(200) }, workThreadId)));
+  await workEnds(null);
+
+  await send("Status?");
+  await workEnds("All green.");
+
+  assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
 });
 
 test("Stop that can't read the queue back after taking the message out ends the chat's turn, says what it couldn't confirm, and leaves the wake running; the wake's end then posts nothing", async () => {

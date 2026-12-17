@@ -47,6 +47,7 @@ const decision = (id: string, answered: boolean): Decision => ({
   issueId: null,
   question: `Question ${id}?`,
   context: null,
+  details: null,
   options: [],
   recommended: null,
   askedAt: 1_000,
@@ -165,7 +166,7 @@ test("a board with no issues says so", async () => {
 test("an issue a question waits on is one row under Needs you, its second line the question, with no option to press and no field", async () => {
   const asking = "Ship #219 to everyone now?";
   const { view, lanes } = await mount({
-    decisions: [{ ...decision("d2", false), issueId: issueIdSchema.parse("WEB-1"), question: asking, context: null, options: [{ label: "Ship now", details: null }, { label: "Wait a day", details: null }] }],
+    decisions: [{ ...decision("d2", false), issueId: issueIdSchema.parse("WEB-1"), question: asking, context: null, details: null, options: [{ label: "Ship now", details: null }, { label: "Wait a day", details: null }] }],
     issues: [issue("WEB-1", { status: "in-progress", needsYou: asking, headline: "Round 3 running", agent: agent("a1") })],
   });
   assert.deepEqual(lanes(), [["Needs you1", 1]]);

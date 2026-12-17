@@ -129,7 +129,7 @@ test("crew_ask_user refuses details, context or a diagram past its limit, naming
 });
 
 test("the board's contract holds an option to its rules: a label on one line of up to 80 characters, details of up to 3,000", () => {
-  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
+  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, details: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
   assert.equal(board({ label: "main", details: "Ships Friday." }), true);
   assert.equal(board({ label: "main", details: null }), true);
   assert.equal(board({ label: "main\nrelease/2", details: null }), false);
@@ -314,7 +314,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.deepEqual(await counted(), 2);
   // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const raw = await kit.rpc.board({ coordinatorId });
-  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "id", "issueId", "options", "outcome", "question", "recommended"]));
+  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "details", "id", "issueId", "options", "outcome", "question", "recommended"]));
   assert.deepStrictEqual(raw.decisions.map(({ cap, recommended }) => [cap, recommended]), [[3, null], [3, null]], "the plugin's own question recommends no option");
 
   const web1 = kit.store.agents(coordinatorId).find(({ issueId, ended }) => issueId === "WEB-1" && ended === null) ?? assert.fail("no holder");
