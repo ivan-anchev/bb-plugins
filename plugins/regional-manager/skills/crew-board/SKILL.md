@@ -1666,7 +1666,11 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   it again, on the pick you want. After a reload or a restart, Continue under
   any failed turn sends nothing and says so too, since the chat no longer
   knows what that turn's work thread still holds; nor does it when bb can't
-  say what the Continue is for. Its limits:
+  say what the Continue is for. Your message may then still be queued there,
+  so check the work thread, and send it again only if it isn't there or
+  queued. An ordinary Continue after a work failure runs on the failed
+  request's model and level, as bb's Continue does, not the picker's: to use a
+  new pick, send the message again instead. Its limits:
   - A pick applies from your next message, not at once: bb tells the plugin
     nothing of a pick until a message carries it, so a wake that comes first
     runs on the old model, and a pick you never send is gone after a reload.
