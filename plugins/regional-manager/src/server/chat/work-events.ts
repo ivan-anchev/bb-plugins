@@ -82,6 +82,11 @@ async function usersRequests(bb: WorkEventsBb, workThreadId: string, { floor, re
   }
 }
 
+/** Whether a request of the user's after the chat's floor is unended: the running work turn reads their message. */
+export async function readsUsersMessage(bb: WorkEventsBb, workThreadId: string, state: ChatState): Promise<boolean> {
+  return (await usersRequests(bb, workThreadId, state)).some(({ end }) => end === null);
+}
+
 async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited<ReturnType<WorkBb["sdk"]["threads"]["get"]>>["status"], state: ChatState, announced: string | null): Promise<WorkThread> {
   switch (status) {
     case "idle":

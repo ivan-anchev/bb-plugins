@@ -127,7 +127,7 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
   }
 }
 
-/** What Stop takes back: the user's messages still queued; and whether to stop the work thread, which it does while a request of theirs after the floor is unaccounted. A wake running ahead of them is left alone. */
+/** What Stop takes back: the user's messages still queued; and whether a request of theirs after the floor may be unread, which Stop confirms with a read before it stops the work thread. A wake running ahead of them is left alone. */
 export function stopping(state: ChatState): { takeBack: readonly QueuedMessageId[]; stopWork: boolean } {
   return { takeBack: [...state.queued].flatMap(([id, row]) => (row.kind === "message" ? [id] : [])), stopWork: state.floor !== null };
 }

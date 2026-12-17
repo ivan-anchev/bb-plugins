@@ -21,7 +21,7 @@ import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { lastWords, latestRequestSeq, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
+import { lastWords, latestRequestSeq, readsUsersMessage, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -226,10 +226,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
 
   /**
    * Stop in the chat: takes back the user's messages still queued in the work thread, stops the work
-   * thread while a request of theirs is unaccounted, and leaves a wake running ahead of them alone;
-   * then ends the chat's turn as interrupted. It settles the chat first, so a request of theirs
-   * that ended unread is accounted for, and decides from the chat's state then: when bb can't be
-   * read, from the state as it stands. why it always ends: bb ends the turn whatever the desk
+   * thread only when a read shows a request of theirs unended, and leaves any other running turn
+   * alone; then ends the chat's turn as interrupted. It settles the chat first, so a request of
+   * theirs that ended unread is accounted for. why it always ends: bb ends the turn whatever the desk
    * answers, so what couldn't be taken back or confirmed is said in the chat.
    */
   async function stop(threadId: string): Promise<void> {
@@ -238,13 +237,16 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     await withChat(
       id,
       async (chat) => {
+        if (!isOpen(chat)) return;
+        // why the rows as Stop began: the settle may close the turn (bb gave up on one row), and the others are still the user's to take back.
+        const owned = stopping(stateOf(chat)).takeBack;
         await settle(chat, null).catch((error: unknown) => bb.log.warn(`Could not read ${chat.workThreadId} as the chat was stopped; Stop goes on from what the chat holds: ${messageOf(error)}`));
         const state = stateOf(chat);
-        if (!state.open) return;
-        const { takeBack, stopWork } = stopping(state);
-        const taken = await takeBackQueued(chat, takeBack);
-        const unstopped = stopWork ? await stopWorkTurn(chat) : null;
-        const notes = [taken.note, unstopped].filter((note) => note !== null);
+        const taken = await takeBackQueued(chat, owned.filter((row) => state.queued.has(row)));
+        const reading = stopping(state).stopWork ? await readingNow(chat, state) : { reading: false, note: null };
+        const unstopped = reading.reading ? await stopWorkTurn(chat) : null;
+        const notes = [taken.note, reading.note, unstopped].filter((note) => note !== null);
+        if (!state.open) return notes.length === 0 ? undefined : ownTurn(chat.deskId, chat.threadId, [], notes.join(" "));
         if (notes.length > 0) emit(chat.deskId, chat.threadId, said(newKey(), notes.join(" ")));
         apply(chat, { kind: "stopped", left: new Set(taken.left) });
       },
@@ -268,6 +270,20 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       return { left, note: unlisted === undefined ? stillQueued(left.length) : unconfirmed(unlisted.why) };
     } catch (error) {
       return { left, note: unconfirmed(messageOf(error)) };
+    }
+  }
+
+  /**
+   * Whether a read during this Stop shows a request of the user's after the floor unended, so the
+   * running work turn reads their message. why a read, not the floor alone: a failed read may have
+   * left the floor behind an ended request, with a wake running now. With no read, it leaves the
+   * running turn alone and says so.
+   */
+  async function readingNow(chat: Chat, state: ChatState): Promise<{ reading: boolean; note: string | null }> {
+    try {
+      return { reading: await readsUsersMessage(bb, chat.workThreadId, state), note: null };
+    } catch (error) {
+      return { reading: false, note: `I couldn't confirm whether my work turn is reading your message, so I left it running: ${messageOf(error)}` };
     }
   }
 

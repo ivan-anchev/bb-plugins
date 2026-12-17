@@ -1033,3 +1033,37 @@ test("Send now on a second message while the first's work turn runs, and that sh
 
   assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["first", "second"], messages: ["shared answer"], end: { status: "completed", error: null } }]);
 });
+
+test("Stop with bb's queue unreachable, after the first message's turn ended unread and a wake started: no stop reaches the wake, the chat says what it couldn't confirm, and the turn ends stopped", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, workEnds, wake } = await chatting();
+  await send("first");
+  await send("second");
+  kit.queueReads.failure = new Error("queue unavailable");
+  kit.queueDeletes.failure = new Error("queue unavailable");
+  kit.threadReads.failNext = [new Error("bb is unreachable")];
+  await workEnds("first words");
+  await wake();
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.stopRequests.asked, []);
+  assert.equal(kit.thread(workThreadId).status, "active", "the wake runs on");
+  assert.deepEqual(textsOf(turns()).at(-1), stopped(["first", "second"], ["I couldn't confirm that I took back your message from my work thread's queue, so I may still read it: queue unavailable"]));
+});
+
+test("Stop as bb has given up on the first of two queued messages: the second is taken back too, and nothing runs after", async () => {
+  const { kit, workThreadId, chatThreadId, send, workEnds, wake } = await chatting();
+  await wake();
+  await send("first");
+  await send("second");
+  await workEnds("Done with the wake.");
+  kit.exhaust(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.queued(workThreadId), []);
+  assert.deepEqual(kit.stopRequests.asked, []);
+  assert.equal(kit.thread(workThreadId).status, "idle");
+});
