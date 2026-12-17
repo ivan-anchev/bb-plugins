@@ -8,6 +8,7 @@
 import type { PluginLogger, PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract } from "../../../contract.ts";
 import { isOpen, type Decision, type DecisionId, type Outcome } from "../../../model/decision.ts";
+import { clipped } from "../../../model/one-line.ts";
 import type { InteractionPayload } from "../../../model/interaction.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Answer } from "../../board/answer.ts";
@@ -153,11 +154,14 @@ export function questionHandlers(questions: Pick<ChatQuestions, "present">): Plu
 type ChatQuestion = Decision & { outcome: null; issueId: null };
 const isChatQuestion = (decision: Decision): decision is ChatQuestion => isOpen(decision) && decision.issueId === null;
 
-/** What a card closed by the plugin answers, as its row shows it. */
+/**
+ * What a card closed by the plugin answers, as its row shows it: one line. why the answer cut: bb
+ * refuses a card's free text past 4,096 characters, and the decision keeps it whole.
+ */
 function settledWords(outcome: Outcome): string {
   switch (outcome.kind) {
     case "answered":
-      return `Answered elsewhere: ${outcome.text}`;
+      return `Answered elsewhere: ${clipped(outcome.text, 200)}`;
     case "withdrawn":
       return `Withdrawn by your manager: ${outcome.reason}`;
     default:

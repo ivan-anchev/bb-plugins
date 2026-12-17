@@ -124,7 +124,7 @@ export default function plugin(host: BbPluginApi): void {
   registerDesks(bb, relay, chatQuestions);
   registerReplyTool(bb, { store, relay });
   answerWorkThreadQuestions(bb, store);
-  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly, chatQuestions });
+  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });

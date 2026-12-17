@@ -41,7 +41,7 @@ test("crew_ask_user with no issue returns at once; the chat shows the context an
   const asked = await ask({ context: CONTEXT, options: [{ label: "09:00", details: "Before **standup**." }, "17:00"], recommended: "09:00" });
 
   assert.match(textOf(asked), /^Asked the user d1 in their chat, as a question card after any you asked before; it also waits under Needs you on their board until they answer\./);
-  assert.deepEqual(turns(), [open([`${CONTEXT}\n\n**09:00** (recommended)\n\nBefore **standup**.`])], "the context, then the card, in a turn the card holds open");
+  assert.deepEqual(turns(), [open([CONTEXT, "**09:00** (recommended)\n\nBefore **standup**."])], "the context and the option's details, then the card, in a turn the card holds open");
   assert.deepEqual(cards(), [{ status: "pending", question: QUESTION, options: [["09:00", "Recommended"], ["17:00", null]] }]);
   assert.equal(outcome(), null);
   assert.deepEqual(
@@ -242,5 +242,54 @@ test("Stop with another question waiting gives the composer back, showing no car
   kit.desks.answerCard(chatThreadId, { option: "No" });
   await settled();
   assert.deepEqual(cards().at(-1)?.question, "Send it by mail too?");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("each option's details are a message of their own, so a link reference resolves within its option, as on the board", async () => {
+  const { ask, turns } = await chatting();
+
+  await ask({
+    options: [
+      { label: "Alpha", details: "See [Pricing][plan].\n\n[plan]: https://alpha.example/pricing" },
+      { label: "Beta", details: "See [Pricing][plan].\n\n[plan]: https://beta.example/pricing" },
+    ],
+  });
+
+  assert.deepEqual(turns(), [open(["**Alpha**\n\nSee [Pricing][plan].\n\n[plan]: https://alpha.example/pricing", "**Beta**\n\nSee [Pricing][plan].\n\n[plan]: https://beta.example/pricing"])]);
+});
+
+test("a question asked in the work turn reading the user's message speaks for it: that turn's words aren't posted, nor the no-reply notice", async () => {
+  const { kit, workThreadId, chatThreadId, cards } = await chatting();
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Set up a digest", mentions: [] }]);
+  await settled();
+
+  await kit.call("crew_ask_user", { question: QUESTION, options: ["09:00", "17:00"] }, workThreadId);
+  await kit.idle(workThreadId, "I asked you which time suits.");
+  await settled();
+
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1)?.messages.map(({ text }) => text), [], "neither its last words nor the no-reply notice");
+  assert.equal(cards()[0]?.status, "pending");
+  kit.desks.answerCard(chatThreadId, { option: "09:00" });
+  await settled();
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1)?.end, { status: "completed", error: null });
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a long answer recorded elsewhere is kept whole, and closes its card with its row cut to one line bb takes", async () => {
+  const { kit, workThreadId, ask, turns, cards, outcome } = await chatting();
+  await ask({ options: ["09:00", "17:00"] });
+  const long = `Weekly, ${"and here is why. ".repeat(256)}`.trim();
+  assert.ok(long.length > 4_096);
+
+  await kit.call("crew_record_answer", { decision: d1, answer: long, source: "chat" }, workThreadId);
+  await settled();
+
+  const stored = outcome();
+  assert.equal(stored?.kind === "answered" ? stored.text : null, long);
+  assert.deepEqual(cards().map(({ status }) => status), ["resolved"]);
+  assert.deepEqual(turns(), [ended([])], "its turn ends, and the composer is back");
+  const [closed] = kit.askAnswers.answered.map(({ freeText }) => freeText ?? "");
+  assert.match(closed ?? "", /^Answered elsewhere: Weekly, and here is why\. [^\n]*…$/);
+  assert.ok((closed ?? "").length <= 220);
   assert.deepEqual(kit.desks.problems(), []);
 });

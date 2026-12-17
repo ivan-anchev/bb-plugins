@@ -51,13 +51,13 @@ type Deps = {
   onChange(id: CoordinatorId): void;
   /** Copies in the images a question shows (copy-in.ts imageCopier). */
   copyImages: CopyImages;
-  /** Runs as the manager ends a turn quietly: its chat then posts nothing of that turn (chat/relay.ts). */
-  onQuietEnd(id: CoordinatorId): Promise<void>;
+  /** Runs as the manager speaks to the user other than with crew_reply, ending a turn quietly or asking in its chat: its chat then posts none of that turn's words (chat/relay.ts). */
+  spoke(id: CoordinatorId): Promise<void>;
   /** Shows a question asked on no issue as a card in the manager's chat. */
   chatQuestions: Pick<ChatQuestions, "present">;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, onQuietEnd, chatQuestions }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, spoke, chatQuestions }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
@@ -181,6 +181,8 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       // why nothing read before this await is read again after it: an issue is never deleted, and the rest is this call's own input.
       const kept = await keptImages(copyImages, threadId, id, { context: context ?? null, options });
       if ("refused" in kept) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${kept.refused}`);
+      // why before it is stored: the question speaks for this turn, so its words aren't posted too; a read that fails asks nothing, and the manager asks again.
+      if (issue === undefined) await spoke(id);
       const decision = store.insertDecision(id, { question, context: kept.context, options: kept.options, recommended: recommended ?? null, issueId: issue ?? null }, kept.files, Date.now());
       onChange(id);
       if (issue !== undefined) return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
@@ -256,7 +258,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     presentation: { label: { pending: "Ending the turn", completed: "Ended the turn" }, icon: { glyph: "CircleCheck" } },
     parameters: z.object({ reason: z.string().min(1).max(200).describe("Why nothing here needs the user, in one line.") }),
     execute: forManager(store, END_TURN, async (id, { reason }) => {
-      await onQuietEnd(id);
+      await spoke(id);
       return `${reason}\n\nYour turn is over. Write nothing more: no text, no whitespace and no other tool call.`;
     }),
   });

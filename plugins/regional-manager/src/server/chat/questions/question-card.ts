@@ -1,5 +1,5 @@
-// A question on no issue as the manager's chat shows it: a message with its context and each
-// option's details, as Markdown, then bb's own question card, with the one-line question, each
+// A question on no issue as the manager's chat shows it: its context and each option's details, as
+// Markdown messages, then bb's own question card, with the one-line question, each
 // option by its label (the recommended one says so) and the user's own words always. The card is
 // parsed against bb's own schema before bb sees it: bb stores a card it then can't read, and that
 // row blocks the chat for good (BBP-242). And the user's answer read back from the card.
@@ -31,13 +31,14 @@ export function isCardOf(payload: InteractionPayload, { question }: Pick<Decisio
 }
 
 /**
- * The message above the card: the question's context, then each option with details under its
- * label, as Markdown, so nothing the board's card shows is lost. null: nothing to say beyond the card.
+ * The messages above the card: the question's context, then each option with details under its
+ * label, as Markdown, so nothing the board's card shows is lost; none when the card says it all.
+ * why a message each: each is a Markdown document of its own on the board, and joined, a link
+ * reference one defines would capture another's link of the same name.
  */
-export function contextOf({ context, options, recommended }: Pick<Decision, "context" | "options" | "recommended">): string | null {
+export function contextOf({ context, options, recommended }: Pick<Decision, "context" | "options" | "recommended">): string[] {
   const details = options.flatMap(({ label, details }) => (details === null ? [] : [`**${label}**${label === recommended ? " (recommended)" : ""}\n\n${details}`]));
-  const parts = [...(context === null ? [] : [context]), ...details];
-  return parts.length === 0 ? null : parts.join("\n\n");
+  return [...(context === null ? [] : [context]), ...details];
 }
 
 /** The user's answer as the decision stores it: the option they picked, by its label, or their own words; null: the card holds neither. */

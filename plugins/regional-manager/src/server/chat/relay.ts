@@ -420,7 +420,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     );
   }
 
-  /** crew_end_turn: the manager's silence was deliberate, so the words of the turn it ends are never posted. */
+  /** crew_end_turn, or a question asked in the chat: the manager spoke for its turn without crew_reply, so that turn's words are never posted. */
   const endedQuietly = (id: CoordinatorId): Promise<void> =>
     withChat(
       id,
@@ -434,19 +434,19 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     );
 
   /**
-   * A question on no issue, in the manager's chat: its context (null: none) as a message, then bb's
+   * A question on no issue, in the manager's chat: its context, a message each (none: none), then bb's
    * card, which holds the chat's turn open, opening one when none is, until it settles. Resolves with
    * the user's answer; "set-aside" when bb rejected the card (Stop, its Cancel, a reload), or the chat
    * can't show it yet (it has no first turn); "no-chat" when the manager has none.
    */
-  async function ask(id: CoordinatorId, context: string | null, payload: CardPayload): Promise<CardAnswer | "set-aside" | "no-chat"> {
+  async function ask(id: CoordinatorId, context: readonly string[], payload: CardPayload): Promise<CardAnswer | "set-aside" | "no-chat"> {
     const shown = await withChat<Chat | "set-aside" | "no-chat">(
       id,
       async (chat) => {
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
         if ((await latestTurnSeq(bb, chat.threadId)) === null) return "set-aside";
         apply(chat, { kind: "card-shown" });
-        if (context !== null) emit(chat.deskId, chat.threadId, said(newKey(), context));
+        if (context.length > 0) emit(chat.deskId, chat.threadId, context.flatMap((text) => said(newKey(), text)));
         return chat;
       },
       "no-chat",

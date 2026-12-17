@@ -1,5 +1,6 @@
 // Tests only: the server's modules wired as server.ts wires them, over an in-memory database, a
 // temporary memory folder and a fake bb that records what the plugin registers.
+import { pendingInteractionResolutionSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1182,6 +1183,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     interactions: {
       list: async ({ threadId }: { threadId: string }) => fakeThread(threadId).asks.map((ask) => ({ ...ask })),
       async resolve({ threadId, interactionId, resolution }: { threadId: string; interactionId: string; resolution: { decision: string } | { kind: string; answers?: Record<string, { selected: string[]; freeText?: string }> } }) {
+        // As bb 0.52 does, a resolution its schema refuses (a question's free text past 4,096 characters) is refused whole.
+        const valid = pendingInteractionResolutionSchema.safeParse(resolution);
+        if (!valid.success) throw bbHttpError(400, "invalid_request", valid.error.issues.map(({ message }) => message).join("; "));
         if ("decision" in resolution) {
           if (resolution.decision !== "deny") throw new Error("The plugin only ever declines an ask");
           return settleAsk(threadId, interactionId, { how: "deny" });
@@ -1468,7 +1472,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     registerDesks(bb, relay, chatQuestions);
     registerReplyTool(bb, { store, relay });
     answerWorkThreadQuestions(bb, store);
-    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly, chatQuestions });
+    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
