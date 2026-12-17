@@ -1,0 +1,74 @@
+// crew_reply: the only way a manager with a chat speaks to the user. Offered to every manager, so a
+// chat turned on mid-session needs no new session; a manager with no chat is refused it, since its
+// own thread is where the user reads it. The manager writes the note whole (model/chat/note.ts): a
+// summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
+// none of its words: it checks them, refusing what won't show as written with what to move where,
+// copies in the images they show, and the relay posts it.
+import { z } from "zod";
+import { MAX_DETAILS, MAX_SUMMARY, parsedWritten } from "../../../model/chat/note.ts";
+import { keptImages, type CopyImages } from "../../attachments/kept-images.ts";
+import type { Store } from "../../store/store.ts";
+import { failed, forManager, type ToolsBb } from "../../tools/tool-kit.ts";
+import type { Relay } from "../relay.ts";
+
+export const REPLY = "crew_reply";
+
+/** The most images one note shows, in its visual and details together. */
+const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together" };
+
+type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply">; copyImages: CopyImages };
+
+export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Deps): void {
+  bb.agents.registerTool({
+    name: REPLY,
+    description: DESCRIPTION,
+    presentation: { label: { pending: "Replying to the user", completed: "Replied to the user" }, icon: { glyph: "MessageCircle" } },
+    parameters: z.object({
+      // why the schema's max is the source's length, not MAX_SUMMARY: a link's address doesn't show; parsedWritten counts what shows.
+      summary: z
+        .string()
+        .trim()
+        .min(1)
+        .max(2_000)
+        .describe(`What the user reads: the result and its main caveat, in at most ${MAX_SUMMARY} characters as shown (a link counts by its words). One paragraph; issue links, bold and code are fine.`),
+      details: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          `Everything else, folded under the summary until the user opens it: reasoning, options, lists, tables, \`\`\`mermaid diagrams, images as ![what it shows](/absolute/path.png), inline-vis pages as a fence or a file in your thread storage, and issue links. Markdown of up to ${MAX_DETAILS.toLocaleString("en")} characters, drawn as the chat draws a message, files resolved from this thread. Leave it out when the summary says it all.`,
+        ),
+      visual: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe('One picture shown open under the summary, only when a picture is the answer: a ```mermaid or ```inline-vis block, an ::inline-vis{source="thread-storage" file="…"} directive, or one image as ![what it shows](/absolute/path.png).'),
+    }),
+    execute: forManager(store, REPLY, async (id, { summary, details, visual }, { threadId }) => {
+      const written = parsedWritten({ summary, visual: visual ?? null, details: details ?? null });
+      if ("refused" in written) return failed(`${REPLY} is refused, and nothing was sent:\n${written.refused}`);
+      const images = await keptImages(copyImages, threadId, id, [written.visual, written.details], NOTE_IMAGES);
+      if ("refused" in images) return failed(`${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
+      const kept = { summary, visual: written.visual === null ? null : images.kept(written.visual), details: written.details === null ? null : images.kept(written.details) };
+      const said = await relay.reply(id, kept, images.files);
+      switch (said) {
+        case "posted":
+          return "Posted in the user's chat. Your turn's message is sent: write nothing more, and finish only your bookkeeping.";
+        case "already-said":
+          return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
+        case "no-chat":
+          return failed(`${REPLY} is refused: you have no chat, so the user reads you in this thread. Write your reply here, as your turn's final text.`);
+        case "not-open":
+          return failed(`${REPLY} is refused: your chat is still opening, and couldn't show the message yet. Call ${REPLY} again in a moment with the same note.`);
+        default:
+          return said satisfies never;
+      }
+    }),
+  });
+}
+
+const DESCRIPTION = `Send the user a message in their chat: the only way your words reach them, since they never see this thread. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing: nobody reads text here. To say nothing, end the turn with crew_end_turn.
+The user reads summary, and opens details only if they want them, so summary carries the result: what changed for them, the verdict and its main caveat, in at most ${MAX_SUMMARY} characters as shown, one paragraph. details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
+Images in visual and details: a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, given by its absolute path, at most ${NOTE_IMAGES.max} in one reply; the plugin copies each in as you send, so it shows once the file is gone. A web address or data: URI is refused.`;

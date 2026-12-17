@@ -1,7 +1,7 @@
 // Attachment bytes: one row each in attachment_files, written in the transaction that stores the
 // handoff, verdict or question they belong to, and deleted only with their regional manager
 // (removeCoordinator). Their records live in that handoff's or verdict's JSON (model/attachment.ts),
-// and a question's images are named in its Markdown (question-images.ts).
+// and a question's images are named in its Markdown (kept-images.ts).
 import { z } from "zod";
 import { attachmentTypeSchema, type Attachment, type AttachmentId, type CopiedAttachment, type CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";

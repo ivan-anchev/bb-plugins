@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { handoffIdSchema, type NewHandoff } from "../../model/agent/handoff.ts";
 import type { Copied } from "../../model/attachment.ts";
+import { noteIdSchema, type NoteId } from "../../model/chat/note.ts";
 import { issueKeyOf, issueKeySchema } from "../../model/issue/key/issue-key.ts";
 import { checkIdSchema } from "../../model/verdict/check.ts";
 import { issueViews } from "../../model/issue/status.ts";
@@ -13,6 +14,7 @@ import { SHAPES, type Avatar } from "../../model/profile/avatar.ts";
 import type { NewProfile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import { memoryStorage } from "../memory-storage.ts";
+import type { Chat } from "./chat/chat-store.ts";
 import type { NewAgent } from "./issue/agents-store.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { openStore, type Store } from "./store.ts";
@@ -25,7 +27,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
       .prepare("SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE 'sqlite_%' ORDER BY name")
       .all(type)
       .map((row) => z.object({ name: z.string() }).parse(row).name);
-  assert.deepEqual(names("table"), ["agents", "attachment_files", "chat_replies", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
+  assert.deepEqual(names("table"), ["agents", "attachment_files", "chat_notes", "chat_replies", "checks", "comments", "coordinators", "decisions", "doorbells", "events", "fact_writes", "handoffs", "issue_decisions", "issue_log", "issue_relations", "issue_writes", "issues", "memory_revisions", "pr_snapshots", "reminders", "roles"]);
   const facts = ["agents", "checks", "decisions", "handoffs", "issue_relations", "issues", "pr_snapshots"];
   const feeds = ["agents_issue_id", "checks_issue_id", "comments_issue_id", "handoffs_issue_id", "issue_decisions_issue_id", "issue_log_issue_id", "issue_relations_depends_on", "issue_relations_issue_id", "issues_id"];
   const writes = (tables: string[]) => tables.flatMap((table) => ["deleted", "inserted", "updated"].map((write) => `${table}_${write}`));
@@ -895,19 +897,26 @@ test("a chat's refusal is kept until it is cleared or the chat is turned off; on
   }
 });
 
+/** Records a note of `chat`'s manager as the reply of the work turn at `workTurnSeq`, its id ending in `n`; whether it was. */
+function replied(store: Store, chat: Chat, n: number, workTurnSeq: number, anchorSeq: number | null): { id: NoteId; recorded: boolean } {
+  const id = noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
+  const recorded = store.recordNote({ note: { id, coordinatorId: chat.coordinatorId, summary: "All green.", visual: null, details: null }, chat, workTurnSeq, anchorSeq, at: 3_000, files: [] });
+  return { id, recorded };
+}
+
 test("a work turn records one reply: a second reply in it is refused, one in the next turn is taken, and removing the manager removes them", () => {
   const { db, store } = freshStore();
   store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
-  const reply = (id: string, workTurnSeq: number) => store.recordReply({ id, chat, workTurnSeq, anchorSeq: workTurnSeq + 1, at: 3_000 });
 
-  assert.equal(reply("reply-1", 10), true);
-  assert.equal(reply("reply-2", 10), false);
-  assert.equal(reply("reply-3", 20), true);
+  assert.equal(replied(store, chat, 1, 10, 11).recorded, true);
+  assert.equal(replied(store, chat, 2, 10, 11).recorded, false);
+  assert.equal(replied(store, chat, 3, 20, 21).recorded, true);
 
   store.removeCoordinator(MANAGER);
   assert.equal(store.coordinator(MANAGER), null);
   assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM chat_replies"), 0);
+  assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM chat_notes"), 0);
   assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'"), 0);
 });
 
@@ -915,13 +924,13 @@ test("a reply's anchor is searched for until settled: found, or its turn ended s
   const { store } = freshStore();
   store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
-  store.recordReply({ id: "reply-user", chat, workTurnSeq: 10, anchorSeq: 9, at: 3_000 });
-  store.recordReply({ id: "reply-wake", chat, workTurnSeq: 20, anchorSeq: null, at: 3_000 });
-  store.recordReply({ id: "reply-quiet", chat, workTurnSeq: 30, anchorSeq: null, at: 3_000 });
-  assert.deepEqual(store.unanchoredReplies(chat.workThreadId), [{ id: "reply-wake", workTurnSeq: 20 }, { id: "reply-quiet", workTurnSeq: 30 }], "a reply anchored as it was posted is settled");
+  replied(store, chat, 1, 10, 9);
+  const wake = replied(store, chat, 2, 20, null).id;
+  const quiet = replied(store, chat, 3, 30, null).id;
+  assert.deepEqual(store.unanchoredReplies(chat.workThreadId), [{ id: wake, workTurnSeq: 20 }, { id: quiet, workTurnSeq: 30 }], "a reply anchored as it was posted is settled");
 
-  store.anchorReply("reply-wake", 25);
-  store.anchorReply("reply-quiet", null);
+  store.anchorReply(wake, 25);
+  store.anchorReply(quiet, null);
 
   assert.deepEqual(store.unanchoredReplies(chat.workThreadId), []);
 });

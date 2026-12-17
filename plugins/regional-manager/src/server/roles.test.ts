@@ -251,7 +251,8 @@ test("a manager with a chat is told the user reads it only through crew_reply, w
   assert.ok(rules.startsWith("You are a regional manager:"));
   assert.match(rules, /## How you reach the user\n- The user never sees this thread\.[^\n]*only through crew_reply, one message per turn/);
   assert.equal(rules.split(WRITING_HEADING).length - 1, 1, "one section on writing to the user: the chat's");
-  assert.match(rules, /answer a message of theirs with one crew_reply/);
+  assert.match(rules, /Answer a message of theirs with one crew_reply/);
+  assert.match(rules, /summary is all the user reads unless they choose more[^\n]*at most 180 characters as shown/);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
   assert.deepEqual(kit.configurationFor(threadId, {}).tools, COORDINATOR_TOOLS, "the same tools as with no chat");
   assert.deepEqual(kit.configurationFor(chatThreadId, {}), { tools: [], skills: [] });

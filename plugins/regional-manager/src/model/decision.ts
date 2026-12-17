@@ -207,7 +207,7 @@ const chosenOption = (decision: Pick<AskedDecision, "options" | "outcome">): Opt
 
 /**
  * A question's Markdown as a tool's text gives it: each image as its alt text and its file's name,
- * which crew_ask_user set as its title (question-images.ts), never its URL, which reads only in the app.
+ * which crew_ask_user set as its title (kept-images.ts), never its URL, which reads only in the app.
  */
 const imagesAsText = (text: string): string => replacedImages(text, (image) => `[Image: ${imageWords(image)}]`);
 

@@ -1,5 +1,5 @@
 // Copies files into the plugin's keeping, as what they belong to is recorded: those an agent attaches
-// to its handoff, and the images a regional manager's question shows (question-images.ts). Each is
+// to its handoff, and the images a regional manager's question shows (kept-images.ts). Each is
 // read once, through bb, from the calling thread's own environment, on whichever machine that is (a
 // worktree here, a sandbox elsewhere), while the thread is awake to call its tool anyway. An
 // attachment it can't take is refused with a reason, and never refuses the handoff around it; an
@@ -44,7 +44,7 @@ export function attachmentCopier(bb: CopyInBb) {
   };
 }
 
-/** Copies in the images at `paths`, a question's (question-images.ts), each once: every one, by its path, or why each it can't take isn't. */
+/** Copies in the images at `paths`, a question's (kept-images.ts), each once: every one, by its path, or why each it can't take isn't. */
 export function imageCopier(bb: CopyInBb) {
   return async (threadId: string, paths: readonly string[]): Promise<{ copied: ReadonlyMap<string, CopiedFile> } | { refused: Refusal[] }> => {
     if (paths.length === 0) return { copied: new Map() };

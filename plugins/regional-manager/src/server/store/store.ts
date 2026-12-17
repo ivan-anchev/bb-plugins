@@ -17,7 +17,8 @@ import { issueDecisions, type IssueDecision } from "../../model/decision.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { IssueKey } from "../../model/issue/key/issue-key.ts";
 import { attachmentsStore } from "./attachments-store.ts";
-import { chatStore } from "./chat-store.ts";
+import { chatStore } from "./chat/chat-store.ts";
+import { noteStore } from "./chat/note-store.ts";
 import { agentsStore, bindRole, endAgent, insertAgent, insertTicket, type NewAgent } from "./issue/agents-store.ts";
 import { checksStore, startCheck, startReview, supersedeChecks } from "./issue/checks-store.ts";
 import { issueKeysStore } from "./issue/keys/issue-keys-store.ts";
@@ -73,6 +74,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     ...commentsStore(db),
     ...attachmentsStore(db),
     ...chatStore(db),
+    ...noteStore(db),
 
     /** The issue's decisions, its one list, oldest first: the questions put to the user naming it, answered or not, and the decisions recorded on it. */
     issueDecisions: (coordinatorId: CoordinatorId, id: IssueId): IssueDecision[] => issueDecisions(id, inbox.decisions(coordinatorId), issues.recordedDecisions(coordinatorId, id)),
@@ -269,7 +271,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
      */
     removeCoordinator(id: CoordinatorId): void {
       db().transaction(() => {
-        for (const table of ["events", "doorbells", "reminders", "decisions", "pr_snapshots", "checks", "handoffs", "agents", "issue_relations", "issue_decisions", "issue_log", "comments", "issues", "memory_revisions", "fact_writes", "issue_writes", "attachment_files", "chat_replies"]) {
+        for (const table of ["events", "doorbells", "reminders", "decisions", "pr_snapshots", "checks", "handoffs", "agents", "issue_relations", "issue_decisions", "issue_log", "comments", "issues", "memory_revisions", "fact_writes", "issue_writes", "attachment_files", "chat_notes", "chat_replies"]) {
           db().prepare(`DELETE FROM ${table} WHERE coordinator_id = ?`).run(id);
         }
         db().prepare("DELETE FROM coordinators WHERE id = ?").run(id);

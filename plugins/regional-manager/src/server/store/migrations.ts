@@ -373,6 +373,12 @@ export const MIGRATIONS: readonly string[] = [
   // thread, so Continue there sends nothing (chat-store.ts): JSON, bb's reason. Null: none stands.
   // why on the manager's row, beside its chat's ticket: it is that chat's, and goes with it as the chat closes.
   `ALTER TABLE coordinators ADD COLUMN chat_refusal TEXT`,
+  // What each reply a manager wrote with crew_reply says (store/chat/note-store.ts): its summary, the
+  // chat message's first paragraph; its one picture shown open, and its details, folded (null: none);
+  // each image in them pointed at its copy in attachment_files. why its reply's id: a note is its
+  // work turn's one reply, and that id keys its message in the chat.
+  `CREATE TABLE chat_notes (id TEXT PRIMARY KEY REFERENCES chat_replies (id), coordinator_id TEXT NOT NULL REFERENCES coordinators (id),
+     summary TEXT NOT NULL, visual TEXT, details TEXT)`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

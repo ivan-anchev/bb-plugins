@@ -199,7 +199,7 @@ export function inboxStore(db: Db) {
     },
 
     /** Puts the regional manager's question to the user, flagging `issueId` Needs you until answered, and returns it with its id. */
-    /** Puts the regional manager's question to the user, with the bytes of the images its Markdown shows (question-images.ts), in one transaction. */
+    /** Puts the regional manager's question to the user, with the bytes of the images its Markdown shows (kept-images.ts), in one transaction. */
     insertDecision: (coordinatorId: CoordinatorId, asked: Omit<NewDecision, "cap">, images: readonly CopiedFile[], at: number): Decision =>
       db().transaction(() => {
         insertFiles(db, coordinatorId, images);

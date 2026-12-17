@@ -2,6 +2,7 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import { boardTab } from "./src/app/board/board-tab.tsx";
 import { issueTab } from "./src/app/board/issue-tab/issue-tab.tsx";
+import { notesDirective } from "./src/app/chat/notes.tsx";
 import { issueLinks } from "./src/app/chat-links/issue-links.tsx";
 import { paneMarker } from "./src/app/chat-links/panes.tsx";
 import { useNeedsYouBadge } from "./src/app/needs-you-badge.ts";
@@ -30,4 +31,6 @@ export default definePluginApp((app) => {
   // Issue links in chat: experimental, on bb's markup (chat-links/).
   app.slots.experimental_appOverlay(issueLinks);
   app.slots.experimental_threadHeaderRow(paneMarker);
+  // A manager's note in its chat: its picture, and its details under a Details row (chat/notes.tsx).
+  app.slots.messageDirective(notesDirective);
 });

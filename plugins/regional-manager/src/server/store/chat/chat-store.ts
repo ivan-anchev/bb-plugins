@@ -1,21 +1,18 @@
 // A regional manager's chat as the store keeps it: the ticket of a chat role on its coordinators row
 // (null: no chat). The ticket binds the chat's thread through the same path as every role (spawn.ts),
-// and its role names the desk the chat runs on, fixed as it is minted. And each reply the manager
-// posted there, with the work turn it was written in; and whether its last turn failed on a message
+// and its role names the desk the chat runs on, fixed as it is minted. And where the work thread opens
+// on each reply the manager posted there (note-store.ts records them); and whether its last turn failed on a message
 // of the user's bb refused for the work thread, kept across a reload or a restart for Continue.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { Refused } from "../../model/chat/chat-turn.ts";
-import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { insertEvent } from "./inbox/inbox-store.ts";
-import { insertTicket } from "./issue/agents-store.ts";
-import { jsonOrNull, nullableJson, type Db } from "./rows.ts";
+import type { Refused } from "../../../model/chat/chat-turn.ts";
+import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
+import { insertEvent } from "../inbox/inbox-store.ts";
+import { insertTicket } from "../issue/agents-store.ts";
+import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
 
 /** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
-
-/** A reply the manager posted in its chat: its id, which keys its message there, and the work turn it was written in (see migrations.ts chat_replies). */
-type ChatReply = { id: string; chat: Chat; workTurnSeq: number; anchorSeq: number | null; at: number };
 
 export function chatStore(db: Db) {
   /** The manager's chat ticket, and the thread it bound (null: none yet); null: the manager has no chat. */
@@ -101,17 +98,6 @@ export function chatStore(db: Db) {
     /** Settles a reply's anchor: the work thread's message at `seq`; null, its turn ended and showed none, so it is never searched for again. */
     anchorReply(id: string, seq: number | null): void {
       db().prepare("UPDATE chat_replies SET anchor_seq = ?, anchor_searched = 1 WHERE id = ?").run(seq, id);
-    },
-
-    /** Records the reply, unless its work turn already has one: whether it did. */
-    recordReply({ id, chat, workTurnSeq, anchorSeq, at }: ChatReply): boolean {
-      const { changes } = db()
-        .prepare(
-          `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
-        )
-        .run(chat.coordinatorId, id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, anchorSeq === null ? 0 : 1, at);
-      return changes === 1;
     },
   };
 }
