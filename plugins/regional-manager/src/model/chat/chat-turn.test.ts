@@ -18,6 +18,8 @@ const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id
 const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
+const cardShown: ChatEvent = { kind: "card-shown" };
+const cardSettled: ChatEvent = { kind: "card-settled" };
 /** bb's read of the work thread: the user's requests after the floor, each with how its work turn ended and that end's seq (the next one, unless given), and the rows the chat waits on that bb gave up. */
 const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, TurnEnd["kind"] | null, number?][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
   kind: "work",
@@ -42,8 +44,8 @@ function run(...events: ChatEvent[]): ChatStep[] {
   return steps;
 }
 
-type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean; refused?: ChatState["refused"] };
-const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false, refused = null }: Shape = {}): ChatState => ({
+type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean; refused?: ChatState["refused"]; card?: ChatState["card"] };
+const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false, refused = null, card = null }: Shape = {}): ChatState => ({
   open,
   queued: new Map(queued),
   floor,
@@ -53,6 +55,7 @@ const chat = ({ open = false, queued = [], floor = null, answered = [], read = f
   blockedBy,
   failing,
   refused,
+  card,
 });
 const shown = (state: ChatState, { opened = false, fallbacks = [], close = null, failure = null }: Partial<Omit<ChatStep, "state">> = {}): ChatStep => ({ state, opened, fallbacks, close, failure });
 const completedClose = { kind: "completed" } as const;
@@ -273,6 +276,62 @@ const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
       shown(chat({ retried: ["creq_5"], failing: true }), { close: interruptedClose }),
       shown(chat({ retried: ["creq_5"], failing: true })),
     ],
+  },
+  {
+    name: "a card on a quiet chat opens a turn of its own, which closes completed as the card settles",
+    events: [cardShown, cardSettled],
+    steps: [shown(chat({ open: true, card: { held: null } }), { opened: true }), shown(QUIET, { close: completedClose })],
+  },
+  {
+    name: "a card asked in the work turn reading the user's message holds the chat's turn open past that turn's end, its words posted; the card's settle closes it",
+    events: [sent(5), cardShown, work(idle, { requests: [[5, "completed"]] }), cardSettled],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, card: { held: null } })),
+      shown(chat({ open: true, read: true, card: { held: null } }), { fallbacks: [{ request: 5, end: 6 }] }),
+      shown(QUIET, { close: completedClose }),
+    ],
+  },
+  {
+    name: "a card that settles while the user's message is still read leaves the turn open for it",
+    events: [sent(5), cardShown, cardSettled, work(idle, { requests: [[5, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, card: { held: null } })),
+      shown(chat({ open: true, floor: 4 })),
+      shown(QUIET, { fallbacks: [{ request: 5, end: 6 }], close: completedClose }),
+    ],
+  },
+  {
+    name: "a wake's end with a card waiting in a turn of its own leaves the turn to the card, which closes it completed",
+    events: [cardShown, spoke(7), work(idle), cardSettled],
+    steps: [
+      shown(chat({ open: true, card: { held: null } }), { opened: true }),
+      shown(chat({ open: true, answered: [7], card: { held: null } })),
+      shown(chat({ open: true, answered: [7], card: { held: null } })),
+      shown(chat({ answered: [7] }), { close: completedClose }),
+    ],
+  },
+  {
+    name: "Stop under a card holds its interrupted close until the card, which bb rejects, settles",
+    events: [cardShown, stopped(), cardSettled],
+    steps: [shown(chat({ open: true, card: { held: null } }), { opened: true }), shown(chat({ open: true, card: { held: interruptedClose } })), shown(QUIET, { close: interruptedClose })],
+  },
+  {
+    name: "a failure the card held back stays the close, whatever closes after it",
+    events: [sent(5), cardShown, work(failed("creq_5", true), { requests: [[5, "failed"]] }), stopped(), cardSettled],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, card: { held: null } })),
+      shown(chat({ open: true, retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true, card: { held: failedClose() } })),
+      shown(chat({ open: true, retried: ["creq_5"], failing: true, card: { held: failedClose() } })),
+      shown(chat({ retried: ["creq_5"], failing: true }), { close: failedClose() }),
+    ],
+  },
+  {
+    name: "a card's settle with no card shown, as after a reload, changes nothing",
+    events: [cardSettled],
+    steps: [shown(QUIET)],
   },
   {
     name: "with no turn open, a reply and a Stop change nothing",

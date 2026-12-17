@@ -115,7 +115,7 @@ and no tool can turn verification on or off.
 | `crew_memory_read` | regional manager, agent, verifier | Reads one memory file, such as `NOTES.md` or `notes/api.md`, with its version. |
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |
-| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with an optional Markdown context, up to five options, each with optional Markdown details, images in either copied in as it asks, and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. |
+| `crew_ask_user` | regional manager | Puts a one-line question about one of its issues, with an optional Markdown context, up to five options, each with optional Markdown details, images in either copied in as it asks, and optionally the one it recommends, into that issue's feed and on its board: the question and its answer are then among that issue's decisions. With a chat, a question about no one issue leaves the issue out and shows in the chat as a question card. |
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
@@ -1096,7 +1096,8 @@ details and images are each optional: an option given as a plain label, or as
 `{ "label" }` alone, has nothing to open, and you answer with it at one
 press. It names optionally the
 option it recommends (it must be one of them), and the issue it is about,
-which every new question names. The card shows the options' labels; the
+which every new question names, except one a manager with a chat asks about no
+one issue, which shows there as a card. The card shows the options' labels; the
 context and details are stored with the question, and `issue_read` and the
 agents started on the issue get the context and the chosen option's details. It returns at once and the thread keeps
 working: the question never waits as a form in its thread, where it would
@@ -1690,10 +1691,23 @@ becomes its work thread, hidden from the sidebar, and runs as before.
 - When a turn that read your message ends with neither `crew_reply` nor
   `crew_end_turn`, the chat shows that turn's last words, or a line pointing
   at the work thread when it had none.
+- A question the manager asks you that isn't about one issue (`crew_ask_user`
+  with no `issue`) shows in the chat as bb's own question card, under a
+  message with its context and each option's details. Pick an option or type
+  your answer: the card becomes bb's Answered row, the answer is stored as the
+  question's outcome, and it wakes the manager. The manager is never held while
+  it waits, and it never expires: it also waits under Needs you on the Board,
+  one card at a time per manager, in the order asked. Stop, or the card's
+  Cancel, sets the card aside and gives the composer back; the question stays
+  under Needs you, and pressing its row there opens the chat and shows the
+  card again, as a restart or a reload does for every open one. A question the
+  manager settles meanwhile, by recording an answer you gave elsewhere or
+  withdrawing it, closes its card, which says how; an answer you give a card
+  that lost that race isn't stored, and the chat says so.
 - A question the manager's provider asks in its own way in the work thread
   (Claude Code's question tool, Codex's question form) is answered at once,
-  telling it to ask with `crew_ask_user`. Anything else it asks there, such as
-  an approval, waits in the work thread for you.
+  telling it to ask with `crew_ask_user`, leaving out `issue`. Anything else it
+  asks there, such as an approval, waits in the work thread for you.
 - The manager hears of its chat, and takes its rules for it, once the chat
   exists: a switch bb couldn't carry out leaves it in its own thread.
 - The chat's turn is kept in memory: a restart or a reload ends it as

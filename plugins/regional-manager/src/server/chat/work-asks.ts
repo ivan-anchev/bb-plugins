@@ -9,7 +9,7 @@ import type { Store } from "../store/store.ts";
 
 /** What a chat manager's own question is answered with. */
 const ASK_THE_PLUGIN_WAY =
-  "The user never sees this thread, so nobody answers a question here. Carry on with your turn, and ask them with crew_ask_user instead: it returns at once, and their answer wakes you.";
+  "The user never sees this thread, so nobody answers a question here. Carry on with your turn, and ask them with crew_ask_user, leaving out issue: it shows in their chat as a question card, returns at once, and their answer wakes you.";
 
 type WorkAsksBb = AsksBb & {
   log: Pick<PluginLogger, "warn">;

@@ -448,7 +448,7 @@ test("crew_reply from a manager with no chat is refused, and its advice holds: t
   assert.doesNotMatch(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/, "its rules say it writes to the user in its thread");
 });
 
-test("a provider's own question in a chat manager's work thread is declined at once, telling it to ask with crew_ask_user, and its turn goes on", async () => {
+test("a provider's own question in a chat manager's work thread is declined at once, telling it to ask with crew_ask_user leaving out issue, and its turn goes on", async () => {
   const { kit, workThreadId, send } = await chatting();
   await send("Pick the digest time for me");
 
@@ -457,7 +457,7 @@ test("a provider's own question in a chat manager's work thread is declined at o
 
   const [declined] = kit.askAnswers.answered;
   assert.equal(declined?.threadId, workThreadId);
-  assert.match(declined?.freeText ?? "", /The user never sees this thread[^]*ask them with crew_ask_user instead/);
+  assert.match(declined?.freeText ?? "", /The user never sees this thread[^]*ask them with crew_ask_user, leaving out issue: it shows in their chat as a question card/);
   assert.deepEqual([kit.thread(workThreadId).hasPendingInteraction, kit.thread(workThreadId).status], [false, "active"]);
 });
 
@@ -556,7 +556,7 @@ test("Codex's own question form in a chat manager's work thread is submitted at 
 
   const [answered] = kit.askAnswers.answered;
   assert.equal(answered?.how, "submit");
-  assert.match(answered?.freeText ?? "", /^The user never sees this thread[^]*ask them with crew_ask_user instead[^]*\nThe user never sees this thread/, "each of its two questions gets the directions");
+  assert.match(answered?.freeText ?? "", /^The user never sees this thread[^]*ask them with crew_ask_user, leaving out issue[^]*\nThe user never sees this thread/, "each of its two questions gets the directions");
   assert.equal(kit.thread(workThreadId).hasPendingInteraction, false);
 });
 

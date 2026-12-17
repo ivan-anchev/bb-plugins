@@ -10,9 +10,10 @@
 // never sends, reorders or re-queues anything in the work thread's queue: bb holds a failed
 // thread's queue by design and drains it once the retried turn completes. Continue under a turn that
 // failed on a message bb refused, or one the relay didn't see fail (after a reload), sends nothing
-// and says so: the user sends the message again. Stop takes back what is
-// still queued and stops only a work turn reading the user's message. Every operation on one
-// manager's chat runs through one serial path, and reads the chat only once it holds it.
+// and says so: the user sends the message again. Stop takes back what is still queued and stops only
+// a work turn reading the user's message. A question's card holds the chat's turn open until it
+// settles. Every operation on one manager's chat runs through one serial path, and reads the chat
+// only once it holds it.
 import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -28,6 +29,9 @@ import { continueOf, isBbNotice, lastWords, originalOf, readsUsersMessage, readW
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
+/** A question's card as bb draws it, and the user's answer to it. */
+type CardPayload = Parameters<Host["requestInteraction"]>[0]["payload"];
+type CardAnswer = Awaited<ReturnType<Host["requestInteraction"]>>;
 /** The model and reasoning level the chat's picker sent the message on: bb's, as it lists them for the desk (desk.ts). */
 type ModelPick = Pick<TurnStart["options"], "model" | "reasoningLevel">;
 /** How bb took a message for the work thread: it runs at once, recorded as the event at `messageSequence` (null: none recorded, as for /clear), or waits in the queue. */
@@ -119,9 +123,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /** Shows `deltas` in the chat; never after the plugin is disposed, when the desk's host is gone. */
   function emit(deskId: string, threadId: string, deltas: readonly Delta[]): void {
     signal.throwIfAborted();
+    hostOf(deskId).emit(threadId, deltas);
+  }
+
+  function hostOf(deskId: string): Host {
     const host = hosts.get(deskId);
     if (host === undefined) throw new Error(`The desk ${deskId} has no bridge registered.`);
-    host.emit(threadId, deltas);
+    return host;
   }
 
   /** Says `text` in a turn of its own: bb shows the chat unread, and pushes it. */
@@ -425,6 +433,39 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       undefined,
     );
 
+  /**
+   * A question on no issue, in the manager's chat: its context (null: none) as a message, then bb's
+   * card, which holds the chat's turn open, opening one when none is, until it settles. Resolves with
+   * the user's answer; "set-aside" when bb rejected the card (Stop, its Cancel, a reload), or the chat
+   * can't show it yet (it has no first turn); "no-chat" when the manager has none.
+   */
+  async function ask(id: CoordinatorId, context: string | null, payload: CardPayload): Promise<CardAnswer | "set-aside" | "no-chat"> {
+    const shown = await withChat<Chat | "set-aside" | "no-chat">(
+      id,
+      async (chat) => {
+        // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
+        if ((await latestTurnSeq(bb, chat.threadId)) === null) return "set-aside";
+        apply(chat, { kind: "card-shown" });
+        if (context !== null) emit(chat.deskId, chat.threadId, said(newKey(), context));
+        return chat;
+      },
+      "no-chat",
+    );
+    if (typeof shown === "string") return shown;
+    try {
+      return await hostOf(shown.deskId).requestInteraction({ threadId: shown.threadId, providerTurnId: null, payload });
+    } catch (error) {
+      bb.log.warn(`A question's card in the chat ${shown.threadId} was set aside; it stays under Needs you: ${messageOf(error)}`);
+      return "set-aside";
+    } finally {
+      await withChat(id, (chat) => apply(chat, { kind: "card-settled" }), undefined);
+    }
+  }
+
+  /** Says `text` in the manager's chat: into its open turn, or a turn of its own, which bb shows unread and pushes. */
+  const notice = (id: CoordinatorId, text: string): Promise<void> =>
+    withChat(id, (chat) => (isOpen(chat) ? emit(chat.deskId, chat.threadId, said(newKey(), text)) : ownTurn(chat.deskId, chat.threadId, [], text)), undefined);
+
   // ---- bb's signals about the work thread -------------------------------------------------------
   /**
    * Settles the chat from bb's state of its work thread now: reads it, steps, reads the last words
@@ -545,6 +586,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     },
     reply,
     endedQuietly,
+    ask,
+    notice,
     /**
      * The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle,
      * settles from bb's state, each on its own: one that can't be read leaves the rest settled. A

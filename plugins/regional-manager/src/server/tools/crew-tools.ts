@@ -16,6 +16,8 @@ import { askedQuestion, capQuestionsOf, isCapQuestion, type CapQuestion } from "
 import { choiceOf } from "../../model/verdict/rounds/cap-choice.ts";
 import { keptImages, type CopyImages } from "../attachments/question-images.ts";
 import type { Answer } from "../board/answer.ts";
+import type { ChatQuestions } from "../chat/questions/chat-questions.ts";
+import { cardOf } from "../chat/questions/question-card.ts";
 import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
 import { boardText } from "../issues/issue-text.ts";
@@ -39,7 +41,7 @@ const END_TURN = "crew_end_turn";
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
 type Deps = {
-  store: Pick<Store, "roleOfThread" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
+  store: Pick<Store, "roleOfThread" | "chat" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
   inbox: Pick<Inbox, "unread" | "markRead" | "settleDecision">;
   memory: MemoryRoot;
   board: Pick<BoardReader, "issues">;
@@ -51,9 +53,11 @@ type Deps = {
   copyImages: CopyImages;
   /** Runs as the manager ends a turn quietly: its chat then posts nothing of that turn (chat/relay.ts). */
   onQuietEnd(id: CoordinatorId): Promise<void>;
+  /** Shows a question asked on no issue as a card in the manager's chat. */
+  chatQuestions: Pick<ChatQuestions, "present">;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, onQuietEnd }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, onQuietEnd, chatQuestions }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
@@ -153,7 +157,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   bb.agents.registerTool({
     name: ASK_USER,
     description:
-      "Ask the user to decide something only they can, about one of your issues: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. The question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. It returns at once: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. A question no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000; an image's link doesn't count toward them. To show an image, such as each UI direction's capture, write it where it belongs in context or an option's details as Markdown, ![what it shows](/absolute/path.png): a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, at most 6 in one question. The plugin copies each in as you ask, so it shows as asked even once the file is gone; a missing file, a file whose bytes aren't one of those four types whatever its name, a larger file, a web address, a data: URI or a seventh image refuses the whole question, naming the image. Context, details and images are each optional: an option given as a plain string, or as { \"label\" } alone, has nothing to open, and the user answers with it at one press. Details, context and images are frozen with the question: if the facts change, withdraw it and ask again.",
+      "Ask the user to decide something only they can: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. About one of your issues, name it: the question goes into that issue's feed, never their chat, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. When you have a chat, a question about no one issue (what they meant, a preference, how they want you to work) leaves out issue: it shows in their chat as a question card, under a message with its context and each option's details, takes at most four options there, and waits under Needs you on their board until they answer. Without a chat, every question names an issue: one no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Either way it returns at once and never blocks you: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice, and never ask inside crew_reply and wait. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000; an image's link doesn't count toward them. To show an image, such as each UI direction's capture, write it where it belongs in context or an option's details as Markdown, ![what it shows](/absolute/path.png): a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, at most 6 in one question. The plugin copies each in as you ask, so it shows as asked even once the file is gone; a missing file, a file whose bytes aren't one of those four types whatever its name, a larger file, a web address, a data: URI or a seventh image refuses the whole question, naming the image. Context, details and images are each optional: an option given as a plain string, or as { \"label\" } alone, has nothing to open, and the user answers with it at one press. Details, context and images are frozen with the question: if the facts change, withdraw it and ask again.",
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
       question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
@@ -164,18 +168,25 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
           "Up to five answers to pick from. Each is its label, a few words on one line, alone as a string or with its details: Markdown on what choosing it means, up to 3,000 characters, with at most one ```mermaid diagram of up to 1,500, and images as ![alt](/absolute/path.png); all options' details together up to 8,000. Such as [{ \"label\": \"release/2\", \"details\": \"Ships Friday with the fix; main waits a week.\" }, \"main\"]. Leave it out when only their own words will do.",
         ),
       recommended: z.string().trim().optional().describe("The option you recommend, its label written exactly as in options, such as \"release/2\". It is recorded with the question, so issue_read and the agents on the issue see it. Leave it out when you have no view."),
-      issue: issueIdSchema.describe("The issue the question is about, such as BBP-4: the question goes into its feed, flags it Needs you until the user answers, and is recorded among its decisions."),
+      issue: issueIdSchema
+        .optional()
+        .describe("The issue the question is about, such as BBP-4: the question goes into its feed, flags it Needs you until the user answers, and is recorded among its decisions. Leave it out only for a question about no one issue, when you have a chat: it shows there as a card."),
     }),
     execute: forManager(store, ASK_USER, async (id, { question, context, options, recommended, issue }, { threadId }) => {
-      if (store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
+      if (issue !== undefined && store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
+      const unshown = issue === undefined ? chatRefusal(store.chat(id) !== null, { question, options, recommended: recommended ?? null }) : null;
+      if (unshown !== null) return failed(unshown);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
       // why nothing read before this await is read again after it: an issue is never deleted, and the rest is this call's own input.
       const kept = await keptImages(copyImages, threadId, id, { context: context ?? null, options });
       if ("refused" in kept) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${kept.refused}`);
-      const decision = store.insertDecision(id, { question, context: kept.context, options: kept.options, recommended: recommended ?? null, issueId: issue }, kept.files, Date.now());
+      const decision = store.insertDecision(id, { question, context: kept.context, options: kept.options, recommended: recommended ?? null, issueId: issue ?? null }, kept.files, Date.now());
       onChange(id);
-      return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
+      if (issue !== undefined) return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
+      // why not waited for: the card waits for the user, and the manager is never held by it.
+      chatQuestions.present(id, decision.id);
+      return `Asked the user ${decision.id} in their chat, as a question card after any you asked before; it also waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it. Don't repeat the question in crew_reply.`;
     }),
   });
 
@@ -256,6 +267,16 @@ function recommendedRefusal(options: readonly Option[], recommended: string): st
   if (labelsOf(options).includes(recommended)) return null;
   if (options.length === 0) return `${ASK_USER} is refused: recommended "${recommended}" names no option, and the question offers none. Give options, or leave recommended out.`;
   return `${ASK_USER} is refused: recommended "${recommended}" is not one of the options, ${quotedLabels(options)}. Give one of them as written, or leave recommended out.`;
+}
+
+/**
+ * Why a question on no issue can't be asked: the manager has no chat to show it in, or bb's card
+ * can't show it, which bb is never asked to try. null when it can.
+ */
+function chatRefusal(hasChat: boolean, asked: Parameters<typeof cardOf>[0]): string | null {
+  if (!hasChat) return `${ASK_USER} is refused and nothing was asked: you have no chat, so every question goes into the feed of the issue it is about. Name that issue in issue, or file one for it with issue_create first and name it.`;
+  const card = cardOf(asked);
+  return "refused" in card ? `${ASK_USER} is refused and nothing was asked: the question card in the user's chat can't show it.\n${card.refused}` : null;
 }
 
 /** Whose memory a role reads. why the return type: a new role kind fails to compile here until it is given one. */

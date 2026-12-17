@@ -1,8 +1,8 @@
 // A manager's chat as the relay holds it: its one open turn, from the user's message until every
 // work turn that read one of theirs has ended; the queue rows it waits on; a floor over the work
 // thread's log, after which the user's requests are this turn's to account for; the requests the
-// manager answered; the failed work turn Continue retries; and whether a failure row stands for
-// the work thread's failing streak. Pure: the relay feeds it what the user and the manager do, what
+// manager answered; the failed work turn Continue retries; whether a failure row stands for the
+// work thread's failing streak; and a question's card that holds the turn open. Pure: the relay feeds it what the user and the manager do, what
 // bb announces of the queue rows, and what bb reads of the work thread, and carries out what it
 // decides (server/chat/relay.ts). In memory only, but for a refusal, which the relay keeps in the
 // store: a restart ends an open chat turn as interrupted.
@@ -11,7 +11,8 @@
 // (message.dispatched), removed (message.cancelled), or given up (failed_exhausted in its list); a
 // row missing from the list is no evidence, as bb hides one it has claimed. And each answer belongs
 // to the request it answers: the turn walks the user's requests after its floor in order, so no
-// work turn that ended before the floor is ever posted.
+// work turn that ended before the floor is ever posted. And a card holds its turn open until it
+// settles: bb rejects a card whose turn ends, and leaves its row standing in place of the composer.
 import { z } from "zod";
 
 /** bb's id of a message queued in the work thread. */
@@ -56,6 +57,8 @@ export type ChatState = {
    * Continue under that turn sends nothing. Null: none.
    */
   refused: Refused | null;
+  /** A question's card waits in the open turn, holding it open: the close it holds back until the card settles (null: none yet). Null: no card. */
+  card: { held: Close | null } | null;
 };
 
 /**
@@ -107,7 +110,11 @@ export type ChatEvent =
   /** Stop took back what it could: `left`, the user's messages it couldn't take back, which may still be read. */
   | { kind: "stopped"; left: ReadonlySet<QueuedMessageId> }
   /** What bb reads of the work thread now. */
-  | { kind: "work"; now: WorkNow };
+  | { kind: "work"; now: WorkNow }
+  /** A question's card was shown in the chat, opening a turn when none is open. */
+  | { kind: "card-shown" }
+  /** The card was answered, or set aside (Stop, a reload). */
+  | { kind: "card-settled" };
 
 /** How the chat turn ends. */
 export type Close = { kind: "completed" } | { kind: "failed"; message: string } | { kind: "interrupted" };
@@ -124,7 +131,7 @@ export type ChatStep = { state: ChatState; opened: boolean; fallbacks: readonly 
 export type Fallback = { request: number; end: number };
 
 /** A chat with nothing open, waiting or standing. */
-export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false, refused: null };
+export const QUIET: ChatState = { open: false, queued: new Map(), floor: null, answered: new Set(), read: false, retried: new Set(), blockedBy: null, failing: false, refused: null, card: null };
 
 export function step(state: ChatState, event: ChatEvent): ChatStep {
   switch (event.kind) {
@@ -147,6 +154,10 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
       return state.open ? closed({ ...state, queued: new Map([...state.queued].filter(([id]) => event.left.has(id))), blockedBy: null }, { kind: "interrupted" }) : unchanged(state);
     case "work":
       return settled(state, event.now);
+    case "card-shown":
+      return { ...unchanged({ ...state, open: true, card: { held: null } }), opened: !state.open };
+    case "card-settled":
+      return cardSettled(state);
     default:
       return event satisfies never;
   }
@@ -206,7 +217,8 @@ function settled(state: ChatState, now: WorkNow): ChatStep {
   const shown = (step: ChatStep): ChatStep => ({ ...step, fallbacks: walk.fallbacks });
   if (state.open && lost !== undefined) return shown(closed(next, { kind: "failed", message: lost.reason }));
   if (state.open && failure !== null && (failure.request?.ofRead === true || next.queued.size > 0)) return shown(closedOn(next, failure));
-  const close: Close | null = state.open && next.queued.size === 0 && next.floor === null ? { kind: next.read ? "completed" : "interrupted" } : null;
+  // why not while a card waits: the card's settle closes the turn, completed, once nothing of the user's waits.
+  const close: Close | null = state.open && state.card === null && next.queued.size === 0 && next.floor === null ? { kind: next.read ? "completed" : "interrupted" } : null;
   const after = close === null ? unchanged(next) : closed(next, close);
   // why only with no turn open: a failure the open turn waits through isn't the user's to retry.
   if (after.state.open || failure === null || after.state.failing) return shown(after);
@@ -247,6 +259,17 @@ function closedOn(state: ChatState, failure: Extract<WorkThread, { kind: "failed
   return closed({ ...state, retried, blockedBy, failing: true }, { kind: "failed", message: failure.reason });
 }
 
+/**
+ * The card settled: the turn closes as the card held it back (a failure, Stop), or, with nothing of
+ * the user's waiting or read, completed; else it stays open for what of the user's it waits on.
+ */
+function cardSettled(state: ChatState): ChatStep {
+  if (state.card === null) return unchanged(state);
+  const free: ChatState = { ...state, card: null };
+  if (state.card.held !== null) return closed(free, state.card.held);
+  return free.queued.size === 0 && free.floor === null ? closed(free, { kind: "completed" }) : unchanged(free);
+}
+
 /** The rows, each message's bound raised to `passed`: a request the walk passed is no row's still to come. */
 const raised = (queued: ChatState["queued"], passed: number | undefined): ChatState["queued"] =>
   passed === undefined ? queued : new Map([...queued].map(([id, row]) => [id, row.kind === "message" ? { kind: "message", after: Math.max(row.after, passed) } : row]));
@@ -254,10 +277,15 @@ const without = (queued: ChatState["queued"], ids: readonly QueuedMessageId[]): 
 /**
  * The turn ends as `close`. why a completed one with a refused message ends failed, keeping it:
  * nothing answered that message, and Continue under the failed turn says to send it again. Any other close
- * drops it.
+ * drops it. why a card holds the close back, its turn left open: a turn that ends under a card leaves
+ * its row standing in place of the composer (bb 0.52, measured live); the card's settle closes it.
+ * A failure it held back stays the close; otherwise the latest does.
  */
 function closed(state: ChatState, close: Close): ChatStep {
   const refused = close.kind === "completed" ? state.refused : null;
-  return { ...unchanged({ ...state, open: false, floor: null, read: false, refused }), close: refused === null ? close : { kind: "failed", message: refused.reason } };
+  const final: Close = refused === null ? close : { kind: "failed", message: refused.reason };
+  const ended: ChatState = { ...state, floor: null, read: false, refused };
+  if (state.card !== null) return unchanged({ ...ended, card: { held: state.card.held?.kind === "failed" ? state.card.held : final } });
+  return { ...unchanged({ ...ended, open: false }), close: final };
 }
 const unchanged = (state: ChatState): ChatStep => ({ state, opened: false, fallbacks: [], close: null, failure: null });

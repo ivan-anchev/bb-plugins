@@ -3,15 +3,25 @@
 // a desk emits into a thread with none; a turn opens before its items, and nothing lands after its
 // boundary until another opens; each message's key is the thread's own; each turn carries the
 // model and level the thread's picker holds, which is one the desk lists; and what a test reads is
-// a copy, never the live state.
+// a copy, never the live state. A question's card, as bb 0.52 does it (measured live, BBP-268):
+// it needs an open turn; bb stores whatever payload it is given; a turn that ends under it rejects
+// the desk's request but leaves the card pending in place of the composer; Stop, its Cancel and a
+// reload reject it and mark it interrupted; and nothing the user sends reaches the desk while one
+// waits.
+import { interactionRequestPayloadSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import type {
   experimental_PluginServerBridge as Bridge,
   experimental_PluginServerBridgeHost as Host,
   experimental_PluginServerBridgeTurnStartParams as TurnStart,
   PluginProviderDeclaration,
 } from "@get-bb/plugin-sdk";
+import type { InteractionPayload } from "../../model/interaction.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
+type CardPayload = Parameters<Host["requestInteraction"]>[0]["payload"];
+type CardAnswer = Awaited<ReturnType<Host["requestInteraction"]>>;
+/** A card the desk asked for whose request still waits: its thread, and how bb answers the desk. */
+type Waiting = { threadId: string; deskId: string; answer(answer: CardAnswer): void; reject(error: Error): void };
 type Input = TurnStart["input"];
 
 /** A turn of a desk thread as bb shows it: who opened it, the user's messages and the desk's, and how it ended (null: still open). */
@@ -42,6 +52,12 @@ type TurnHooks = {
   requested(threadId: string, request: DeskRequest): void;
   /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
   writable(threadId: string): void;
+  /** bb stores a card the desk asks for as the thread's pending interaction, and announces it; returns its id. */
+  carded(threadId: string, payload: CardPayload): string;
+  /** A card's interaction is settled in bb, answered or interrupted. */
+  cardEnded(threadId: string, interactionId: string, status: "resolved" | "interrupted"): void;
+  /** The thread's pending interactions, as bb lists them. */
+  pendingCards(threadId: string): { id: string; payload: InteractionPayload }[];
 };
 
 export function fakeDesks(hooks: TurnHooks) {
@@ -54,6 +70,18 @@ export function fakeDesks(hooks: TurnHooks) {
   /** Set `holding` to keep each new desk thread's first turn from its desk, so the thread has no session, until the test calls its release in `held`. */
   const firstTurns: { holding: boolean; held: (() => Promise<void>)[] } = { holding: false, held: [] };
   let requests = 0;
+  /** Each card whose request the desk still waits on, by its interaction's id. */
+  const waiting = new Map<string, Waiting>();
+
+  /** bb rejects every card the desk still waits on in the thread (or the desk), marking each `status` (null: left pending, as a card whose turn ended is). */
+  function rejectCards(which: (card: Waiting) => boolean, why: string, status: "interrupted" | null): void {
+    for (const [interactionId, card] of [...waiting]) {
+      if (!which(card)) continue;
+      waiting.delete(interactionId);
+      if (status !== null) hooks.cardEnded(card.threadId, interactionId, status);
+      card.reject(new Error(why));
+    }
+  }
 
   const deskThread = (threadId: string): DeskThread => {
     const thread = threads.get(threadId);
@@ -72,7 +100,14 @@ export function fakeDesks(hooks: TurnHooks) {
         if (thread?.deskId !== deskId || !thread.session) return void problems.push(`dropped ${deltas.length} delta(s) for ${threadId}: no provider session`);
         for (const delta of deltas) apply(threadId, thread, delta);
       },
-      requestInteraction: () => Promise.reject(new Error("The fake desk takes no interaction")),
+      requestInteraction({ threadId, payload }) {
+        const thread = threads.get(threadId);
+        if (thread?.deskId !== deskId || open(thread) === null) return Promise.reject(new Error(`No open turn in ${threadId}`));
+        // why recorded, not refused: bb stores a payload it then can't read, and the row blocks the thread for good (BBP-242).
+        if (!interactionRequestPayloadSchema.safeParse(payload).success) problems.push(`${threadId}: stored a card bb can't read`);
+        const interactionId = hooks.carded(threadId, payload);
+        return new Promise<CardAnswer>((answer, reject) => void waiting.set(interactionId, { threadId, deskId, answer, reject }));
+      },
       callTool: () => Promise.reject(new Error("The fake desk calls no tool")),
       modelsChanged: () => {},
       readAttachment: () => Promise.reject(new Error("The fake desk reads no attachment")),
@@ -106,6 +141,8 @@ export function fakeDesks(hooks: TurnHooks) {
       }
       case "turn.boundary":
         if (turn === null) return void problems.push(`${threadId}: a boundary with no open turn`);
+        if ([...waiting.values()].some((card) => card.threadId === threadId)) problems.push(`${threadId}: a turn ended under a card, whose row stays in place of the composer`);
+        rejectCards((card) => card.threadId === threadId, "Turn ended before the request was answered", null);
         turn.end = { status: delta.status, error: delta.error?.message ?? null };
         return hooks.ended(threadId);
       default:
@@ -124,6 +161,7 @@ export function fakeDesks(hooks: TurnHooks) {
   async function submit(threadId: string, input: Input, by: "user" | "plugin" | "bb", retryOf: string | null = null): Promise<void> {
     hooks.writable(threadId);
     const thread = deskThread(threadId);
+    if (hooks.pendingCards(threadId).length > 0) throw new Error(`bb queues a message to ${threadId} until its pending card settles`);
     const bridge = bridges.get(thread.deskId);
     if (bridge === undefined) throw new Error(`No bridge for ${thread.deskId}`);
     const clientRequestId = `req_${++requests}`;
@@ -215,11 +253,39 @@ export function fakeDesks(hooks: TurnHooks) {
       const bridge = bridges.get(thread.deskId);
       if (bridge === undefined || open(thread) === null) throw new Error(`bb shows no Stop in ${threadId}`);
       await bridge.threadStop({ threadId, providerThreadId: threadId, intent: "interrupt", activeTurnId: `turn_${thread.turns.length}` });
+      rejectCards((card) => card.threadId === threadId, "Thread stopped", "interrupted");
+    },
+    /** The user presses Cancel on the chat's card: as bb does, it stops the thread (bb 0.52, measured live). */
+    cancelCard(threadId: string): Promise<void> {
+      if (hooks.pendingCards(threadId).length === 0) throw new Error(`No card in ${threadId}`);
+      return this.stop(threadId);
+    },
+    /**
+     * The user answers the card bb shows in the chat: an option by its label, or their own words. As bb
+     * does, a card whose turn ended still takes the answer, which then reaches nobody.
+     */
+    answerCard(threadId: string, given: { option: string } | { words: string }): void {
+      const [card] = hooks.pendingCards(threadId);
+      if (card === undefined || card.payload.kind !== "user_question") throw new Error(`No card in ${threadId}`);
+      const [question] = card.payload.questions;
+      if (question === undefined) throw new Error(`The card in ${threadId} asks nothing`);
+      const value = "option" in given ? question.options?.find(({ label }) => label === given.option)?.value : undefined;
+      if ("option" in given && value === undefined) throw new Error(`The card in ${threadId} offers no ${given.option}`);
+      hooks.cardEnded(threadId, card.id, "resolved");
+      const answer = { kind: "user_answer" as const, answers: { [question.id]: value === undefined ? { selected: [], freeText: "words" in given ? given.words : "" } : { selected: [value] } } };
+      waiting.get(card.id)?.answer(answer);
+      waiting.delete(card.id);
+    },
+    /** The plugin resolved a card through bb's interactions API: the desk's request gets that answer. */
+    resolved(interactionId: string, answer: CardAnswer): void {
+      waiting.get(interactionId)?.answer(answer);
+      waiting.delete(interactionId);
     },
     /** The plugin reloaded: bb registers the desk again, and ends the turns it held working as interrupted. */
     async recover(threadId: string): Promise<void> {
       const thread = deskThread(threadId);
       const turn = open(thread);
+      rejectCards((card) => card.deskId === thread.deskId, `Provider "${thread.deskId}" was unregistered`, "interrupted");
       await bridges.get(thread.deskId)?.recoverThreads?.({ threads: [{ threadId, providerThreadId: threadId, clientRequestId: null }] });
       if (turn !== null) turn.end = { status: "interrupted", error: null };
       if (turn !== null) hooks.ended(threadId);

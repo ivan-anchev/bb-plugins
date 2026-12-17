@@ -1,11 +1,13 @@
 // The chat's provider, one per backing provider (model/chat/desks.ts): server-placed, it runs no model.
 // Its bridge is bb's way into the relay (relay.ts): what the user sends, Stop, a restart, and the
-// models its picker lists. It keeps nothing of its own: which thread is whose chat is the store's,
-// and a chat's open turn is the relay's. Experimental: it rests on bb's server bridge.
+// models its picker lists; once it recovers, the questions waiting in its chats come back
+// (questions/chat-questions.ts). It keeps nothing of its own: which thread is whose chat is the
+// store's, and a chat's open turn is the relay's. Experimental: it rests on bb's server bridge.
 import type { BbPluginApi, experimental_PluginServerBridge as Bridge, experimental_PluginServerBridgeModel as DeskModel } from "@get-bb/plugin-sdk";
 import { pickedReasoningLevel, type CatalogModel } from "../../model/agent/execution.ts";
 import { CHAT_PROVIDERS, deskIdOf, isManagerLevel, type ChatProvider } from "../../model/chat/desks.ts";
 import { loaded } from "../execution/catalog.ts";
+import type { ChatQuestions } from "./questions/chat-questions.ts";
 import type { Relay } from "./relay.ts";
 
 type SdkCatalog = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["models"]>>;
@@ -21,7 +23,7 @@ type DeskBb = {
   sdk: { providers: { models(args: { providerId: string }): Promise<Pick<SdkCatalog, "modelLoadError"> & { models: PickerModel[]; selectedOnlyModels: PickerModel[] }> } };
 };
 
-export function registerDesks(bb: DeskBb, relay: Relay): void {
+export function registerDesks(bb: DeskBb, relay: Relay, questions: Pick<ChatQuestions, "presentOpen">): void {
   for (const backing of CHAT_PROVIDERS) {
     const deskId = deskIdOf(backing);
     bb.providers.register({
@@ -62,8 +64,10 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
         return {};
       },
       // why none in flight: a chat's open turn lives in memory, so bb ends it as interrupted; the work turn goes on in its own thread.
+      // why the open questions shown again here: bb calls it as the desk registers, after a restart or a reload, and it rejected every card it held.
       recoverThreads: async ({ threads }) => {
         await relay.recovered(threads.map(({ threadId }) => threadId));
+        questions.presentOpen(deskId);
         return { inFlight: [] };
       },
       // why the backing provider's: the chat's picker offers the models its work thread runs on, and a pick moves the work thread (relay.ts).

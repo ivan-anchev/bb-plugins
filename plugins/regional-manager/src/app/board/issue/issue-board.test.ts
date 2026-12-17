@@ -2,7 +2,7 @@ import "../../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { createElement, type ComponentProps } from "react";
 import { coordinatorContract, type IssueRow } from "../../../contract.ts";
@@ -37,10 +37,12 @@ function issue(id: string, fields: Partial<IssueRow>): IssueRow {
 }
 
 const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_manager", workThreadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
+/** COORDINATOR with its chat on: the thread the user opens is its chat. */
+const IN_CHAT = { ...COORDINATOR, threadId: "thr_chat", workThreadId: "thr_manager" } as const;
 /** The name bb shows COORDINATOR's thread by, which names the regional manager. */
 const MANAGER_NAME = "Webhook retries";
 
-/** A question on no issue: one asked before every question had to name an issue. */
+/** A question on no issue: one a manager asked in its chat, or before every question had to name an issue. */
 const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null };
 
 const ISSUES: IssueRow[] = [
@@ -62,15 +64,23 @@ const ISSUES: IssueRow[] = [
 const Page = (props: ComponentProps<typeof IssueBoard>) => createElement("div", { tabIndex: 0, "aria-label": "Board tab" }, createElement(IssueBoard, props));
 
 /** The board of COORDINATOR in a side panel that accepts every tab it is asked to open, in the regional manager's thread as bb lists it. */
-function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QUESTION], { showEmptyStatuses = false } = {}) {
+function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QUESTION], { showEmptyStatuses = false, coordinator = COORDINATOR }: { showEmptyStatuses?: boolean; coordinator?: typeof COORDINATOR | typeof IN_CHAT } = {}) {
   const props = (rows: readonly IssueRow[], shown: readonly Decision[]) => ({ coordinatorId: COORDINATOR.id, decisions: shown, issues: rows, showEmptyStatuses });
+  /** Every question the board asked the plugin to show in its chat again. */
+  const shownAgain: unknown[] = [];
   const view = renderSlot({ component: Page }, props(issues, decisions), {
     experimental_panel: { openTab: () => true },
     experimental_rpcContract: coordinatorContract,
-    rpc: { coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }) },
-    sidebarThreads: { status: "ready", threads: [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)], projects: [PROJECT] },
+    rpc: {
+      coordinators: () => ({ coordinators: [coordinator], notStarted: [] }),
+      showQuestion: (input: unknown) => {
+        shownAgain.push(input);
+        return {};
+      },
+    },
+    sidebarThreads: { status: "ready", threads: [sidebarThread(coordinator.threadId, MANAGER_NAME)], projects: [PROJECT] },
   });
-  return { view, reread: (rows: readonly IssueRow[], next: readonly Decision[] = decisions) => view.rerender(createElement(Page, props(rows, next))) };
+  return { view, shownAgain, reread: (rows: readonly IssueRow[], next: readonly Decision[] = decisions) => view.rerender(createElement(Page, props(rows, next))) };
 }
 
 /** The issue tab bb is asked to open, as the side panel's `openTab` gets it: its address, the params bb keys it by, and its title. */
@@ -527,15 +537,27 @@ test("focus on a flagged sub-issue's row under Needs you moves to its row under 
 });
 
 test("a question on no issue shows the manager's avatar beside it and opens the manager's thread when pressed, and leaves Needs you once answered", async () => {
-  const { view, reread } = mount([issue("WEB-5", {})]);
+  const { view, reread, shownAgain } = mount([issue("WEB-5", {})]);
   const question = await view.findByRole("button", { name: `${MANAGER_NAME} asks you, on no issue: ${QUESTION.question}` });
+  assert.equal(question.getAttribute("aria-description"), "Opens its thread");
   assert.ok(question.querySelector(".rmi-slot svg"), "the manager's avatar in the glyph's slot");
   fireEvent.click(question);
   assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: COORDINATOR.threadId }]);
   assert.deepEqual(view.experimental_panelCalls, [], "and opens no tab");
+  assert.deepEqual(shownAgain, [], "a manager with no chat has no card to show");
 
   act(() => reread([issue("WEB-5", {})], [{ ...QUESTION, outcome: { kind: "answered", text: "MIT", source: { kind: "feed" }, at: 2_000 } }]));
   assert.equal(view.queryByRole("region", { name: /^Needs you/ }), null);
+});
+
+test("a question on no issue of a manager with a chat says its press opens the chat with its card, and pressing it opens the chat and shows the card there again", async () => {
+  const { view, shownAgain } = mount([issue("WEB-5", {})], [QUESTION], { coordinator: IN_CHAT });
+  const question = await view.findByRole("button", { name: `${MANAGER_NAME} asks you, on no issue: ${QUESTION.question}` });
+  await waitFor(() => assert.equal(question.getAttribute("aria-description"), "Opens its chat, with the question's card"));
+  fireEvent.click(question);
+  assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: IN_CHAT.threadId }]);
+  await act(async () => {});
+  assert.deepEqual(shownAgain, [{ coordinatorId: COORDINATOR.id, decisionId: QUESTION.id }]);
 });
 
 const TICKET = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });

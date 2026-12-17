@@ -95,9 +95,10 @@ export const answerSchema = z.string().trim().min(1).max(MAX_ANSWER_CHARS);
 export const withdrawalReasonSchema = z.string().trim().min(1).max(200).regex(ONE_LINE, "A reason is one line");
 
 /**
- * Where the user gave an answer: in the question's card in its issue's feed; in the regional
- * manager's thread, which recorded it; or in one of the user's comments on the question's issue,
- * which the manager recorded it from.
+ * Where the user gave an answer: in the question's card (`feed`: in its issue's feed, or, for a
+ * question on no issue, bb's card in the manager's chat); in the regional manager's thread, which
+ * recorded it; or in one of the user's comments on the question's issue, which the manager recorded
+ * it from.
  */
 export const answerSourceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("feed") }),
@@ -123,7 +124,8 @@ export type Answered = Extract<Outcome, { kind: "answered" }>;
  * a question the plugin itself asked at the issue's cap of failed verdicts (rounds/cap.ts), the
  * count it asked at; null for one the regional manager asked with crew_ask_user. `recommended`: the
  * option the regional manager recommended, null for none, and always for the plugin's own question.
- * `issueId` is null only for a question asked before crew_ask_user required an issue.
+ * `issueId` is null for a question asked in the manager's chat, about no one issue, or one asked
+ * before crew_ask_user required an issue.
  */
 export const decisionSchema = z.object({
   id: decisionIdSchema,
@@ -138,8 +140,8 @@ export const decisionSchema = z.object({
 });
 export type Decision = z.infer<typeof decisionSchema>;
 
-/** A question as it is put to the user, before it has an id: every new one names the issue it is about. */
-export type NewDecision = Pick<Decision, "question" | "context" | "options" | "recommended" | "cap"> & { issueId: IssueId };
+/** A question as it is put to the user, before it has an id: about the issue it names, or, with none, in the manager's chat. */
+export type NewDecision = Pick<Decision, "question" | "context" | "options" | "recommended" | "cap" | "issueId">;
 
 /** A decision not settled yet: it sits under Needs you until the user answers it or the manager withdraws it. */
 export type OpenDecision = Decision & { outcome: null };
