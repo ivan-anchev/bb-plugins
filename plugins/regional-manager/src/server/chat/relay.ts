@@ -14,7 +14,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Row } from "../../model/chat/chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
@@ -22,7 +22,7 @@ import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { continueOf, isBbNotice, lastWords, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
+import { continueOf, isBbNotice, lastWords, readsUsersMessage, readWork, requestBound, requestMessage, requestsOfTurn, type Continue, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -54,7 +54,7 @@ type RelayBb = WorkBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReplies" | "anchorReply">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -85,13 +85,15 @@ const stuckQueued = (stuck: readonly string[]): string =>
     : `bb gave up sending ${stuck.length} of your messages, and I couldn't take them out of my work thread's queue: ${stuck[0]}`;
 /** The answer in a chat its manager closed: the user turned its chat off, and maybe on again in a new one. */
 const CLOSED = "This chat is closed, so your manager doesn't read what you send here. Open it from Regional Managers to talk to it.";
+/** Continue's answer when bb no longer lists the refused message it would send. */
+const REFUSED_GONE = "I can't find the message that failed any more, so I sent nothing to my work thread. Send it again to pass it on.";
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
 export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /** Each desk's host, by desk id: a chat is answered through the desk it runs on. */
   const hosts = new Map<string, Host>();
-  /** Each chat's state, by its thread; a quiet chat has none. */
+  /** Each chat's state, by its thread; a quiet chat has none, but for a refusal the store kept. */
   const chats = new Map<string, ChatState>();
   /** Chats a signal couldn't settle, as bb couldn't be read: the tick settles them. A chat's facts are kept whether or not its settle reads. */
   const unsettled = new Set<string>();
@@ -115,19 +117,21 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   const ownTurn = (deskId: string, threadId: string, before: readonly Delta[], text: string): void =>
     emit(deskId, threadId, [...before, { kind: "turn.open" }, ...said(newKey(), text), { kind: "turn.boundary", status: "completed" }]);
 
-  const stateOf = (chat: Chat): ChatState => chats.get(chat.threadId) ?? QUIET;
+  // why a refusal from the store: Continue sends it after a reload or a restart too, when the relay holds nothing of the chat.
+  const stateOf = (chat: Chat): ChatState => chats.get(chat.threadId) ?? { ...QUIET, refused: store.chatRefusal(chat.coordinatorId) };
   const isOpen = (chat: Chat): boolean => stateOf(chat).open;
 
   /** One step of the chat on `event`, shown. */
   const apply = (chat: Chat, event: ChatEvent): void => show(chat, step(stateOf(chat), event), []);
 
   /**
-   * Keeps the step's state and shows it, in order: the turn opening, each fallback's words
-   * (`lastWords`, one per fallback, null: none, or too large to read), its close; then a failure as
-   * a turn of its own.
+   * Keeps the step's state, its refusal in the store too, and shows it, in order: the turn opening,
+   * each fallback's words (`lastWords`, one per fallback, null: none, or too large to read), its
+   * close; then a failure as a turn of its own.
    */
   function show(chat: Chat, next: ChatStep, lastWords: readonly (string | null)[]): void {
     const { state } = next;
+    keepRefusal(chat, state.refused);
     const quiet = !state.open && state.queued.size === 0 && state.blockedBy === null && !state.failing && state.refused === null;
     if (quiet) chats.delete(chat.threadId);
     else chats.set(chat.threadId, state);
@@ -139,6 +143,17 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       ...(next.failure === null ? [] : [{ kind: "turn.open" } as const, ...said(newKey(), failed(next.failure)), { kind: "turn.boundary", status: "completed" } as const]),
     ];
     if (deltas.length > 0) emit(chat.deskId, chat.threadId, deltas);
+  }
+
+  /** Keeps the chat's refusal in the store as it changes, so Continue finds it once the relay has forgotten the chat. */
+  function keepRefusal(chat: Chat, refused: Refused | null): void {
+    if (refused?.request !== stateOf(chat).refused?.request) store.keepChatRefusal(chat.coordinatorId, refused);
+  }
+
+  /** Forgets all the relay holds of the chat in `threadId`. */
+  function forget(threadId: string): void {
+    chats.delete(threadId);
+    unsettled.delete(threadId);
   }
 
   // ---- finding the manager ----------------------------------------------------------------------
@@ -176,21 +191,27 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
-        return forward(chat, pick, input, () => sendAnew(chat, input));
+        return forward(chat, pick, clientRequestId, () => sendAnew(chat, input));
       }
       // why the plugin's own text is either: the chat's spawn message, or bb's Continue of a failed turn.
       const retry = await continueOf(bb, threadId, clientRequestId);
       if (retry === null) return ownTurn(deskId, threadId, [accepted], OPENED);
-      emit(deskId, threadId, [accepted]);
       // why the refused message itself, when the turn failed on one: it never reached the work thread, and bb's Continue names the
       // chat's last request, which a work turn may already have answered. Nothing is retried in the work thread.
       const { refused } = stateOf(chat);
-      if (refused !== null) {
-        apply(chat, { kind: "asked" });
-        return forward(chat, pick, refused.input, () => sendAnew(chat, refused.input));
-      }
-      await forward(chat, pick, null, () => continued(chat, () => originalOf(bb, threadId, retry)));
+      if (refused !== null) return resendRefused(chat, accepted, pick, refused, retry);
+      emit(deskId, threadId, [accepted]);
+      await forward(chat, pick, null, () => continued(chat, () => requestMessage(bb, threadId, retry.retryOf, retry)));
     });
+  }
+
+  /** bb's Continue on a turn that failed on a refused message: sends that message, read back from the chat, once; when bb no longer lists it, nothing, said in the chat. */
+  async function resendRefused(chat: Chat, accepted: Delta, pick: ModelPick, refused: Refused, retry: Continue): Promise<void> {
+    const input = await requestMessage(bb, chat.threadId, refused.request, retry);
+    if (input === null) return ownTurn(chat.deskId, chat.threadId, [accepted], REFUSED_GONE);
+    emit(chat.deskId, chat.threadId, [accepted]);
+    apply(chat, { kind: "asked" });
+    await forward(chat, pick, refused.request, () => sendAnew(chat, input));
   }
 
   /** A seq of the work thread every request bb records from now on comes after. Read before a send or retry, as bb's answer names no seq for a queued row or a retry. */
@@ -237,10 +258,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /**
    * Moves the work thread to the user's pick, then passes their message on to it with `deliver`,
    * behind any turn it runs, and holds the chat's turn open for it. A pick bb refuses for the work
-   * thread passes nothing on. `message`: what `deliver` sends, kept when bb refuses it so Continue
-   * sends exactly it; null: not known before `deliver` reads it, as for a Continue of a failed work turn.
+   * thread passes nothing on. `request`: the chat's request carrying what `deliver` sends, kept when
+   * bb refuses it so Continue sends exactly it; null: not known before `deliver` reads it, as for a
+   * Continue of a failed work turn.
    */
-  async function forward(chat: Chat, pick: ModelPick, message: Input | null, deliver: () => Promise<Delivery>): Promise<void> {
+  async function forward(chat: Chat, pick: ModelPick, request: string | null, deliver: () => Promise<Delivery>): Promise<void> {
     try {
       await picked(chat, pick);
       apply(chat, { kind: "forwarded", delivery: await deliver() });
@@ -250,7 +272,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       const why = `I couldn't pass that on to my work thread: ${messageOf(error)}`;
       if (isOpen(chat)) emit(chat.deskId, chat.threadId, said(newKey(), why));
       else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
-      if (message !== null) apply(chat, { kind: "refused", reason: why, input: message });
+      if (request !== null) apply(chat, { kind: "refused", reason: why, request });
     }
   }
 
@@ -496,7 +518,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     /**
      * bb resumed a desk thread's session, as after a restart or a reload: the chat it is comes back
      * from the store (bound from its ticket, if bb's answer to its spawn never bound it). Nothing of
-     * the relay's memory carries over.
+     * the relay's memory carries over but a refusal, which the store keeps for Continue.
      */
     resumed: async (threadId: string): Promise<void> => void (await managerOfChat(threadId)),
     /** bb restarted or reloaded the desk: it ends these chats' open turns as interrupted, and the relay forgets them, then restores each chat from the store. */
@@ -506,12 +528,20 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     },
     reply,
     endedQuietly,
-    /** The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle, settles from bb's state, each on its own: one that can't be read leaves the rest settled. */
+    /**
+     * The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle,
+     * settles from bb's state, each on its own: one that can't be read leaves the rest settled. A
+     * chat its manager no longer has, closed or replaced by a new one, is forgotten.
+     */
     async tick(): Promise<void> {
       for (const threadId of new Set([...chats.keys(), ...unsettled])) {
         const role = store.roleOfThread(threadId);
-        if (role?.kind !== "chat") unsettled.delete(threadId);
-        else await withChat(role.coordinatorId, async (chat) => void (await settle(chat, null)), undefined).catch((error: unknown) => bb.log.warn(`Could not settle the chat ${threadId}; the next tick tries again: ${messageOf(error)}`));
+        if (role?.kind !== "chat") forget(threadId);
+        else await inTurn(role.coordinatorId, async () => {
+          const chat = store.chat(role.coordinatorId);
+          if (chat?.threadId === threadId) await settle(chat, null);
+          else forget(threadId);
+        }).catch((error: unknown) => bb.log.warn(`Could not settle the chat ${threadId}; the next tick tries again: ${messageOf(error)}`));
       }
     },
   };

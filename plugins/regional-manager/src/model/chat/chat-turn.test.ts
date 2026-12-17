@@ -59,8 +59,8 @@ const completedClose = { kind: "completed" } as const;
 const interruptedClose = { kind: "interrupted" } as const;
 const failedClose = (message = "Rate limited") => ({ kind: "failed", message }) as const;
 
-const R7 = { reason: "Model x is not available", input: [{ type: "text" as const, text: "C7", mentions: [] }] };
-const R8 = { reason: "Model y is not available", input: [{ type: "text" as const, text: "C8", mentions: [] }] };
+const R7 = { reason: "Model x is not available", request: "req_7" };
+const R8 = { reason: "Model y is not available", request: "req_8" };
 const refused = (refusal: typeof R7): ChatEvent => ({ kind: "refused", ...refusal });
 
 const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [

@@ -72,6 +72,7 @@ import { createVerify } from "./verify/verify.ts";
 import { createPrWatch } from "./watch/pr-watch.ts";
 import type { Cli } from "./watch/host-command.ts";
 import { submissionIdSchema, type SubmissionId } from "../model/feed/comment.ts";
+import type { PromptInputs } from "../model/chat/prompt-input.ts";
 
 const PLUGIN_ID = "regional-manager";
 
@@ -110,7 +111,7 @@ type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
 type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null; model?: string | null; reasoningLevel?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
-type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: PromptInputs };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
 type ThreadNow = ThreadRef & Pick<HolderThread, "status">;
 type InteractionPayload = PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"];
@@ -230,8 +231,33 @@ function runsOn(args: SpawnArgs, parent: FakeThread | null): { providerId: strin
  */
 type SpawnBehaviour = { created: boolean; answer: "thread" | "lost" | "refused" };
 
-/** A provider bb can run in every environment, with its models (null: bb can't load them), and those its pickers show only once selected or searched for (an alias such as sonnet): none unless a test sets them. */
-type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[] };
+/**
+ * A provider bb can run in every environment, with its models (null: bb can't load them), and those
+ * its pickers show only once selected or searched for (an alias such as sonnet): none unless a test
+ * sets them. `fallback`: the models it declares to fall back on, which bb lists, as its load timed
+ * out, while it can't load the rest; none: bb can't load them as no one is signed in, and lists none.
+ */
+type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[]; fallback?: CatalogModel[] };
+
+/** The reasoning levels bb knows, lowest first (reasoningLevelValues, bb 0.52). */
+const LEVEL_ORDER = ["none", "low", "medium", "high", "xhigh", "ultracode", "max", "ultra"];
+
+/**
+ * The level a thread at `previous` runs at on the model `entry` an update moves it to with no level
+ * of its own, as bb reconciles it (reconcileReasoningLevel, bb 0.52): `previous`, where the model
+ * lists it (ultracode as xhigh); else the listed level nearest it, the higher on a tie; else the
+ * model's default; a model that lists none keeps it.
+ */
+function reconciledLevel(previous: string, entry: CatalogModel): string {
+  const supported = entry.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
+  const effective = previous === "ultracode" ? "xhigh" : previous;
+  if (supported.length === 0 || supported.includes(previous)) return previous;
+  if (supported.includes(effective)) return effective;
+  const rank = (level: string): number => LEVEL_ORDER.indexOf(level);
+  const from = rank(effective) === -1 ? rank("medium") : rank(effective);
+  const [nearest] = supported.filter((level) => rank(level) !== -1).sort((a, b) => Math.abs(rank(a) - from) - Math.abs(rank(b) - from) || rank(b) - rank(a));
+  return nearest ?? (supported.includes(entry.defaultReasoningEffort) ? entry.defaultReasoningEffort : (supported[0] ?? previous));
+}
 
 /** The reasoning levels a model lists in bb's catalog, lowest first. */
 export const levels = (...efforts: string[]): CatalogModel["supportedReasoningEfforts"] => efforts.map((reasoningEffort) => ({ reasoningEffort }));
@@ -635,7 +661,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * thread shows nobody, as the plugin's wakes are.
    */
   function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): number {
-    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
+    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, mentions: [], ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
   }
   /** Records the request, and returns its seq. */
   const recordRequest = (threadId: string, data: TurnRequest): number => {
@@ -647,7 +673,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * itself, that asks the provider to continue, naming the request the chain started from.
    */
   function retryTurn(threadId: string, original: string): void {
-    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", visibility: "agent-only" }] });
+    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }] });
   }
   /** The request a retry of the thread's failed turn re-submits: the one its chain started from, as bb names it. */
   function originalOfFailed(threadId: string): string {
@@ -771,7 +797,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     if (next === undefined) throw bbHttpError(400, "invalid_request", `Model "${model}" is not available in this thread's ${thread.providerId} model catalog. Choose a model offered by ${thread.providerId}; changing providers requires starting a new thread.`);
     const supported = next.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
     if (reasoningLevel !== undefined && !supported.includes(reasoningLevel)) throw bbHttpError(400, "invalid_request", `Reasoning level "${reasoningLevel}" is not supported by model "${next.model}". Supported reasoning levels: ${supported.join(", ")}.`);
-    thread.execution = { ...execution, model: next.model, reasoningLevel: reasoningLevel ?? execution.reasoningLevel };
+    thread.execution = { ...execution, model: next.model, reasoningLevel: reasoningLevel ?? reconciledLevel(execution.reasoningLevel, next) };
   }
 
   function startTurn(thread: FakeThread): void {
@@ -1266,6 +1292,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       // As bb does, each model comes with the name and description its pickers show, and each of its levels with one.
       const described = (models: readonly CatalogModel[]) =>
         models.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
+      // As bb does, a load that timed out lists the provider's fallback models with its error (listFallbackModelsForLoadError).
+      if (provider?.models == null && provider?.fallback !== undefined) return { modelLoadError: { code: "timeout", detail: "Timed out loading models", providerId }, models: described(provider.fallback), selectedOnlyModels: [] };
       if (provider?.models == null) return { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [], selectedOnlyModels: [] };
       return { modelLoadError: null, models: described(provider.models), selectedOnlyModels: described(provider.selectedOnly ?? []) };
     },
@@ -1627,6 +1655,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
      * bb reloads the plugin, as after a crash: the old modules are disposed and forgotten, with
      * whatever they were awaiting, and new ones are wired over the same database and bb.
      */
+    /** bb no longer lists the thread's requests whose message `matches`, as when its log was trimmed. */
+    forgetRequest(threadId: string, matches: (input: PromptInputs) => boolean): void {
+      turnRequests.set(threadId, (turnRequests.get(threadId) ?? []).filter(({ data }) => !matches(data.input)));
+    },
     reload(): void {
       disposers.splice(0).forEach((hook) => hook());
       for (const registered of Object.values(handlers)) registered.length = 0;

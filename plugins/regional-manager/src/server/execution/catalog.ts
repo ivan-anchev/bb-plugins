@@ -46,11 +46,20 @@ export async function executionFacts(bb: CatalogBb, routing: CatalogRouting, pro
 /** The provider's models where `routing` points, or none when bb can't load them there: that provider is then passed over, with a warning. */
 export async function modelsOf(bb: CatalogBb, routing: CatalogRouting, providerId: string): Promise<CatalogModel[]> {
   try {
-    const catalog = await bb.sdk.providers.models({ ...routing, providerId });
-    if (catalog.modelLoadError === null) return catalog.models;
-    bb.log.warn(`bb can't load ${providerId}'s models there (${catalog.modelLoadError.code}), so nothing runs on it.`);
+    return loaded(providerId, await bb.sdk.providers.models({ ...routing, providerId })).models;
   } catch (error) {
-    bb.log.warn(`bb can't load ${providerId}'s models there: ${error instanceof Error ? error.message : String(error)}`);
+    bb.log.warn(`Nothing runs on ${providerId} there: ${error instanceof Error ? error.message : String(error)}`);
+    return [];
   }
-  return [];
+}
+
+/**
+ * The provider's catalog as bb listed it, refused with bb's reason when bb couldn't load its models.
+ * why refused though bb may list some then: they are the provider's fallbacks, which a thread there
+ * may not run.
+ */
+export function loaded<T extends Pick<Catalog, "modelLoadError">>(providerId: string, catalog: T): T {
+  const error = catalog.modelLoadError;
+  if (error === null) return catalog;
+  throw new Error(`bb can't load ${providerId}'s models there (${error.code}${error.detail === null ? "" : `: ${error.detail}`}).`);
 }

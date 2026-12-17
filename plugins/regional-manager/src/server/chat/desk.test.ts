@@ -52,7 +52,7 @@ async function chatting({ providerId, model, reasoningLevel }: (typeof PROVIDERS
   };
   /** The model and level of the work thread's latest turn, as its provider's session records it. */
   const lastRanOn = () => kit.thread(workThreadId).ranOn.at(-1);
-  return { kit, workThreadId, chatThreadId, send, workEnds, lastRanOn };
+  return { kit, coordinatorId, workThreadId, chatThreadId, send, workEnds, lastRanOn };
 }
 
 const described = (...levels: string[]) => levels.map((level) => ({ reasoningEffort: level, description: `${level} reasoning` }));
@@ -78,6 +78,14 @@ test("each desk's picker lists only its own provider's models, its selected-only
     ],
     "no Claude Code model, and no Low",
   );
+});
+
+test("a desk whose provider's models bb can't load lists none, refused with bb's reason, though bb lists the provider's fallbacks", async () => {
+  const kit = harness();
+  kit.providers.list = [{ ...structuredClone(CATALOG[0]), models: null, fallback: [CATALOG[0].models[0]] }, { ...structuredClone(CATALOG[1]), models: null }];
+
+  await assert.rejects(kit.desks.models("rm-chat-claude-code"), { message: "bb can't load claude-code's models there (timeout: Timed out loading models)." }, "bb lists only opus, its fallback, which the work thread may not run");
+  await assert.rejects(kit.desks.models("rm-chat-codex"), { message: "bb can't load codex's models there (auth_required)." });
 });
 
 test("a manager started on a model bb shows only once selected, an alias, gets a chat whose picker lists it and opens on it", async () => {
@@ -155,6 +163,18 @@ test("a move bb fails, then a send bb fails, each leave the message unsent and s
   assert.equal(kit.sent().length, sent + 1);
 });
 
+test("a message on a model alone moves a work thread at Max to that model's level nearest Max, High, as bb reconciles a level the model doesn't list", async () => {
+  const { kit, workThreadId, chatThreadId, workEnds, lastRanOn } = await chatting(PROVIDERS[0]);
+  assert.equal(kit.thread(workThreadId).execution?.reasoningLevel, "max");
+
+  await kit.desks.tell(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }], { model: "sonnet" });
+  await settled();
+  await workEnds();
+
+  assert.deepEqual(lastRanOn(), { model: "sonnet", reasoningLevel: "high" }, "sonnet lists Low, Medium and High");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
 test("a message on Low, as bb thread tell --model can send it, is refused with why and sends nothing: no manager runs below Medium", async () => {
   const { kit, workThreadId, chatThreadId } = await chatting(PROVIDERS[1]);
   const sent = kit.sent().length;
@@ -191,18 +211,22 @@ test("a message bb refuses while the chat's turn is open is said at once, and th
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("Continue on a turn that failed on a refused steer sends exactly that message once, on the fixed pick, and never runs the corrected steer again", async () => {
-  const { kit, workThreadId, chatThreadId, send, workEnds } = await chatting(PROVIDERS[0]);
+/**
+ * The verifier's sequence on a Claude Code manager whose work thread can't run sonnet: a first
+ * message; a steer on sonnet, which bb refuses; a corrected steer on opus; both answered, so the
+ * chat's turn ends failed on the refused one. Each work request's texts, in the order sent.
+ */
+async function refusedThenCorrected() {
+  const chat = await chatting(PROVIDERS[0]);
+  const { kit, workThreadId, chatThreadId, send, workEnds } = chat;
   const { environmentId } = kit.thread(workThreadId);
   assert.ok(environmentId !== null);
   kit.providers.inEnvironment.set(environmentId, [{ ...CATALOG[0], models: CATALOG[0].models.filter(({ model }) => model !== "sonnet") }]);
-  const said = (text: string) => [{ type: "text" as const, text, mentions: [] }];
-  const sentTexts = () => kit.sent().flatMap(({ threadId, input }) => (threadId === workThreadId ? input.flatMap((part) => (part.type === "text" ? [part.text] : [])) : []));
 
   await send("C6: first");
-  await kit.desks.tell(chatThreadId, said("C7: refused steer"), { model: "sonnet", reasoningLevel: "high" });
+  await kit.desks.tell(chatThreadId, [{ type: "text", text: "C7: refused steer", mentions: [] }, { type: "localFile", path: "/attachments/prj_1/steer.log" }], { model: "sonnet", reasoningLevel: "high" });
   await settled();
-  await kit.desks.tell(chatThreadId, said("C8: corrected steer"), { model: "opus", reasoningLevel: "high" });
+  await kit.desks.tell(chatThreadId, [{ type: "text", text: "C8: corrected steer", mentions: [] }], { model: "opus", reasoningLevel: "high" });
   await settled();
   await workEnds();
   const [corrected] = kit.queued(workThreadId);
@@ -211,12 +235,74 @@ test("Continue on a turn that failed on a refused steer sends exactly that messa
   await settled();
   await workEnds();
   assert.equal(kit.desks.turns(chatThreadId).at(-1)?.end?.status, "failed", "the turn failed on the refused steer");
+  const sentToWork = () => kit.sent().flatMap(({ threadId, input }) => (threadId === workThreadId ? [input] : []));
+  return { ...chat, sentToWork };
+}
 
+const C7 = [{ type: "text", text: "C7: refused steer", mentions: [] }, { type: "localFile", path: "/attachments/prj_1/steer.log" }];
+
+for (const reload of [false, true]) {
+  test(`Continue on a turn that failed on a refused steer${reload ? ", after the plugin reloads," : ""} sends exactly that message once, on the fixed pick, and never runs the corrected steer again`, async () => {
+    const { kit, workThreadId, chatThreadId, sentToWork } = await refusedThenCorrected();
+    const before = sentToWork().length;
+
+    if (reload) kit.reload();
+    await kit.desks.retry(chatThreadId);
+    await settled();
+
+    assert.deepEqual(sentToWork().slice(before), [C7], "C7 as the user sent it, once, and C8 never again");
+    assert.deepEqual(kit.retried(), [], "no work request retried");
+    assert.deepEqual(kit.thread(workThreadId).ranOn.at(-1), { model: "opus", reasoningLevel: "high" });
+    assert.deepEqual(kit.desks.problems(), []);
+  });
+}
+
+test("Continue on a message refused for its model keeps that model, as bb's Continue does, so it is refused again; sent again on a new pick, it is passed on", async () => {
+  const { kit, workThreadId, chatThreadId, send } = await chatting(PROVIDERS[0]);
+  const { environmentId } = kit.thread(workThreadId);
+  assert.ok(environmentId !== null);
+  kit.providers.inEnvironment.set(environmentId, [{ ...CATALOG[0], models: CATALOG[0].models.filter(({ model }) => model !== "sonnet") }]);
+  const sent = kit.sent().length;
+  await kit.desks.pick(chatThreadId, { model: "sonnet", reasoningLevel: "high" });
+  await send("Status?");
+
+  await kit.desks.pick(chatThreadId, { model: "opus", reasoningLevel: "high" });
+  await kit.desks.retry(chatThreadId);
+  await settled();
+  assert.equal(kit.sent().length, sent, "Continue went on sonnet, refused again");
+  assert.match(kit.desks.turns(chatThreadId).at(-1)?.messages.at(-1)?.text ?? "", /Model "sonnet" is not available/);
+
+  await send("Status?");
+  assert.equal(kit.sent().length, sent + 1);
+  assert.deepEqual(kit.thread(workThreadId).execution?.model, "opus");
+});
+
+test("a chat turned off, then on again, after a refused message is forgotten: the tick never settles the closed chat for the new one, which holds no refusal", async () => {
+  const { kit, coordinatorId, workThreadId, chatThreadId: closed } = await refusedThenCorrected();
+
+  await kit.rpc.setChat({ coordinatorId, on: false });
+  await kit.rpc.setChat({ coordinatorId, on: true });
+  kit.threadReads.byThread.set(workThreadId, new Error("bb is unreachable"));
+  await kit.tick();
+
+  assert.deepEqual(kit.warnings().filter((warning) => warning.includes(closed)), [], "the closed chat isn't settled");
+  assert.equal(kit.store.chatRefusal(coordinatorId), null, "the new chat holds no refusal");
+});
+
+test("Continue on a turn that failed on a refused steer bb no longer lists sends nothing, and says so in the chat", async () => {
+  const { kit, chatThreadId, sentToWork } = await refusedThenCorrected();
+  const before = sentToWork().length;
+
+  kit.reload();
+  kit.forgetRequest(chatThreadId, (input) => input.some((part) => part.type === "text" && part.text === "C7: refused steer"));
   await kit.desks.retry(chatThreadId);
   await settled();
 
-  assert.deepEqual(sentTexts().filter((text) => text.startsWith("C")), ["C6: first", "C8: corrected steer", "C7: refused steer"], "C7 once, after C8, and C8 never again");
-  assert.deepEqual(kit.retried(), [], "no work request retried");
-  assert.deepEqual(kit.thread(workThreadId).ranOn.at(-1), { model: "opus", reasoningLevel: "high" });
+  assert.equal(sentToWork().length, before, "nothing sent: neither C7 nor C8");
+  const last = kit.desks.turns(chatThreadId).at(-1);
+  assert.deepEqual(
+    [last?.messages.map(({ text }) => text), last?.end],
+    [["I can't find the message that failed any more, so I sent nothing to my work thread. Send it again to pass it on."], { status: "completed", error: null }],
+  );
   assert.deepEqual(kit.desks.problems(), []);
 });

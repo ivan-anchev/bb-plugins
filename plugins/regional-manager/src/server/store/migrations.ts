@@ -369,6 +369,10 @@ export const MIGRATIONS: readonly string[] = [
   // read that failed or found its turn running. why set for each anchored reply: those are settled.
   `ALTER TABLE chat_replies ADD COLUMN anchor_searched INTEGER NOT NULL DEFAULT 0`,
   `UPDATE chat_replies SET anchor_searched = 1 WHERE anchor_seq IS NOT NULL`,
+  // The message of the user's that bb refused for the manager's work thread, which Continue in its
+  // chat sends (chat-store.ts): JSON, its chat request and bb's reason. Null: none stands. why on the
+  // manager's row, beside its chat's ticket: it is that chat's, and goes with it as the chat closes.
+  `ALTER TABLE coordinators ADD COLUMN chat_refusal TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */
