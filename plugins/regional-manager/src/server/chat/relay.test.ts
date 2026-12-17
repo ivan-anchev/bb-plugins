@@ -256,7 +256,7 @@ test("the first of two queued messages failing ends the chat's turn once, as fai
   assert.deepEqual(textsOf(turns()).at(-1), { by: "desk", user: [], messages: ["BBP-2 isn't blocked.", "BBP-3 is."], end: { status: "completed", error: null } });
 });
 
-test("bb's Continue after a new message never retries an older failure: it sends the new message, which bb refused, again", async () => {
+test("bb's Continue after a new message bb refused never retries an older failure, and sends nothing: it says the message never reached the manager, which takes it sent again", async () => {
   const { kit, workThreadId, chatThreadId, turns, send } = await chatting();
   await send("Start BBP-9");
   await kit.turnFailed(workThreadId, "Rate limited");
@@ -268,7 +268,9 @@ test("bb's Continue after a new message never retries an older failure: it sends
   await kit.desks.retry(chatThreadId);
   await settled();
 
-  assert.deepEqual(kit.retried(), []);
+  assert.deepEqual([kit.retried(), kit.sent().length], [[], sends]);
+  assert.deepEqual(textsOf(turns()).at(-1), { by: "desk", user: [], messages: ["Your message never reached me, so Continue sent nothing to my work thread. Send it again to pass it on."], end: { status: "completed", error: null } });
+  await send("Start BBP-10");
   assert.deepEqual(kit.sent().slice(sends), [{ threadId: workThreadId, input: [{ type: "text", text: "Start BBP-10", mentions: [] }], mode: "queue-if-active" }]);
   assert.equal(turns().at(-1)?.end, null, "Working on the message sent again");
 });

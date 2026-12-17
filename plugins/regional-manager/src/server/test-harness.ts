@@ -72,7 +72,6 @@ import { createVerify } from "./verify/verify.ts";
 import { createPrWatch } from "./watch/pr-watch.ts";
 import type { Cli } from "./watch/host-command.ts";
 import { submissionIdSchema, type SubmissionId } from "../model/feed/comment.ts";
-import type { PromptInputs } from "../model/chat/prompt-input.ts";
 
 const PLUGIN_ID = "regional-manager";
 
@@ -111,7 +110,7 @@ type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
 type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null; model?: string | null; reasoningLevel?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
-type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: PromptInputs };
+type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
 type ThreadNow = ThreadRef & Pick<HolderThread, "status">;
 type InteractionPayload = PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"];
@@ -661,7 +660,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * thread shows nobody, as the plugin's wakes are.
    */
   function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): number {
-    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, mentions: [], ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
+    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
   }
   /** Records the request, and returns its seq. */
   const recordRequest = (threadId: string, data: TurnRequest): number => {
@@ -673,7 +672,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * itself, that asks the provider to continue, naming the request the chain started from.
    */
   function retryTurn(threadId: string, original: string): void {
-    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }] });
+    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", visibility: "agent-only" }] });
   }
   /** The request a retry of the thread's failed turn re-submits: the one its chain started from, as bb names it. */
   function originalOfFailed(threadId: string): string {
@@ -1655,10 +1654,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
      * bb reloads the plugin, as after a crash: the old modules are disposed and forgotten, with
      * whatever they were awaiting, and new ones are wired over the same database and bb.
      */
-    /** bb no longer lists the thread's requests whose message `matches`, as when its log was trimmed. */
-    forgetRequest(threadId: string, matches: (input: PromptInputs) => boolean): void {
-      turnRequests.set(threadId, (turnRequests.get(threadId) ?? []).filter(({ data }) => !matches(data.input)));
-    },
     reload(): void {
       disposers.splice(0).forEach((hook) => hook());
       for (const registered of Object.values(handlers)) registered.length = 0;

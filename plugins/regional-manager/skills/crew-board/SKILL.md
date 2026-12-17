@@ -1661,12 +1661,12 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   A pick moves the work thread to it as you send your next message, and every
   wake after runs on it too. A pick bb refuses for the work thread isn't
   sent: the chat says bb's reason, and the turn ends failed once anything you
-  sent before it is answered. Continue there sends exactly that message again,
-  once, after a reload or a restart too, and never re-runs a message already
-  answered; if bb no longer has that message, Continue sends nothing and says
-  so. Continue keeps the model and level of the turn's last message, as bb's
-  Continue does, not the picker's: to send the message on a model you picked
-  after it failed, send it again instead. Its limits:
+  sent before it is answered. Continue there sends nothing to the work
+  thread: the chat says the message never reached the manager, and you send
+  it again, on the pick you want. After a reload or a restart, Continue under
+  any failed turn sends nothing and says so too, since the chat no longer
+  knows what that turn's work thread still holds; nor does it when bb can't
+  say what the Continue is for. Its limits:
   - A pick applies from your next message, not at once: bb tells the plugin
     nothing of a pick until a message carries it, so a wake that comes first
     runs on the old model, and a pick you never send is gone after a reload.

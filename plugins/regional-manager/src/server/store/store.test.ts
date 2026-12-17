@@ -874,10 +874,10 @@ test("a chat ticket dropped before its chat bound tells the manager nothing, as 
   assert.deepEqual(store.chatThreadsOf(OTHER_MANAGER), []);
 });
 
-test("a chat's refusal, and the request its Continue stands for, are kept until cleared or the chat is turned off; a refusal that doesn't read as one reads as none", () => {
+test("a chat's refusal is kept until it is cleared or the chat is turned off; one that doesn't read as a refusal reads as none", () => {
   const { db, store } = freshStore();
   store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
-  const refused = { reason: "Model sonnet is not available", request: "req_7" };
+  const refused = { reason: "Model sonnet is not available" };
   assert.equal(store.chatRefusal(MANAGER), null);
 
   store.keepChatRefusal(MANAGER, refused);
@@ -885,18 +885,11 @@ test("a chat's refusal, and the request its Continue stands for, are kept until 
   store.keepChatRefusal(MANAGER, null);
   assert.equal(store.chatRefusal(MANAGER), null);
 
-  assert.equal(store.chatContinues(MANAGER), null);
-  store.keepChatContinues(MANAGER, "req_7");
-  assert.deepEqual([store.chatContinues(MANAGER), store.chatContinues(OTHER_MANAGER)], ["req_7", null]);
-  store.keepChatContinues(MANAGER, null);
-  assert.equal(store.chatContinues(MANAGER), null);
-
   store.keepChatRefusal(MANAGER, refused);
-  store.keepChatContinues(MANAGER, "req_7");
   store.dropChat(MANAGER, 3_000);
-  assert.deepEqual([store.chatRefusal(MANAGER), store.chatContinues(MANAGER)], [null, null], "they go with the chat");
+  assert.equal(store.chatRefusal(MANAGER), null, "it goes with the chat");
 
-  for (const stored of ["{not json", JSON.stringify({ reason: "No request" })]) {
+  for (const stored of ["{not json", JSON.stringify({ why: "No reason" })]) {
     db.prepare("UPDATE coordinators SET chat_refusal = ? WHERE id = ?").run(stored, MANAGER);
     assert.equal(store.chatRefusal(MANAGER), null, stored);
   }

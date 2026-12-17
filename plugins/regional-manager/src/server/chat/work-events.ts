@@ -1,7 +1,7 @@
 // What the chat reads of its work thread in bb: the queue rows bb gave up sending; the user's
 // requests after the chat's floor, and how each one's work turn ended and its last words; the
 // latest request and bb's reason for a failure; the request a work turn read; in the chat, the
-// request a Continue re-submits, and the message a request carries.
+// request a Continue re-submits, and its message.
 //
 // why forward from the floor, in small pages: a request is read only when it may be the user's
 // and unaccounted, so a long-lived manager's log costs no more than a fresh one, and no answer
@@ -159,7 +159,7 @@ export async function lastWords(bb: WorkEventsBb, workThreadId: string, { reques
 }
 
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
-export type Continue = { seq: number; retryOf: string };
+type Continue = { seq: number; retryOf: string };
 
 /** The Continue the chat's request `clientRequestId` is; null: it is no Continue. */
 export async function continueOf(bb: WorkEventsBb, chatThreadId: string, clientRequestId: string): Promise<Continue | null> {
@@ -167,10 +167,10 @@ export async function continueOf(bb: WorkEventsBb, chatThreadId: string, clientR
   return request?.retryOfRequestId === undefined ? null : { seq: request.seq, retryOf: request.retryOfRequestId };
 }
 
-/** The message the chat's request `requestId` before the Continue carries, as the user wrote it; null when bb no longer lists it. */
-export async function requestMessage(bb: WorkEventsBb, chatThreadId: string, requestId: string, { seq }: Continue): Promise<z.infer<typeof promptInputsSchema> | null> {
-  const message = promptInputsSchema.safeParse((await requestBack(bb, chatThreadId, requestId, seq))?.input);
-  return message.success ? message.data : null;
+/** The message a Continue re-submits, as the user wrote it; null when bb no longer lists it. */
+export async function originalOf(bb: WorkEventsBb, chatThreadId: string, { seq, retryOf }: Continue): Promise<z.infer<typeof promptInputsSchema> | null> {
+  const original = promptInputsSchema.safeParse((await requestBack(bb, chatThreadId, retryOf, seq))?.input);
+  return original.success ? original.data : null;
 }
 
 /**

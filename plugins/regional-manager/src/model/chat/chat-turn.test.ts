@@ -59,13 +59,13 @@ const completedClose = { kind: "completed" } as const;
 const interruptedClose = { kind: "interrupted" } as const;
 const failedClose = (message = "Rate limited") => ({ kind: "failed", message }) as const;
 
-const R7 = { reason: "Model x is not available", request: "req_7" };
-const R8 = { reason: "Model y is not available", request: "req_8" };
+const R7 = { reason: "Model x is not available" };
+const R8 = { reason: "Model y is not available" };
 const refused = (refusal: typeof R7): ChatEvent => ({ kind: "refused", ...refusal });
 
 const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
-    name: "a message bb refused while the turn is open ends that turn failed with bb's reason once the rest is answered, and is kept, so Continue sends exactly it",
+    name: "a message bb refused while the turn is open ends that turn failed with bb's reason once the rest is answered, and is kept, so Continue says to send it again",
     events: [sent(5), refused(R7), asked, spoke(5), work(idle, { requests: [[5, "completed"]] })],
     steps: [
       shown(chat({ open: true, floor: 4 }), { opened: true }),

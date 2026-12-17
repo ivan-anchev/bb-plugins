@@ -27,13 +27,13 @@ type Picked = { model: string; reasoningLevel?: string };
 
 /**
  * A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for
- * them, every request bb sent it, the user's last, which bb's Retry re-submits on the model and level
- * it was sent on, and what its picker holds: what it was spawned on, until the user picks another.
+ * them, every request bb sent it, the id of the user's last, which bb's Retry re-submits, and what
+ * its picker holds: what it was spawned on, until the user picks another.
  */
-type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: { id: string; picked: Picked } | null; picked: Picked };
+type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: string | null; picked: Picked };
 
-/** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message, whole. */
-type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: Input };
+/** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message. */
+type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
 
 /** What the fake bb does as a desk thread's turn opens or ends, or a request reaches it, to keep the thread's status, turns and events. */
 type TurnHooks = {
@@ -119,23 +119,24 @@ export function fakeDesks(hooks: TurnHooks) {
   /**
    * bb submits a turn to the desk: recording its request first, then starting its session, as bb
    * does once per thread, resuming it for a bridge registered since, and steering a turn that is open.
-   * `retryOf`: the request a Retry re-submits; `picked`, the model and level it goes on, the picker's unless a Retry names its request's.
+   * `retryOf`: the request a Retry re-submits.
    */
-  async function submit(threadId: string, input: Input, by: "user" | "plugin" | "bb", retryOf: string | null = null, picked: Picked = deskThread(threadId).picked): Promise<void> {
+  async function submit(threadId: string, input: Input, by: "user" | "plugin" | "bb", retryOf: string | null = null): Promise<void> {
     hooks.writable(threadId);
     const thread = deskThread(threadId);
     const bridge = bridges.get(thread.deskId);
     if (bridge === undefined) throw new Error(`No bridge for ${thread.deskId}`);
     const clientRequestId = `req_${++requests}`;
     thread.accepted.add(clientRequestId);
+    const texts = input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
-    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: structuredClone(input) });
-    if (by === "user" && retryOf === null) thread.lastRequest = { id: clientRequestId, picked: { ...picked } };
+    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
+    if (by === "user" && retryOf === null) thread.lastRequest = clientRequestId;
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
     if (by === "user" && turn !== null) turn.user.push(...text);
     else if (by === "user") thread.waiting.push(...text);
-    const options = { ...picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
+    const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
     if (!thread.attached) {
       const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };
       sessions.push({ call: thread.session ? "threadResume" : "threadStart", threadId });
@@ -201,13 +202,12 @@ export function fakeDesks(hooks: TurnHooks) {
     /**
      * The user presses Continue under the chat's failed turn. As bb does for a failed turn whose
      * message the desk took, it re-submits the thread's last request as bb's own agent-only "Please
-     * continue.", naming that request, on the model and level that request went on, whatever the
-     * picker holds now (retryExecution, bb 0.52).
+     * continue.", naming that request.
      */
     async retry(threadId: string): Promise<void> {
-      const { turns, lastRequest } = deskThread(threadId);
-      if (turns.at(-1)?.end?.status !== "failed" || lastRequest === null) throw new Error(`bb shows no Continue in ${threadId}`);
-      await submit(threadId, [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }], "plugin", lastRequest.id, lastRequest.picked);
+      const thread = deskThread(threadId);
+      if (thread.turns.at(-1)?.end?.status !== "failed" || thread.lastRequest === null) throw new Error(`bb shows no Continue in ${threadId}`);
+      await submit(threadId, [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }], "plugin", thread.lastRequest);
     },
     /** The user presses Stop in the chat, as bb's Stop reaches a desk while its turn is open. */
     async stop(threadId: string): Promise<void> {

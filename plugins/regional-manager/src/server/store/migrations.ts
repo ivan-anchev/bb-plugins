@@ -369,14 +369,10 @@ export const MIGRATIONS: readonly string[] = [
   // read that failed or found its turn running. why set for each anchored reply: those are settled.
   `ALTER TABLE chat_replies ADD COLUMN anchor_searched INTEGER NOT NULL DEFAULT 0`,
   `UPDATE chat_replies SET anchor_searched = 1 WHERE anchor_seq IS NOT NULL`,
-  // The message of the user's that bb refused for the manager's work thread, which Continue in its
-  // chat sends (chat-store.ts): JSON, its chat request and bb's reason. Null: none stands. why on the
-  // manager's row, beside its chat's ticket: it is that chat's, and goes with it as the chat closes.
+  // That the manager's chat's last turn failed on a message of the user's bb refused for the work
+  // thread, so Continue there sends nothing (chat-store.ts): JSON, bb's reason. Null: none stands.
+  // why on the manager's row, beside its chat's ticket: it is that chat's, and goes with it as the chat closes.
   `ALTER TABLE coordinators ADD COLUMN chat_refusal TEXT`,
-  // The chat request whose message the chat's Continue stands for, where bb's Continue names a later
-  // one (chat-store.ts): a refused message Continue sent, while bb's retries still name the chat's
-  // last request, which a work turn answered. Null: Continue stands for the request bb names.
-  `ALTER TABLE coordinators ADD COLUMN chat_continues TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */
