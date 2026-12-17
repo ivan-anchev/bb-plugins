@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract } from "../../contract.ts";
+import { isManagerLevel } from "../../model/chat/desks.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import type { Spawner } from "../spawn.ts";
 import { serialBy } from "./in-turn.ts";
@@ -49,10 +50,13 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
       return { coordinatorId };
     },
 
+    // why refused below Medium: no manager runs on Low, and the composer gives a model that lists no High its closest level, which can be Low.
     startCoordinator: ({ coordinatorId, request }) =>
       inTurn(coordinatorId, async () => {
         const start = startOf(coordinatorId);
-        return { threadId: start.kind === "started" ? start.threadId : await spawner.coordinator(coordinatorId, start, request) };
+        if (start.kind === "started") return { threadId: start.threadId };
+        if (!isManagerLevel(request.reasoningLevel)) throw new Refusal({ code: "invalid", message: belowMedium(request.reasoningLevel) });
+        return { threadId: await spawner.coordinator(coordinatorId, start, request) };
       }),
 
     // why the titles first: a refused rename then writes nothing of the profile. why both threads: the chat is the one the user sees, and the work thread opens beside it.
@@ -75,3 +79,7 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
       }),
   };
 }
+
+/** Why a manager can't start on `level`, and the way forward. */
+const belowMedium = (level: string): string =>
+  `A regional manager runs on Medium reasoning or higher, and this one would start on ${level}. Pick a model that supports Medium or higher, and set its reasoning to Medium or more.`;

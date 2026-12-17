@@ -77,19 +77,22 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
 /**
  * A model of the backing provider's catalog as the chat's picker lists it, under the id the work
  * thread takes, with only the levels a manager runs on (Medium or higher); none, for a model that
- * lists none of them. why its default level is the plugin's pick: a Codex model's own is low, and
- * the picker would move a manager to low as the user picks the model.
+ * lists none of them. Its default is the plugin's pick among those levels (high, else medium, else
+ * the model's own), else the lowest of them. why not the model's own default: a Codex model's is
+ * low, and the picker would move a manager to low as the user picks the model.
  */
 function deskModelOf(catalogModel: PickerModel): DeskModel[] {
   const levels = catalogModel.supportedReasoningEfforts.filter(({ reasoningEffort }) => isManagerLevel(reasoningEffort));
-  if (levels.length === 0) return [];
+  const [lowest] = levels;
+  if (lowest === undefined) return [];
+  const picked = pickedReasoningLevel({ ...catalogModel, supportedReasoningEfforts: levels });
   return [
     {
       id: catalogModel.model,
       displayName: catalogModel.displayName,
       description: catalogModel.description,
       isDefault: catalogModel.isDefault,
-      defaultReasoningEffort: pickedReasoningLevel(catalogModel),
+      defaultReasoningEffort: levels.some(({ reasoningEffort }) => reasoningEffort === picked) ? picked : lowest.reasoningEffort,
       supportedReasoningEfforts: levels.map(({ reasoningEffort, description }) => ({ reasoningEffort, description })),
     },
   ];

@@ -336,3 +336,19 @@ test("an upgrade bb fails is tried again by the next call, as the next tick make
   await kit.upgrade030();
   assert.equal(kit.warnings().length, warned, "a pass that went through leaves nothing to run");
 });
+
+test("a goal sent on a level below Medium, as the composer gives a model that lists only Low, is refused with what to pick and spawns nothing; the same goal on High starts it", async () => {
+  const { kit, coordinatorId, listed } = await created();
+
+  for (const reasoningLevel of ["low", "none"]) {
+    await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), reasoningLevel } }), {
+      code: "invalid",
+      message: `A regional manager runs on Medium reasoning or higher, and this one would start on ${reasoningLevel}. Pick a model that supports Medium or higher, and set its reasoning to Medium or more.`,
+    });
+  }
+  assert.equal(kit.spawned(), 0);
+  assert.deepEqual((await listed()).notStarted.map(({ id }) => id), [coordinatorId]);
+
+  const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), reasoningLevel: "high" } });
+  assert.equal(kit.thread(threadId).execution?.reasoningLevel, "high");
+});

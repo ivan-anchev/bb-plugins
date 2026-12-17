@@ -15,6 +15,7 @@ const CATALOG = [
       { model: "opus", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: levels("low", "medium", "high", "max") },
       { model: "sonnet", isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: levels("low", "medium", "high") },
       { model: "haiku-old", isDefault: false, defaultReasoningEffort: "low", supportedReasoningEfforts: levels("low") },
+      { model: "edge", isDefault: false, defaultReasoningEffort: "low", supportedReasoningEfforts: levels("low", "max") },
     ],
     selectedOnly: [{ model: "sonnet-alias", isDefault: false, defaultReasoningEffort: "medium", supportedReasoningEfforts: levels("low", "medium", "high") }],
   },
@@ -56,7 +57,7 @@ async function chatting({ providerId, model, reasoningLevel }: (typeof PROVIDERS
 
 const described = (...levels: string[]) => levels.map((level) => ({ reasoningEffort: level, description: `${level} reasoning` }));
 
-test("each desk's picker lists only its own provider's models, its selected-only ones apart, each with its own levels from Medium up and their names; a model's default level is high where it lists high; a model with nothing above Low is left out", async () => {
+test("each desk's picker lists only its own provider's models, its selected-only ones apart, each with its own levels from Medium up and their names; a model's default level is high where it lists high, else one it keeps (Max, not Low); a model with nothing above Low is left out", async () => {
   const kit = harness();
   kit.providers.list = structuredClone(CATALOG);
 
@@ -64,6 +65,7 @@ test("each desk's picker lists only its own provider's models, its selected-only
     models: [
       { id: "opus", displayName: "opus (display)", description: "The opus model", isDefault: true, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high", "max") },
       { id: "sonnet", displayName: "sonnet (display)", description: "The sonnet model", isDefault: false, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high") },
+      { id: "edge", displayName: "edge (display)", description: "The edge model", isDefault: false, defaultReasoningEffort: "max", supportedReasoningEfforts: described("max") },
     ],
     selectedOnlyModels: [{ id: "sonnet-alias", displayName: "sonnet-alias (display)", description: "The sonnet-alias model", isDefault: false, defaultReasoningEffort: "high", supportedReasoningEfforts: described("medium", "high") }],
   });
@@ -186,5 +188,35 @@ test("a message bb refuses while the chat's turn is open is said at once, and th
     [turn?.user, turn?.messages.map(({ text }) => text), turn?.end],
     [["Status?", "And BBP-3?"], [why, "ok"], { status: "failed", error: why }],
   );
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("Continue on a turn that failed on a refused steer sends exactly that message once, on the fixed pick, and never runs the corrected steer again", async () => {
+  const { kit, workThreadId, chatThreadId, send, workEnds } = await chatting(PROVIDERS[0]);
+  const { environmentId } = kit.thread(workThreadId);
+  assert.ok(environmentId !== null);
+  kit.providers.inEnvironment.set(environmentId, [{ ...CATALOG[0], models: CATALOG[0].models.filter(({ model }) => model !== "sonnet") }]);
+  const said = (text: string) => [{ type: "text" as const, text, mentions: [] }];
+  const sentTexts = () => kit.sent().flatMap(({ threadId, input }) => (threadId === workThreadId ? input.flatMap((part) => (part.type === "text" ? [part.text] : [])) : []));
+
+  await send("C6: first");
+  await kit.desks.tell(chatThreadId, said("C7: refused steer"), { model: "sonnet", reasoningLevel: "high" });
+  await settled();
+  await kit.desks.tell(chatThreadId, said("C8: corrected steer"), { model: "opus", reasoningLevel: "high" });
+  await settled();
+  await workEnds();
+  const [corrected] = kit.queued(workThreadId);
+  assert.ok(corrected !== undefined, "C8 waits behind C6's work turn");
+  await kit.dispatch(corrected);
+  await settled();
+  await workEnds();
+  assert.equal(kit.desks.turns(chatThreadId).at(-1)?.end?.status, "failed", "the turn failed on the refused steer");
+
+  await kit.desks.retry(chatThreadId);
+  await settled();
+
+  assert.deepEqual(sentTexts().filter((text) => text.startsWith("C")), ["C6: first", "C8: corrected steer", "C7: refused steer"], "C7 once, after C8, and C8 never again");
+  assert.deepEqual(kit.retried(), [], "no work request retried");
+  assert.deepEqual(kit.thread(workThreadId).ranOn.at(-1), { model: "opus", reasoningLevel: "high" });
   assert.deepEqual(kit.desks.problems(), []);
 });

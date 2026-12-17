@@ -128,7 +128,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    */
   function show(chat: Chat, next: ChatStep, lastWords: readonly (string | null)[]): void {
     const { state } = next;
-    const quiet = !state.open && state.queued.size === 0 && state.blockedBy === null && !state.failing;
+    const quiet = !state.open && state.queued.size === 0 && state.blockedBy === null && !state.failing && state.refused === null;
     if (quiet) chats.delete(chat.threadId);
     else chats.set(chat.threadId, state);
     const deltas: Delta[] = [
@@ -176,16 +176,20 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
-        return forward(chat, pick, async () => {
-          const after = await boundOf(chat);
-          return deliveryOf(await send(chat, input), { kind: "message", after });
-        });
+        return forward(chat, pick, input, () => sendAnew(chat, input));
       }
       // why the plugin's own text is either: the chat's spawn message, or bb's Continue of a failed turn.
       const retry = await continueOf(bb, threadId, clientRequestId);
       if (retry === null) return ownTurn(deskId, threadId, [accepted], OPENED);
       emit(deskId, threadId, [accepted]);
-      await forward(chat, pick, () => continued(chat, () => originalOf(bb, threadId, retry)));
+      // why the refused message itself, when the turn failed on one: it never reached the work thread, and bb's Continue names the
+      // chat's last request, which a work turn may already have answered. Nothing is retried in the work thread.
+      const { refused } = stateOf(chat);
+      if (refused !== null) {
+        apply(chat, { kind: "asked" });
+        return forward(chat, pick, refused.input, () => sendAnew(chat, refused.input));
+      }
+      await forward(chat, pick, null, () => continued(chat, () => originalOf(bb, threadId, retry)));
     });
   }
 
@@ -193,6 +197,12 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   const boundOf = (chat: Chat): Promise<number> => requestBound(bb, chat.workThreadId);
 
   const send = (chat: Chat, input: Input): Promise<Sent> => bb.sdk.threads.send({ threadId: chat.workThreadId, input, mode: "queue-if-active" });
+
+  /** Sends the user's message to the work thread as a request of its own, behind any turn it runs. */
+  async function sendAnew(chat: Chat, input: Input): Promise<Delivery> {
+    const after = await boundOf(chat);
+    return deliveryOf(await send(chat, input), { kind: "message", after });
+  }
 
   /**
    * bb's Continue under a chat turn a failure closed: bb retries the failed work turn while that
@@ -227,9 +237,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /**
    * Moves the work thread to the user's pick, then passes their message on to it with `deliver`,
    * behind any turn it runs, and holds the chat's turn open for it. A pick bb refuses for the work
-   * thread passes nothing on.
+   * thread passes nothing on. `message`: what `deliver` sends, kept when bb refuses it so Continue
+   * sends exactly it; null: not known before `deliver` reads it, as for a Continue of a failed work turn.
    */
-  async function forward(chat: Chat, pick: ModelPick, deliver: () => Promise<Delivery>): Promise<void> {
+  async function forward(chat: Chat, pick: ModelPick, message: Input | null, deliver: () => Promise<Delivery>): Promise<void> {
     try {
       await picked(chat, pick);
       apply(chat, { kind: "forwarded", delivery: await deliver() });
@@ -237,10 +248,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       // why said in the chat: bb refused the message, so no work turn will answer it; any turn open goes on for the messages before it.
       // why a message before the failed boundary: bb's failure row shows no reason (bb 0.52), and Continue on it sends the message again.
       const why = `I couldn't pass that on to my work thread: ${messageOf(error)}`;
-      if (isOpen(chat)) {
-        emit(chat.deskId, chat.threadId, said(newKey(), why));
-        apply(chat, { kind: "refused", reason: why });
-      } else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
+      if (isOpen(chat)) emit(chat.deskId, chat.threadId, said(newKey(), why));
+      else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
+      if (message !== null) apply(chat, { kind: "refused", reason: why, input: message });
     }
   }
 
