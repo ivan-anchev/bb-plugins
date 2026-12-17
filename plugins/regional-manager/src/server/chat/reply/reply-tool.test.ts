@@ -111,14 +111,46 @@ test("an image bb draws from where it is, a web address, a data: URI or a refere
   assert.match(kept, /!\[local\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)/);
 });
 
-test("details and visual are kept exactly as written: an indented code block at their start stays code", async () => {
+test("details are kept exactly as written: an indented code block at their start stays code", async () => {
   const { reply, opened } = await asked();
   const details = "    const ready = true\n    console.log(ready)\n\nThat's all.";
-  const visual = "\n```mermaid\ngraph TD; a-->b\n```\n";
 
-  assert.match(textOf(await reply({ summary: "Code.", details, visual })), /^Posted/);
+  assert.match(textOf(await reply({ summary: "Code.", details })), /^Posted/);
 
-  assert.deepEqual((await opened())?.notes.map((note) => [note.details, note.visual]), [[details, visual]]);
+  assert.deepEqual((await opened())?.notes.map((note) => note.details), [details]);
+});
+
+test("a visual is kept trimmed, so one indented four spaces draws as the picture it was checked as, not as code", async () => {
+  const { reply, opened, save } = await asked();
+  const board = save("board.png");
+
+  assert.match(textOf(await reply({ summary: "The board.", visual: `    ![the board](${board})\n` })), /^Posted/);
+
+  assert.match((await opened())?.notes[0]?.visual ?? "", /^!\[the board\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)$/);
+});
+
+test("an image given by a path relative to the work thread's storage is copied in from there; one that isn't there refuses the reply, naming it", async () => {
+  const { reply, opened, messages, save } = await asked();
+  save("captures/chat-today.png");
+
+  const missing = await reply({ summary: "The chat.", details: "![chat](captures/gone.png)" });
+  assert.ok(isRefusal(missing));
+  assert.match(textOf(missing), /^crew_reply is refused, and nothing was sent: an image in it can't be shown\.\n- captures\/gone\.png: it couldn't be read/);
+  assert.deepEqual(messages(), []);
+
+  assert.match(textOf(await reply({ summary: "The chat.", details: "Today: ![chat](captures/chat-today.png)" })), /^Posted/);
+  assert.match((await opened())?.notes[0]?.details ?? "", /^Today: !\[chat\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "chat-today\.png"\)$/);
+});
+
+test("a reference image whose definition names a local file is copied in, its definition pointed at the copy; a web reference stays as written", async () => {
+  const { reply, opened, save } = await asked();
+  const plot = save("plot.png");
+  const details = `![plot][p] and ![web][w]\n\n[p]: ${plot}\n[w]: https://example.com/w.png`;
+
+  assert.match(textOf(await reply({ summary: "The plot.", details })), /^Posted/);
+
+  const kept = (await opened())?.notes[0]?.details ?? "";
+  assert.match(kept, /^!\[plot\]\[p\] and !\[web\]\[w\]\n\n\[p\]: \/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "plot\.png"\n\[w\]: https:\/\/example\.com\/w\.png$/);
 });
 
 test("empty details or visual are refused, saying to leave them out", async () => {

@@ -26,7 +26,10 @@ export function mermaidDiagrams(text: string): string[] {
  * so it can be written back where it sat, as in a table cell); or `![alt][ref]`, which names its
  * destination elsewhere.
  */
-export type MarkdownImage = { kind: "inline"; alt: string; altSource: string; url: string; title: string | null; start: number; end: number } | { kind: "reference"; alt: string; start: number; end: number };
+export type MarkdownImage = { kind: "inline"; alt: string; altSource: string; url: string; title: string | null; start: number; end: number } | { kind: "reference"; alt: string; identifier: string; start: number; end: number };
+
+/** A link reference definition, `[label]: url "title"`, where its source runs: the first of its identifier, which every reference to it uses. */
+export type MarkdownDefinition = { identifier: string; label: string; url: string; start: number; end: number };
 
 /** Each image in `text`, in order, wherever it sits: in a paragraph, a list, a table or a quote. */
 export function markdownImages(text: string): MarkdownImage[] {
@@ -36,11 +39,29 @@ export function markdownImages(text: string): MarkdownImage[] {
       const at = sourceOf(node);
       images.push({ kind: "inline", alt: node.alt ?? "", altSource: altSourceOf(text.slice(at.start, at.end)), url: node.url, title: node.title ?? null, ...at });
     }
-    else if (node.type === "imageReference") images.push({ kind: "reference", alt: node.alt ?? "", ...sourceOf(node) });
+    else if (node.type === "imageReference") images.push({ kind: "reference", alt: node.alt ?? "", identifier: node.identifier, ...sourceOf(node) });
     else if ("children" in node) node.children.forEach(visit);
   };
   visit(parsedMarkdown(text));
   return images;
+}
+
+/** Each definition in `text` that references use, the first of each identifier, in order. */
+export function markdownDefinitions(text: string): MarkdownDefinition[] {
+  const definitions = new Map<string, MarkdownDefinition>();
+  const visit = (node: Nodes): void => {
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, { identifier: node.identifier, label: node.label ?? node.identifier, url: node.url, ...sourceOf(node) });
+    else if ("children" in node) node.children.forEach(visit);
+  };
+  visit(parsedMarkdown(text));
+  return [...definitions.values()];
+}
+
+/** `text` with each definition's source replaced by what `replace` makes of it. */
+export function replacedDefinitions(text: string, replace: (definition: MarkdownDefinition) => string): string {
+  return markdownDefinitions(text)
+    .sort((a, b) => b.start - a.start)
+    .reduce((out, definition) => out.slice(0, definition.start) + replace(definition) + out.slice(definition.end), text);
 }
 
 /** `text` with each image's source replaced by what `replace` makes of it. */

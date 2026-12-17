@@ -13,10 +13,14 @@ import type { Relay } from "../relay.ts";
 
 export const REPLY = "crew_reply";
 
-/** The most local images one note copies in, in its visual and details together; any other image is kept as written, for bb to draw. */
-const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together", others: "keep" } as const;
+/**
+ * The most local images one note copies in, in its visual and details together, a path that isn't
+ * absolute read from this thread's storage, as bb's Markdown resolves it; a web or data: image is
+ * kept as written, for bb to draw.
+ */
+const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together", others: "keep", relativePaths: "thread-storage" } as const;
 
-/** Markdown kept exactly as written, which must show something. why not trimmed: an indented code block at its start would lose its indent and become a paragraph. */
+/** Details kept exactly as written, which must show something. why not trimmed: an indented code block at their start would lose its indent and become a paragraph. */
 const written = (field: string) => z.string().refine((text) => text.trim() !== "", `${field} is empty: leave it out, or write it.`);
 
 type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply">; copyImages: CopyImages };
@@ -39,7 +43,11 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .describe(
           `Everything else, folded under the summary until the user opens it: reasoning, options, lists, tables, \`\`\`mermaid diagrams, images as ![what it shows](/absolute/path.png), inline-vis pages as a fence or a file in your thread storage, and issue links. Markdown of up to ${MAX_DETAILS.toLocaleString("en")} characters, drawn as the chat draws a message, files resolved from this thread. Leave it out when the summary says it all.`,
         ),
-      visual: written("visual")
+      // why trimmed, unlike details: a visual is one picture, never code, so what parsedWritten checks is what draws; four leading spaces would draw it as code.
+      visual: z
+        .string()
+        .trim()
+        .min(1, "visual is empty: leave it out, or write it.")
         .optional()
         .describe('One picture shown open under the summary, only when a picture is the answer: a ```mermaid or ```inline-vis block, an ::inline-vis{source="thread-storage" file="…"} directive, or one image as ![what it shows](/absolute/path.png).'),
     }),
@@ -68,4 +76,4 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 
 const DESCRIPTION = `Send the user a message in their chat: the only way your words reach them, since they never see this thread. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing: nobody reads text here. To say nothing, end the turn with crew_end_turn.
 The user reads summary, and opens details only if they want them, so summary carries the result: what changed for them, the verdict and its main caveat, in at most ${MAX_SUMMARY} characters as shown, one paragraph. details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
-An image in visual or details given by its absolute path, a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;
+An image in visual or details given by a local path (absolute, or relative to your thread storage), a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;
