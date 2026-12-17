@@ -25,6 +25,8 @@ import { continueOf, isBbNotice, lastWords, originalOf, readsUsersMessage, readW
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
+/** The model and reasoning level the chat's picker sent the message on: bb's, as it lists them for the desk (desk.ts). */
+type ModelPick = Pick<TurnStart["options"], "model" | "reasoningLevel">;
 /** How bb took a message for the work thread: it runs at once, recorded as the event at `messageSequence` (null: none recorded, as for /clear), or waits in the queue. */
 type Sent = { delivery: "sent"; messageSequence: number | null } | { delivery: "queued"; queuedMessage: { id: string } };
 /** bb's word of a queue row, with the thread it was queued in. */
@@ -41,6 +43,7 @@ type RelayBb = WorkBb & {
   sdk: {
     threads: {
       send(args: { threadId: string; input: Input; mode: "queue-if-active" }): Promise<Sent>;
+      update(args: { threadId: string; model: string; reasoningLevel?: string }): Promise<unknown>;
       retry(args: { threadId: string; turnRequestId: string }): Promise<{ delivery: "sent" } | { delivery: "queued"; queuedMessageId: string }>;
       stop(args: { threadId: string }): Promise<unknown>;
       queuedMessages: { delete(args: { threadId: string; queuedMessageId: string }): Promise<unknown> };
@@ -157,8 +160,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     void work.catch((error: unknown) => bb.log.warn(`A manager's chat missed an update; its next message or reply goes on from bb's state, and the tick settles it: ${messageOf(error)}`));
 
   // ---- the user's side: what the desk's bridge calls --------------------------------------------
-  /** What the user sent in the chat on `deskId`: forwarded to the work thread, which holds the chat's turn open. */
-  async function message(deskId: string, threadId: string, input: Input, clientRequestId: string): Promise<void> {
+  /** What the user sent in the chat on `deskId`, on `pick`: forwarded to the work thread, moved to that pick first, which holds the chat's turn open. */
+  async function message(deskId: string, threadId: string, input: Input, clientRequestId: string, pick: ModelPick): Promise<void> {
     const accepted: Delta = { kind: "input.accepted", clientRequestId };
     const id = await managerOfChat(threadId);
     if (id === null) return ownTurn(deskId, threadId, [accepted], NOT_A_CHAT);
@@ -172,7 +175,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
-        return forward(chat, async () => {
+        return forward(chat, pick, async () => {
           const after = await boundOf(chat);
           return deliveryOf(await send(chat, input), { kind: "message", after });
         });
@@ -181,7 +184,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       const retry = await continueOf(bb, threadId, clientRequestId);
       if (retry === null) return ownTurn(deskId, threadId, [accepted], OPENED);
       emit(deskId, threadId, [accepted]);
-      await forward(chat, () => continued(chat, () => originalOf(bb, threadId, retry)));
+      await forward(chat, pick, () => continued(chat, () => originalOf(bb, threadId, retry)));
     });
   }
 
@@ -220,16 +223,33 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     }
   }
 
-  /** Passes the user's message on to the work thread with `deliver`, behind any turn it runs, and holds the chat's turn open for it. */
-  async function forward(chat: Chat, deliver: () => Promise<Delivery>): Promise<void> {
+  /**
+   * Moves the work thread to the user's pick, then passes their message on to it with `deliver`,
+   * behind any turn it runs, and holds the chat's turn open for it. A pick bb refuses for the work
+   * thread passes nothing on.
+   */
+  async function forward(chat: Chat, pick: ModelPick, deliver: () => Promise<Delivery>): Promise<void> {
     try {
+      await picked(chat, pick);
       apply(chat, { kind: "forwarded", delivery: await deliver() });
     } catch (error) {
       // why said in the chat: bb refused the message, so no work turn will answer it; any turn open goes on for the messages before it.
+      // why a message before the failed boundary: bb's failure row shows no reason (bb 0.52), and Continue on it sends the message again.
       const why = `I couldn't pass that on to my work thread: ${messageOf(error)}`;
       if (isOpen(chat)) emit(chat.deskId, chat.threadId, said(newKey(), why));
-      else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, { kind: "turn.boundary", status: "failed", error: { message: why } }]);
+      else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
     }
+  }
+
+  /**
+   * The work thread runs on the user's pick from now on. why its update, not the send's options: bb
+   * keeps only a thread's own model as it wakes, so the plugin's wakes after this message run on the
+   * pick too. why every message, picked or not: bb sends the chat's model with each, and an update
+   * to the model the work thread runs on changes nothing.
+   */
+  async function picked(chat: Chat, { model, reasoningLevel }: ModelPick): Promise<void> {
+    if (model === undefined) return;
+    await bb.sdk.threads.update({ threadId: chat.workThreadId, model, ...(reasoningLevel === undefined ? {} : { reasoningLevel }) });
   }
 
   /**
@@ -456,7 +476,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     /** A desk's bridge registered with its host. */
     attach: (deskId: string, host: Host): void => void hosts.set(deskId, host),
     /** What the user sent in a chat, handled unwaited for: bb waits on the bridge only for acceptance. */
-    message: (deskId: string, threadId: string, input: Input, clientRequestId: string): void => unwaited(message(deskId, threadId, input, clientRequestId)),
+    message: (deskId: string, threadId: string, input: Input, clientRequestId: string, pick: ModelPick): void => unwaited(message(deskId, threadId, input, clientRequestId, pick)),
     stop,
     /**
      * bb resumed a desk thread's session, as after a restart or a reload: the chat it is comes back
