@@ -42,7 +42,7 @@ type ChatsBb = ThreadExecutionBb & {
 
 type Deps = {
   bb: ChatsBb;
-  store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "dropChat">;
+  store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chat" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "dropChat">;
   spawner: Pick<Spawner, "chat">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
@@ -89,11 +89,12 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
   /**
    * Once bb says the chat is gone, deletes the manager's `oldChats` (those the switch closed), then
    * its work thread: the user deleted the manager the only way they see it, and the agents'
-   * reconcile then removes its rows. why read the chat, then the work thread, again, each by itself
-   * and just before: a delete can't be undone, so only bb answering that the chat is not found
-   * leads to one, and a work thread bb no longer has is left alone; a read that fails otherwise
-   * throws, and deletes nothing. why the old chats first: the work thread's goes with the manager's
-   * rows, after which no chat of it is known.
+   * reconcile then removes its rows. Deletes can't be undone, so two reads guard them, each by
+   * itself and just before:
+   * - the chat's: only bb answering that the chat is not found leads to any delete;
+   * - the work thread's, just before its own delete: one bb no longer has is left alone.
+   * Either read failing otherwise throws, and deletes nothing more. why the old chats first: the
+   * work thread's delete goes with the manager's rows, after which no chat of it is known.
    */
   async function deleteIfChatGone(chatThreadId: string, workThreadId: string, oldChats: readonly string[]): Promise<void> {
     if (!(await isGone(chatThreadId))) return;
@@ -181,15 +182,33 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
     return coordinator;
   }
 
-  /** Records the switch, in the manager's serial path: on, a chat ticket on the desk of its provider; off, none, with the update that tells it. */
+  /**
+   * Records the switch, in the manager's serial path: on, a chat ticket on the desk of its
+   * provider; off, none, with the update that tells it, refused while the manager is archived.
+   */
   const record = (id: CoordinatorId, on: boolean): Promise<void> =>
     inTurn(id, async () => {
       const coordinator = startedManager(id);
-      if (!on) return store.dropChat(id, now());
+      if (!on) {
+        await refuseArchivedChat(id);
+        return store.dropChat(id, now());
+      }
       if (store.chatOf(id) !== null) return;
       const { backing } = await backedExecution(coordinator);
       store.ensureChatTicket(id, deskIdOf(backing), now());
     });
+
+  /**
+   * Refuses turning the chat off while bb lists the chat archived. why: the archive took the agents
+   * with it, and bb refuses an archived parent, so none could move back under the work thread; the
+   * chat the switch closes would keep them, and deleting it would delete them.
+   */
+  async function refuseArchivedChat(id: CoordinatorId): Promise<void> {
+    const chat = store.chat(id);
+    if (chat === null) return;
+    const listed = (await threadsById(bb, [chat.threadId])).get(chat.threadId);
+    if (listed !== undefined && listed.archivedAt !== null) throw new Refusal({ code: "conflict", message: "This manager is archived. Unarchive it in bb first, then turn its chat off." });
+  }
 
   /** The manager whose chat or work thread the thread is; null for any other thread. */
   function managerOf(threadId: string): CoordinatorId | null {

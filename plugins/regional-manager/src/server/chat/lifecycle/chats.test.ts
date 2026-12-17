@@ -260,9 +260,26 @@ test("with the chat gone, the work thread is read again before its delete: a fai
   await kit.tick();
   assert.deepEqual([kit.threadDeletes.asked, kit.thread(workThreadId).deletedAt], [[], null]);
 
-  kit.threadReads.byThread.delete(workThreadId);
-  kit.thread(workThreadId).deletedAt = 6_000;
+  // why the list still shows it live: bb's get can answer it's gone before its list does, and only the final read sees it.
+  kit.threadReads.byThread.set(workThreadId, bbHttpError(404, "thread_not_found", "Thread not found"));
   await kit.tick();
-  assert.deepEqual(kit.threadDeletes.asked, [], "already gone");
-  assert.equal(kit.store.coordinator(coordinatorId), null);
+  assert.equal(kit.thread(workThreadId).deletedAt, null, "the list shows it live");
+  assert.deepEqual(kit.threadDeletes.asked, [], "bb answered it's gone, so no delete is asked");
+  assert.notEqual(kit.store.coordinator(coordinatorId), null);
+});
+
+test("turning the chat off while the manager is archived is refused before anything changes, and goes through once the manager is unarchived", async () => {
+  const { kit, workThreadId, agentThreadId, chatThreadId, coordinatorId } = await paired();
+  await kit.sidebar.archive(chatThreadId);
+  await settled();
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: false }), { code: "conflict", message: "This manager is archived. Unarchive it in bb first, then turn its chat off." });
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, chatThreadId, "its chat is still its chat");
+  assert.doesNotMatch(textOf(await kit.call("crew_catch_up", {}, workThreadId)), /closed your chat/);
+
+  await kit.sidebar.unarchive(chatThreadId);
+  await settled();
+  await kit.sidebar.unarchive(agentThreadId);
+  assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: false }), { threadId: workThreadId });
+  assert.equal(kit.thread(agentThreadId).parentThreadId, workThreadId);
 });
