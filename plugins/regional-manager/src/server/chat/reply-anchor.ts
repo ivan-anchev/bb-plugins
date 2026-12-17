@@ -1,8 +1,9 @@
 // Where the work thread opens on a reply (front-desk 11): a message the work thread shows, of the work
 // turn the reply was written in, or the nearest before it. The user's message that started the turn,
-// when it was the user's. A wake's is agent-only, which bb shows nobody, and so is a tool call (bb
-// answers "Message not found" for either, seen live), so such a reply is anchored as its turn ends:
-// on that turn's last words, or, when it said nothing, the last message shown before them.
+// when it was the user's, is anchored as the reply is posted (the relay reads it with
+// requestOfTurn). A wake's is agent-only, which bb shows nobody, and so is a tool call (bb answers
+// "Message not found" for either, seen live), so such a reply is anchored as its turn ends: on that
+// turn's last words, or, when it said nothing, the last message shown before them.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import type { Store } from "../store/store.ts";
 import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
@@ -13,12 +14,6 @@ type Search = { kind: "pending" } | { kind: "found"; seq: number } | { kind: "no
 export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"> }, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
   /** Each work thread whose scan runs, and whether a turn's end asked for one more pass while it did. */
   const scans = new Map<string, { again: boolean }>();
-
-  /** The seq of the request that started the work turn at `turnSeq`, when the work thread shows it: a message of the user's. why the request: bb 0.52 records a turn's message as its client/turn/requested, right before its turn/started, and no item (seen live). */
-  async function shownRequest(workThreadId: string, turnSeq: number): Promise<number | null> {
-    const [request] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
-    return request !== undefined && isShown(request.data) ? request.seq : null;
-  }
 
   /**
    * The last message the work thread shows by the end of the work turn at `turnSeq`: an agent
@@ -43,9 +38,6 @@ export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"
   }
 
   return {
-    /** Where a reply written in the work turn at `turnSeq` is anchored as it is posted: the user's message that started the turn; null for a wake's. */
-    atReply: shownRequest,
-
     /**
      * A turn of the work thread ended: each of its replies still to anchor whose turn has ended is
      * anchored on the last message shown by then. why every one, not the latest turn's: one whose

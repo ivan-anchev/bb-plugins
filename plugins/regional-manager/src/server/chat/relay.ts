@@ -1,31 +1,34 @@
 // The relay between a manager's chat and its work thread. It forwards what the user sends, holds the
 // chat's turn open (bb's Working and Stop) while the manager reads it, posts what the manager says
-// with crew_reply, and, once the work turn that read the message ends, closes the chat's turn,
-// posting that turn's last words when the manager said nothing (model/chat/chat-turn.ts decides;
-// this file talks to bb). Every signal bb gives about the work thread (an idle, a failure, a
-// dispatch) and the tick settle the chat one way: read bb's state of the work thread, step, and
-// show the step. A read that fails changes nothing, and the next signal or the tick settles from
-// bb's state then. A work-thread failure ends the chat's turn; Continue retries it through bb, and
-// the relay never sends, reorders or re-queues anything in the work thread's queue: bb holds a
-// failed thread's queue by design and drains it once the retried turn completes. Stop takes back
-// what is still queued and stops only the work turn reading the user's message. Every operation
-// on one manager's chat runs through one serial path, and reads the chat only once it holds it.
+// with crew_reply, and, as each work turn that read one of the user's messages ends, posts that
+// turn's last words when the manager said nothing for it, closing the chat's turn once nothing of
+// the user's waits or is read (model/chat/chat-turn.ts decides; this file talks to bb). What bb
+// announces of a queue row (sent, removed) is applied as a fact, with no read; then every signal
+// and the tick settle the chat one way: read bb's state of the work thread, step, and show the
+// step. A read that fails changes nothing, and the next signal or the tick settles from bb's state
+// then. A work-thread failure ends the chat's turn; Continue retries it through bb, and the relay
+// never sends, reorders or re-queues anything in the work thread's queue: bb holds a failed
+// thread's queue by design and drains it once the retried turn completes. Stop takes back what is
+// still queued and stops only a work turn reading the user's message. Every operation on one
+// manager's chat runs through one serial path, and reads the chat only once it holds it.
 import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Signal } from "../../model/chat/chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Row } from "../../model/chat/chat-turn.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { lastWords, readHasEnded, readWork, retriedMessage, type WorkBb } from "./work-events.ts";
+import { lastWords, latestRequestSeq, readsUsersMessage, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
-/** How bb took a message for the work thread: it runs at once, or waits in the queue. */
-type Sent = { delivery: "sent" } | { delivery: "queued"; queuedMessage: { id: string } };
+/** How bb took a message for the work thread: it runs at once, recorded as the event at `messageSequence` (null: none recorded, as for /clear), or waits in the queue. */
+type Sent = { delivery: "sent"; messageSequence: number | null } | { delivery: "queued"; queuedMessage: { id: string } };
+/** bb's word of a queue row, with the thread it was queued in. */
+type RowEvent = { entry: { id: string; threadId: string } };
 
 /** The parts of bb the relay uses, down to the fields it reads. */
 type RelayBb = WorkBb & {
@@ -33,7 +36,7 @@ type RelayBb = WorkBb & {
   events: {
     on(event: "thread.idle", handler: (payload: { thread: { id: string } }) => void): void;
     on(event: "thread.failed", handler: (payload: { thread: { id: string }; error: string | null }) => void): void;
-    on(event: "message.dispatched", handler: (payload: { entry: { id: string } }) => void): void;
+    on(event: "message.dispatched" | "message.cancelled", handler: (payload: RowEvent) => void): void;
   };
   sdk: {
     threads: {
@@ -58,10 +61,6 @@ type Deps = {
 /** What crew_reply came to: posted in the chat; refused, as the work turn already replied, the manager has no chat, or its chat isn't open yet. */
 type Said = "posted" | "already-said" | "no-chat" | "not-open";
 
-/** What woke the chat, and the reason bb announced a failure with (thread.failed): the one bb shows. */
-type Heard = { signal: Signal; announced: string | null };
-const TICK: Heard = { signal: { kind: "tick" }, announced: null };
-
 export type Relay = ReturnType<typeof createRelay>;
 
 /** A chat's first words: its spawn's message is the plugin's, and only says the chat opened. */
@@ -70,6 +69,8 @@ const OPENED = "I'll talk with you here from now on. What I do between your mess
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 /** A failure of the work thread with no chat turn open, with bb's reason. */
 const failed = (reason: string): string => `Something in my work thread failed. Open Work thread, above the composer, to see it. bb's reason: ${reason}`;
+/** What Stop says when bb couldn't confirm it took back a message of the user's. */
+const unconfirmed = (why: string): string => `I couldn't confirm that I took back your message from my work thread's queue, so I may still read it: ${why}`;
 /** What Stop says of the user's messages it couldn't take back from the work thread's queue. */
 const stillQueued = (left: number): string =>
   left === 1 ? "I couldn't take back your message from my work thread's queue, so I'll still read it." : `I couldn't take back ${left} of your messages from my work thread's queue, so I'll still read them.`;
@@ -81,7 +82,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   const hosts = new Map<string, Host>();
   /** Each chat's state, by its thread; a quiet chat has none. */
   const chats = new Map<string, ChatState>();
-  /** Chats a signal couldn't settle, as bb couldn't be read: the tick settles them. */
+  /** Chats a signal couldn't settle, as bb couldn't be read: the tick settles them. A chat's facts are kept whether or not its settle reads. */
   const unsettled = new Set<string>();
   signal.addEventListener("abort", () => {
     chats.clear();
@@ -104,23 +105,24 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     emit(deskId, threadId, [...before, { kind: "turn.open" }, ...said(newKey(), text), { kind: "turn.boundary", status: "completed" }]);
 
   const stateOf = (chat: Chat): ChatState => chats.get(chat.threadId) ?? QUIET;
-  const isOpen = (chat: Chat): boolean => stateOf(chat).turn !== null;
+  const isOpen = (chat: Chat): boolean => stateOf(chat).open;
 
   /** One step of the chat on `event`, shown. */
-  const apply = (chat: Chat, event: ChatEvent): void => show(chat, step(stateOf(chat), event), null);
+  const apply = (chat: Chat, event: ChatEvent): void => show(chat, step(stateOf(chat), event), []);
 
   /**
-   * Keeps the step's state and shows it, in order: the turn opening, the fallback's words
-   * (`lastWords`, null: none or unread), its close; then a failure as a turn of its own.
+   * Keeps the step's state and shows it, in order: the turn opening, each fallback's words
+   * (`lastWords`, one per fallback, null: none, or too large to read), its close; then a failure as
+   * a turn of its own.
    */
-  function show(chat: Chat, next: ChatStep, lastWords: string | null): void {
+  function show(chat: Chat, next: ChatStep, lastWords: readonly (string | null)[]): void {
     const { state } = next;
-    const quiet = state.turn === null && state.queued.size === 0 && state.blockedBy === null && !state.failing;
+    const quiet = !state.open && state.queued.size === 0 && state.blockedBy === null && !state.failing;
     if (quiet) chats.delete(chat.threadId);
     else chats.set(chat.threadId, state);
     const deltas: Delta[] = [
       ...(next.opened ? [{ kind: "turn.open" } as const] : []),
-      ...(next.fallback ? said(newKey(), lastWords ?? NO_WORDS) : []),
+      ...lastWords.flatMap((words) => said(newKey(), words ?? NO_WORDS)),
       ...(next.close === null ? [] : [boundary(next.close)]),
       // why a message, not bb's failure row: that row offers Continue, which re-submits the user's last message, answered long ago.
       ...(next.failure === null ? [] : [{ kind: "turn.open" } as const, ...said(newKey(), failed(next.failure)), { kind: "turn.boundary", status: "completed" } as const]),
@@ -159,7 +161,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
-        return forward(chat, async () => deliveryOf(await send(chat, input)));
+        return forward(chat, async () => {
+          const after = await boundOf(chat);
+          return deliveryOf(await send(chat, input), { kind: "message", after });
+        });
       }
       // why the plugin's own text is either: the chat's spawn message, or bb's Continue of a failed turn.
       const retry = await retriedMessage(bb, threadId, clientRequestId);
@@ -168,6 +173,14 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       await forward(chat, () => continued(chat, retry.original));
     });
   }
+
+  /**
+   * A seq of the work thread every request bb records from now on comes after: its latest request.
+   * Read before a send or retry, as bb's answer names no seq for a queued row or a retry. why a
+   * request, not a turn's start: bb records a message it steers into a running turn after that
+   * turn's start, and such a request is one an earlier chat turn already accounted for.
+   */
+  const boundOf = (chat: Chat): Promise<number> => latestRequestSeq(bb, chat.workThreadId);
 
   const send = (chat: Chat, input: Input): Promise<Sent> => bb.sdk.threads.send({ threadId: chat.workThreadId, input, mode: "queue-if-active" });
 
@@ -179,17 +192,20 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    */
   async function continued(chat: Chat, original: Input | null): Promise<Delivery> {
     const blocked = stateOf(chat).blockedBy;
-    const retried = blocked === null ? null : await retryFailed(chat, blocked.request);
-    if (retried !== null) return blocked?.read === true ? retried : { kind: "behind" };
+    const after = await boundOf(chat);
+    const row: Row = blocked?.read === false ? { kind: "wake" } : { kind: "message", after };
+    const retried = blocked === null ? null : await retryFailed(chat, blocked.request, row);
+    if (retried !== null) return retried;
     if (original === null) throw new Error("bb no longer shows the message this retries, so send it again.");
-    return deliveryOf(await send(chat, original));
+    return deliveryOf(await send(chat, original), { kind: "message", after });
   }
 
-  /** bb's retry of the work thread's failed turn by its request; null: bb answers it no longer stands, as the work thread moved on. */
-  async function retryFailed(chat: Chat, turnRequestId: string): Promise<Delivery | null> {
+  /** bb's retry of the work thread's failed turn by its request, the chat waiting on it as `row`; null: bb answers it no longer stands, as the work thread moved on. */
+  async function retryFailed(chat: Chat, turnRequestId: string, row: Row): Promise<Delivery | null> {
     try {
       const retried = await bb.sdk.threads.retry({ threadId: chat.workThreadId, turnRequestId });
-      return retried.delivery === "sent" ? { kind: "sent" } : { kind: "queued", id: queuedMessageIdSchema.parse(retried.queuedMessageId) };
+      if (retried.delivery === "queued") return { kind: "queued", id: queuedMessageIdSchema.parse(retried.queuedMessageId), row };
+      return row.kind === "message" ? { kind: "sent", after: row.after } : { kind: "ahead" };
     } catch (error) {
       if (noFailedTurnSchema.safeParse(error).success) return null;
       throw error;
@@ -210,9 +226,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
 
   /**
    * Stop in the chat: takes back the user's messages still queued in the work thread, stops the work
-   * turn reading one, and leaves a wake running ahead of them alone; then ends the chat's turn as
-   * interrupted. why it always ends: bb ends the turn whatever the desk answers, so what couldn't be
-   * taken back or confirmed is said in the chat instead.
+   * thread only when a read shows a request of theirs unended, and leaves any other running turn
+   * alone; then ends the chat's turn as interrupted. It settles the chat first, so a request of
+   * theirs that ended unread is accounted for. why it always ends: bb ends the turn whatever the desk
+   * answers, so what couldn't be taken back or confirmed is said in the chat.
    */
   async function stop(threadId: string): Promise<void> {
     const id = await managerOfChat(threadId);
@@ -220,16 +237,16 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     await withChat(
       id,
       async (chat) => {
+        if (!isOpen(chat)) return;
+        // why the rows as Stop began: the settle may close the turn (bb gave up on one row), and the others are still the user's to take back.
+        const owned = stopping(stateOf(chat)).takeBack;
+        await settle(chat, null).catch((error: unknown) => bb.log.warn(`Could not read ${chat.workThreadId} as the chat was stopped; Stop goes on from what the chat holds: ${messageOf(error)}`));
         const state = stateOf(chat);
-        if (state.turn === null) return;
-        const { takeBack, stopWork } = stopping(state);
-        const taken = await takeBackQueued(chat, takeBack);
-        // why stop on a dispatch Stop saw: the message that left the queue is what the work thread now reads.
-        const unstopped = stopWork || taken.dispatched ? await stopReading(chat) : null;
-        const notes = [
-          ...(taken.unconfirmed !== null ? [`I couldn't confirm that I took back your message from my work thread's queue, so I may still read it: ${taken.unconfirmed}`] : taken.left.length === 0 ? [] : [stillQueued(taken.left.length)]),
-          ...(unstopped === null ? [] : [unstopped]),
-        ];
+        const taken = await takeBackQueued(chat, owned.filter((row) => state.queued.has(row)));
+        const reading = stopping(state).stopWork ? await readingNow(chat, state) : { reading: false, note: null };
+        const unstopped = reading.reading ? await stopWorkTurn(chat) : null;
+        const notes = [taken.note, reading.note, unstopped].filter((note) => note !== null);
+        if (!state.open) return notes.length === 0 ? undefined : ownTurn(chat.deskId, chat.threadId, [], notes.join(" "));
         if (notes.length > 0) emit(chat.deskId, chat.threadId, said(newKey(), notes.join(" ")));
         apply(chat, { kind: "stopped", left: new Set(taken.left) });
       },
@@ -238,30 +255,40 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   }
 
   /**
-   * Deletes each message from the work thread's queue, then reads the queue again to confirm: the
-   * ones left in it, and whether one left it otherwise (bb sent it meanwhile, so a work turn reads
-   * it). When the queue can't be read, `unconfirmed` says why, and the ones bb refused to delete
-   * count as left: no turn is stopped on a doubt.
+   * Deletes each message from the work thread's queue: bb's answer confirms one it took back. The
+   * ones bb refused stay the chat's, and what it says of them comes from the queue read again:
+   * listed, they'll still be read; else, or when the queue can't be read, it couldn't confirm.
    */
-  async function takeBackQueued(chat: Chat, ids: readonly QueuedMessageId[]): Promise<{ left: readonly QueuedMessageId[]; dispatched: boolean; unconfirmed: string | null }> {
-    if (ids.length === 0) return { left: [], dispatched: false, unconfirmed: null };
-    const refused: QueuedMessageId[] = [];
-    for (const queuedMessageId of ids) await bb.sdk.threads.queuedMessages.delete({ threadId: chat.workThreadId, queuedMessageId }).catch(() => refused.push(queuedMessageId));
+  async function takeBackQueued(chat: Chat, ids: readonly QueuedMessageId[]): Promise<{ left: readonly QueuedMessageId[]; note: string | null }> {
+    const refused: { id: QueuedMessageId; why: string }[] = [];
+    for (const queuedMessageId of ids) await bb.sdk.threads.queuedMessages.delete({ threadId: chat.workThreadId, queuedMessageId }).catch((error: unknown) => refused.push({ id: queuedMessageId, why: messageOf(error) }));
+    const left = refused.map(({ id }) => id);
+    if (refused.length === 0) return { left, note: null };
     try {
       const queue = new Set((await bb.sdk.threads.queuedMessages.list({ threadId: chat.workThreadId })).map(({ id }) => id));
-      return { left: ids.filter((id) => queue.has(id)), dispatched: refused.some((id) => !queue.has(id)), unconfirmed: null };
+      const unlisted = refused.find(({ id }) => !queue.has(id));
+      return { left, note: unlisted === undefined ? stillQueued(left.length) : unconfirmed(unlisted.why) };
     } catch (error) {
-      return { left: refused, dispatched: false, unconfirmed: messageOf(error) };
+      return { left, note: unconfirmed(messageOf(error)) };
     }
   }
 
   /**
-   * Stops the work turn reading the user's latest message, unless the work thread's events show it
-   * ended already, when another may run; what to say when bb refused (null: stopped, or nothing to
-   * stop). why stop when the events can't be read: the chat's state says that turn reads the message.
+   * Whether a read during this Stop shows a request of the user's after the floor unended, so the
+   * running work turn reads their message. why a read, not the floor alone: a failed read may have
+   * left the floor behind an ended request, with a wake running now. With no read, it leaves the
+   * running turn alone and says so.
    */
-  async function stopReading(chat: Chat): Promise<string | null> {
-    if (await readHasEnded(bb, chat.workThreadId).catch(() => false)) return null;
+  async function readingNow(chat: Chat, state: ChatState): Promise<{ reading: boolean; note: string | null }> {
+    try {
+      return { reading: await readsUsersMessage(bb, chat.workThreadId, state), note: null };
+    } catch (error) {
+      return { reading: false, note: `I couldn't confirm whether my work turn is reading your message, so I left it running: ${messageOf(error)}` };
+    }
+  }
+
+  /** Stops the work thread's running turn; what to say when bb refused (null: stopped). */
+  async function stopWorkTurn(chat: Chat): Promise<string | null> {
     try {
       await bb.sdk.threads.stop({ threadId: chat.workThreadId });
       return null;
@@ -274,7 +301,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /**
    * crew_reply from the manager's work thread: one message per work turn, posted into the chat's open
    * turn, or a turn of its own when none is open. Recorded with the work turn it was written in,
-   * which also refuses a second reply in that turn.
+   * which also refuses a second reply in that turn. why an open turn is settled first: an earlier
+   * message's work turn may have ended unread, and its words come before this answer; a read that
+   * fails fails the call, which the manager makes again.
    */
   function reply(id: CoordinatorId, text: string): Promise<Said> {
     return withChat(
@@ -284,44 +313,58 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         if ((await latestTurnSeq(bb, chat.threadId)) === null) return "not-open";
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
+        const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
+        if (isOpen(chat)) await settle(chat, null);
         const replyId = `reply-${randomUUID()}`;
-        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: await anchors.atReply(chat.workThreadId, workTurnSeq), at: now() })) return "already-said";
+        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now() })) return "already-said";
         if (isOpen(chat)) emit(chat.deskId, chat.threadId, said({ providerItemId: replyId }, text));
         else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said({ providerItemId: replyId }, text), { kind: "turn.boundary", status: "completed" }]);
-        apply(chat, { kind: "spoke" });
+        apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
         return "posted";
       },
       "no-chat",
     );
   }
 
-  /** crew_end_turn: the manager's silence was deliberate, so its turn's words are never posted. */
-  const endedQuietly = (id: CoordinatorId): Promise<void> => withChat(id, (chat) => apply(chat, { kind: "spoke" }), undefined);
+  /** crew_end_turn: the manager's silence was deliberate, so the words of the turn it ends are never posted. */
+  const endedQuietly = (id: CoordinatorId): Promise<void> =>
+    withChat(
+      id,
+      async (chat) => {
+        const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
+        if (workTurnSeq === null) return;
+        const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
+        apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
+      },
+      undefined,
+    );
 
   // ---- bb's signals about the work thread -------------------------------------------------------
   /**
-   * Settles the chat from bb's state of its work thread now: reads it, steps, and shows the step,
-   * reading the turn's last words only when the fallback is due. why every signal and the tick
-   * come here: a read that throws changes nothing, and the next one runs the same code on bb's
-   * state then, so a missed or failed signal is never lost.
+   * Settles the chat from bb's state of its work thread now: reads it, steps, reads the last words
+   * of each work turn that ended with nobody speaking for it, and shows the step. why every signal
+   * and the tick come here: a read that throws changes nothing, and the next one runs the same
+   * code on bb's state then, so a missed or failed signal is never lost. `announced`: the reason
+   * bb gave as it announced a failure (thread.failed).
    */
-  async function settle(chat: Chat, heard: Heard): Promise<void> {
+  async function settle(chat: Chat, announced: string | null): Promise<void> {
     const state = stateOf(chat);
-    const work = await readWork(bb, chat.workThreadId, state, heard.announced);
+    const work = await readWork(bb, chat.workThreadId, state, announced);
+    const next = step(state, { kind: "work", now: work });
+    const words: (string | null)[] = [];
+    for (const request of next.fallbacks) words.push(await lastWords(bb, chat.workThreadId, request).catch(tooLargeWords(chat)));
     signal.throwIfAborted();
-    const next = step(state, { kind: "work", now: work, signal: heard.signal });
-    // why a failed read gives no words: the fallback never holds the turn open.
-    const words = next.fallback ? await lastWords(bb, chat.workThreadId).catch(unreadWords(chat)) : null;
     show(chat, next, words);
     unsettled.delete(chat.threadId);
     for (const { id } of work.gaveUp) await takeOut(chat, id);
   }
 
-  /** What a failed read of the turn's last words leaves: none, logged. */
-  const unreadWords =
+  /** A turn's last words bb refuses to read as too large (413) give none, logged: they never will read. Any other failure is thrown, for the next settle to read again. */
+  const tooLargeWords =
     (chat: Chat) =>
     (error: unknown): null => {
-      bb.log.warn(`Could not read the last words of ${chat.workThreadId}'s turn; the chat says it ended without a reply: ${messageOf(error)}`);
+      if (!tooLargeSchema.safeParse(error).success) throw error;
+      bb.log.warn(`Could not read the last words of a turn of ${chat.workThreadId}, too large for bb to answer; the chat says it ended without a reply: ${messageOf(error)}`);
       return null;
     };
 
@@ -333,8 +376,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     );
 
   /** Settles the manager's chat while it holds the path, unwaited for; a chat it couldn't settle is left for the tick. */
-  function settleUnwaited(chatThreadId: string, id: CoordinatorId, heard: Heard): void {
-    const settling = withChat(id, (chat) => settle(chat, heard), undefined);
+  const settleUnwaited = (chatThreadId: string, id: CoordinatorId, announced: string | null): void => leftForTick(chatThreadId, withChat(id, (chat) => settle(chat, announced), undefined));
+
+  /** A settle run unwaited for: a chat it couldn't settle is left for the tick. */
+  function leftForTick(chatThreadId: string, settling: Promise<void>): void {
     unwaited(settling.catch((error: unknown) => {
       if (!signal.aborted) unsettled.add(chatThreadId);
       throw error;
@@ -348,22 +393,42 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     return role?.kind === "coordinator" && chat?.workThreadId === workThreadId ? { id: role.coordinatorId, chat } : null;
   }
 
-  bb.events.on("message.dispatched", ({ entry }) => {
-    const queued = queuedMessageIdSchema.parse(entry.id);
-    const chatThreadId = [...chats].find(([, { queued: ids }]) => ids.has(queued))?.[0];
-    const role = chatThreadId === undefined ? null : store.roleOfThread(chatThreadId);
-    if (chatThreadId !== undefined && role?.kind === "chat") settleUnwaited(chatThreadId, role.coordinatorId, { signal: { kind: "dispatched" }, announced: null });
-  });
+  /**
+   * bb's word of a row in a work thread's queue: applied to its chat as a fact, in the chat's serial
+   * path with no read, then settled, when the chat waits on that row. why found by the row's
+   * thread, not by the rows the chat waits on now: the send that queued it may still hold the path,
+   * and the fact must wait for it.
+   */
+  const heardOfRow =
+    (kind: "dispatched" | "cancelled") =>
+    ({ entry }: RowEvent): void => {
+      const work = chatOfWork(entry.threadId);
+      if (work === null) return;
+      const id = queuedMessageIdSchema.parse(entry.id);
+      const settling = withChat(
+        work.id,
+        async (chat) => {
+          if (!stateOf(chat).queued.has(id)) return;
+          apply(chat, { kind, id });
+          await settle(chat, null);
+        },
+        undefined,
+      );
+      leftForTick(work.chat.threadId, settling);
+    };
+
+  bb.events.on("message.dispatched", heardOfRow("dispatched"));
+  bb.events.on("message.cancelled", heardOfRow("cancelled"));
   bb.events.on("thread.idle", ({ thread }) => {
     const work = chatOfWork(thread.id);
     if (work === null) return;
     // why unwaited: the chat's turn never waits on anchoring, and a reply anchoring missed is tried again at the next idle.
     unwaited(anchors.atTurnEnd(thread.id));
-    settleUnwaited(work.chat.threadId, work.id, { signal: { kind: "idle" }, announced: null });
+    settleUnwaited(work.chat.threadId, work.id, null);
   });
   bb.events.on("thread.failed", ({ thread, error }) => {
     const work = chatOfWork(thread.id);
-    if (work !== null) settleUnwaited(work.chat.threadId, work.id, { signal: { kind: "failed" }, announced: error });
+    if (work !== null) settleUnwaited(work.chat.threadId, work.id, error);
   });
 
   return {
@@ -385,19 +450,29 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     },
     reply,
     endedQuietly,
-    /** The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle, settles from bb's state. */
+    /** The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle, settles from bb's state, each on its own: one that can't be read leaves the rest settled. */
     async tick(): Promise<void> {
       for (const threadId of new Set([...chats.keys(), ...unsettled])) {
         const role = store.roleOfThread(threadId);
-        if (role?.kind === "chat") await withChat(role.coordinatorId, (chat) => settle(chat, TICK), undefined);
-        else unsettled.delete(threadId);
+        if (role?.kind !== "chat") unsettled.delete(threadId);
+        else await withChat(role.coordinatorId, (chat) => settle(chat, null), undefined).catch((error: unknown) => bb.log.warn(`Could not settle the chat ${threadId}; the next tick tries again: ${messageOf(error)}`));
       }
     },
   };
 }
 
-/** How bb took the message: at once, or into the work thread's queue. */
-const deliveryOf = (sent: Sent): Delivery => (sent.delivery === "sent" ? { kind: "sent" } : { kind: "queued", id: queuedMessageIdSchema.parse(sent.queuedMessage.id) });
+/**
+ * How bb took the message: recorded at once, or into the work thread's queue as `row`. A send bb
+ * recorded nothing for leaves nothing to answer, so it is refused as not passed on.
+ */
+function deliveryOf(sent: Sent, row: Extract<Row, { kind: "message" }>): Delivery {
+  if (sent.delivery === "queued") return { kind: "queued", id: queuedMessageIdSchema.parse(sent.queuedMessage.id), row };
+  if (sent.messageSequence === null) throw new Error("bb recorded no message for it.");
+  return { kind: "sent", after: sent.messageSequence - 1 };
+}
+
+/** bb's refusal of an answer past its size cap (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52). */
+const tooLargeSchema = z.object({ status: z.literal(413) });
 
 /** bb's answer to a retry of a failed turn that no longer stands: the thread moved on, or never failed (requireFailedTurn, bb 0.52). */
 const noFailedTurnSchema = z.object({ status: z.literal(409), code: z.literal("no_failed_turn") });
