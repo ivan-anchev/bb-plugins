@@ -1,5 +1,5 @@
-// A question on no issue as the manager's chat shows it: its context and each option's details, as
-// Markdown messages, then bb's own question card, with the one-line question, each
+// A question on no issue as the manager's chat shows it: one message with its context and each
+// option's details, as Markdown, then bb's own question card, with the one-line question, each
 // option by its label (the recommended one says so) and the user's own words always. The card is
 // parsed against bb's own schema before bb sees it: bb stores a card it then can't read, and that
 // row blocks the chat for good (BBP-242). And the user's answer read back from the card.
@@ -7,6 +7,7 @@ import type { experimental_PluginServerBridgeHost as Host } from "@get-bb/plugin
 import { interactionRequestPayloadSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import type { Decision } from "../../../model/decision.ts";
 import type { InteractionPayload } from "../../../model/interaction.ts";
+import { inlinedReferences } from "../../../model/markdown.ts";
 
 /** bb's card, as the desk asks for it, and the user's answer to it. */
 type CardPayload = Parameters<Host["requestInteraction"]>[0]["payload"];
@@ -31,14 +32,15 @@ export function isCardOf(payload: InteractionPayload, { question }: Pick<Decisio
 }
 
 /**
- * The messages above the card: the question's context, then each option with details under its
- * label, as Markdown, so nothing the board's card shows is lost; none when the card says it all.
- * why a message each: each is a Markdown document of its own on the board, and joined, a link
- * reference one defines would capture another's link of the same name.
+ * The message above the card: the question's context, then each option with details under its
+ * label, as Markdown, so nothing the board's card shows is lost; null when the card says it all.
+ * why each field's references written inline first: each is a Markdown document of its own on the
+ * board, and joined, a link reference one defines would capture another's link of the same name.
  */
-export function contextOf({ context, options, recommended }: Pick<Decision, "context" | "options" | "recommended">): string[] {
-  const details = options.flatMap(({ label, details }) => (details === null ? [] : [`**${label}**${label === recommended ? " (recommended)" : ""}\n\n${details}`]));
-  return [...(context === null ? [] : [context]), ...details];
+export function contextOf({ context, options, recommended }: Pick<Decision, "context" | "options" | "recommended">): string | null {
+  const details = options.flatMap(({ label, details }) => (details === null ? [] : [`**${label}**${label === recommended ? " (recommended)" : ""}\n\n${inlinedReferences(details)}`]));
+  const parts = [...(context === null ? [] : [inlinedReferences(context)]), ...details];
+  return parts.length === 0 ? null : parts.join("\n\n");
 }
 
 /** The user's answer as the decision stores it: the option they picked, by its label, or their own words; null: the card holds neither. */

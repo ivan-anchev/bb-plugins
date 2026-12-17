@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Nodes } from "mdast";
 import { decisionIdSchema } from "../../../model/decision.ts";
+import { parsedMarkdown } from "../../../model/markdown.ts";
 import { coordinating, doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../test-harness.ts";
 import type { ShownTurn } from "../fake-desk.ts";
 
@@ -41,7 +43,7 @@ test("crew_ask_user with no issue returns at once; the chat shows the context an
   const asked = await ask({ context: CONTEXT, options: [{ label: "09:00", details: "Before **standup**." }, "17:00"], recommended: "09:00" });
 
   assert.match(textOf(asked), /^Asked the user d1 in their chat, as a question card after any you asked before; it also waits under Needs you on their board until they answer\./);
-  assert.deepEqual(turns(), [open([CONTEXT, "**09:00** (recommended)\n\nBefore **standup**."])], "the context and the option's details, then the card, in a turn the card holds open");
+  assert.deepEqual(turns(), [open([`${CONTEXT}\n\n**09:00** (recommended)\n\nBefore **standup**.`])], "one message with the context and the option's details, then the card, in a turn the card holds open");
   assert.deepEqual(cards(), [{ status: "pending", question: QUESTION, options: [["09:00", "Recommended"], ["17:00", null]] }]);
   assert.equal(outcome(), null);
   assert.deepEqual(
@@ -245,17 +247,32 @@ test("Stop with another question waiting gives the composer back, showing no car
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("each option's details are a message of their own, so a link reference resolves within its option, as on the board", async () => {
-  const { ask, turns } = await chatting();
+test("context and four options with details post exactly one message before one card, and two options defining the same [plan] each link to their own page", async () => {
+  const { ask, turns, cards } = await chatting();
+  const pricing = (vendor: string) => `See [Pricing][plan].\n\n[plan]: https://${vendor}.example/pricing`;
 
   await ask({
-    options: [
-      { label: "Alpha", details: "See [Pricing][plan].\n\n[plan]: https://alpha.example/pricing" },
-      { label: "Beta", details: "See [Pricing][plan].\n\n[plan]: https://beta.example/pricing" },
-    ],
+    context: "Pick the vendor for the digest's mail. Compare [their terms][terms].\n\n[terms]: https://compare.example/terms",
+    options: ["alpha", "beta", "gamma", "delta"].map((vendor) => ({ label: vendor, details: pricing(vendor) })),
   });
 
-  assert.deepEqual(turns(), [open(["**Alpha**\n\nSee [Pricing][plan].\n\n[plan]: https://alpha.example/pricing", "**Beta**\n\nSee [Pricing][plan].\n\n[plan]: https://beta.example/pricing"])]);
+  const shown = turns();
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0]?.messages.length, 1, "one message before the card");
+  assert.deepEqual(cards().map(({ status }) => status), ["pending"], "one card");
+  const links: [string, string][] = [];
+  const visit = (node: Nodes): void => {
+    if (node.type === "link") links.push([node.children.map((child) => (child.type === "text" ? child.value : "")).join(""), node.url]);
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(parsedMarkdown(shown[0]?.messages[0] ?? ""));
+  assert.deepEqual(links, [
+    ["their terms", "https://compare.example/terms"],
+    ["Pricing", "https://alpha.example/pricing"],
+    ["Pricing", "https://beta.example/pricing"],
+    ["Pricing", "https://gamma.example/pricing"],
+    ["Pricing", "https://delta.example/pricing"],
+  ]);
 });
 
 test("a question asked in the work turn reading the user's message speaks for it: that turn's words aren't posted, nor the no-reply notice", async () => {
