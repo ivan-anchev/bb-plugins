@@ -1,7 +1,7 @@
 // What the chat reads of its work thread in bb: the queue rows bb gave up sending; the user's
 // requests after the chat's floor, and how each one's work turn ended and its last words; the
 // latest request and bb's reason for a failure; the request a work turn read; in the chat, the
-// message a Continue re-submits.
+// request a Continue re-submits, and its message.
 //
 // why forward from the floor, in small pages: a request is read only when it may be the user's
 // and unaccounted, so a long-lived manager's log costs no more than a fresh one, and no answer
@@ -10,9 +10,9 @@
 // later one may already be (bb records a queued message's request only as it sends it).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { queuedMessageIdSchema, type ChatState, type TurnEnd, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
+import { queuedMessageIdSchema, type ChatState, type Fallback, type TurnEnd, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
 import { promptInputsSchema } from "../../model/chat/prompt-input.ts";
-import type { TurnsBb } from "../agents/threads.ts";
+import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
 type EventsList = Threads["events"]["list"];
@@ -35,7 +35,7 @@ export type WorkBb = WorkEventsBb & {
 
 /** How many events one read of the work thread asks for. */
 const PAGE = 10;
-/** How far back a read of the chat's own requests looks: bb's largest page. A chat holds only the user's messages. */
+/** How far back a read of the chat's own requests for bb's notice looks: bb's largest page. A chat holds only the user's messages. */
 const CHAT_PAGE = 100;
 
 /** A failure's reason when bb gives none. */
@@ -93,6 +93,9 @@ async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited
     case "pending":
       return { kind: "idle" };
     case "error": {
+      // why no request read with no turn of the chat's open or blocked: the failure only adds its row, and the request, the user's whole message, may alone pass bb's cap.
+      // why bb's reason from the latest turn's start on: an earlier turn's error must never stand for this one's.
+      if (!state.open && state.blockedBy === null) return { kind: "failed", request: null, reason: announced ?? (await reasonAfter(bb, workThreadId, (await latestTurnSeq(bb, workThreadId)) ?? 0)) };
       const [latest] = parsedRequests(await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], order: "desc", limit: "1" }));
       const request = latest === undefined ? null : { id: latest.requestId, ofRead: isUsers(bb, latest, state.retried) };
       return { kind: "failed", request, reason: announced ?? (await reasonAfter(bb, workThreadId, latest?.seq ?? 0)) };
@@ -108,9 +111,15 @@ async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited
   }
 }
 
-/** The seq of the work thread's latest request, steered ones included; 0: none. Every request bb records from now on comes after it. */
-export async function latestRequestSeq(bb: WorkEventsBb, workThreadId: string): Promise<number> {
-  const [latest] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], order: "desc", limit: "1" });
+/**
+ * A seq of the work thread every request bb records from now on comes after, and every request an
+ * earlier chat turn accounted for comes before: its latest turn start, turn end or refusal; 0:
+ * none. why these, not its latest request: they are small, where a request carries the user's
+ * whole message, which may alone pass bb's cap; and a request comes before its turn's start, or,
+ * steered into a running turn, before that turn's end, which a chat turn waits for to account for it.
+ */
+export async function requestBound(bb: WorkEventsBb, workThreadId: string): Promise<number> {
+  const [latest] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["turn/started", "turn/completed", "client/turn/rejected"], order: "desc", limit: "1" });
   return latest?.seq ?? 0;
 }
 
@@ -134,13 +143,13 @@ export async function requestsOfTurn(bb: WorkEventsBb, workThreadId: string, tur
 }
 
 /**
- * The words of the last message of the work turn that read the request at `seq`, as written; null:
- * none. why page back from its end: a turn of many tool calls can end long after its last words.
+ * The words of the last message of the work turn that read the fallback's request, before that
+ * turn's end, as written; null: none. why page back from its end: a turn of many tool calls can end
+ * long after its last words.
  */
-export async function lastWords(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<string | null> {
-  const end = (await endAfter(bb, workThreadId, seq))?.seq;
+export async function lastWords(bb: WorkEventsBb, workThreadId: string, { request, end }: Fallback): Promise<string | null> {
   for (let before = end; ; ) {
-    const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(seq), ...(before === undefined ? {} : { beforeSeq: String(before) }), order: "desc", limit: String(PAGE) });
+    const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(request), beforeSeq: String(before), order: "desc", limit: String(PAGE) });
     const words = items.map(({ data }) => wordsOf(data)).find((each) => each !== null);
     const oldest = items.at(-1);
     if (words !== undefined) return words;
@@ -149,17 +158,34 @@ export async function lastWords(bb: WorkEventsBb, workThreadId: string, seq: num
   }
 }
 
+/** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
+type Continue = { seq: number; retryOf: string };
+
+/** The Continue the chat's request `clientRequestId` is; null: it is no Continue. */
+export async function continueOf(bb: WorkEventsBb, chatThreadId: string, clientRequestId: string): Promise<Continue | null> {
+  const request = await requestBack(bb, chatThreadId, clientRequestId, null);
+  return request?.retryOfRequestId === undefined ? null : { seq: request.seq, retryOf: request.retryOfRequestId };
+}
+
+/** The message a Continue re-submits, as the user wrote it; null when bb no longer lists it. */
+export async function originalOf(bb: WorkEventsBb, chatThreadId: string, { seq, retryOf }: Continue): Promise<z.infer<typeof promptInputsSchema> | null> {
+  const original = promptInputsSchema.safeParse((await requestBack(bb, chatThreadId, retryOf, seq))?.input);
+  return original.success ? original.data : null;
+}
+
 /**
- * The message the chat's request `clientRequestId` re-submits, when it is bb's Continue of an
- * earlier request: that request's parts, null when it is past the page read or unreadable; and no
- * retry at all (null) for any other request.
+ * The thread's request `requestId`, read back one at a time from before `beforeSeq` (null: from the
+ * newest); null: bb lists none. why one a read: a request carries the user's whole message, so a
+ * few may pass bb's cap, and the one sought is near the newest.
  */
-export async function retriedMessage(bb: WorkEventsBb, chatThreadId: string, clientRequestId: string): Promise<{ original: z.infer<typeof promptInputsSchema> | null } | null> {
-  const requests = parsedRequests(await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], order: "desc", limit: String(CHAT_PAGE) }));
-  const retryOf = requests.find(({ requestId }) => requestId === clientRequestId)?.retryOfRequestId;
-  if (retryOf === undefined) return null;
-  const original = promptInputsSchema.safeParse(requests.find(({ requestId }) => requestId === retryOf)?.input);
-  return { original: original.success ? original.data : null };
+async function requestBack(bb: WorkEventsBb, threadId: string, requestId: string, beforeSeq: number | null): Promise<(Request & { seq: number }) | null> {
+  for (let before = beforeSeq; ; ) {
+    const [event] = await bb.sdk.threads.events.list({ threadId, types: ["client/turn/requested"], ...(before === null ? {} : { beforeSeq: String(before) }), order: "desc", limit: "1" });
+    if (event === undefined) return null;
+    const [request] = parsedRequests([event]);
+    if (request?.requestId === requestId) return request;
+    before = event.seq;
+  }
 }
 
 /** The first turn end after `seq`, the end of the work turn that read the request there: a turn's `turn/completed`, failed or not, or a request bb refused at the door; null: none yet. */

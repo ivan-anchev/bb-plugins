@@ -172,8 +172,8 @@ type FakeThread = HolderThread & {
   tools: number[];
   /** The sequence of each `turn/completed` bb wrote as one of its turns ended, oldest first. */
   ends: number[];
-  /** Each of those ends that was a failure, by its sequence. */
-  failedEnds: Set<number>;
+  /** Each of those ends that was a failure, by its sequence, with the reason its turn/completed gives (null: none, as for a Claude Code turn). */
+  failedEnds: Map<number, string | null>;
   /** Each provider/error bb wrote as a turn failed, by its sequence, with the detail it gives as bb's reason. */
   errors: { seq: number; detail: string }[];
   /** Background commands its turns left running. As on bb 0.49 (seen live), a stop ends them, idle thread or not. */
@@ -907,7 +907,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       messages: [],
       tools: [],
       ends: [],
-      failedEnds: new Set(),
+      failedEnds: new Map(),
       errors: [],
       background: 0,
       createdAt: clock.now,
@@ -952,7 +952,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         messages: [],
         tools: [],
         ends: [],
-        failedEnds: new Set(),
+        failedEnds: new Map(),
       errors: [],
         background: 0,
         createdAt: clock.now,
@@ -1077,9 +1077,18 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const items = all.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? items.reverse() : items).map(({ seq, data }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data, createdAt: thread.activityAt }));
         }
+        // As bb does for a read of a turn's start with other types: every turn start and end in the thread's one sequence (the fake refuses no request at the door).
+        if (types?.[0] === "turn/started" && types.length > 1) {
+          const lifecycle = [...thread.turns, ...thread.ends].filter((seq) => seq > after).sort((a, b) => a - b);
+          return upTo(order === "desc" ? lifecycle.reverse() : lifecycle).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn <= seq))), data: null, createdAt: thread.activityAt }));
+        }
         if (types?.[0] === "turn/completed") {
           // As bb does for a Claude Code turn, a failed turn's end gives no reason: bb's is its provider/error.
-          const how = (seq: number) => ({ status: thread.failedEnds.has(seq) ? "failed" : "completed" });
+          // As bb does when the provider wrote no error event, a failed turn's end may carry its reason itself.
+          const how = (seq: number) => {
+            const failed = thread.failedEnds.get(seq);
+            return failed === undefined ? { status: "completed" } : { status: "failed", ...(failed === null ? {} : { error: { message: failed } }) };
+          };
           return upTo(thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: how(seq), createdAt: thread.activityAt })));
         }
         // As bb does, a provider's error names its detail, bb's reason, newest first when asked so.
@@ -1725,16 +1734,18 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     /**
      * The thread's turn fails, as bb ends a Claude Code turn: the provider's error written with
      * `reason`, its turn/completed failed with none, the thread in error, and thread.failed
-     * announced with the reason, as bb reads it from that error (`silently`: the announcement is missed).
+     * announced with the reason, as bb reads it from that error (`silently`: the announcement is
+     * missed). `inEnd`: the provider wrote no error event, so the reason is only in the turn's
+     * turn/completed, and bb announces the failure with none.
      */
-    async turnFailed(threadId: string, reason: string, { silently = false } = {}): Promise<void> {
+    async turnFailed(threadId: string, reason: string, { silently = false, inEnd = false } = {}): Promise<void> {
       const thread = fakeThread(threadId);
-      thread.errors.push({ seq: ++sequence, detail: reason });
+      if (!inEnd) thread.errors.push({ seq: ++sequence, detail: reason });
       endTurn(thread, null);
       const end = thread.ends.at(-1);
-      if (end !== undefined) thread.failedEnds.add(end);
+      if (end !== undefined) thread.failedEnds.set(end, inEnd ? reason : null);
       thread.status = "error";
-      if (!silently) await emit("thread.failed", { thread: ref(threadId), error: reason });
+      if (!silently) await emit("thread.failed", { thread: ref(threadId), error: inEnd ? null : reason });
       await settled();
     },
     /** The thread's running turn writes a message: its own, or a nested agent's under a tool call; and `tools` tool calls after it. */
