@@ -1,64 +1,116 @@
-// What the chat reads in bb's events: in the work thread, the turn that read the user's latest
-// message, whether and how it ended, with its last words, and which requests and messages it shows
-// (reply-anchor.ts); in the chat, the message a Retry re-submits. why events, not bb's status or the idle's payload: a
-// thread.idle reaches the plugin after the change it announces, so by the time the relay holds the
-// chat, another turn may run (measured on bb 0.52, BBP-265: 37 of 37 Claude Code and 9 of 9
-// scripted messages sent as a wake ended found the work thread already active, with the message's
-// request recorded, when the send answered "sent", while the wake's idle reached the plugin about 15
-// ms before that answer). Only the turn holding the forwarded request decides. Re-measure the order
-// of thread.idle, message.dispatched and send's answer, and when send records the request, when bb changes.
+// What the chat reads of its work thread in bb: its status and queue, and in its events the turn
+// that read the user's latest message, whether it ended and its last words, the latest request
+// and bb's reason for a failure (reply-anchor.ts reads which requests and messages it shows); in
+// the chat, the message a Continue re-submits.
+//
+// why the turn's events, not the idle's payload: a thread.idle reaches the plugin after the change
+// it announces, so by the time the relay holds the chat, another turn may run (measured on bb 0.52,
+// BBP-265: 37 of 37 Claude Code and 9 of 9 scripted messages sent as a wake ended found the work
+// thread already active, with the message's request recorded, when the send answered "sent", while
+// the wake's idle reached the plugin about 15 ms before that answer). So bb's status says whether
+// anything runs, and while something does, only the turn holding the forwarded request decides.
+// Re-measure the order of thread.idle, message.dispatched and send's answer, and when send
+// records the request, when bb changes.
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { WorkEnd } from "../../model/chat/chat-turn.ts";
+import { queuedMessageIdSchema, type ChatState, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
 import { promptInputsSchema } from "../../model/chat/prompt-input.ts";
 import type { TurnsBb } from "../agents/threads.ts";
 
-type EventsList = BbPluginApi["sdk"]["threads"]["events"]["list"];
+type Threads = BbPluginApi["sdk"]["threads"];
+type EventsList = Threads["events"]["list"];
 
-/** The parts of bb that reading a work thread uses: its events, and the plugin's own id, which marks the messages the relay forwarded. */
+/** The parts of bb that reading a work thread's events uses, and the plugin's own id, which marks the messages the relay forwarded. */
 export type WorkEventsBb = TurnsBb & {
   pluginId: string;
   sdk: { threads: { events: { list(args: Parameters<EventsList>[0]): Promise<readonly { seq: number; data: unknown }[]> } } };
 };
 
-/** The work turn that read the user's latest message: still running (or not recorded yet), or ended, how, and with its last words (null: none). */
-type ReadTurn = { kind: "running" } | { kind: "ended"; how: WorkEnd; lastWords: string | null };
+/** The parts of bb that reading the work thread now uses: its events, its status and its queue. */
+export type WorkBb = WorkEventsBb & {
+  sdk: {
+    threads: {
+      get(args: { threadId: string }): Promise<{ status: Awaited<ReturnType<Threads["get"]>>["status"] }>;
+      queuedMessages: { list(args: { threadId: string }): Promise<readonly { id: string; state: string; failureReason: string | null }[]> };
+    };
+  };
+};
 
 /** How far back a read looks: bb's largest page. */
 const PAGE = 100;
 
-/** What a turn's end says when bb gave no reason. */
+/** A failure's reason when bb gives none. */
 const NO_REASON = "My work turn failed.";
+/** Why a queued message was lost when bb gave up on it with no reason. */
+const GAVE_UP = "bb gave up sending it.";
 
 /**
- * The work turn that read the latest message the relay forwarded, as the work thread's events show
- * it: its request, the first turn end after it (`turn/completed`, or a refusal at the door), and the
- * last message with words between them. why "running" with no forwarded request found: nothing is
- * proven ended; the tick's backstop closes a chat turn bb reads settled.
+ * The work thread now, for the chat in `state`: which of its queued messages still wait and which
+ * bb gave up sending, and the thread. `announced`: the reason bb gave as it announced a failure,
+ * which is the one it shows (getLastThreadErrorMessage, bb 0.52).
  */
-export async function readTurn(bb: WorkEventsBb, workThreadId: string): Promise<ReadTurn> {
-  const [request] = await forwardedRequests(bb, workThreadId);
-  if (request === undefined) return { kind: "running" };
-  const end = await endAfter(bb, workThreadId, request.seq);
-  return end === null ? { kind: "running" } : { kind: "ended", how: end.how, lastWords: await lastWords(bb, workThreadId, request.seq, end.seq) };
+export async function readWork(bb: WorkBb, workThreadId: string, state: ChatState, announced: string | null): Promise<WorkNow> {
+  const [{ status }, queue] = await Promise.all([bb.sdk.threads.get({ threadId: workThreadId }), state.queued.size === 0 ? [] : bb.sdk.threads.queuedMessages.list({ threadId: workThreadId })]);
+  const ours = queue.flatMap(({ id, state: rowState, failureReason }) => {
+    const queued = queuedMessageIdSchema.parse(id);
+    return state.queued.has(queued) ? [{ id: queued, gaveUp: rowState === "failed_exhausted", reason: failureReason ?? GAVE_UP }] : [];
+  });
+  return {
+    left: new Set(ours.filter(({ gaveUp }) => !gaveUp).map(({ id }) => id)),
+    gaveUp: ours.filter(({ gaveUp }) => gaveUp).map(({ id, reason }) => ({ id, reason })),
+    thread: await threadNow(bb, workThreadId, status, { engaged: state.turn !== null || state.queued.size > 0, announced }),
+  };
+}
+
+async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited<ReturnType<WorkBb["sdk"]["threads"]["get"]>>["status"], { engaged, announced }: { engaged: boolean; announced: string | null }): Promise<WorkThread> {
+  switch (status) {
+    case "idle":
+    case "pending":
+      return { kind: "idle" };
+    case "error": {
+      const { latest } = await requestsOf(bb, workThreadId);
+      return { kind: "failed", request: latest?.requestId ?? null, ofRead: latest?.ours === true, reason: announced ?? (await reasonAfter(bb, workThreadId, latest?.seq ?? 0)) };
+    }
+    case "active":
+    case "starting":
+    case "stopping":
+      return { kind: "running", readEnded: engaged && (await readHasEnded(bb, workThreadId)) };
+    default:
+      // why running, unended: a status newer than this SDK changes nothing in the chat.
+      status satisfies never;
+      return { kind: "running", readEnded: false };
+  }
+}
+
+/** Whether the work turn holding the user's latest message has ended; false while none is recorded. */
+export async function readHasEnded(bb: WorkEventsBb, workThreadId: string): Promise<boolean> {
+  const { forwarded } = await requestsOf(bb, workThreadId);
+  return forwarded !== undefined && (await endAfter(bb, workThreadId, forwarded.seq)) !== null;
 }
 
 /**
- * The work thread's failed turn that read the user's message, by its request's id, while it is
- * still the work thread's latest: bb's Retry of it continues that message. null: none, or a later
- * request (a wake's) has superseded it.
+ * The words of the last message of the work turn that read the user's latest message, as written;
+ * null: none. why page back to the request: a turn of many tool calls can end long after its last
+ * words.
  */
-export async function failedRead(bb: WorkEventsBb, workThreadId: string): Promise<string | null> {
-  const [request] = await forwardedRequests(bb, workThreadId);
-  if (request === undefined || !request.latest) return null;
-  const end = await endAfter(bb, workThreadId, request.seq);
-  return end?.how.kind === "failed" ? request.requestId : null;
+export async function lastWords(bb: WorkEventsBb, workThreadId: string): Promise<string | null> {
+  const { forwarded } = await requestsOf(bb, workThreadId);
+  if (forwarded === undefined) return null;
+  const end = await endAfter(bb, workThreadId, forwarded.seq);
+  for (let before = end; ; ) {
+    const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(forwarded.seq), ...(before === null ? {} : { beforeSeq: String(before) }), order: "desc", limit: String(PAGE) });
+    const words = items.map(({ data }) => wordsOf(data)).find((each) => each !== null);
+    const oldest = items.at(-1);
+    if (words !== undefined) return words;
+    if (items.length < PAGE || oldest === undefined) return null;
+    before = oldest.seq;
+  }
 }
 
 /**
- * The message the chat's request `clientRequestId` re-submits, when it is bb's Retry (Continue) of
- * an earlier request: that request's parts, null when it is past the page read or unreadable; and
- * no retry at all (null) for any other request.
+ * The message the chat's request `clientRequestId` re-submits, when it is bb's Continue of an
+ * earlier request: that request's parts, null when it is past the page read or unreadable; and no
+ * retry at all (null) for any other request.
  */
 export async function retriedMessage(bb: WorkEventsBb, chatThreadId: string, clientRequestId: string): Promise<{ original: z.infer<typeof promptInputsSchema> | null } | null> {
   const requests = parsedRequests(await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], order: "desc", limit: String(PAGE) }));
@@ -69,50 +121,51 @@ export async function retriedMessage(bb: WorkEventsBb, chatThreadId: string, cli
 }
 
 /**
- * The work thread's requests that carry the user's message, newest first: one the relay forwarded,
- * or bb's retry of one; `latest`, it is the work thread's newest request of all.
+ * The work thread's latest request, and whether it carries the user's message (`ours`: one the
+ * relay forwarded, or bb's retry of one); and the latest that does.
  */
-async function forwardedRequests(bb: WorkEventsBb, workThreadId: string): Promise<{ seq: number; requestId: string; latest: boolean }[]> {
+async function requestsOf(bb: WorkEventsBb, workThreadId: string) {
   const requests = parsedRequests(await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], order: "desc", limit: String(PAGE) }));
   const forwarded = new Set(requests.filter((request) => request.originPluginId === bb.pluginId && shows(request)).map(({ requestId }) => requestId));
-  return requests.flatMap(({ seq, requestId, retryOfRequestId }, at) =>
-    forwarded.has(requestId) || (retryOfRequestId !== undefined && forwarded.has(retryOfRequestId)) ? [{ seq, requestId, latest: at === 0 }] : [],
-  );
+  const isOurs = ({ requestId, retryOfRequestId }: Request): boolean => forwarded.has(requestId) || (retryOfRequestId !== undefined && forwarded.has(retryOfRequestId));
+  const [latest] = requests;
+  return { latest: latest === undefined ? undefined : { ...latest, ours: isOurs(latest) }, forwarded: requests.find(isOurs) };
 }
 
-/** The first turn end after `seq`, and how it ended: a turn's `turn/completed`, or a request bb refused at the door; null: none yet. */
-async function endAfter(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<{ seq: number; how: WorkEnd } | null> {
+/** The seq of the first turn end after `seq`: a turn's `turn/completed`, or a request bb refused at the door; null: none yet. */
+async function endAfter(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<number | null> {
   const after = { threadId: workThreadId, afterSeq: String(seq), order: "asc", limit: "1" } as const;
-  const [[completed], [refused]] = await Promise.all([bb.sdk.threads.events.list({ ...after, types: ["turn/completed"] }), bb.sdk.threads.events.list({ ...after, types: ["client/turn/rejected"] })]);
-  const ends = [
-    ...(completed === undefined ? [] : [{ seq: completed.seq, how: completionOf(completed.data) }]),
-    ...(refused === undefined ? [] : [{ seq: refused.seq, how: { kind: "failed" as const, message: refusalSchema.safeParse(refused.data).data?.message ?? NO_REASON } }]),
-  ];
-  return ends.sort((a, b) => a.seq - b.seq)[0] ?? null;
+  const ends = await Promise.all([bb.sdk.threads.events.list({ ...after, types: ["turn/completed"] }), bb.sdk.threads.events.list({ ...after, types: ["client/turn/rejected"] })]);
+  const seqs = ends.flatMap(([first]) => (first === undefined ? [] : [first.seq]));
+  return seqs.length === 0 ? null : Math.min(...seqs);
 }
-
-/** How a `turn/completed` says its turn ended: failed, with bb's reason, or not (completed or interrupted). */
-const completionOf = (data: unknown): WorkEnd => {
-  const completion = completionSchema.safeParse(data);
-  return completion.success && completion.data.status === "failed" ? { kind: "failed", message: completion.data.error?.message ?? NO_REASON } : { kind: "completed" };
-};
-const completionSchema = z.object({ status: z.string(), error: z.object({ message: z.string() }).optional() });
-const refusalSchema = z.object({ message: z.string() });
 
 /**
- * The words of the work turn's own last message with any between `fromSeq` and `toSeq`, as written;
- * null: none. why page back to the request: a turn of many tool calls can end long after its last words.
+ * bb's reason for the failure after the request at `seq`, as bb words it: its latest error event
+ * (getLastThreadErrorMessage, bb 0.52), else the failed turn's own error, else a generic line.
  */
-async function lastWords(bb: WorkEventsBb, workThreadId: string, fromSeq: number, toSeq: number): Promise<string | null> {
-  for (let before = toSeq; ; ) {
-    const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(fromSeq), beforeSeq: String(before), order: "desc", limit: String(PAGE) });
-    const words = items.map(({ data }) => wordsOf(data)).find((each) => each !== null);
-    const oldest = items.at(-1);
-    if (words !== undefined) return words;
-    if (items.length < PAGE || oldest === undefined) return null;
-    before = oldest.seq;
-  }
+async function reasonAfter(bb: WorkEventsBb, workThreadId: string, seq: number): Promise<string> {
+  const after = { threadId: workThreadId, afterSeq: String(seq), order: "desc", limit: "1" } as const;
+  const [[error], [end]] = await Promise.all([bb.sdk.threads.events.list({ ...after, types: ["system/error", "provider/error"] }), bb.sdk.threads.events.list({ ...after, types: ["turn/completed"] })]);
+  return errorTextOf(error?.data) ?? completionSchema.safeParse(end?.data).data?.error?.message ?? NO_REASON;
 }
+
+/** A system/error's message, or a provider/error's detail (else message) with the facts bb adds. */
+function errorTextOf(data: unknown): string | null {
+  const error = errorSchema.safeParse(data);
+  if (!error.success) return null;
+  const { message, detail, errorInfo } = error.data;
+  const text = detail ?? message;
+  if (errorInfo === undefined) return text;
+  const facts = [errorInfo.category, errorInfo.httpStatusCode === null ? null : `HTTP ${errorInfo.httpStatusCode}`, errorInfo.providerCode].filter((fact) => fact !== null);
+  return `${text} (${facts.join(", ")})`;
+}
+const errorSchema = z.object({
+  message: z.string(),
+  detail: z.string().optional(),
+  errorInfo: z.object({ category: z.string(), httpStatusCode: z.number().nullable(), providerCode: z.string().nullable() }).optional(),
+});
+const completionSchema = z.object({ error: z.object({ message: z.string() }).optional() });
 
 /** Whether a turn's request shows in its thread: any part of it not the plugin's agent-only text. */
 export const isShown = (data: unknown): boolean => {

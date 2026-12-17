@@ -168,8 +168,10 @@ type FakeThread = HolderThread & {
   tools: number[];
   /** The sequence of each `turn/completed` bb wrote as one of its turns ended, oldest first. */
   ends: number[];
-  /** Each of those ends that was a failure, by its sequence, with bb's reason. */
-  failedEnds: Map<number, string>;
+  /** Each of those ends that was a failure, by its sequence. */
+  failedEnds: Set<number>;
+  /** Each provider/error bb wrote as a turn failed, by its sequence, with the detail it gives as bb's reason. */
+  errors: { seq: number; detail: string }[];
   /** Background commands its turns left running. As on bb 0.49 (seen live), a stop ends them, idle thread or not. */
   background: number;
   /** When bb made it, and when its newest event came: its spawn, a turn starting, an ask raised or settled. */
@@ -524,12 +526,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /** The environments bb made as a worktree, and as a sandbox, by id. */
   const kinds: { worktrees: Set<string>; sandboxes: Set<string> } = { worktrees: new Set(), sandboxes: new Set() };
   /**
-   * Set `failure` to make every read of a thread's turns reject with it, as when bb can't answer; set `pending` to hold every read until it settles.
-   * Set `holding` to keep each answer, as read when called, until the test calls its release in `held`.
+   * bb's event reads. Set `failure` to make every read of a thread's events reject with it, as when bb can't answer; `failNext`, for each of the next reads to fail with its errors in turn;
+   * `failType`, for reads of its type to fail with its error; `pending`, to hold every read until it settles; `holding`, to keep each answer, as read when called, until the test calls its release in `held`.
+   * Each read is logged in `reads` by its thread, type and lower bound.
    */
-  /** bb's event reads: failing, each of the next reads failing with `failNext`'s errors in turn, waiting on `pending`, held while `holding`; each read logged in `reads` by its thread, type and lower bound. */
-  const turnEvents: { failure: Error | null; failNext: Error[]; pending: Promise<void> | null; holding: boolean; held: (() => void)[]; reads: { threadId: string; type: string | null; afterSeq: string | null }[] } = {
+  const turnEvents: { failure: Error | null; failNext: Error[]; failType: { type: string; error: Error } | null; pending: Promise<void> | null; holding: boolean; held: (() => void)[]; reads: { threadId: string; type: string | null; afterSeq: string | null }[] } = {
     failure: null,
+    failType: null,
     failNext: [],
     pending: null,
     holding: false,
@@ -546,6 +549,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * Set `read` to run as bb reads one, before it answers: the answer, as read then, waits for it, and fails if it throws.
    */
   const queueReads: { failure: Error | null; read: ((threadId: string) => Promise<void>) | null } = { failure: null, read: null };
+  /** Set `failure` to make every read of one thread by id reject with it, as when bb can't answer. */
+  const threadReads: { failure: Error | null } = { failure: null };
+  /** Every retry of a failed turn the plugin asked bb for, in order: the thread, and the turn request it named. */
+  const retries: { threadId: string; turnRequestId: string | null }[] = [];
   /**
    * Set `failure` to make every listing of threads by id reject with it, as when bb can't answer.
    * Set `holding` to keep each answer, as read when called, until the test calls its release in `held`.
@@ -801,7 +808,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       messages: [],
       tools: [],
       ends: [],
-      failedEnds: new Map(),
+      failedEnds: new Set(),
+      errors: [],
       background: 0,
       createdAt: clock.now,
       activityAt: clock.now,
@@ -844,7 +852,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         messages: [],
         tools: [],
         ends: [],
-        failedEnds: new Map(),
+        failedEnds: new Set(),
+      errors: [],
         background: 0,
         createdAt: clock.now,
         activityAt: clock.now,
@@ -926,13 +935,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (queueReads.read !== null) await queueReads.read(threadId);
         return queued;
       },
-      // As bb does, sending a queued message now starts its turn, steering one that runs (auto), and announces it dispatched.
-      async send({ queuedMessageId }: { threadId: string; queuedMessageId: string; mode: "auto" | "steer" }) {
-        const entry = queue.find((each) => each.id === queuedMessageId);
-        if (entry === undefined) throw bbHttpError(404, "queued_message_not_found", `No queued message ${queuedMessageId}`);
-        await dispatchQueued(entry);
-        return { ok: true as const, delivery: "sent" as const };
-      },
       // As bb does, deleting a message that already left the queue fails, and a deleted one is announced.
       async delete({ queuedMessageId }) {
         if (queueDeletes.failure !== null) throw queueDeletes.failure;
@@ -954,6 +956,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const failing = turnEvents.failNext.shift();
         if (failing !== undefined) throw failing;
+        if (turnEvents.failType !== null && types?.includes(turnEvents.failType.type) === true) throw turnEvents.failType.error;
         const thread = fakeThread(threadId);
         if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
         const after = afterSeq === undefined ? 0 : Number(afterSeq);
@@ -974,12 +977,14 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           return upTo(order === "desc" ? items.reverse() : items).map(({ seq, data }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data, createdAt: thread.activityAt }));
         }
         if (types?.[0] === "turn/completed") {
-          // As bb does, a turn's end says how it ended, with bb's reason for a failure.
-          const how = (seq: number) => {
-            const failure = thread.failedEnds.get(seq);
-            return failure === undefined ? { status: "completed" } : { status: "failed", error: { message: failure } };
-          };
+          // As bb does for a Claude Code turn, a failed turn's end gives no reason: bb's is its provider/error.
+          const how = (seq: number) => ({ status: thread.failedEnds.has(seq) ? "failed" : "completed" });
           return upTo(thread.ends.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data: how(seq), createdAt: thread.activityAt })));
+        }
+        // As bb does, a provider's error names its detail, bb's reason, newest first when asked so.
+        if (types?.includes("provider/error") === true) {
+          const errors = thread.errors.filter(({ seq }) => seq > after);
+          return upTo(order === "desc" ? errors.reverse() : errors).map(({ seq, detail }) => ({ seq, scope: { kind: "thread" as const }, data: { message: "Provider error", detail, providerThreadId: `provider-${threadId}` }, createdAt: thread.activityAt }));
         }
         // As bb does when it refused no request at the door, which the fake never does.
         if (types?.[0] === "client/turn/rejected") return [];
@@ -1027,11 +1032,13 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       },
       cancel: async ({ threadId, interactionId }: { threadId: string; interactionId: string }) => settleAsk(threadId, interactionId, { how: "cancel" }),
     },
-    // As bb does, only a thread whose turn failed takes a retry, of that turn only, which starts a turn at once.
+    // As bb does, only a thread whose turn failed takes a retry, of that turn only (no_failed_turn otherwise), which starts a turn at once.
     async retry({ threadId, turnRequestId }: { threadId: string; turnRequestId?: string }) {
       const thread = fakeThread(threadId);
-      if (thread.status !== "error") throw bbHttpError(409, "invalid_request", `Thread ${threadId} has no failed turn to retry: it is ${thread.status}.`);
-      if (turnRequestId !== undefined && turnRequests.get(threadId)?.at(-1)?.data.requestId !== turnRequestId) throw bbHttpError(409, "invalid_request", `Thread ${threadId} has moved on since ${turnRequestId} failed.`);
+      retries.push({ threadId, turnRequestId: turnRequestId ?? null });
+      if (thread.status !== "error") throw bbHttpError(409, "no_failed_turn", `Thread ${threadId} has no failed turn to retry: it is ${thread.status}.`);
+      const failed = turnRequests.get(threadId)?.at(-1)?.data.requestId;
+      if (turnRequestId !== undefined && failed !== turnRequestId) throw bbHttpError(409, "no_failed_turn", `Turn ${turnRequestId} is not the failed turn on thread ${threadId}; its most recent turn is ${failed}.`);
       const retried = retryTurn(threadId);
       startTurn(thread);
       return { ok: true as const, delivery: "sent" as const, attempt: 2, turnRequestId: retried };
@@ -1063,6 +1070,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     output: async ({ threadId }: { threadId: string }) => ({ output: outputOf(threadId) }),
     // As bb does, an archived or deleted thread is still read by id.
     async get({ threadId }: { threadId: string }) {
+      if (threadReads.failure !== null) throw threadReads.failure;
       const { title, status, visibility } = fakeThread(threadId);
       return { title, status, visibility };
     },
@@ -1083,7 +1091,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     // As bb does, every thread has its storage folder on the machine bb runs on.
     storageLocation: async ({ threadId }: { threadId: string }) => ({ hostId: LOCAL_HOST, storageRootPath: `/storage/${threadId}` }),
-  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry"> & { queuedMessages: Pick<RelayBb["sdk"]["threads"]["queuedMessages"], "send"> };
+  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry">;
   const agents: ToolsBb["agents"] & Parameters<typeof registerRoles>[0]["agents"] = {
     registerTool(tool) {
       tools.set(tool.name, { parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
@@ -1407,6 +1415,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     queueDeletes,
     /** How bb answers a read of a thread's queue; a test may make it fail, or act as bb reads one. */
     queueReads,
+    threadReads,
+    /** Every retry of a failed turn the plugin asked bb for. */
+    retried: () => [...retries],
     /** How bb answers a listing of threads by id; a test may make it fail. */
     threadLists,
     /** The issues' turns as operations take them; a test may hold an operation in its turn. */
@@ -1573,14 +1584,19 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       await active(threadId);
       delivered.push({ threadId, text });
     },
-    /** The thread's turn fails, as bb ends it: its turn/completed written, the thread in error, and thread.failed announced with `error`. */
-    async turnFailed(threadId: string, error: string | null): Promise<void> {
+    /**
+     * The thread's turn fails, as bb ends a Claude Code turn: the provider's error written with
+     * `reason`, its turn/completed failed with none, the thread in error, and thread.failed
+     * announced with the reason, as bb reads it from that error (`silently`: the announcement is missed).
+     */
+    async turnFailed(threadId: string, reason: string, { silently = false } = {}): Promise<void> {
       const thread = fakeThread(threadId);
+      thread.errors.push({ seq: ++sequence, detail: reason });
       endTurn(thread, null);
       const end = thread.ends.at(-1);
-      if (end !== undefined) thread.failedEnds.set(end, error ?? "The provider failed.");
+      if (end !== undefined) thread.failedEnds.add(end);
       thread.status = "error";
-      await emit("thread.failed", { thread: ref(threadId), error });
+      if (!silently) await emit("thread.failed", { thread: ref(threadId), error: reason });
       await settled();
     },
     /** The thread's running turn writes a message: its own, or a nested agent's under a tool call; and `tools` tool calls after it. */
