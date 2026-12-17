@@ -38,7 +38,7 @@ function line(event: InboxEvent, lookups: Lookups): string {
   const { titles, check, decision } = lookups;
   if (event.kind === "memory-edited") return `The user edited ${event.file}`;
   if (event.kind === "verification-toggled") return `The user turned verification of done handoffs ${event.verify ? "on" : "off"}`;
-  if (event.kind === "chat-switched") return "The user gave you a chat: from now on you reach them only with crew_reply";
+  if (event.kind === "chat-switched") return event.on ? "The user gave you a chat: from now on you reach them only with crew_reply" : "The user closed your chat: from now on they read this thread again";
   if (event.kind === "compact-at-changed") return `The user set your context to be compacted at ${compactAtText(event.compactAt)}`;
   if (event.kind === "reminder") return `Your reminder ${event.reminderId}: ${event.note}`;
   if (event.kind === "decision-answered") return answeredLine(askedOf(decision(event.decisionId)));

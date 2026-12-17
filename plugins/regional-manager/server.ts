@@ -5,7 +5,7 @@ import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, privateCo
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
-import { chatHandlers } from "./src/server/chat/chats.ts";
+import { createChats } from "./src/server/chat/lifecycle/chats.ts";
 import { registerDesks } from "./src/server/chat/desk.ts";
 import { createRelay } from "./src/server/chat/relay.ts";
 import { registerReplyTool } from "./src/server/chat/reply-tool.ts";
@@ -114,6 +114,8 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
+  // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
+  const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
   const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
   registerDesks(bb, relay);
   registerReplyTool(bb, { store, relay });
@@ -142,6 +144,8 @@ export default function plugin(host: BbPluginApi): void {
     // why the views after both, and before the ring: a merge read this tick is announced, and its status logged, in the same doorbell.
     void upgrade030();
     void keyIssues();
+    // why the chats first: a chat the user deleted takes its work thread with it, and the agents' pass then removes the manager on this tick.
+    await chats.reconcile();
     await agents.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the agents; the next tick tries again: ${messageOf(error)}`));
     await turnEnds.reconcile().catch((error: unknown) => bb.log.warn(`Could not judge the agents' turns; the next tick tries again: ${messageOf(error)}`));
     await prWatch.tick(Date.now()).catch((error: unknown) => bb.log.warn(`Could not read the issues' pull requests; the next tick tries again: ${messageOf(error)}`));
@@ -164,7 +168,7 @@ export default function plugin(host: BbPluginApi): void {
   bb.rpc.register(privateContract, {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
     ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
-    ...chatHandlers({ bb, store, spawner, onChange: refreshCoordinators, now: Date.now }),
+    ...chats.handlers,
     ...boardHandlers({ store, board, inbox, answer }),
     ...settingsHandlers({ bb, store, onChange: (id) => bb.rpc.experimental_invalidate([settingsTag(id)]) }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),

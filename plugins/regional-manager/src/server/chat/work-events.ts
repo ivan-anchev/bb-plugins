@@ -240,3 +240,19 @@ export const wordsOf = (data: unknown): string | null => {
   return message.success && message.data.parentToolCallId === undefined ? message.data.item.text : null;
 };
 const agentMessageSchema = z.object({ parentToolCallId: z.string().optional(), item: z.object({ type: z.literal("agentMessage"), text: z.string().refine((text) => text.trim() !== "") }) });
+
+/**
+ * Whether the chat's request `clientRequestId` is bb's own notice, as the one bb sends a thread that
+ * becomes another's parent ("[bb system] … is now a child of this thread"): bb marks it on the
+ * request with its kind. why gated on its text: only a message that starts as bb's notices do is
+ * read for the mark, and the mark, not the text, decides, as the user may type the same words.
+ */
+export async function isBbNotice(bb: WorkEventsBb, chatThreadId: string, input: readonly { type: string; text?: string }[], clientRequestId: string): Promise<boolean> {
+  if (input[0]?.type !== "text" || input[0].text?.startsWith(BB_NOTICE) !== true) return false;
+  const events = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], order: "desc", limit: String(CHAT_PAGE) });
+  return events.some(({ data }) => noticeSchema.safeParse(data).data?.requestId === clientRequestId);
+}
+/** How bb's notices to a thread start (parent-system-messages, bb 0.52). */
+const BB_NOTICE = "[bb system]";
+/** A request bb sent as its own notice: one with the kind of system message it is. */
+const noticeSchema = z.object({ requestId: z.string(), systemMessageKind: z.string() });

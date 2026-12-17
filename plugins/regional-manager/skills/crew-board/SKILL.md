@@ -1587,8 +1587,9 @@ method, input, outputSchema })`.
   started manager keep their names and shapes. The Activity Sidebar's Managers
   view reads them, with its own copy of their schema; a test in this plugin pins
   them (`src/published-contract.test.ts`).
-- **`threadId` and `workThreadId`** are the same thread today. Open a manager
-  at `threadId`; its agents are children of `workThreadId`.
+- **`threadId` and `workThreadId`** are the same thread for a manager with no
+  chat. Open a manager at `threadId`; its agents are children of `threadId`,
+  and `workThreadId` owns their lifecycle.
 - **A manager's name** is its thread's title, so it isn't in the read.
 - **Open managers only?** The read doesn't filter by the thread's state: a
   reader that shows open managers keeps the `threadId`s bb's thread list
@@ -1635,7 +1636,8 @@ Every other method is the plugin's own app's, and may change without notice.
 
 Experimental, and not switchable from the app yet: a started manager on
 Claude Code or Codex can be given a chat through the plugin's private
-`setChat` RPC (`{ "coordinatorId": "…", "on": true }`). The chat is a thread of
+`setChat` RPC (`{ "coordinatorId": "…", "on": true }`, or `false` to turn it
+off). The chat is a thread of
 its own on one of the plugin's desk providers, "Claude Code · manager chat"
 and "Codex · manager chat", which run no model; the manager's own thread
 becomes its work thread, hidden from the sidebar, and runs as before.
@@ -1660,6 +1662,21 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   exists: a switch bb couldn't carry out leaves it in its own thread.
 - The chat's turn is kept in memory: a restart or a reload ends it as
   interrupted, and the manager's reply still arrives, as a message of its own.
+- The two threads live and die together, the chat leading. The manager's
+  agents sit under the chat in bb's sidebar; those started before it move
+  there within a minute. Archiving the chat archives the work thread, and
+  bb's cascade takes the agents, reviewers and verifiers; unarchiving it brings
+  the work thread back, the agents staying archived. Deleting the chat deletes
+  the work thread and everything under it, and removes the manager. A profile
+  save renames both threads.
+- A message an agent sends with `bb thread tell` to its parent reaches the
+  chat, and goes on to the work thread as the manager reads any message, its
+  `[bb message from thread:…]` line kept. bb's own notice that a thread moved
+  under the chat goes no further.
+- Off: the work thread is visible again with its agents under it, every chat
+  the manager had is archived, and the manager is told, with the rules it
+  writes by until its next session. On again gives a new chat; a message typed
+  in an old one is answered with one line saying it's closed.
 
 ## What it needs
 

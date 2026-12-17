@@ -175,6 +175,17 @@ test("an edit after the start retitles the thread in bb and replaces the descrip
   assert.deepEqual([coordinator?.description, coordinator?.avatar], [null, edited.avatar]);
 });
 
+test("an edit of a manager with a chat retitles both its threads: the chat the user sees, and the work thread beside it", async () => {
+  const { kit, coordinatorId, start, setProfile } = await created();
+  const workThreadId = await start();
+  await kit.idle(workThreadId, null);
+  const chatThreadId = await kit.chatOn(coordinatorId);
+
+  await setProfile({ ...PROFILE, name: "Webhooks v2" });
+
+  assert.deepEqual([kit.thread(chatThreadId).title, kit.thread(workThreadId).title], ["Webhooks v2", "Webhooks v2"]);
+});
+
 test("a rename, before the start, in bb's sidebar after it, or through an edit, never changes the avatar, through a reload too", async () => {
   const { kit, coordinatorId, listed, start, setProfile } = await created();
   await setProfile({ ...PROFILE, name: "Scout" });

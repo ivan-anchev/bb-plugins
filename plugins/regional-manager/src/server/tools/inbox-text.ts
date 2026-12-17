@@ -4,7 +4,7 @@
 import { sameModel } from "../../model/agent/execution.ts";
 import { issueBranch, type Agent } from "../../model/agent/agent.ts";
 import { answerOf, labelsOf, quotedLabels, type Decision, type DecisionId } from "../../model/decision.ts";
-import { CHAT_RULES } from "../../model/chat/chat-rules.ts";
+import { CHAT_RULES, THREAD_RULES } from "../../model/chat/chat-rules.ts";
 import { compactAtText } from "../../model/compaction/compact-at.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../model/feed/comment.ts";
@@ -57,6 +57,12 @@ export function updatesText(events: readonly StoredEvent[], lookups: Lookups): s
   return [`## Updates\n\n${count} since your last catch-up, oldest first.`, ...events.map((stored) => eventText(stored, lookups))].join("\n\n");
 }
 
+/** The chat-switched update: the rules for reaching the user that hold until the manager's next session, whose instructions say them (roles.ts). */
+const chatSwitchedText = (on: boolean, when: string): string =>
+  on
+    ? `### The user gave you a chat\n\n${when} From now on the user talks to you in a chat of its own and never sees this thread. Until your next session, these rules replace "How you write to the user" in your instructions:\n\n${CHAT_RULES}`
+    : `### The user closed your chat\n\n${when} From now on the user reads this thread again, as before they had a chat: what you write here reaches them, and crew_reply is refused. Until your next session, these rules replace "How you reach the user" and "How you write to the user" in your instructions:\n\n${THREAD_RULES}`;
+
 function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
   const { titles, decision } = lookups;
   const when = `At ${new Date(at).toISOString()}.`;
@@ -66,7 +72,7 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       ? `### The user turned verification on\n\n${when} Build issues' done handoffs made from now on get an independent verifier, and reach you with its verdict. A research issue's is never verified.`
       : `### The user turned verification off\n\n${when} Done handoffs made from now on reach you unverified: read their evidence before you call the work done.`;
   }
-  if (event.kind === "chat-switched") return `### The user gave you a chat\n\n${when} From now on the user talks to you in a chat of its own and never sees this thread. Until your next session, these rules replace "How you write to the user" in your instructions:\n\n${CHAT_RULES}`;
+  if (event.kind === "chat-switched") return chatSwitchedText(event.on, when);
   if (event.kind === "compact-at-changed") return `### The user set your context to be compacted at ${compactAtText(event.compactAt)}\n\n${when}`;
   if (event.kind === "reminder") {
     const repeats = event.everyMs === null ? "It was a one-off, so it is gone." : `It repeats every ${intervalText(event.everyMs)}; Reminders below says when it is next due.`;

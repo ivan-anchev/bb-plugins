@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
+import { insertEvent } from "./inbox/inbox-store.ts";
 import { insertTicket } from "./issue/agents-store.ts";
 import type { Db } from "./rows.ts";
 
@@ -22,6 +23,8 @@ export function chatStore(db: Db) {
   }
 
   return {
+    chatOf,
+
     /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
     chat(id: CoordinatorId): Chat | null {
       const row = db()
@@ -51,6 +54,29 @@ export function chatStore(db: Db) {
       })();
     },
 
+    /**
+     * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
+     * was told it had one), its chat-switched update says so, at `at`. Together or not at all; a
+     * manager with no chat is left as it is. Its chat roles stay, so an old chat's thread still
+     * resolves to its manager, and the relay answers there that the chat is closed.
+     */
+    dropChat(id: CoordinatorId, at: number): void {
+      db().transaction(() => {
+        const dropped = chatOf(id);
+        if (dropped === null) return;
+        db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+        if (dropped.threadId !== null) insertEvent(db, id, { kind: "chat-switched", on: false }, at);
+      })();
+    },
+
+    /** Every chat thread the manager has had, bound, its current one included: the switch off archives those still live. */
+    chatThreadsOf(id: CoordinatorId): string[] {
+      return db()
+        .prepare("SELECT thread_id AS threadId FROM roles WHERE json_extract(role, '$.kind') = 'chat' AND json_extract(role, '$.coordinatorId') = ? AND thread_id IS NOT NULL ORDER BY rowid")
+        .all(id)
+        .map((row) => threadRowSchema.parse(row).threadId);
+    },
+
     /** The work thread's replies whose anchor is still to search for, each with its work turn, oldest first. */
     unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
       return db()
@@ -78,4 +104,5 @@ export function chatStore(db: Db) {
 }
 
 const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
+const threadRowSchema = z.object({ threadId: z.string().min(1) });
 const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable() });

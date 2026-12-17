@@ -234,7 +234,7 @@ export const privateContract = defineRpcContract({
     input: z.object({ coordinatorId: coordinatorIdSchema, request: composerRequestSchema }),
     output: z.object({ threadId: z.string() }),
   },
-  /** Replaces a regional manager's profile: retitles its thread with the name once it has one, and keeps the rest. */
+  /** Replaces a regional manager's profile: retitles its threads (its chat and its work thread) with the name once it has them, and keeps the rest. */
   setProfile: {
     input: z.object({ coordinatorId: coordinatorIdSchema, profile: profileSchema }),
     output: z.object({}),
@@ -245,12 +245,14 @@ export const privateContract = defineRpcContract({
     output: z.object({}),
   },
   /**
-   * Gives a started regional manager on Claude Code or Codex a chat: a thread the user talks to it
-   * in, on the plugin's desk, with its own thread hidden behind it as its work thread. Idempotent:
-   * a manager that has its chat answers with it. Returns the chat.
+   * The Chat switch of a started regional manager. On (Claude Code or Codex only): a chat, a thread
+   * the user talks to it in, on the plugin's desk, with its own thread hidden behind it as its work
+   * thread and its agents nested under the chat. Off: its own thread visible again with its agents
+   * under it, and every chat it had archived; on again, a new chat. Idempotent either way. Returns
+   * the thread the user opens it in now.
    */
   setChat: {
-    input: z.object({ coordinatorId: coordinatorIdSchema, on: z.literal(true) }),
+    input: z.object({ coordinatorId: coordinatorIdSchema, on: z.boolean() }),
     output: z.object({ threadId: z.string() }),
   },
   /** A regional manager's board. */

@@ -19,8 +19,8 @@ import { prChangeSchema, prSnapshotSchema } from "../verdict/pr.ts";
 const managerEvents = [
   /** The user turned verification of done handoffs on or off on the board. */
   z.object({ kind: z.literal("verification-toggled"), verify: z.boolean() }),
-  /** The user gave the manager a chat: from now on they talk to it there, and it reaches them only with crew_reply. */
-  z.object({ kind: z.literal("chat-switched"), on: z.literal(true) }),
+  /** The user gave the manager a chat (`on`): from now on they talk to it there, and it reaches them only with crew_reply; or took it away, and they read its own thread again. */
+  z.object({ kind: z.literal("chat-switched"), on: z.boolean() }),
   /** The user set when the manager's context is compacted (null: back to the default). */
   z.object({ kind: z.literal("compact-at-changed"), compactAt: compactAtSchema.nullable() }),
   /** The user saved a memory file in the Memory editor. */
