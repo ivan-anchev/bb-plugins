@@ -1707,9 +1707,10 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   copied in as it sends, at most 12 in one reply, so they show once the file
   is gone.
 - When a turn that read your message ends with neither `crew_reply` nor
-  `crew_end_turn`, the chat shows that turn's last words as a note: their
-  first sentence (cut to 180 characters as shown when longer), with all of
-  them under Details. When the manager's `crew_reply` in that turn was refused
+  `crew_end_turn`, the chat shows that turn's last words as a note. A short
+  answer, one that would pass as a `crew_reply` summary, shows as written.
+  Anything longer shows its first sentence as plain text (cut to 180
+  characters as shown), with all of the words under Details. When the manager's `crew_reply` in that turn was refused
   and none was accepted, it shows what the manager tried to send instead: its
   summary's first sentence, with that summary and its details under Details.
   A turn with no words shows a line pointing at the work thread.

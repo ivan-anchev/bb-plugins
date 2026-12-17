@@ -474,7 +474,7 @@ test("a crew_reply over 2,000 characters as written is refused, saying so, and i
 });
 
 for (const [what, lead, first] of [
-  ["a bold first sentence", "**It passed.** Deploy tomorrow.", "**It passed.**"],
+  ["a bold first sentence", "**It passed.** Deploy tomorrow.", "It passed."],
   ["a bullet before a paragraph", "- Deployment failed.\n\nRollback succeeded.", "Deployment failed."],
 ] as const) {
   test(`a 900-character fallback opening with ${what} leads with that first sentence alone`, async () => {

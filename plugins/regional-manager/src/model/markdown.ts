@@ -146,7 +146,7 @@ function codeSpanEnd(source: string, at: number): number {
 }
 
 /** Where a node's source runs in the text parsed. why throw: fromMarkdown places every node it makes. */
-export function sourceOf(node: Nodes): { start: number; end: number } {
+function sourceOf(node: Nodes): { start: number; end: number } {
   const start = node.position?.start.offset;
   const end = node.position?.end.offset;
   if (start === undefined || end === undefined) throw new Error(`fromMarkdown gave a ${node.type} no place in its text`);

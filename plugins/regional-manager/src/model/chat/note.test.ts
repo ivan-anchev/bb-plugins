@@ -96,23 +96,30 @@ test("parsedWritten names crew_ask_user's context where crew_reply names its sum
 // summary their lead sentence, all of them under Details. It writes no word of its own.
 
 const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
+const FILLER = "\n\nThe canary is starting, and the rollout follows it once its checks pass. ".repeat(4);
+const LONG_URL = `https://example.com/${"reports/".repeat(60)}r`;
 const fallbacks: [string, string, Written][] = [
+  // A short answer: one that passes as a summary, its references inline, is posted exactly as written.
   ["one short sentence is the whole message, with no Details row", "BBP-5's review is next.", note("BBP-5's review is next.")],
-  ["one sentence wrapped by hand is still one sentence", "BBP-5's review\nis next.", note("BBP-5's review is next.")],
+  ["a short answer wrapped by hand is posted as written", "BBP-5's review\nis next.", note("BBP-5's review\nis next.")],
+  ["a short answer keeps its link, bold and code", "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.", note("**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.")],
+  ["a short answer whose bold runs over its first sentence is posted whole", "This is **important. Update today.**", note("This is **important. Update today.**")],
+  ["a reference link's definition is written inline: one short sentence, still a link, no Details row", "Read [the report][r].\n\n[r]: https://example.com/r", note("Read [the report](<https://example.com/r>).")],
+  ["a reference link with a long address stays one linked sentence, with no Details row", `Read [the report][r].\n\n[r]: ${LONG_URL}`, note(`Read [the report](<${LONG_URL}>).`)],
+  // Anything else: the first sentence a reader sees, as plain text, with all of the words under Details.
   ["900 characters: the first sentence, with all 900 under Details", NINE_HUNDRED, note("BBP-12 merged and its agent is archived.", { details: NINE_HUNDRED })],
-  ["a first sentence keeps its link, bold and code", "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.", note("**[BBP-12](/x/BBP-12)** merged with `npm test` green.", { details: "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14." })],
-  ["a heading first: the first paragraph's sentence leads", "## Status\n\nAll green. Two left.", note("All green.", { details: "## Status\n\nAll green. Two left." })],
-  ["a list alone: its first item's sentence, as written", "- one\n- two", note("one", { details: "- one\n- two" })],
-  ["a numbered list: the first item's sentence", "1. Ship it. Then tag.", note("Ship it.", { details: "1. Ship it. Then tag." })],
+  ["a bold first sentence leads as plain words", `**It passed.** Deploy tomorrow.${FILLER}`, note("It passed.", { details: `**It passed.** Deploy tomorrow.${FILLER}` })],
+  ["a heading first: its words lead", "## Status\n\nAll green. Two left.", note("Status", { details: "## Status\n\nAll green. Two left." })],
+  ["a quoted screenshot first shows no words, so the paragraph after it leads", "> ![](/tmp/shot.png)\n\nThe build passed. Two checks left.", note("The build passed.", { details: "> ![](/tmp/shot.png)\n\nThe build passed. Two checks left." })],
+  ["an empty quote first shows no words", ">\n\nThe build passed.\n\n- one\n- two", note("The build passed.", { details: ">\n\nThe build passed.\n\n- one\n- two" })],
+  ["a list alone: its first item's sentence", "- one\n- two", note("one", { details: "- one\n- two" })],
+  ["a numbered list: the first item's sentence", "1. Ship it. Then tag.\n2. Release.", note("Ship it.", { details: "1. Ship it. Then tag.\n2. Release." })],
+  ["a bullet leads, though a paragraph follows: the first sentence in document order", "- Deployment failed.\n\nRollback succeeded.", note("Deployment failed.", { details: "- Deployment failed.\n\nRollback succeeded." })],
   ["an indented code block: its text leads, and the block stays code under Details, its indent kept", "    npm test\n    npm run build", note("npm test npm run build", { details: "    npm test\n    npm run build" })],
   ["a first sentence past 180 characters as shown is cut to 180 with an ellipsis", "a".repeat(300), note(`${"a".repeat(179)}…`, { details: "a".repeat(300) })],
-  ["a bullet leads, though a paragraph follows: the first sentence in document order", "- Deployment failed.\n\nRollback succeeded.", note("Deployment failed.", { details: "- Deployment failed.\n\nRollback succeeded." })],
-  ["a bold first sentence keeps its bold and ends where it does", "**It passed.** Deploy tomorrow.", note("**It passed.**", { details: "**It passed.** Deploy tomorrow." })],
-  ["a sentence ending inside bold shows its words plain, since its bold can't close there", "This is **important. Update today.**", note("This is important.", { details: "This is **important. Update today.**" })],
-  ["a sentence ending inside a link's words keeps the link whole", "See [It passed.](https://x.example/z) Next one.", note("See [It passed.](https://x.example/z)", { details: "See [It passed.](https://x.example/z) Next one." })],
-  ["a full-width full stop ends a sentence with no space after it", "第一轮测试通过。现在可以发布。", note("第一轮测试通过。", { details: "第一轮测试通过。现在可以发布。" })],
-  ["a reference link's definition is written inline: one short sentence, still a link, no Details row", "Read [the report][r].\n\n[r]: https://example.com/r", note("Read [the report](<https://example.com/r>).")],
-  ["a hard line break ends the summary's line at the sentence before it", "Build passed.  \nDeploy pending.", note("Build passed.", { details: "Build passed.  \nDeploy pending." })],
+  ["a full-width full stop ends a sentence with no space after it", `第一轮测试通过。现在可以发布。${FILLER}`, note("第一轮测试通过。", { details: `第一轮测试通过。现在可以发布。${FILLER}` })],
+  ["a hard line break ends the first sentence's line", "Build passed.  \nDeploy pending.", note("Build passed.", { details: "Build passed.  \nDeploy pending." })],
+  ["words that start like a heading are escaped, so they draw as text", "- `# 12` is the tag\n- `# 13` next", note("\\# 12 is the tag", { details: "- `# 12` is the tag\n- `# 13` next" })],
   ["a bb directive alone is escaped to plain text above Details, which draws it", '::inline-vis{source="thread-storage" file="visuals/report.html"}', note('\\:\\:inline-vis{source="thread-storage" file="visuals/report.html"}', { details: '::inline-vis{source="thread-storage" file="visuals/report.html"}' })],
 ];
 

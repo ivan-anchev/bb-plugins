@@ -7,7 +7,7 @@ import type { Nodes, Root, RootContent } from "mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import { z } from "zod";
-import { countedLength, inlinedReferences, parsedMarkdown, sourceOf } from "../markdown.ts";
+import { countedLength, inlinedReferences, parsedMarkdown } from "../markdown.ts";
 import { clipped, firstSentenceEnd } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
 
@@ -52,105 +52,78 @@ export const idsOfDirective = (ids: string | undefined): NoteId[] => (ids ?? "")
 
 /**
  * The one note the plugin makes of the manager's words: a user's turn that ended with no reply
- * (relay.ts's fallback). Its summary is their lead sentence, and its details all of the words when
- * they hold more. why the plugin splits here and nowhere else: no call means no summary was written,
- * and posting the words whole is the wall a note replaces. The split adds no word of the plugin's.
+ * (relay.ts's fallback). why the plugin splits here and nowhere else: no call means no summary was
+ * written, and posting the words whole is the wall a note replaces. Two rules, and no third:
+ * a short answer, one that passes as a summary once its references are written inline, is posted
+ * as written, with no Details row; anything else leads with the first sentence of the words a reader
+ * sees, as plain text, with all of the words, as written, under Details. why plain text: a sentence
+ * cut out of Markdown can't be trusted to draw as the same words.
  */
-export const fallbackNote = (words: string): Written => withDetails(leadSentence(words), words);
+export function fallbackNote(words: string): Written {
+  const short = shortAnswer(words);
+  return short === null ? { summary: firstShownSentence(words), visual: null, details: words } : { summary: short, visual: null, details: null };
+}
 
 /**
  * A note the manager wrote that won't show as written, as the plugin posts it: a crew_reply refused
  * in a turn that ended with no reply accepted, or a question's context asked before the chat took
- * one line. Its summary is the lead sentence of the one written, and under Details are its summary,
- * visual and details together, as written.
+ * one line. Its summary is its summary's, as fallbackNote makes it, and under Details are its
+ * summary, visual and details together, as written, unless that is the short answer itself.
  */
-export const noteOfRefused = ({ summary, visual, details }: Written): Written =>
-  withDetails(leadSentence(summary), [summary, visual, details].filter((part) => part !== null).join("\n\n"));
+export function noteOfRefused({ summary, visual, details }: Written): Written {
+  const whole = [summary, visual, details].filter((part) => part !== null).join("\n\n");
+  return { summary: fallbackNote(summary).summary, visual: null, details: shortAnswer(whole) === null ? whole : null };
+}
 
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
 
 // ------------------------------------------------------------------ layer 2
 
-/**
- * `summary` with `words` folded under it, unless it already shows them whole: they are one
- * paragraph, and it is all of it, their references written inline.
- */
-function withDetails(summary: string, words: string): Written {
+/** The words as a summary, their references written inline, when they pass as one (summaryProblem); null: they don't. */
+function shortAnswer(words: string): string | null {
+  // why checked untrimmed: four leading spaces make a code block, which trimmed would read as a paragraph.
   const inlined = inlinedReferences(words);
-  const whole = isOneParagraph(parsedMarkdown(inlined)) && summary === clipped(inlined, Number.POSITIVE_INFINITY);
-  return { summary, visual: null, details: whole ? null : words };
+  return summaryProblem(inlined, "summary") === null ? inlined.trim() : null;
 }
 
 /**
- * The first sentence a reader sees of the words, in document order: of their first paragraph, code
- * block or table cell, or of a heading when they have none, its references written inline. Kept as
- * written, links and bold included, when some source of it shows exactly that sentence and passes
- * as a summary; else that sentence as plain text, cut to the summary's limit.
+ * The first sentence of the words a reader sees, in document order: of the first paragraph,
+ * heading, code block or table cell that shows any, an image or raw HTML showing none; as plain
+ * text, cut to the summary's limit.
  */
-function leadSentence(words: string): string {
-  const inlined = inlinedReferences(words);
-  const lead = leadBlock(parsedMarkdown(inlined));
-  if (lead === null) return plainParagraph(clipped(words, MAX_SUMMARY));
-  const shown = clipped(shownText(lead), Number.POSITIVE_INFINITY);
-  const sentence = shown.slice(0, firstSentenceEnd(shown));
-  const { start, end } = sourceOf(lead);
-  return asWritten(inlined.slice(start, end), sentence) ?? plainParagraph(clipped(sentence, MAX_SUMMARY));
+function firstShownSentence(words: string): string {
+  const lead = firstShownBlock(parsedMarkdown(words));
+  const shown = lead === null ? words : shownText(lead);
+  const line = clipped(shown, Number.POSITIVE_INFINITY);
+  return plainParagraph(clipped(line.slice(0, firstSentenceEnd(line)), MAX_SUMMARY));
 }
 
-/** The words' lead block, as leadSentence picks it; null: they have none. */
-function leadBlock(tree: Root): Nodes | null {
-  const blocks: Nodes[] = [];
-  const visit = (node: Nodes): void => {
-    blocks.push(node);
-    if ("children" in node && !LEAF_BLOCKS.includes(node.type)) node.children.forEach(visit);
-  };
-  visit(tree);
-  return blocks.find((node) => LEAF_BLOCKS.includes(node.type)) ?? blocks.find((node) => node.type === "heading") ?? tree.children[0] ?? null;
-}
-const LEAF_BLOCKS = ["paragraph", "code", "tableCell"];
-
-/**
- * The shortest start of `source` that shows exactly `sentence` and passes as a summary, on one
- * line: cut after one of its sentence marks, or past the Markdown that closes there (`**`, `](…)`);
- * null: none does, as when the sentence ends inside a mark it can't close.
- */
-function asWritten(source: string, sentence: string): string | null {
-  for (const end of cutPoints(source)) {
-    const candidate = clipped(source.slice(0, end), Number.POSITIVE_INFINITY);
-    const shows = shownOf(candidate);
-    if (shows === sentence) return summaryProblem(candidate, "summary") === null ? candidate : null;
-    if (shows.length > sentence.length + MARK_SLACK) return null;
+/** The first block, in document order, whose words a reader sees; null: none shows any. */
+function firstShownBlock(node: Nodes): Nodes | null {
+  if (TEXT_BLOCKS.includes(node.type)) return clipped(shownText(node), Number.POSITIVE_INFINITY) === "" ? null : node;
+  if (!("children" in node)) return null;
+  for (const child of node.children) {
+    const found = firstShownBlock(child);
+    if (found !== null) return found;
   }
   return null;
 }
-
-/** Where `source` may be cut after a sentence mark: each place from the mark to the next whitespace, then its end. */
-function* cutPoints(source: string): Generator<number> {
-  for (const { index } of source.matchAll(/[.!?。！？]/gu)) {
-    const space = source.slice(index).search(/\s/u);
-    const wordEnd = space === -1 ? source.length : index + space;
-    for (let end = index + 1; end <= wordEnd; end++) yield end;
-  }
-  yield source.length;
-}
-/** How far past the sentence a cut's shown words may run while its closing marks may still drop them: a link's text or a bold run's own sentence marks. */
-const MARK_SLACK = 40;
-
-/** What a reader sees of `markdown`, on one line. */
-const shownOf = (markdown: string): string => clipped(shownText(parsedMarkdown(markdown)), Number.POSITIVE_INFINITY);
+const TEXT_BLOCKS = ["paragraph", "heading", "code", "tableCell"];
 
 /**
- * What a reader sees of a node: its words, an image's alt, a line per block inside it, and a hard
- * break as the line break it draws. why not toString alone: it runs a list's items, a table's cells
- * and the lines either side of a break together.
+ * What a reader sees of a node as words: its text and code, a line per block inside it, and a hard
+ * break as the line break it draws; an image or raw HTML as none. why not toString alone: it runs a
+ * list's items, a table's cells and the lines either side of a break together, and gives an image's alt.
  */
 const shownText = (node: Nodes): string => {
   if (node.type === "break") return "\n";
+  if (NO_WORDS.includes(node.type)) return "";
   if ("children" in node) return node.children.map(shownText).join(PHRASING_PARENTS.includes(node.type) ? "" : "\n");
   return toString(node);
 };
 const PHRASING_PARENTS = ["paragraph", "heading", "tableCell", "link", "linkReference", "emphasis", "strong", "delete"];
+const NO_WORDS = ["image", "imageReference", "html", "definition"];
 
 /**
  * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
