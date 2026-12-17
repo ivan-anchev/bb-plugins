@@ -175,6 +175,8 @@ type Deps = {
   placementFacts(id: CoordinatorId): Promise<PlacementFacts>;
   /** Runs after anything that changes a regional manager's board. */
   onChange(id: CoordinatorId): void;
+  /** Deletes the chats of a regional manager whose work thread bb deleted, before its rows go: they are found through them (chat/lifecycle/chats.ts). */
+  deleteChats(id: CoordinatorId): Promise<void>;
   /** Runs after a regional manager whose thread bb deleted is removed. */
   onRemoved(id: CoordinatorId): void;
 };
@@ -185,7 +187,7 @@ const MEMORY_INDEX = memoryFileSchema.parse("MEMORY.md");
 const WORKTREE = { kind: "worktree" } as const;
 const NO_CHECKOUT: AgentCheckout = { environmentId: null, branch: null, head: null };
 
-export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, placementFacts, onChange, onRemoved }: Deps) {
+export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, placementFacts, onChange, deleteChats, onRemoved }: Deps) {
   /** What judges an agent's latest turn before it ends (turn-end.ts). */
   const judge = { bb, store, inbox };
 
@@ -545,8 +547,13 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
     return issue;
   }
 
-  /** Removes a regional manager whose thread bb deleted, with everything it owns. */
-  function remove(id: CoordinatorId): void {
+  /**
+   * Removes a regional manager whose thread bb deleted, with everything it owns: its chats in bb
+   * first, so none is left visible with no manager behind it; its rows only once they're gone, so a
+   * delete bb refused is tried again by the next tick.
+   */
+  async function remove(id: CoordinatorId): Promise<void> {
+    await deleteChats(id);
     store.removeCoordinator(id);
     onRemoved(id);
   }
@@ -633,7 +640,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
         const threads = await threadsById(bb, [coordinator.workThreadId, ...holders.map(({ threadId }) => threadId)]);
         const manager = threads.get(coordinator.workThreadId);
         if (manager === undefined || manager.deletedAt !== null) {
-          remove(coordinator.id);
+          await remove(coordinator.id).catch((error: unknown) => bb.log.warn(`Could not remove ${coordinator.id}, whose thread bb deleted; the next tick tries again: ${messageOf(error)}`));
           continue;
         }
         for (const agent of holders) {

@@ -21,9 +21,17 @@ test("a started regional manager holds its role, is listed, its first turn runs,
   assert.equal(goalOf(kit, threadId), "Migrate the webhook service\n");
 });
 
-test("an agent of a manager whose chat is another thread is spawned under its work thread, which owns it, so archiving or deleting that thread takes it along", async () => {
+test("an agent of a manager with a chat is spawned under the chat, where bb's sidebar nests it, and owned by the work thread, so archiving or deleting the work thread takes it along", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
-  await kit.chatOn(coordinatorId);
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  const { agentThreadId } = await startedAgent(kit, threadId);
+
+  const { spawnedWith } = kit.thread(agentThreadId);
+  assert.deepEqual({ parent: spawnedWith.parentThreadId, owner: spawnedWith.lifecycleOwnerThreadId }, { parent: chatThreadId, owner: threadId });
+});
+
+test("an agent of a manager with no chat is spawned under its thread, which owns it", async () => {
+  const { kit, threadId } = await coordinating();
   const { agentThreadId } = await startedAgent(kit, threadId);
 
   const { spawnedWith } = kit.thread(agentThreadId);

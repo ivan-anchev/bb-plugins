@@ -96,13 +96,14 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     return thread.id;
   }
 
-  /** A child of a thread of the regional manager's: the manager owns its lifecycle, and the plugin, not bb, reports on it. */
+  /** A child of a thread of the regional manager's: the manager's work thread owns its lifecycle, and the plugin, not bb, reports on it. */
   function spawnChild(ticket: string, { coordinator, parentThreadId, title, environment, execution, prompt }: ChildRequest, settings: Pick<SpawnArgs, "visibility" | "serviceTier"> = {}): Promise<string> {
     return spawnWith(ticket, {
       projectId: coordinator.projectId,
       title,
       parentThreadId,
-      // why: archiving or deleting the regional manager takes its agents and verifiers with it.
+      // why the work thread: archiving or deleting the regional manager takes its agents and verifiers with it, and a manager's chat can be
+      // turned off, when the chat is archived and its agents move back under the work thread (chat/lifecycle/chats.ts).
       lifecycleOwnerThreadId: coordinator.workThreadId,
       // why off: bb's own report cuts an answer at 4,000 characters, and an agent must not be woken by
       // its verifier; the plugin owns wakes.
@@ -166,12 +167,13 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     bindByMetadata,
 
     /**
-     * Spawns an agent's thread under the ticket it was inserted with, as a child of its regional
-     * manager, on the execution resolved for it, and on `serviceTier` when it inherits its manager's
+     * Spawns an agent's thread under the ticket it was inserted with, as a child of the thread the user
+     * opens its regional manager in (its chat, or its own thread while it has none), so bb's sidebar
+     * nests it there, owned by the manager's work thread, on the execution resolved for it, and on `serviceTier` when it inherits its manager's
      * (null: bb's default). Returns its thread; rejects as bb's spawn does.
      */
     agent(ticket: string, { serviceTier, ...request }: Omit<ChildRequest, "parentThreadId"> & { serviceTier: SpawnArgs["serviceTier"] | null }): Promise<string> {
-      return spawnChild(ticket, { ...request, parentThreadId: request.coordinator.workThreadId }, serviceTier === null ? {} : { serviceTier });
+      return spawnChild(ticket, { ...request, parentThreadId: request.coordinator.threadId }, serviceTier === null ? {} : { serviceTier });
     },
 
     /**

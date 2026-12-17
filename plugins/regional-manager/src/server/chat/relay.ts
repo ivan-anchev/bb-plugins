@@ -21,7 +21,7 @@ import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { lastWords, latestRequestSeq, readsUsersMessage, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
+import { isBbNotice, lastWords, latestRequestSeq, readsUsersMessage, readWork, requestsOfTurn, retriedMessage, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -74,6 +74,8 @@ const unconfirmed = (why: string): string => `I couldn't confirm that I took bac
 /** What Stop says of the user's messages it couldn't take back from the work thread's queue. */
 const stillQueued = (left: number): string =>
   left === 1 ? "I couldn't take back your message from my work thread's queue, so I'll still read it." : `I couldn't take back ${left} of your messages from my work thread's queue, so I'll still read them.`;
+/** The answer in a chat its manager closed: the user turned its chat off, and maybe on again in a new one. */
+const CLOSED = "This chat is closed, so your manager doesn't read what you send here. Open it from Regional Managers to talk to it.";
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
@@ -157,7 +159,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     if (id === null) return ownTurn(deskId, threadId, [accepted], NOT_A_CHAT);
     await inTurn(id, async () => {
       const chat = store.chat(id);
-      if (chat?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], NOT_A_CHAT);
+      // why a chat of the manager's that isn't its chat: the user turned the chat off, or off and on again, which closed it.
+      if (chat?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
+      // why bb's own notices go no further: the one a chat gets is that the plugin moved an agent under it (chat/lifecycle/chats.ts).
+      // why only accepted into an open turn: bb steers it into the turn reading the user's message, which must stay open until that turn ends.
+      if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });

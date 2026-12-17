@@ -15,7 +15,7 @@ type ManagerBb = { sdk: { threads: { update(args: Pick<Parameters<BbPluginApi["s
 
 type Deps = {
   bb: ManagerBb;
-  store: Pick<Store, "insertCoordinator" | "startOf" | "setProfile" | "rename" | "removeCoordinator">;
+  store: Pick<Store, "insertCoordinator" | "startOf" | "coordinator" | "setProfile" | "rename" | "removeCoordinator">;
   spawner: Pick<Spawner, "coordinator">;
   /** The list reads every record; a create, an edit or a delete makes it stale. A start's bind refreshes it (server.ts). */
   onChange(): void;
@@ -34,6 +34,13 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
     return start;
   }
 
+  /** The started manager's threads, its chat first: one while it has no chat. */
+  function threadsOf(id: CoordinatorId): Set<string> {
+    const coordinator = store.coordinator(id);
+    if (coordinator === null) throw new Error(`${id} is started but not listed.`);
+    return new Set([coordinator.threadId, coordinator.workThreadId]);
+  }
+
   return {
     createCoordinator: ({ profile }) => {
       const coordinatorId = coordinatorIdSchema.parse(randomUUID());
@@ -48,11 +55,11 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
         return { threadId: start.kind === "started" ? start.threadId : await spawner.coordinator(coordinatorId, start, request) };
       }),
 
-    // why the title first: a refused rename then writes nothing, so a profile is never half saved.
+    // why the titles first: a refused rename then writes nothing of the profile. why both threads: the chat is the one the user sees, and the work thread opens beside it.
     setProfile: ({ coordinatorId, profile: { name, ...kept } }) =>
       inTurn(coordinatorId, async () => {
         const start = startOf(coordinatorId);
-        if (start.kind === "started") await bb.sdk.threads.update({ threadId: start.threadId, title: name });
+        if (start.kind === "started") for (const threadId of threadsOf(coordinatorId)) await bb.sdk.threads.update({ threadId, title: name });
         else store.rename(coordinatorId, name);
         store.setProfile(coordinatorId, kept);
         onChange();

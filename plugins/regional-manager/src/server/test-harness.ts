@@ -60,7 +60,7 @@ import { registerHandoffTool } from "./tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "./attachments/copy-in.ts";
 import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
-import { chatHandlers } from "./chat/chats.ts";
+import { createChats } from "./chat/lifecycle/chats.ts";
 import { registerDesks } from "./chat/desk.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
 import { createRelay } from "./chat/relay.ts";
@@ -107,8 +107,10 @@ type QueuedMessage = Awaited<ReturnType<InboxBb["sdk"]["threads"]["queuedMessage
   Awaited<ReturnType<HeldBb["sdk"]["threads"]["queuedMessages"]["list"]>>[number];
 
 type ThreadRef = { id: string; originPluginId: string | null };
+/** An update of a thread bb took, with the fields it changed. */
+type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
-type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
 type ThreadNow = ThreadRef & Pick<HolderThread, "status">;
 type InteractionPayload = PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"];
@@ -156,6 +158,8 @@ type FakeThread = HolderThread & {
   environmentHostId: string | null;
   archivedAt: number | null;
   deletedAt: number | null;
+  /** The thread bb nests it under (null: none): as spawned, or as the plugin moved it. */
+  parentThreadId: string | null;
   /** Its title as bb keeps it (null: none given): spawned with one, or renamed. */
   title: string | null;
   spawnedWith: SpawnArgs;
@@ -598,7 +602,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * Every title a thread update asked for, in order (null: none). Set `holding` to hold each update
    * before bb applies it, until the test calls its release in `held`.
    */
-  const threadUpdates: { asked: (string | null)[]; holding: boolean; held: (() => void)[] } = { asked: [], holding: false, held: [] };
+  /** Each update bb took, with what it changed; `failNext`, how the next updates go, in order: an error fails one before any change, null lets it through. */
+  const threadUpdates: { asked: (string | null)[]; made: ThreadUpdate[]; failNext: (Error | null)[]; holding: boolean; held: (() => void)[] } = { asked: [], made: [], failNext: [], holding: false, held: [] };
+  /** Each thread the plugin asked bb to delete, in order; while `failure` is set, bb refuses each with it before any change. */
+  const threadDeletes: { asked: string[]; failure: Error | null } = { asked: [], failure: null };
   /** Set `answered` to run as bb answers a thread's model lookup, as when someone acts at that moment. */
   const modelLookups: { answered: ((threadId: string) => void) | null } = { answered: null };
   let openedStore = openStore(storage);
@@ -691,7 +698,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   let bindings = 0;
   let sequence = 0;
   /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
-  const desks = fakeDesks({ opened: (threadId) => startTurn(fakeThread(threadId)), ended: (threadId) => endTurn(fakeThread(threadId), null), requested: recordRequest });
+  const desks = fakeDesks({ opened: (threadId) => startTurn(fakeThread(threadId)), ended: (threadId) => endTurn(fakeThread(threadId), null), requested: recordRequest, writable: refuseUnwritable });
   let queued = 0;
 
   function fakeThread(threadId: string): FakeThread {
@@ -778,6 +785,53 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     return ask;
   }
 
+  /** As bb does, deleting a thread with children takes a confirmation, and deletes its tree (treeOf), its children and the threads it owns, hidden ones included, each deleted thread announced. */
+  async function deleteTree(threadId: string, childThreadsConfirmed: boolean): Promise<void> {
+    const thread = fakeThread(threadId);
+    if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+    const children = [...fakeThreads.values()].some((child) => child.parentThreadId === threadId && child.deletedAt === null);
+    if (children && !childThreadsConfirmed) throw bbHttpError(409, "child_threads_confirmation_required", "Deleting this thread deletes its child threads too.");
+    const tree = treeOf(threadId).filter((id) => fakeThread(id).deletedAt === null);
+    for (const id of tree) fakeThread(id).deletedAt = clock.now;
+    for (const id of tree) await emit("thread.deleted", { thread: ref(id) });
+  }
+
+  /** As bb does (ensureThreadIsWritable), a message to a deleted or archived thread is refused before it is taken. */
+  function refuseUnwritable(threadId: string): void {
+    const thread = fakeThread(threadId);
+    if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+    if (thread.archivedAt !== null) throw bbHttpError(409, "thread_not_writable", "Thread is archived");
+  }
+
+  /** The thread and every thread below it, as bb's archive and delete walk them: its children and the threads it owns, hidden ones included, the thread first. */
+  function treeOf(threadId: string): string[] {
+    const tree = [threadId];
+    for (let at = 0; at < tree.length; at++) {
+      const parent = tree[at];
+      for (const thread of fakeThreads.values()) {
+        if (tree.includes(thread.id)) continue;
+        if (thread.parentThreadId === parent || thread.spawnedWith.lifecycleOwnerThreadId === parent) tree.push(thread.id);
+      }
+    }
+    return tree;
+  }
+
+  /**
+   * As bb does, archiving a thread archives its tree (treeOf), each archived thread announced; and
+   * archiving the last live thread of a sandbox destroys it within seconds (SH5), while a worktree
+   * stays a few minutes (SH1).
+   */
+  async function archiveTree(threadId: string): Promise<void> {
+    const archived = treeOf(threadId).map(fakeThread).filter((thread) => thread.archivedAt === null && thread.deletedAt === null);
+    for (const thread of archived) thread.archivedAt = Date.now();
+    for (const { environmentId } of archived) {
+      if (environmentId === null) continue;
+      const lives = [...fakeThreads.values()].some((other) => other.environmentId === environmentId && other.archivedAt === null && other.deletedAt === null);
+      if (kinds.sandboxes.has(environmentId) && !lives) environmentRecords.destroyed.add(environmentId);
+    }
+    for (const { id } of archived) await emit("thread.archived", { thread: ref(id) });
+  }
+
   async function emit<E extends FakeEventName>(event: E, payload: FakeEvents[E]): Promise<void> {
     for (const handler of handlersOf(event)) await handler(payload);
   }
@@ -845,6 +899,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       environmentHostId: null,
       archivedAt: null,
       deletedAt: null,
+      parentThreadId: args.parentThreadId ?? null,
       title: args.title ?? null,
       spawnedWith: args,
       visibility: args.visibility ?? "visible",
@@ -889,6 +944,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         environmentHostId: "host_1",
         archivedAt: null,
         deletedAt: null,
+        parentThreadId: args.parentThreadId ?? null,
         title: args.title ?? null,
         spawnedWith: args,
         visibility: args.visibility ?? "visible",
@@ -1112,33 +1168,46 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (interrupted) await emit("thread.idle", { thread: { ...ref(threadId), environmentId: thread.environmentId }, lastAssistantText: "Interrupted halfway." });
       if (stopRequests.lost !== null) throw stopRequests.lost;
     },
-    // As bb does, archiving the last live thread of a sandbox destroys it within seconds (SH5); a worktree stays a few minutes (SH1).
-    async archive({ threadId }) {
+    archive: ({ threadId }: { threadId: string }) => archiveTree(threadId),
+    // As bb does, a thread whose lifecycle owner is archived stays archived; an unarchive takes the thread alone, never its children.
+    async unarchive({ threadId }: { threadId: string }) {
       const thread = fakeThread(threadId);
-      thread.archivedAt = Date.now();
-      const { environmentId } = thread;
-      if (environmentId === null) return;
-      const lives = [...fakeThreads.values()].some((other) => other.environmentId === environmentId && other.archivedAt === null && other.deletedAt === null);
-      if (kinds.sandboxes.has(environmentId) && !lives) environmentRecords.destroyed.add(environmentId);
+      if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+      const owner = thread.spawnedWith.lifecycleOwnerThreadId;
+      if (owner !== undefined && fakeThread(owner).archivedAt !== null) throw bbHttpError(409, "lifecycle_owner_archived", "Lifecycle owner must be unarchived first");
+      if (thread.archivedAt === null) return;
+      thread.archivedAt = null;
+      await emit("thread.unarchived", { thread: ref(threadId) });
+    },
+    async delete({ threadId, childThreadsConfirmed }: { threadId: string; childThreadsConfirmed: boolean }) {
+      threadDeletes.asked.push(threadId);
+      if (threadDeletes.failure !== null) throw threadDeletes.failure;
+      await deleteTree(threadId, childThreadsConfirmed);
     },
     output: async ({ threadId }: { threadId: string }) => ({ output: outputOf(threadId) }),
-    // As bb does, an archived or deleted thread is still read by id.
+    // As bb does, an archived thread is still read by id, and a deleted one is not found.
     async get({ threadId }: { threadId: string }) {
       threadReads.made += 1;
       if (threadReads.failure !== null) throw threadReads.failure;
       const failing = threadReads.failNext.shift() ?? threadReads.byThread.get(threadId);
       if (failing != null) throw failing;
-      const { title, status, visibility } = fakeThread(threadId);
+      const { title, status, visibility, deletedAt } = fakeThread(threadId);
+      if (deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
       return { title, status, visibility };
     },
-    // As bb does, a deleted thread refuses a rename; an archived one takes it.
-    async update({ threadId, title, visibility }: { threadId: string; title?: string | null; visibility?: "visible" | "hidden" }) {
+    // As bb does, a deleted thread refuses an update; an archived one takes it; a thread moves only under a parent neither archived nor deleted.
+    async update({ threadId, title, visibility, parentThreadId }: { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null }) {
       threadUpdates.asked.push(title ?? null);
       if (threadUpdates.holding) await new Promise<void>((release) => threadUpdates.held.push(release));
+      const failing = threadUpdates.failNext.shift();
+      if (failing != null) throw failing;
       const thread = fakeThread(threadId);
       if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
+      if (typeof parentThreadId === "string" && (fakeThread(parentThreadId).archivedAt !== null || fakeThread(parentThreadId).deletedAt !== null)) throw bbHttpError(400, "parent_thread_invalid", "Parent thread is archived or deleted");
+      threadUpdates.made.push({ threadId, ...(title === undefined ? {} : { title }), ...(visibility === undefined ? {} : { visibility }), ...(parentThreadId === undefined ? {} : { parentThreadId }) });
       if (title !== undefined) thread.title = title;
       if (visibility !== undefined) thread.visibility = visibility;
+      if (parentThreadId !== undefined) thread.parentThreadId = parentThreadId;
     },
     // As bb does, a deleted thread refuses to be read.
     async context({ threadId }: { threadId: string }) {
@@ -1148,7 +1217,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     // As bb does, every thread has its storage folder on the machine bb runs on.
     storageLocation: async ({ threadId }: { threadId: string }) => ({ hostId: LOCAL_HOST, storageRootPath: `/storage/${threadId}` }),
-  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry">;
+  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry"> & Parameters<typeof createChats>[0]["bb"]["sdk"]["threads"];
   const agents: ToolsBb["agents"] & Parameters<typeof registerRoles>[0]["agents"] = {
     registerTool(tool) {
       tools.set(tool.name, { parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
@@ -1301,7 +1370,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     written.tell((id) => viewWatch.changed(id));
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));
     const prWatch = createPrWatch({ bb, store, inbox, run, now: () => clock.now });
-    const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, onRemoved });
+    const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
+    const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
     const issues = createIssues({ bb, store, views, onChange });
     const review = createReview({ bb, store, spawner, memory, turns, now: () => clock.now });
     const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: () => clock.now });
@@ -1324,7 +1394,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chatHandlers({ bb, store, spawner, onChange: refreshCoordinators, now: () => clock.now }), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1483,8 +1553,16 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     turnsTaken,
     /** How bb answers a stop; a test may hold it or make it fail. */
     stopRequests,
-    /** The titles bb was asked to rename threads to; a test may hold the renames. */
+    /** The titles bb was asked to rename threads to, and each update it took; a test may hold the updates, or fail the next. */
     threadUpdates,
+    /** The threads the plugin asked bb to delete. */
+    threadDeletes,
+    /** The user archives, unarchives or deletes a thread in bb's sidebar, through the same routes the plugin's calls reach, with their cascades and events. */
+    sidebar: {
+      archive: (threadId: string): Promise<void> => archiveTree(threadId),
+      unarchive: (threadId: string): Promise<void> => threads.unarchive({ threadId }),
+      delete: (threadId: string): Promise<void> => deleteTree(threadId, true),
+    },
     /** The time the next tick runs at; a test may move it on. */
     clock,
     /** How bb answers the plugin settling an ask; a test may make it refuse. */
@@ -1500,6 +1578,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     /** The schedule's once-a-minute pass, as server.ts runs it, at the clock's time. */
     async tick(): Promise<void> {
       const warned = (pass: string) => (error: unknown) => fakeBb.log.warn(`Could not ${pass}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
+      await plugin.chats.reconcile();
       await plugin.agents.reconcile().catch(warned("reconcile the agents"));
       await plugin.turnEnds.reconcile().catch(warned("judge the agents' turns"));
       await plugin.prWatch.tick(clock.now).catch(warned("read the issues' pull requests"));

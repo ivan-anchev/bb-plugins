@@ -108,7 +108,7 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
 
   bb.events.on("thread.deleted", async (payload) => {
     const role = roleOf(payload);
-    if (role?.kind === "coordinator") return agents.remove(role.coordinatorId);
+    if (role?.kind === "coordinator") return agents.remove(role.coordinatorId).catch(warned(`remove ${role.coordinatorId}, whose thread was deleted`));
     // why every agent's, ended or not: the issue's feed links each agent's thread while bb has it. A checker's thread it links as its verdict names it, unread from bb, so its deletion changes nothing there.
     const issue = role?.kind === "agent" ? issueOf(payload) : null;
     if (issue !== null) refreshIssue(issue.coordinatorId, issue.issueId);

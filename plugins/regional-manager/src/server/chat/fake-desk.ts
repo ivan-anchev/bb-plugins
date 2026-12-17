@@ -25,10 +25,16 @@ export type ShownTurn = {
 type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: string | null };
 
 /** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message. */
-type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
 
 /** What the fake bb does as a desk thread's turn opens or ends, or a request reaches it, to keep the thread's status, turns and events. */
-type TurnHooks = { opened(threadId: string): void; ended(threadId: string): void; requested(threadId: string, request: DeskRequest): void };
+type TurnHooks = {
+  opened(threadId: string): void;
+  ended(threadId: string): void;
+  requested(threadId: string, request: DeskRequest): void;
+  /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
+  writable(threadId: string): void;
+};
 
 export function fakeDesks(hooks: TurnHooks) {
   const bridges = new Map<string, Bridge>();
@@ -107,14 +113,16 @@ export function fakeDesks(hooks: TurnHooks) {
    * does once per thread, resuming it for a bridge registered since, and steering a turn that is open.
    * `retryOf`: the request a Retry re-submits.
    */
-  async function submit(threadId: string, input: Input, by: "user" | "plugin", retryOf: string | null = null): Promise<void> {
+  async function submit(threadId: string, input: Input, by: "user" | "plugin" | "bb", retryOf: string | null = null): Promise<void> {
+    hooks.writable(threadId);
     const thread = deskThread(threadId);
     const bridge = bridges.get(thread.deskId);
     if (bridge === undefined) throw new Error(`No bridge for ${thread.deskId}`);
     const clientRequestId = `req_${++requests}`;
     thread.accepted.add(clientRequestId);
     const texts = input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
-    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator: retryOf === null ? "user" : "system", senderThreadId: null, input: texts });
+    const initiator = retryOf === null && by !== "bb" ? "user" : "system";
+    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
     if (by === "user" && retryOf === null) thread.lastRequest = clientRequestId;
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
@@ -157,6 +165,8 @@ export function fakeDesks(hooks: TurnHooks) {
     },
     /** The user sends a message in the chat. */
     send: (threadId: string, input: Input): Promise<void> => submit(threadId, input, "user"),
+    /** bb sends the chat its own notice, as when a thread is moved under it: "[bb system]", then what happened, marked on its request as bb's. */
+    notice: (threadId: string, text: string): Promise<void> => submit(threadId, [{ type: "text", text: `[bb system]\n\n${text}`, mentions: [] }], "bb"),
     /**
      * The user presses Continue under the chat's failed turn. As bb does for a failed turn whose
      * message the desk took, it re-submits the thread's last request as bb's own agent-only "Please
