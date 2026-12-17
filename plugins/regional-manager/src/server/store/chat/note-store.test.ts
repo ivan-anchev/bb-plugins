@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { attachmentIdSchema, attachmentUrl } from "../../../model/attachment.ts";
 import { noteIdSchema, type Note } from "../../../model/chat/note.ts";
+import { memoryStorage } from "../../memory-storage.ts";
+import { MIGRATIONS } from "../migrations.ts";
+import { openStore } from "../store.ts";
 import { failWrites, freshStore, MANAGER, OTHER_MANAGER } from "../test-store.ts";
 import type { Chat } from "./chat-store.ts";
 
@@ -68,4 +71,40 @@ test("removing a manager removes its notes, and leaves another's", () => {
   store.removeCoordinator(MANAGER);
 
   assert.deepEqual(store.notes([mine.id, theirs.id]), [theirs]);
+});
+
+// A note no reply row stands for, a turn's fallback or a question's context, is kept on its own,
+// all of one settle's notes in one transaction.
+
+test("notes no reply stands for are kept and read back; a failed write of one keeps none of them, and the retry keeps both", () => {
+  const { db, store } = freshStore();
+  const [fallback, context] = [noteOf(1, "All 900 characters."), noteOf(2, null)];
+  const allow = failWrites(db, "INSERT", "chat_notes", `NEW.id = '${context.id}'`);
+
+  assert.throws(() => store.insertNotes([fallback, context]), /forced failure/);
+  assert.deepEqual(store.notes([fallback.id, context.id]), [], "the first write was undone with the second");
+
+  allow();
+  store.insertNotes([fallback, context]);
+  assert.deepEqual(store.notes([fallback.id, context.id]), [fallback, context]);
+  assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), [], "no reply was recorded for them");
+});
+
+test("a reply's note kept before the upgrade reads back after it, and a note with no reply can then be kept", () => {
+  const { db, storage } = memoryStorage();
+  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_unbound"));
+  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const reply = noteOf(1, "Kept before.");
+  // why off for these rows alone: they stand for a manager's whole history, of which the test needs its reply.
+  db.pragma("foreign_keys = OFF");
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
+  db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, at) VALUES (?, ?, ?, ?, ?, ?)").run(MANAGER, reply.id, CHAT.threadId, CHAT.workThreadId, 10, 2_000);
+  db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, details) VALUES (?, ?, ?, ?)").run(reply.id, MANAGER, reply.summary, reply.details);
+  db.pragma("foreign_keys = ON");
+
+  const store = openStore(storage);
+  const fallback = noteOf(2, "No reply stands for this one.");
+  store.insertNotes([fallback]);
+
+  assert.deepEqual(store.notes([reply.id, fallback.id]), [reply, fallback]);
 });

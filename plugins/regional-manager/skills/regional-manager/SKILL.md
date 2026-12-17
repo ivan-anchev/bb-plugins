@@ -888,8 +888,13 @@ ship, which approach to take), ask with `crew_ask_user`:
   for it first; leaving it out is refused.
 - With a chat, a question about no one issue (what the user meant, a
   preference, how they want you to work) leaves `issue` out. It shows in their
-  chat as bb's question card, under a message with its context and each
-  option's details, and waits under Needs you on their board too. bb's card
+  chat as bb's question card, under a note, and waits under Needs you on their
+  board too. In the chat, `context` is the note's one line, held to
+  `crew_reply`'s summary rule: one paragraph of at most 180 characters as
+  shown. Put the rest in `details` (Markdown of up to 20,000 characters, only
+  for a question in the chat), folded under it with each option's details; a
+  question with details or options' details and no context is refused, and so
+  are `details` on an issue. bb's card
   takes at most four options; a question it can't show is refused before
   anything is asked, saying why. One card shows at a time, in the order you
   asked. It never expires: Stop sets the card aside, and the question stays

@@ -69,6 +69,7 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   issueId: ISSUE,
   question: "Anything",
   context: null,
+  details: null,
   options: [{ label: "One more round", details: null }, { label: "Cancel it", details: null }],
   recommended: null,
   askedAt: 6_000,

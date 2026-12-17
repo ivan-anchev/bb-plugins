@@ -2,7 +2,9 @@
 // chat's turn open (bb's Working and Stop) while the manager reads it, posts what the manager says
 // with crew_reply, and, as each work turn that read one of the user's messages ends, posts that
 // turn's last words when the manager said nothing for it, closing the chat's turn once nothing of
-// the user's waits or is read (model/chat/chat-turn.ts decides; this file talks to bb). What bb
+// the user's waits or is read (model/chat/chat-turn.ts decides; this file talks to bb). That
+// fallback is a note (model/chat/note.ts): the lead sentence of the words, the rest folded; or, when
+// the manager's crew_reply in that turn was refused and none accepted, what it tried to send. What bb
 // announces of a queue row (sent, removed) is applied as a fact, with no read; then every signal
 // and the tick settle the chat one way: read bb's state of the work thread, step, and show the
 // step. A read that fails changes nothing, and the next signal or the tick settles from bb's state
@@ -17,9 +19,9 @@
 import { randomUUID } from "node:crypto";
 import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
-import { messageMarkdown, noteIdSchema, type Note, type Written } from "../../model/chat/note.ts";
+import { fallbackNote, messageMarkdown, noteIdSchema, noteOfRefused, type Note, type Written } from "../../model/chat/note.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
@@ -62,7 +64,7 @@ type RelayBb = WorkBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -77,7 +79,7 @@ export type Relay = ReturnType<typeof createRelay>;
 
 /** A chat's first words: its spawn's message is the plugin's, and only says the chat opened. */
 const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
-/** What a work turn that read the user's message and said nothing leaves in the chat, or one whose words can't be read. */
+/** What a work turn that read the user's message and wrote no words leaves in the chat, or one whose words can't be read. */
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 /** A failure of the work thread with no chat turn open, with bb's reason. */
 const failed = (reason: string): string => `Something in my work thread failed. Open Work thread, above the composer, to see it. bb's reason: ${reason}`;
@@ -147,10 +149,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
 
   /**
    * Keeps the step's state, its refusal in the store too, and shows it, in order: the turn opening,
-   * each fallback's words (`lastWords`, one per fallback, null: none, or too large to read), its
+   * each fallback's note (one per fallback, kept already; null: no words, or too large to read), its
    * close; then a failure as a turn of its own.
    */
-  function show(chat: Chat, next: ChatStep, lastWords: readonly (string | null)[]): void {
+  function show(chat: Chat, next: ChatStep, fallbacks: readonly (Note | null)[]): void {
     const { state } = next;
     keepRefusal(chat, state.refused);
     if (next.close?.kind === "failed") closedFailed.add(chat.threadId);
@@ -160,7 +162,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     else chats.set(chat.threadId, state);
     const deltas: Delta[] = [
       ...(next.opened ? [{ kind: "turn.open" } as const] : []),
-      ...lastWords.flatMap((words) => said(newKey(), words ?? NO_WORDS)),
+      ...fallbacks.flatMap((note) => (note === null ? said(newKey(), NO_WORDS) : saidNote(note))),
       ...(next.close === null ? [] : [boundary(next.close)]),
       // why a message, not bb's failure row: that row offers Continue, which re-submits the user's last message, answered long ago.
       ...(next.failure === null ? [] : [{ kind: "turn.open" } as const, ...said(newKey(), failed(next.failure)), { kind: "turn.boundary", status: "completed" } as const]),
@@ -413,9 +415,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
         if (isOpen(chat)) await settle(chat, null);
-        const note: Note = { id: noteIdSchema.parse(`reply-${randomUUID()}`), coordinatorId: id, ...written };
+        const note = noteOf(chat, written);
         if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now(), files })) return "already-said";
-        const message = said({ providerItemId: note.id }, messageMarkdown(note.id, written));
+        const message = saidNote(note);
         if (isOpen(chat)) emit(chat.deskId, chat.threadId, message);
         else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
         apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
@@ -426,32 +428,36 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   }
 
   /** crew_end_turn, or a question asked in the chat: the manager spoke for its turn without crew_reply, so that turn's words are never posted. */
-  const endedQuietly = (id: CoordinatorId): Promise<void> =>
-    withChat(
-      id,
-      async (chat) => {
-        const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
-        if (workTurnSeq === null) return;
-        const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
-        apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
-      },
-      undefined,
-    );
+  const endedQuietly = (id: CoordinatorId): Promise<void> => withChat(id, (chat) => ofWorkTurn(chat, (requests) => ({ kind: "spoke", requests })), undefined);
+
+  /** crew_reply refused what the manager wrote: if its turn ends with no reply accepted, the fallback posts this instead of the turn's last words. */
+  const tried = (id: CoordinatorId, written: Written): Promise<void> => withChat(id, (chat) => ofWorkTurn(chat, (requests) => ({ kind: "tried", requests, written })), undefined);
+
+  /** Applies to the chat what the manager did in the work turn running now, `event` given the user's requests that turn read; nothing when it has no turn. */
+  async function ofWorkTurn(chat: Chat, event: (requests: readonly number[]) => ChatEvent): Promise<void> {
+    const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
+    if (workTurnSeq === null) return;
+    const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
+    apply(chat, event([...(started === null ? [] : [started.seq]), ...steered]));
+  }
 
   /**
-   * A question on no issue, in the manager's chat: its context (null: none) as a message, then bb's
-   * card, which holds the chat's turn open, opening one when none is, until it settles. Resolves with
-   * the user's answer; "set-aside" when bb rejected the card (Stop, its Cancel, a reload), or the chat
-   * can't show it yet (it has no first turn); "no-chat" when the manager has none.
+   * A question on no issue, in the manager's chat: its context (null: none) as a note, kept so its
+   * Details row opens, then bb's card, which holds the chat's turn open, opening one when none is,
+   * until it settles. Resolves with the user's answer; "set-aside" when bb rejected the card (Stop,
+   * its Cancel, a reload), or the chat can't show it yet (it has no first turn); "no-chat" when the
+   * manager has none.
    */
-  async function ask(id: CoordinatorId, context: string | null, payload: CardPayload): Promise<CardAnswer | "set-aside" | "no-chat"> {
+  async function ask(id: CoordinatorId, context: Written | null, payload: CardPayload): Promise<CardAnswer | "set-aside" | "no-chat"> {
     const shown = await withChat<Chat | "set-aside" | "no-chat">(
       id,
       async (chat) => {
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
         if ((await latestTurnSeq(bb, chat.threadId)) === null) return "set-aside";
+        const note = context === null ? null : noteOf(chat, context);
+        if (note !== null) store.insertNotes([note]);
         apply(chat, { kind: "card-shown" });
-        if (context !== null) emit(chat.deskId, chat.threadId, said(newKey(), context));
+        if (note !== null) emit(chat.deskId, chat.threadId, saidNote(note));
         return chat;
       },
       "no-chat",
@@ -484,10 +490,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     const state = stateOf(chat);
     const work = await readWork(bb, chat.workThreadId, state, announced);
     const next = step(state, { kind: "work", now: work });
-    const words: (string | null)[] = [];
-    for (const fallback of next.fallbacks) words.push(await lastWords(bb, chat.workThreadId, fallback).catch(tooLargeWords(chat)));
+    const notes: (Note | null)[] = [];
+    for (const fallback of next.fallbacks) notes.push(await fallbackOf(chat, fallback));
     signal.throwIfAborted();
-    show(chat, next, words);
+    store.insertNotes(notes.filter((note) => note !== null));
+    show(chat, next, notes);
     unsettled.delete(chat.threadId);
     const stuck: string[] = [];
     for (const { id } of work.gaveUp) {
@@ -495,6 +502,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       if (refused !== null) stuck.push(refused);
     }
     return stuck;
+  }
+
+  /** What the chat shows for a work turn that ended with no reply: the reply it tried to send, refused; else its last words; as a note; null: it wrote no words, or too many for bb to read. */
+  async function fallbackOf(chat: Chat, fallback: Fallback): Promise<Note | null> {
+    if (fallback.tried !== null) return noteOf(chat, noteOfRefused(fallback.tried));
+    const words = await lastWords(bb, chat.workThreadId, fallback).catch(tooLargeWords(chat));
+    return words === null ? null : noteOf(chat, fallbackNote(words));
   }
 
   /** A turn's last words bb refuses to read as too large (413) give none, logged: they never will read. Any other failure is thrown, for the next settle to read again. */
@@ -591,6 +605,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     },
     reply,
     endedQuietly,
+    tried,
     ask,
     notice,
     /**
@@ -635,6 +650,9 @@ const isPluginOnly = (input: Input): boolean => input.every((part) => part.type 
 
 const newKey = () => ({ providerItemId: `note-${randomUUID()}` });
 
+/** A note of what the manager wrote, under an id the plugin mints: bb gives a tool call none of its own. */
+const noteOf = (chat: Chat, written: Written): Note => ({ id: noteIdSchema.parse(`reply-${randomUUID()}`), coordinatorId: chat.coordinatorId, ...written });
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** A whole message, as one item opened and closed. */
@@ -642,6 +660,9 @@ const said = (key: { providerItemId: string }, text: string): Delta[] => [
   { kind: "item.open", key, item: { type: "agentMessage", text: "" } },
   { kind: "item.close", key, status: "completed", item: { type: "agentMessage", text } },
 ];
+
+/** A note as one chat message, keyed by its id: its summary, and the Details row's directive when it has more (note.ts messageMarkdown). */
+const saidNote = (note: Note): Delta[] => said({ providerItemId: note.id }, messageMarkdown(note.id, note));
 
 const boundary = (close: Close): Delta =>
   close.kind === "failed" ? { kind: "turn.boundary", status: "failed", error: { message: close.message } } : { kind: "turn.boundary", status: close.kind };

@@ -43,7 +43,7 @@ const IN_CHAT = { ...COORDINATOR, threadId: "thr_chat", workThreadId: "thr_manag
 const MANAGER_NAME = "Webhook retries";
 
 /** A question on no issue: one a manager asked in its chat, or before every question had to name an issue. */
-const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null };
+const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, details: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null };
 
 const ISSUES: IssueRow[] = [
   issue("WEB-1", { status: "in-progress", needsYou: "Failed after its fix round", headline: "✗ Failed after its fix round", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one" } }),

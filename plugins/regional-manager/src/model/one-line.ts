@@ -23,13 +23,18 @@ export function headline(text: string, max: number): string {
 /**
  * Where text's first sentence ends, as an index just past it: past its full stop, question or
  * exclamation mark and any closing quotes or brackets right after it (”, ’, ", ', ), ]), before
- * whitespace or the text's end; the text's length when no sentence ends in it. why only those: a
- * line break mid-sentence, as in text wrapped by hand, ends no sentence.
+ * whitespace or the text's end, or past a full-width one (。！？); the text's length when no
+ * sentence ends in it. why only those: a line break mid-sentence, as in text wrapped by hand, ends
+ * no sentence.
  */
 export function firstSentenceEnd(text: string): number {
   const end = SENTENCE_END.exec(text);
   return end === null ? text.length : end.index + end[0].length;
 }
 
-/** A sentence's last mark and the closing quotes and brackets after it, then whitespace or the end. */
-const SENTENCE_END = /[.!?][”’"')\]]*(?=\s|$)/;
+/**
+ * A sentence's last mark and the closing quotes and brackets after it, then whitespace or the end;
+ * or a full-width mark (。！？), which ends a sentence whatever follows, as Chinese and Japanese
+ * write no space after it.
+ */
+const SENTENCE_END = /[.!?][”’"')\]]*(?=\s|$)|[。！？][”’"')\]」』）]*/;

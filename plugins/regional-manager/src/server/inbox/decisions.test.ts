@@ -117,9 +117,14 @@ test("crew_ask_user refuses details, context or a diagram past its limit, naming
   await assert.rejects(ask({ options: [{ label: "main", details: `Two views.\n\n${diagram(1)}\n\n${diagram(1)}` }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/);
   await assert.rejects(ask({ options: [{ label: "main", details: quotedPair }] }), /The limit is one ```mermaid diagram in an option's details; this has 2/, "two diagrams in a quote are two diagrams");
   await assert.rejects(ask({ options: [{ label: "main", details: diagram(160) }] }), /The limit for a ```mermaid diagram in an option's details is 1,500 characters; this one has 1,6\d\d/);
-  await assert.rejects(ask({ context: "x".repeat(4_001) }), /The limit for a question's context is 4,000 characters, not counting an image's link; this is 4,001/);
-  await assert.rejects(ask({ context: `${diagram(1)}\n${diagram(1)}` }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
-  await assert.rejects(ask({ context: quotedPair }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
+  const refused = async (input: object) => {
+    const result = await ask(input);
+    assert.ok(isRefusal(result));
+    return textOf(result);
+  };
+  assert.equal(await refused({ context: "x".repeat(4_001) }), "crew_ask_user is refused and nothing was asked: The limit for a question's context is 4,000 characters, not counting an image's link; this is 4,001.");
+  assert.match(await refused({ context: `${diagram(1)}\n${diagram(1)}` }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
+  assert.match(await refused({ context: quotedPair }), /The limit is one ```mermaid diagram in a question's context; this has 2/);
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 
   const quoted = `How to write one:\n\n~~~markdown\n${diagram(1)}\n~~~\n\n${diagram(1)}`;
@@ -129,7 +134,7 @@ test("crew_ask_user refuses details, context or a diagram past its limit, naming
 });
 
 test("the board's contract holds an option to its rules: a label on one line of up to 80 characters, details of up to 3,000", () => {
-  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
+  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, details: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
   assert.equal(board({ label: "main", details: "Ships Friday." }), true);
   assert.equal(board({ label: "main", details: null }), true);
   assert.equal(board({ label: "main\nrelease/2", details: null }), false);
@@ -314,7 +319,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.deepEqual(await counted(), 2);
   // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const raw = await kit.rpc.board({ coordinatorId });
-  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "id", "issueId", "options", "outcome", "question", "recommended"]));
+  assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "details", "id", "issueId", "options", "outcome", "question", "recommended"]));
   assert.deepStrictEqual(raw.decisions.map(({ cap, recommended }) => [cap, recommended]), [[3, null], [3, null]], "the plugin's own question recommends no option");
 
   const web1 = kit.store.agents(coordinatorId).find(({ issueId, ended }) => issueId === "WEB-1" && ended === null) ?? assert.fail("no holder");

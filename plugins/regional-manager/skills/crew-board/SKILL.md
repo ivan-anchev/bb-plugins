@@ -1700,17 +1700,25 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   file link opens in bb's file preview. Copy, under the open details, copies
   their Markdown; bb's own Copy on the message copies the summary.
 - The plugin checks what the manager wrote, not how: a summary that runs past
-  180 characters, or holds a list, heading, table or image, is refused with
-  the count and what to move into details, and nothing reaches the chat; the
+  180 characters (or 2,000 as written), breaks its line, or holds a list,
+  heading, table or image, is refused with the count and what to move into
+  details, and nothing reaches the chat; the
   manager sends it again, fixed. Images the manager names by a local path are
   copied in as it sends, at most 12 in one reply, so they show once the file
   is gone.
 - When a turn that read your message ends with neither `crew_reply` nor
-  `crew_end_turn`, the chat shows that turn's last words, or a line pointing
-  at the work thread when it had none.
+  `crew_end_turn`, the chat shows that turn's last words as a note. A short
+  answer, one that would pass as a `crew_reply` summary, shows as written.
+  Anything longer shows its first sentence as plain text (cut to 180
+  characters as shown), with all of the words under Details. When the manager's `crew_reply` in that turn was refused
+  and none was accepted, it shows what the manager tried to send instead: its
+  summary's first sentence, with that summary and its details under Details.
+  A turn with no words shows a line pointing at the work thread.
 - A question the manager asks you that isn't about one issue (`crew_ask_user`
-  with no `issue`) shows in the chat as bb's own question card, under a
-  message with its context and each option's details. Pick an option or type
+  with no `issue`) shows in the chat as bb's own question card, under a note:
+  its context, one line of at most 180 characters as shown, held to the
+  summary's rule, with the manager's `details` and each option's details under
+  its Details row. Pick an option or type
   your answer: the card becomes bb's Answered row, the answer is stored as the
   question's outcome, and it wakes the manager. The manager is never held while
   it waits, and it never expires: it also waits under Needs you on the Board,

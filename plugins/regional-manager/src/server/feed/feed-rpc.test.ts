@@ -103,7 +103,7 @@ function seeded() {
   const agentId = handoff.agentId;
   // why here: the move its verdict's going back made, observed after its outcome, as the watch logs it.
   store.observeStatuses(MANAGER, [{ issue: store.issue(MANAGER, issueId) ?? assert.fail("no issue"), status: "in-progress" }], 3_650);
-  store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId }, [], 3_700);
+  store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, details: null, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId }, [], 3_700);
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [] };
   store.insertEvent(MANAGER, { kind: "pr", issueId, agentId, pr, changes: ["opened"] }, 3_900);

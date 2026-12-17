@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idsOfDirective, messageMarkdown, noteIdSchema, parsedWritten, readingMinutes, type Written } from "./note.ts";
+import { fallbackNote, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
 
 // A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
@@ -79,4 +79,64 @@ const minutes: [string, string, number][] = [
 
 for (const [label, details, expected] of minutes) {
   test(`readingMinutes: ${label} reads in ${expected} min, at 230 words a minute`, () => assert.equal(readingMinutes(details), expected));
+}
+
+test("parsedWritten refuses a hard line break, and a summary over 2,000 characters as written, saying what to do", () => {
+  assert.deepEqual(parsedWritten(note("Build passed.  \nDeploy pending.")), { refused: "summary breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details." });
+  assert.deepEqual(parsedWritten(note("a".repeat(2_001))), { refused: "summary runs 2,001 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Keep the result and its main caveat, and move the rest into details." });
+});
+
+test("parsedWritten names crew_ask_user's context where crew_reply names its summary, with what to keep", () => {
+  const refused = parsedWritten(note("a".repeat(400)), "context");
+  assert.deepEqual(refused, { refused: "context shows 400 characters; the chat shows at most 180. Keep why you ask, and move the rest into details." });
+  assert.deepEqual(parsedWritten(note("- a"), "context"), { refused: "context is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details." });
+});
+
+// The fallback: a user's turn that ended with no reply posts the manager's words as a note, its
+// summary their lead sentence, all of them under Details. It writes no word of its own.
+
+const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
+const FILLER = "\n\nThe canary is starting, and the rollout follows it once its checks pass. ".repeat(4);
+const LONG_URL = `https://example.com/${"reports/".repeat(60)}r`;
+const fallbacks: [string, string, Written][] = [
+  // A short answer: one that passes as a summary, its references inline, is posted exactly as written.
+  ["one short sentence is the whole message, with no Details row", "BBP-5's review is next.", note("BBP-5's review is next.")],
+  ["a short answer wrapped by hand is posted as written", "BBP-5's review\nis next.", note("BBP-5's review\nis next.")],
+  ["a short answer keeps its link, bold and code", "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.", note("**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.")],
+  ["a short answer whose bold runs over its first sentence is posted whole", "This is **important. Update today.**", note("This is **important. Update today.**")],
+  ["a reference link's definition is written inline: one short sentence, still a link, no Details row", "Read [the report][r].\n\n[r]: https://example.com/r", note("Read [the report](<https://example.com/r>).")],
+  ["a reference link with a long address stays one linked sentence, with no Details row", `Read [the report][r].\n\n[r]: ${LONG_URL}`, note(`Read [the report](<${LONG_URL}>).`)],
+  // Anything else: the first sentence a reader sees, as plain text, with all of the words under Details.
+  ["900 characters: the first sentence, with all 900 under Details", NINE_HUNDRED, note("BBP-12 merged and its agent is archived.", { details: NINE_HUNDRED })],
+  ["a bold first sentence leads as plain words", `**It passed.** Deploy tomorrow.${FILLER}`, note("It passed.", { details: `**It passed.** Deploy tomorrow.${FILLER}` })],
+  ["a heading first: its words lead", "## Status\n\nAll green. Two left.", note("Status", { details: "## Status\n\nAll green. Two left." })],
+  ["a quoted screenshot first shows no words, so the paragraph after it leads", "> ![](/tmp/shot.png)\n\nThe build passed. Two checks left.", note("The build passed.", { details: "> ![](/tmp/shot.png)\n\nThe build passed. Two checks left." })],
+  ["an empty quote first shows no words", ">\n\nThe build passed.\n\n- one\n- two", note("The build passed.", { details: ">\n\nThe build passed.\n\n- one\n- two" })],
+  ["a list alone: its first item's sentence", "- one\n- two", note("one", { details: "- one\n- two" })],
+  ["a numbered list: the first item's sentence", "1. Ship it. Then tag.\n2. Release.", note("Ship it.", { details: "1. Ship it. Then tag.\n2. Release." })],
+  ["a bullet leads, though a paragraph follows: the first sentence in document order", "- Deployment failed.\n\nRollback succeeded.", note("Deployment failed.", { details: "- Deployment failed.\n\nRollback succeeded." })],
+  ["an indented code block: its text leads, and the block stays code under Details, its indent kept", "    npm test\n    npm run build", note("npm test npm run build", { details: "    npm test\n    npm run build" })],
+  ["a first sentence past 180 characters as shown is cut to 180 with an ellipsis", "a".repeat(300), note(`${"a".repeat(179)}…`, { details: "a".repeat(300) })],
+  ["a full-width full stop ends a sentence with no space after it", `第一轮测试通过。现在可以发布。${FILLER}`, note("第一轮测试通过。", { details: `第一轮测试通过。现在可以发布。${FILLER}` })],
+  ["a hard line break ends the first sentence's line", "Build passed.  \nDeploy pending.", note("Build passed.", { details: "Build passed.  \nDeploy pending." })],
+  ["words that start like a heading are escaped, so they draw as text", "- `# 12` is the tag\n- `# 13` next", note("\\# 12 is the tag", { details: "- `# 12` is the tag\n- `# 13` next" })],
+  ["a bb directive alone is escaped to plain text above Details, which draws it", '::inline-vis{source="thread-storage" file="visuals/report.html"}', note('\\:\\:inline-vis{source="thread-storage" file="visuals/report.html"}', { details: '::inline-vis{source="thread-storage" file="visuals/report.html"}' })],
+];
+
+for (const [label, words, expected] of fallbacks) {
+  test(`fallbackNote: ${label}`, () => {
+    const made = fallbackNote(words);
+    assert.deepEqual(made, expected);
+    assert.equal("refused" in parsedWritten(made), false, "it shows as written: one paragraph of at most 180 characters");
+  });
+}
+
+const refusedReplies: [string, Written, Written][] = [
+  ["a summary refused for length: its first sentence, with the summary and details under Details", note(`BBP-14 can ship today. ${"b".repeat(200)}`, { details: "## Why\nThe flag." }), note("BBP-14 can ship today.", { details: `BBP-14 can ship today. ${"b".repeat(200)}\n\n## Why\nThe flag.` })],
+  ["a summary refused for its list: its first item leads, and the visual folds too", note("- BBP-14 ships\n- BBP-15 waits", { visual: "words, not a picture" }), note("BBP-14 ships", { details: "- BBP-14 ships\n- BBP-15 waits\n\nwords, not a picture" })],
+  ["a short summary whose image was refused: no Details row, since it is all of it", note("BBP-14 ships."), note("BBP-14 ships.")],
+];
+
+for (const [label, written, expected] of refusedReplies) {
+  test(`noteOfRefused: ${label}`, () => assert.deepEqual(noteOfRefused(written), expected));
 }

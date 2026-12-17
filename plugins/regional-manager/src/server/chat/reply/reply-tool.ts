@@ -3,9 +3,12 @@
 // own thread is where the user reads it. The manager writes the note whole (model/chat/note.ts): a
 // summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
 // none of its words: it checks them, refusing what won't show as written with what to move where,
-// copies in the images they show, and the relay posts it.
+// copies in the images they show, and the relay posts it. A refused note is remembered for its turn:
+// if that turn ends with no reply accepted, the relay's fallback posts it, folded, not the turn's
+// last words.
 import { z } from "zod";
-import { MAX_DETAILS, MAX_SUMMARY, parsedWritten } from "../../../model/chat/note.ts";
+import { MAX_DETAILS, MAX_SUMMARY, parsedWritten, type Written } from "../../../model/chat/note.ts";
+import type { CoordinatorId } from "../../../model/role.ts";
 import { keptImages, type CopyImages } from "../../attachments/kept-images.ts";
 import type { Store } from "../../store/store.ts";
 import { failed, forManager, type ToolsBb } from "../../tools/tool-kit.ts";
@@ -23,7 +26,7 @@ const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and deta
 /** Details kept exactly as written, which must show something. why not trimmed: an indented code block at their start would lose its indent and become a paragraph. */
 const written = (field: string) => z.string().refine((text) => text.trim() !== "", `${field} is empty: leave it out, or write it.`);
 
-type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply">; copyImages: CopyImages };
+type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply" | "tried">; copyImages: CopyImages };
 
 export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Deps): void {
   bb.agents.registerTool({
@@ -31,12 +34,11 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
     description: DESCRIPTION,
     presentation: { label: { pending: "Replying to the user", completed: "Replied to the user" }, icon: { glyph: "MessageCircle" } },
     parameters: z.object({
-      // why the schema's max is the source's length, not MAX_SUMMARY: a link's address doesn't show; parsedWritten counts what shows.
+      // why no length here: parsedWritten refuses a summary too long to show, or as written, and the call is then remembered for its turn's fallback, which a schema refusal never reaches.
       summary: z
         .string()
         .trim()
         .min(1)
-        .max(2_000)
         .describe(`What the user reads: the result and its main caveat, in at most ${MAX_SUMMARY} characters as shown (a link counts by its words). One paragraph; issue links, bold and code are fine.`),
       details: written("details")
         .optional()
@@ -52,10 +54,11 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .describe('One picture shown open under the summary, only when a picture is the answer: a ```mermaid or ```inline-vis block, an ::inline-vis{source="thread-storage" file="…"} directive, or one image as ![what it shows](/absolute/path.png).'),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual }, { threadId }) => {
-      const note = parsedWritten({ summary, visual: visual ?? null, details: details ?? null });
-      if ("refused" in note) return failed(`${REPLY} is refused, and nothing was sent:\n${note.refused}`);
+      const written = { summary, visual: visual ?? null, details: details ?? null };
+      const note = parsedWritten(written);
+      if ("refused" in note) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${note.refused}`);
       const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
-      if ("refused" in images) return failed(`${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
+      if ("refused" in images) return refused(id, written, `${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
       const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
       const said = await relay.reply(id, kept, images.files);
       switch (said) {
@@ -72,6 +75,12 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
       }
     }),
   });
+
+  /** The refusal `why`, once the relay remembers what the manager tried to send for its turn's fallback. */
+  async function refused(id: CoordinatorId, written: Written, why: string) {
+    await relay.tried(id, written);
+    return failed(why);
+  }
 }
 
 const DESCRIPTION = `Send the user a message in their chat: the only way your words reach them, since they never see this thread. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing: nobody reads text here. To say nothing, end the turn with crew_end_turn.

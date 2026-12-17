@@ -1,5 +1,5 @@
 // A question the manager asks in its chat: a decision on no issue (crew_ask_user with issue left
-// out), shown as bb's own question card under its context (question-card.ts), and answered through
+// out), shown as bb's own question card under its context, a note whose details fold (question-card.ts), and answered through
 // the Board's one answer path (board/answer.ts), which wakes the manager. It holds no work turn, so
 // the manager goes on, and nothing expires. One card at a time per manager, oldest first. A card set
 // aside (Stop, its Cancel, a reload) leaves the question open under Needs you, and the chat its
@@ -14,7 +14,7 @@ import type { CoordinatorId } from "../../../model/role.ts";
 import type { Answer } from "../../board/answer.ts";
 import type { Store } from "../../store/store.ts";
 import type { Relay } from "../relay.ts";
-import { answerText, cardOf, closingAnswer, contextOf, isCardOf } from "./question-card.ts";
+import { answerText, cardOf, closingAnswer, contextNote, isCardOf } from "./question-card.ts";
 
 type QuestionsBb = {
   log: Pick<PluginLogger, "warn">;
@@ -96,7 +96,7 @@ export function createChatQuestions({ bb, store, relay, answer }: Deps) {
       return "unshown";
     }
     showing.set(id, decision.id);
-    const reply = await relay.ask(id, contextOf(decision), card.payload).finally(() => showing.delete(id));
+    const reply = await relay.ask(id, contextNote(decision), card.payload).finally(() => showing.delete(id));
     if (typeof reply === "string") return "set-aside";
     const text = answerText(decision, reply);
     const closedWith = closing.get(decision.id);

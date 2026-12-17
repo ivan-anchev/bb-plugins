@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Nodes } from "mdast";
+import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { decisionIdSchema } from "../../../model/decision.ts";
 import { parsedMarkdown } from "../../../model/markdown.ts";
 import { coordinating, doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../test-harness.ts";
@@ -31,19 +32,26 @@ async function chatting() {
   const cards = () =>
     kit.thread(chatThreadId).asks.map(({ status, payload }) => ({ status, ...(payload.kind === "user_question" ? { question: payload.questions[0]?.prompt, options: payload.questions[0]?.options?.map(({ label, description }) => [label, description ?? null]) } : {}) }));
   const outcome = (id = d1) => kit.store.decision(id)?.outcome ?? null;
-  return { kit, coordinatorId, workThreadId, chatThreadId, ask, turns, cards, outcome };
+  /** What the chat's last message's Details row opens to. */
+  const opened = async () => (await kit.rpc.chatNotes({ ids: await idsShown(turns) }))?.notes;
+  return { kit, coordinatorId, workThreadId, chatThreadId, ask, turns, cards, outcome, opened };
 }
+
+/** The note ids the chat's last message names in its Details row. */
+const idsShown = async (turns: () => { messages: string[] }[]): Promise<NoteId[]> => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(turns().at(-1)?.messages.at(-1) ?? "")?.[1]);
 
 const open = (messages: string[]) => ({ by: "desk", user: [], messages, end: null });
 const ended = (messages: string[], status: "completed" | "interrupted" = "completed") => ({ by: "desk", user: [], messages, end: { status, error: null } });
 
-test("crew_ask_user with no issue returns at once; the chat shows the context and each option's details, then bb's card holding its turn; the question waits under Needs you", async () => {
-  const { kit, coordinatorId, ask, turns, cards, outcome } = await chatting();
+test("crew_ask_user with no issue returns at once; the chat shows the context's line with each option's details under its Details row, then bb's card holding its turn; the question waits under Needs you", async () => {
+  const { kit, coordinatorId, ask, turns, cards, outcome, opened } = await chatting();
 
   const asked = await ask({ context: CONTEXT, options: [{ label: "09:00", details: "Before **standup**." }, "17:00"], recommended: "09:00" });
 
   assert.match(textOf(asked), /^Asked the user d1 in their chat, as a question card after any you asked before; it also waits under Needs you on their board until they answer\./);
-  assert.deepEqual(turns(), [open([`${CONTEXT}\n\n**09:00** (recommended)\n\nBefore **standup**.`])], "one message with the context and the option's details, then the card, in a turn the card holds open");
+  const [id] = await idsShown(turns);
+  assert.deepEqual(turns(), [open([`${CONTEXT}\n\n::rm-notes{ids="${id}"}`])], "one message, the context's line and its Details row, then the card, in a turn the card holds open");
+  assert.deepEqual(await opened(), [{ id, visual: null, details: "**09:00** (recommended)\n\nBefore **standup**." }]);
   assert.deepEqual(cards(), [{ status: "pending", question: QUESTION, options: [["09:00", "Recommended"], ["17:00", null]] }]);
   assert.equal(outcome(), null);
   assert.deepEqual(
@@ -248,7 +256,7 @@ test("Stop with another question waiting gives the composer back, showing no car
 });
 
 test("context and four options with details post exactly one message before one card, and two options defining the same [plan] each link to their own page", async () => {
-  const { ask, turns, cards } = await chatting();
+  const { ask, turns, cards, opened } = await chatting();
   const pricing = (vendor: string) => `See [Pricing][plan].\n\n[plan]: https://${vendor}.example/pricing`;
 
   await ask({
@@ -266,6 +274,7 @@ test("context and four options with details post exactly one message before one 
     if ("children" in node) node.children.forEach(visit);
   };
   visit(parsedMarkdown(shown[0]?.messages[0] ?? ""));
+  visit(parsedMarkdown((await opened())?.[0]?.details ?? ""));
   assert.deepEqual(links, [
     ["their terms", "https://compare.example/terms"],
     ["Pricing", "https://alpha.example/pricing"],
@@ -309,4 +318,89 @@ test("a long answer recorded elsewhere is kept whole, and closes its card with i
   assert.match(closed ?? "", /^Answered elsewhere: Weekly, and here is why\. [^\n]*…$/);
   assert.ok((closed ?? "").length <= 220);
   assert.deepEqual(kit.desks.problems(), []);
+});
+
+// In a chat, a question's context is its one line above the card, held to crew_reply's summary
+// rule, and details fold under it. A question on an issue, or from a manager with no chat, is as before.
+
+test("a 400-character context is refused, naming the count and details, and nothing is asked; the same question with a short context and details shows one line, a Details row, then the card", async () => {
+  const { kit, coordinatorId, ask, turns, cards, opened } = await chatting();
+  const long = `You asked for a daily digest of the crew's work. ${"It lists every handoff, verdict and merge since the last one, and what waits on you. ".repeat(5)}`.slice(0, 400);
+
+  const refused = await ask({ context: long, options: ["09:00", "17:00"] });
+  assert.ok(isRefusal(refused));
+  assert.equal(textOf(refused), "crew_ask_user is refused and nothing was asked:\ncontext shows 400 characters; the chat shows at most 180. Keep why you ask, and move the rest into details.");
+  assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []], "no question, no message, no card");
+
+  const details = "## What it lists\n\nEvery handoff, verdict and merge since the last one.";
+  assert.match(textOf(await ask({ context: CONTEXT, details, options: ["09:00", "17:00"] })), /^Asked the user d1 in their chat/, "the refusal's advice works in the same turn");
+  const [id] = await idsShown(turns);
+  assert.deepEqual(turns(), [open([`${CONTEXT}\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual(await opened(), [{ id, visual: null, details }]);
+  assert.deepEqual(cards().map(({ status, question }) => [status, question]), [["pending", QUESTION]]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a context of one short sentence and nothing to fold is the whole message, with no Details row", async () => {
+  const { ask, turns } = await chatting();
+  await ask({ context: CONTEXT, options: ["09:00", "17:00"] });
+  assert.deepEqual(turns(), [open([CONTEXT])]);
+});
+
+test("in a chat, a context of a list, or details or an option's details with no context to fold under, is refused, saying what to write", async () => {
+  const { kit, coordinatorId, ask } = await chatting();
+  const list = await ask({ context: "- the digest\n- its time", options: ["09:00", "17:00"] });
+  assert.equal(textOf(list), "crew_ask_user is refused and nothing was asked:\ncontext is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details.");
+  for (const args of [{ details: "Why.", options: ["09:00", "17:00"] }, { options: [{ label: "09:00", details: "Before standup." }, "17:00"] }]) {
+    assert.equal(textOf(await ask(args)), "crew_ask_user is refused and nothing was asked: in your chat, details and each option's details fold under context, the one line the user reads above the card. Write context.");
+  }
+  assert.deepEqual(kit.store.decisions(coordinatorId), []);
+});
+
+test("a question on an issue keeps a long context whole in its feed, as before, and shows nothing in the chat; details there are refused, saying to put them in context", async () => {
+  const { kit, coordinatorId, workThreadId, turns } = await chatting();
+  await kit.call("issue_create", { ...ISSUE, status: "backlog" }, workThreadId);
+  const long = "x".repeat(400);
+
+  const onIssue = await kit.call("crew_ask_user", { question: QUESTION, context: long, options: ["09:00", "17:00"], issue: "WEB-1" }, workThreadId);
+  assert.match(textOf(onIssue), /^Asked the user d1 in WEB-1's feed/);
+  assert.equal(kit.store.decision(d1)?.context, long);
+
+  const withDetails = await kit.call("crew_ask_user", { question: QUESTION, context: "Short.", details: "More.", issue: "WEB-1" }, workThreadId);
+  assert.equal(textOf(withDetails), "crew_ask_user is refused and nothing was asked: details fold under context only in your chat, for a question on no issue. On an issue, put them in context, which its feed shows whole.");
+  assert.equal(kit.store.decisions(coordinatorId).length, 1);
+  assert.deepEqual(turns(), []);
+});
+
+test("a question asked before the chat held its context to one line comes back after a reload as that context's first sentence, the whole context and options' details under Details", async () => {
+  const { kit, coordinatorId, chatThreadId, turns, opened } = await chatting();
+  const context = `You asked for a daily digest. ${"It lists every handoff, verdict and merge. ".repeat(6)}`.trim();
+  kit.store.insertDecision(coordinatorId, { question: QUESTION, context, details: null, options: [{ label: "09:00", details: "Before standup." }, { label: "17:00", details: null }], recommended: null, issueId: null }, [], 2_000);
+
+  await kit.desks.recover(chatThreadId);
+  await settled();
+
+  const [id] = await idsShown(turns);
+  assert.equal(turns().at(-1)?.messages.at(-1), `You asked for a daily digest.\n\n::rm-notes{ids="${id}"}`);
+  assert.deepEqual(await opened(), [{ id, visual: null, details: `${context}\n\n**09:00**\n\nBefore standup.` }]);
+});
+
+test("in a chat, a context with a hard line break is refused, saying to join the lines; one of 4,100 characters is refused with the chat's rule and details, not the issue feed's 4,000", async () => {
+  const { kit, coordinatorId, ask } = await chatting();
+
+  assert.equal(textOf(await ask({ context: "Build passed.  \nDeploy pending.", options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.");
+  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Keep why you ask, and move the rest into details.");
+  assert.deepEqual(kit.store.decisions(coordinatorId), []);
+});
+
+test("an accepted two-sentence context shows whole above the card, however long its details and options' details run together", async () => {
+  const { ask, turns, opened } = await chatting();
+  const context = "The tests passed. Sign-off is due today.";
+  const details = "d".repeat(19_990);
+
+  assert.match(textOf(await ask({ context, details, options: [{ label: "Canary", details: "Deploy to canary." }, "Wait"] })), /^Asked the user d1/);
+
+  const [id] = await idsShown(turns);
+  assert.deepEqual(turns(), [open([`${context}\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual(await opened(), [{ id, visual: null, details: `${details}\n\n**Canary**\n\nDeploy to canary.` }]);
 });

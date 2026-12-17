@@ -132,6 +132,8 @@ export const decisionSchema = z.object({
   issueId: issueIdSchema.nullable(),
   question: z.string(),
   context: contextSchema.nullable(),
+  /** What is folded under the context in the manager's chat, where the context is its one-line summary (null: none, and always none on an issue). */
+  details: z.string().nullable(),
   options: z.array(optionSchema),
   recommended: z.string().nullable(),
   askedAt: z.number(),
@@ -141,7 +143,7 @@ export const decisionSchema = z.object({
 export type Decision = z.infer<typeof decisionSchema>;
 
 /** A question as it is put to the user, before it has an id: about the issue it names, or, with none, in the manager's chat. */
-export type NewDecision = Pick<Decision, "question" | "context" | "options" | "recommended" | "cap" | "issueId">;
+export type NewDecision = Pick<Decision, "question" | "context" | "details" | "options" | "recommended" | "cap" | "issueId">;
 
 /** A decision not settled yet: it sits under Needs you until the user answers it or the manager withdraws it. */
 export type OpenDecision = Decision & { outcome: null };

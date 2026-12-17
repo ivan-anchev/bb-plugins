@@ -165,5 +165,7 @@ test("an image's link doesn't count toward a limit: context the manager kept to 
   assert.ok(stored.length > 4_000, `the stored context runs to ${stored.length} characters with its link`);
   assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /\[Image: Board \(board\.png\)\]/, "and reads back");
 
-  await assert.rejects(ask({ context: `x${within}` }), /The limit for a question's context is 4,000 characters, not counting an image's link; this is 4,001/);
+  const past = await ask({ context: `x${within}` });
+  assert.ok(isRefusal(past));
+  assert.match(textOf(past), /The limit for a question's context is 4,000 characters, not counting an image's link; this is 4,001/);
 });
