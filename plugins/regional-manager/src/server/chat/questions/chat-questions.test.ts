@@ -107,7 +107,7 @@ test("a wake while the card waits runs at once: its reply lands in the card's tu
 
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   assert.equal(kit.thread(workThreadId).status, "active", "the wake runs");
-  assert.match(textOf(await kit.call("crew_reply", { text: "BBP-4 merged." }, workThreadId)), /^Posted/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId)), /^Posted/);
   await kit.idle(workThreadId, null);
   await settled();
 

@@ -8,6 +8,7 @@ import { attachmentIdSchema } from "./model/attachment.ts";
 import { compactAtSchema } from "./model/compaction/compact-at.ts";
 import { needsYouSchema } from "./model/board/board-groups.ts";
 import { openIssuesSchema } from "./model/board/open-issues.ts";
+import { noteIdSchema } from "./model/chat/note.ts";
 import { answerSchema, decisionIdSchema, decisionSchema } from "./model/decision.ts";
 import { executionSchema } from "./model/agent/execution.ts";
 import { commentIdSchema } from "./model/feed/comment-id.ts";
@@ -210,6 +211,18 @@ export const publishedContract = defineRpcContract({
   },
 });
 
+/**
+ * A chat message's notes as its Details row draws them (app/chat/notes.tsx): each one's picture and
+ * details, and the work thread they were written in, whose files they name: its id and project, which
+ * bb's Markdown resolves inline-vis files from, and where its storage is, which local paths and file
+ * links resolve against.
+ */
+const chatNotesSchema = z.object({
+  work: z.object({ threadId: z.string(), projectId: z.string(), hostId: z.string(), storageRootPath: z.string() }),
+  notes: z.array(z.object({ id: noteIdSchema, visual: z.string().nullable(), details: z.string().nullable() })),
+});
+export type ChatNotes = z.infer<typeof chatNotesSchema>;
+
 /** What only this plugin's own app calls. */
 export const privateContract = defineRpcContract({
   /** The machine running bb, which a new thread's worktree is made on (null before one has joined). */
@@ -350,6 +363,14 @@ export const privateContract = defineRpcContract({
   memoryWrite: {
     input: z.object({ coordinatorId: coordinatorIdSchema, file: memoryFileSchema, content: memoryContentSchema, baseVersion: memoryVersionSchema }),
     output: writeOutcomeSchema,
+  },
+  /**
+   * The notes a manager's chat message names, in its order, for its Details row: only notes of one
+   * started manager, the first named; null when it has none of them, as once the manager is gone.
+   */
+  chatNotes: {
+    input: z.object({ ids: z.array(noteIdSchema).min(1).max(20) }),
+    output: chatNotesSchema.nullable(),
   },
   /**
    * Writes a Markdown attachment into its manager's thread storage, where bb's side panel can open it,

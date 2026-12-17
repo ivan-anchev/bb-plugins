@@ -150,7 +150,7 @@ test("switching the chat off: the work thread is visible with its agents under i
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, workThreadId));
   assert.match(caughtUp, /### The user closed your chat\n\n[^\n]+ Until your next session, these rules replace "How you reach the user" and "How you write to the user"[^\n]*\n\n## How you write to the user\n- Lead with the answer/);
   assert.doesNotMatch(kit.configurationFor(workThreadId, {}).instructions ?? "", /## How you reach the user/, "its next session gets its thread's rules");
-  assert.match(textOf(await kit.call("crew_reply", { text: "Hi" }, workThreadId)), /you have no chat/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "Hi" }, workThreadId)), /you have no chat/);
   assert.ok(kit.invalidated().includes("coordinators"));
 
   const updates = kit.threadUpdates.made.length;
@@ -229,7 +229,7 @@ test("bb's notice steered into a chat turn reading the user's message leaves tha
   await settled();
   assert.equal(kit.desks.turns(chatThreadId).at(-1)?.end, null, "still Working");
 
-  assert.match(textOf(await kit.call("crew_reply", { text: "All green." }, workThreadId)), /^Posted in the user's chat\./);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "All green." }, workThreadId)), /^Posted in the user's chat\./);
   await kit.idle(workThreadId, null);
   await settled();
   const last = kit.desks.turns(chatThreadId).at(-1);

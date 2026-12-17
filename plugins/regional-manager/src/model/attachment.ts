@@ -3,7 +3,7 @@
 // ({ id, name, about, type, size }) is kept inside that handoff's or verdict's JSON, so every reader
 // of the one reads the other; its bytes are kept once, in attachment_files (attachments-store.ts),
 // and served by the attachment route (attachment-route.ts). Nothing edits or deletes one but its manager's removal.
-// An image a question's Markdown shows is kept the same way (question-images.ts).
+// An image a question's Markdown shows is kept the same way (kept-images.ts).
 import { z } from "zod";
 import { ONE_LINE } from "./one-line.ts";
 import type { CoordinatorId } from "./role.ts";

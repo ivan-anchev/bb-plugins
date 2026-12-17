@@ -77,7 +77,7 @@
   }
 }
 
-/* An image in a question's context or an option's details (question-images.ts): bb's Markdown draws
+/* An image in a question's context or an option's details (kept-images.ts): bb's Markdown draws
    it, and opens it larger on a press; here it takes the card's width, as far as its own allows. why:
    bb caps a chat image's height, which draws a tall capture, as a UI direction's, too narrow to read. */
 .rmi-decision img[data-markdown-image] {

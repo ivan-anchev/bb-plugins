@@ -1,12 +1,12 @@
 // Copies files into the plugin's keeping, as what they belong to is recorded: those an agent attaches
-// to its handoff, and the images a regional manager's question shows (question-images.ts). Each is
+// to its handoff, and the images a regional manager's question shows (kept-images.ts). Each is
 // read once, through bb, from the calling thread's own environment, on whichever machine that is (a
 // worktree here, a sandbox elsewhere), while the thread is awake to call its tool anyway. An
 // attachment it can't take is refused with a reason, and never refuses the handoff around it; an
 // image it can't take refuses its whole question. Nothing here stores anything: the store does, in
 // the transaction that records what the files belong to.
 import { randomUUID } from "node:crypto";
-import { basename, isAbsolute, relative } from "node:path/posix";
+import { basename, isAbsolute, join, relative } from "node:path/posix";
 import { aboutSchema, ATTACHMENT_LIMITS, attachmentIdSchema, attachmentType, imageTypeOf, isImage, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentType, type CopiedAttachment, type CopiedFile, type GivenAttachment } from "../../model/attachment.ts";
 import { listedThreads } from "../agents/threads.ts";
 
@@ -36,7 +36,7 @@ export function attachmentCopier(bb: CopyInBb) {
     const places = await placesOf(bb, threadId).catch((error: unknown) => ({ unread: messageOf(error) }));
     // why refuse each rather than throw: the handoff records whatever its files do.
     if ("unread" in places) return { copied: [], refused: given.map(({ path }) => ({ path, reason: `the plugin couldn't read where your environment is (${places.unread}).` })) };
-    const each = await Promise.all(given.map((one, i) => (i < MAX_ATTACHMENTS ? copyOne(bb, places, one) : { path: one.path, reason: OVER_COUNT })));
+    const each = await Promise.all(given.map((one, i) => (i < MAX_ATTACHMENTS ? copyOne(bb, places.all, one) : { path: one.path, reason: OVER_COUNT })));
     return {
       copied: each.filter((one): one is CopiedAttachment => !("reason" in one)),
       refused: each.filter((one): one is Refusal => "reason" in one),
@@ -44,13 +44,20 @@ export function attachmentCopier(bb: CopyInBb) {
   };
 }
 
-/** Copies in the images at `paths`, a question's (question-images.ts), each once: every one, by its path, or why each it can't take isn't. */
+/**
+ * Where an image path that isn't absolute is read from: refused, as a question's must name its file
+ * whole; or the thread's storage, where bb's Markdown resolves it in a chat note (app/chat/notes.tsx).
+ */
+export type RelativePaths = "refuse" | "thread-storage";
+
+/** Copies in the images at `paths` (kept-images.ts), each once: every one, by the path as given, or why each it can't take isn't. */
 export function imageCopier(bb: CopyInBb) {
-  return async (threadId: string, paths: readonly string[]): Promise<{ copied: ReadonlyMap<string, CopiedFile> } | { refused: Refusal[] }> => {
+  return async (threadId: string, paths: readonly string[], relativePaths: RelativePaths): Promise<{ copied: ReadonlyMap<string, CopiedFile> } | { refused: Refusal[] }> => {
     if (paths.length === 0) return { copied: new Map() };
     const places = await placesOf(bb, threadId).catch((error: unknown) => ({ unread: messageOf(error) }));
     if ("unread" in places) return { refused: paths.map((path) => ({ path, reason: `the plugin couldn't read where your environment is (${places.unread}).` })) };
-    const each = await Promise.all(paths.map(async (path) => [path, asDrawn(path, await copyFile(bb, places, path, IMAGES))] as const));
+    const readFrom = (path: string): string => (relativePaths === "thread-storage" && !isAbsolute(path) ? join(places.storage.root, path) : path);
+    const each = await Promise.all(paths.map(async (path) => [path, asDrawn(path, givenPath(path, await copyFile(bb, places.all, readFrom(path), IMAGES)))] as const));
     const copied = new Map<string, CopiedFile>();
     const refused: Refusal[] = [];
     for (const [path, one] of each) {
@@ -72,6 +79,12 @@ export function refusedText(refused: readonly Refusal[]): string {
 /** A place the thread's files may come from: a folder on one machine. */
 type Place = { hostId: string; root: string };
 
+/** The places a thread's files come from, its thread storage among them. */
+type Places = { all: readonly Place[]; storage: Place };
+
+/** A file's refusal named by the path it was given, not the one it was read from. */
+const givenPath = (path: string, file: CopiedFile | Refusal): CopiedFile | Refusal => ("reason" in file ? { ...file, path } : file);
+
 const OVER_COUNT = `it is past the ${MAX_ATTACHMENTS}-file cap; attach the ${MAX_ATTACHMENTS} that matter most.`;
 
 /**
@@ -80,11 +93,12 @@ const OVER_COUNT = `it is past the ${MAX_ATTACHMENTS}-file cap; attach the ${MAX
  * as an untracked file in the worktree fails the clean-tree check, while a gitignored output such as
  * test-results/ sits in the workspace.
  */
-async function placesOf(bb: CopyInBb, threadId: string): Promise<Place[]> {
-  const [thread, storage] = await Promise.all([listedThreads(bb, [threadId]).then((threads) => threads.get(threadId)), bb.sdk.threads.storageLocation({ threadId })]);
+async function placesOf(bb: CopyInBb, threadId: string): Promise<Places> {
+  const [thread, location] = await Promise.all([listedThreads(bb, [threadId]).then((threads) => threads.get(threadId)), bb.sdk.threads.storageLocation({ threadId })]);
   const environment = thread?.environmentId == null ? null : await bb.sdk.environments.get({ environmentId: thread.environmentId });
   const workspace = environment?.path == null ? [] : [{ hostId: environment.hostId, root: environment.path }];
-  return [...workspace, { hostId: storage.hostId, root: storage.storageRootPath }];
+  const storage = { hostId: location.hostId, root: location.storageRootPath };
+  return { all: [...workspace, storage], storage };
 }
 
 /** What a kind of file the plugin copies in takes, by the type its extension names, and why it refuses any other. */

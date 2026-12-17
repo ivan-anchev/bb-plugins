@@ -14,7 +14,7 @@ import { AT_FORMS, parseAt, parseEvery, reminderIdSchema, reminderNoteSchema } f
 import type { CoordinatorId, Role } from "../../model/role.ts";
 import { askedQuestion, capQuestionsOf, isCapQuestion, type CapQuestion } from "../../model/verdict/rounds/cap.ts";
 import { choiceOf } from "../../model/verdict/rounds/cap-choice.ts";
-import { keptImages, type CopyImages } from "../attachments/question-images.ts";
+import { keptImages, type CopyImages } from "../attachments/kept-images.ts";
 import type { Answer } from "../board/answer.ts";
 import type { ChatQuestions } from "../chat/questions/chat-questions.ts";
 import { cardOf } from "../chat/questions/question-card.ts";
@@ -36,6 +36,9 @@ const ASK_USER = "crew_ask_user";
 const RECORD_ANSWER = "crew_record_answer";
 const WITHDRAW_QUESTION = "crew_withdraw_question";
 const END_TURN = "crew_end_turn";
+
+/** The most images one question shows. */
+const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context and options' details together", others: "refuse", relativePaths: "refuse" } as const;
 
 /** What configure offers a regional manager of these tools. */
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
@@ -179,11 +182,12 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
       // why nothing read before this await is read again after it: an issue is never deleted, and the rest is this call's own input.
-      const kept = await keptImages(copyImages, threadId, id, { context: context ?? null, options });
-      if ("refused" in kept) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${kept.refused}`);
+      const images = await keptImages(copyImages, threadId, id, [context ?? null, ...options.map(({ details }) => details)], QUESTION_IMAGES);
+      if ("refused" in images) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${images.refused}`);
       // why before it is stored: the question speaks for this turn, so its words aren't posted too; a read that fails asks nothing, and the manager asks again.
       if (issue === undefined) await spoke(id);
-      const decision = store.insertDecision(id, { question, context: kept.context, options: kept.options, recommended: recommended ?? null, issueId: issue ?? null }, kept.files, Date.now());
+      const kept = { context: context === undefined ? null : images.kept(context), options: options.map((option) => ({ ...option, details: option.details === null ? null : images.kept(option.details) })) };
+      const decision = store.insertDecision(id, { question, ...kept, recommended: recommended ?? null, issueId: issue ?? null }, images.files, Date.now());
       onChange(id);
       if (issue !== undefined) return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
       // why not waited for: the card waits for the user, and the manager is never held by it.

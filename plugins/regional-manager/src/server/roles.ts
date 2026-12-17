@@ -9,7 +9,7 @@ import { MAX_FAILED_VERDICTS, ordinal } from "../model/verdict/rounds/cap.ts";
 import { UNCHECKABLE_RULE } from "../model/verdict/verdict.ts";
 import { DISPLAY_NAME } from "../name.ts";
 import { AGENT_TOOLS } from "./agents/agent-tools.ts";
-import { REPLY } from "./chat/reply-tool.ts";
+import { REPLY } from "./chat/reply/reply-tool.ts";
 import { COMMENT } from "./feed/comment-tool.ts";
 import { ISSUE_TOOLS } from "./issues/issue-tools.ts";
 import type { Store } from "./store/store.ts";

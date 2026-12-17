@@ -60,13 +60,14 @@ import { registerCrewTools } from "./tools/crew-tools.ts";
 import { registerHandoffTool } from "./tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "./attachments/copy-in.ts";
 import { attachmentHandlers } from "./attachments/open-attachment.ts";
+import { notesHandlers } from "./chat/reply/notes-rpc.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
 import { createChats } from "./chat/lifecycle/chats.ts";
 import { registerDesks } from "./chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./chat/questions/chat-questions.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
 import { createRelay } from "./chat/relay.ts";
-import { registerReplyTool } from "./chat/reply-tool.ts";
+import { registerReplyTool } from "./chat/reply/reply-tool.ts";
 import { answerWorkThreadQuestions } from "./chat/work-asks.ts";
 import { createFinalChecks } from "./verify/final-check/final-checks.ts";
 import { registerVerdictTool } from "./verify/verdict-tool.ts";
@@ -1470,7 +1471,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
     registerDesks(bb, relay, chatQuestions);
-    registerReplyTool(bb, { store, relay });
+    registerReplyTool(bb, { store, relay, copyImages: imageCopier(bb) });
     answerWorkThreadQuestions(bb, store);
     registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
     registerIssueTools(bb, { store, issues });
@@ -1484,7 +1485,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {

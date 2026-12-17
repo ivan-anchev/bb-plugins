@@ -19,10 +19,12 @@ import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experim
 import { z } from "zod";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
+import { messageMarkdown, noteIdSchema, type Note, type Written } from "../../model/chat/note.ts";
+import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
-import type { Chat } from "../store/chat-store.ts";
+import type { Chat } from "../store/chat/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
 import { continueOf, isBbNotice, lastWords, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
@@ -60,7 +62,7 @@ type RelayBb = WorkBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordReply" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -393,13 +395,15 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
 
   // ---- the manager's side: its tools ------------------------------------------------------------
   /**
-   * crew_reply from the manager's work thread: one message per work turn, posted into the chat's open
-   * turn, or a turn of its own when none is open. Recorded with the work turn it was written in,
-   * which also refuses a second reply in that turn. why an open turn is settled first: an earlier
-   * message's work turn may have ended unread, and its words come before this answer; a read that
-   * fails fails the call, which the manager makes again.
+   * crew_reply from the manager's work thread: one note per work turn, its images already copied in
+   * (`files`), posted into the chat's open turn, or a turn of its own when none is open, as its
+   * summary and, when it has more, the directive line its Details row draws from (note.ts
+   * messageMarkdown). Recorded with the work turn it was written in, which also refuses a second
+   * reply in that turn. why an open turn is settled first: an earlier message's work turn may have
+   * ended unread, and its words come before this answer; a read that fails fails the call, which the
+   * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
-  function reply(id: CoordinatorId, text: string): Promise<Said> {
+  function reply(id: CoordinatorId, written: Written, files: readonly CopiedFile[]): Promise<Said> {
     return withChat(
       id,
       async (chat): Promise<Said> => {
@@ -409,10 +413,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq);
         if (isOpen(chat)) await settle(chat, null);
-        const replyId = `reply-${randomUUID()}`;
-        if (!store.recordReply({ id: replyId, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now() })) return "already-said";
-        if (isOpen(chat)) emit(chat.deskId, chat.threadId, said({ providerItemId: replyId }, text));
-        else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...said({ providerItemId: replyId }, text), { kind: "turn.boundary", status: "completed" }]);
+        const note: Note = { id: noteIdSchema.parse(`reply-${randomUUID()}`), coordinatorId: id, ...written };
+        if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, at: now(), files })) return "already-said";
+        const message = said({ providerItemId: note.id }, messageMarkdown(note.id, written));
+        if (isOpen(chat)) emit(chat.deskId, chat.threadId, message);
+        else emit(chat.deskId, chat.threadId, [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
         apply(chat, { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] });
         return "posted";
       },

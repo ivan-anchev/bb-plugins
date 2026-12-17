@@ -9,7 +9,7 @@ import { createChats } from "./src/server/chat/lifecycle/chats.ts";
 import { registerDesks } from "./src/server/chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./src/server/chat/questions/chat-questions.ts";
 import { createRelay } from "./src/server/chat/relay.ts";
-import { registerReplyTool } from "./src/server/chat/reply-tool.ts";
+import { registerReplyTool } from "./src/server/chat/reply/reply-tool.ts";
 import { answerWorkThreadQuestions } from "./src/server/chat/work-asks.ts";
 import { defaultBranchReader, placementFactsReader } from "./src/server/agents/environments.ts";
 import { forwardThreadEvents } from "./src/server/agents/events/thread-events.ts";
@@ -49,6 +49,7 @@ import { registerHandoffTool } from "./src/server/tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "./src/server/attachments/copy-in.ts";
 import { attachmentRoute } from "./src/server/attachments/attachment-route.ts";
 import { attachmentHandlers } from "./src/server/attachments/open-attachment.ts";
+import { notesHandlers } from "./src/server/chat/reply/notes-rpc.ts";
 import { ATTACHMENT_ROUTE } from "./src/model/attachment.ts";
 import { createFinalChecks } from "./src/server/verify/final-check/final-checks.ts";
 import { registerVerdictTool } from "./src/server/verify/verdict-tool.ts";
@@ -122,7 +123,7 @@ export default function plugin(host: BbPluginApi): void {
 
   registerRoles(bb, store);
   registerDesks(bb, relay, chatQuestions);
-  registerReplyTool(bb, { store, relay });
+  registerReplyTool(bb, { store, relay, copyImages: imageCopier(bb) });
   answerWorkThreadQuestions(bb, store);
   registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
   registerIssueTools(bb, { store, issues });
@@ -178,6 +179,7 @@ export default function plugin(host: BbPluginApi): void {
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),
     ...memoryHandlers(store, memory, inbox),
     ...attachmentHandlers(bb, store),
+    ...notesHandlers(bb, store),
   });
 }
 
