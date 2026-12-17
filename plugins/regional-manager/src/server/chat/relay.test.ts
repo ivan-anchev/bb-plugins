@@ -134,7 +134,7 @@ test("a message queued behind a wake waits in the chat turn: the wake's reply an
   assert.deepEqual(textsOf(turns()), [answered("Is BBP-2 blocked?", ["BBP-7 passed.", "No: its dependency closed."])], "the wake's reply didn't answer the message, so the reading turn's words are posted");
 });
 
-test("Stop in the chat stops the work turn and ends the chat's turn as interrupted", async () => {
+test("Stop while the manager reads the message stops its work turn and ends the chat's turn as interrupted", async () => {
   const { kit, workThreadId, chatThreadId, turns, send } = await chatting();
   await send("Start BBP-9");
 
@@ -146,15 +146,68 @@ test("Stop in the chat stops the work turn and ends the chat's turn as interrupt
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a work turn that read the message and failed ends the chat's turn as failed, with bb's reason", async () => {
-  const { kit, workThreadId, turns, send } = await chatting();
+test("a work turn that read the message and failed ends the chat's turn as failed, with bb's reason; bb's Continue retries that work turn, whose end answers it", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, workEnds } = await chatting();
   await send("Start BBP-9");
 
-  kit.thread(workThreadId).status = "error";
-  await kit.emit("thread.failed", { thread: { id: workThreadId, originPluginId: "regional-manager" }, error: "Rate limited" });
+  await kit.turnFailed(workThreadId, "Rate limited");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: [], end: { status: "failed", error: "Rate limited" } }]);
+
+  const sends = kit.sent().length;
+  await kit.desks.retry(chatThreadId);
+  await settled();
+  assert.equal(kit.sent().length, sends, "nothing sent anew: bb retries the failed work turn");
+  assert.equal(kit.thread(workThreadId).status, "active");
+  assert.deepEqual(textsOf(turns()).at(-1), { by: "desk", user: [], messages: [], end: null }, "Working while the retried turn runs");
+  await workEnds("Started.");
+  assert.deepEqual(textsOf(turns()).at(-1), { by: "desk", user: [], messages: ["Started."], end: { status: "completed", error: null } });
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("bb's Continue with no failed work turn left to retry ends the chat's turn, saying the message didn't get through", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, wake, workEnds } = await chatting();
+  await send("Start BBP-9");
+  await kit.turnFailed(workThreadId, "Rate limited");
+  await wake();
+  await workEnds("Recovered.");
+
+  await kit.desks.retry(chatThreadId);
   await settled();
 
-  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: [], end: { status: "failed", error: "Rate limited" } }]);
+  assert.match(textsOf(turns()).at(-1)?.end?.error ?? "", /^I couldn't pass that on to my work thread: HTTP 409: Thread \S+ has no failed turn to retry: it is idle\.$/);
+  assert.equal(kit.thread(workThreadId).status, "idle");
+});
+
+test("three wakes failing in a row add one row to the chat, with bb's reason; a completed work turn ends the streak, and the next failure adds another", async () => {
+  const { kit, workThreadId, turns, wake, workEnds } = await chatting();
+
+  for (const reason of ["Overloaded", "Overloaded", "Rate limited"]) {
+    await wake();
+    await kit.turnFailed(workThreadId, reason);
+  }
+  const failure = { by: "desk", user: [], messages: ["A turn in my work thread failed. Open Work thread, above the composer, to see it. bb's reason: Overloaded"], end: { status: "completed", error: null } };
+  assert.deepEqual(textsOf(turns()), [failure], "a row of the plugin's, not bb's failed turn, whose Continue would send the user's last message again");
+
+  await wake();
+  await workEnds("Recovered.");
+  await wake();
+  await kit.turnFailed(workThreadId, "Overloaded");
+  assert.deepEqual(textsOf(turns()), [failure, failure]);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a wake failing while the user's message waits behind it shows no row: the message's own work turn answers it", async () => {
+  const { kit, workThreadId, turns, send, wake, workEnds } = await chatting();
+  await wake();
+  await send("Status?");
+  const [queued] = kit.queued(workThreadId);
+
+  await kit.turnFailed(workThreadId, "Overloaded");
+  await kit.dispatch(queued ?? assert.fail("not queued"));
+  await settled();
+  await workEnds("All green.");
+
+  assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
 });
 
 test("crew_reply from a manager with no chat is refused, and its advice holds: the thread it writes in is the one the user opens", async () => {
@@ -336,7 +389,7 @@ test("after the plugin reloads, a chat's next message resumes its session, resto
   assert.equal(kit.thread(workThreadId).status, "idle");
 });
 
-test("a work turn's end whose event history can't be read still closes the chat's turn; a reply left unanchored is anchored at a later turn's end", async () => {
+test("a work turn's end whose events can't be read leaves the chat's turn open; once they read again, the tick closes it with that turn's words, and a reply left unanchored is anchored at a later turn's end", async () => {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
@@ -349,14 +402,119 @@ test("a work turn's end whose event history can't be read still closes the chat'
   await kit.desks.send(chatThreadId, [{ type: "text", text: "Status?", mentions: [] }]);
   await settled();
   await kit.idle(workThreadId, "All green.");
-  await settled();
-  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1), { by: "user", user: ["Status?"], messages: [kit.desks.turns(chatThreadId).at(-1)?.messages[0] ?? assert.fail()], end: { status: "completed", error: null } }, "the chat's turn closed");
-  assert.equal(kit.desks.turns(chatThreadId).at(-1)?.messages[0]?.text, "All green.");
+  await kit.tick();
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1)?.end, null, "still Working: nothing shows the turn that read it ended");
   assert.deepEqual(anchors(), [{ anchor: null }]);
 
   kit.turnEvents.failure = null;
+  await kit.tick();
+  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)).at(-1), answered("Status?", ["All green."]));
+
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.idle(workThreadId, null);
   await settled();
   assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
 });
+
+test("a work thread's turn ends announced while a reply's anchor is searched for ask for one more search, never a second at once", async () => {
+  const { kit, workThreadId, wake } = await chatting();
+  await wake();
+  await kit.call("crew_reply", { text: "BBP-4 merged." }, workThreadId);
+  const replyTurn = String(kit.thread(workThreadId).turns.at(-1));
+  const searches = () => kit.turnEvents.reads.filter(({ type, afterSeq }) => type === "turn/completed" && afterSeq === replyTurn).length;
+  const announced = () => kit.emit("thread.idle", { thread: { id: workThreadId, originPluginId: "regional-manager", environmentId: kit.thread(workThreadId).environmentId }, lastAssistantText: null });
+  let release = () => {};
+  kit.turnEvents.pending = new Promise<void>((resolve) => (release = resolve));
+
+  for (let n = 0; n < 3; n++) await announced();
+  await settled();
+  assert.equal(searches(), 1, "one search runs while the other ends wait");
+  release();
+  kit.turnEvents.pending = null;
+  await settled();
+
+  assert.equal(searches(), 2, "the ends announced meanwhile asked for one more pass, which found the reply's turn still running");
+});
+
+test("the previous turn's idle, delivered after the send answered \"sent\", leaves the chat's turn open and posts nothing", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  kit.endsUnheard(workThreadId, "Nothing for the user.");
+
+  await send("Is BBP-2 blocked?");
+  assert.equal(kit.sent().at(-1)?.threadId, workThreadId);
+  assert.deepEqual(kit.queued(workThreadId), [], "sent at once: the wake had ended");
+  await kit.emit("thread.idle", { thread: { id: workThreadId, originPluginId: "regional-manager", environmentId: kit.thread(workThreadId).environmentId }, lastAssistantText: "Nothing for the user." });
+  await settled();
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?"], messages: [], end: null }], "still Working, and the wake's words aren't posted");
+
+  await workEnds("No: its dependency closed.");
+  assert.deepEqual(textsOf(turns()), [answered("Is BBP-2 blocked?", ["No: its dependency closed."])]);
+});
+
+test("a wake that starts the moment the reading turn ends doesn't hold the chat's turn open, and its words are never posted as the answer", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+  await send("What's next?");
+
+  kit.endsUnheard(workThreadId, "Next is BBP-5's review.");
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.emit("thread.idle", { thread: { id: workThreadId, originPluginId: "regional-manager", environmentId: kit.thread(workThreadId).environmentId }, lastAssistantText: "Next is BBP-5's review." });
+  await settled();
+  assert.deepEqual(textsOf(turns()), [answered("What's next?", ["Next is BBP-5's review."])], "closed on the reading turn's end, with its words, while the wake runs");
+
+  await workEnds("BBP-7 passed; nothing for the user.");
+  assert.equal(turns().length, 1, "the wake's end adds nothing");
+});
+
+test("two messages sent before either is read: the turn closes after the last one's work turn ends, and a wake's crew_reply meanwhile doesn't count as the answer", async () => {
+  const { kit, workThreadId, turns, send, reply, workEnds, wake } = await chatting();
+  await wake();
+  await send("Is BBP-2 blocked?");
+  await send("And BBP-3?");
+  const [first, second] = kit.queued(workThreadId);
+  assert.ok(first !== undefined && second !== undefined, "both wait behind the wake");
+
+  await reply("BBP-7 passed.");
+  await workEnds("Done with the wake.");
+  await kit.dispatch(first);
+  await settled();
+  await workEnds("BBP-2 isn't blocked.");
+  assert.equal(turns()[0]?.end, null, "still Working: the second message isn't read yet");
+  await kit.dispatch(second);
+  await settled();
+  await workEnds("BBP-3 is.");
+
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?", "And BBP-3?"], messages: ["BBP-7 passed.", "BBP-2 isn't blocked.", "BBP-3 is."], end: { status: "completed", error: null } }]);
+});
+
+test("Stop with the message still queued behind a wake takes it back from the work thread, leaves the wake running, and ends the chat's turn as stopped", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, wake, workEnds } = await chatting();
+  await wake();
+  await send("Start BBP-9");
+  assert.equal(kit.queued(workThreadId).length, 1);
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.deepEqual(kit.queued(workThreadId), [], "taken back");
+  assert.equal(kit.thread(workThreadId).status, "active", "the wake runs on");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: [], end: { status: "interrupted", error: null } }]);
+  await workEnds("Done with the wake.");
+  assert.equal(turns().length, 1, "the wake's end adds nothing");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("Stop with a queued message bb won't take back ends the chat's turn, saying the manager will still read it", async () => {
+  const { kit, workThreadId, chatThreadId, turns, send, wake } = await chatting();
+  await wake();
+  await send("Start BBP-9");
+  kit.queueDeletes.failure = new Error("bb is unreachable");
+
+  await kit.desks.stop(chatThreadId);
+  await settled();
+
+  assert.equal(kit.queued(workThreadId).length, 1);
+  assert.equal(kit.thread(workThreadId).status, "active", "the wake runs on");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Start BBP-9"], messages: ["I couldn't take back your message from my work thread's queue, so I'll still read it."], end: { status: "interrupted", error: null } }]);
+});
+

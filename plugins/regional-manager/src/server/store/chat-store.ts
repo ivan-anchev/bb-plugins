@@ -51,27 +51,27 @@ export function chatStore(db: Db) {
       })();
     },
 
-    /** The work thread's replies that have no anchor yet, each with its work turn, oldest first. */
+    /** The work thread's replies whose anchor is still to search for, each with its work turn, oldest first. */
     unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
       return db()
-        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND anchor_seq IS NULL ORDER BY work_turn_seq")
+        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND NOT anchor_searched ORDER BY work_turn_seq")
         .all(workThreadId)
         .map((row) => z.object({ id: z.string(), workTurnSeq: z.number().int() }).parse(row));
     },
 
-    /** Anchors a reply on the work thread's message at `seq`. */
-    anchorReply(id: string, seq: number): void {
-      db().prepare("UPDATE chat_replies SET anchor_seq = ? WHERE id = ?").run(seq, id);
+    /** Settles a reply's anchor: the work thread's message at `seq`; null, its turn ended and showed none, so it is never searched for again. */
+    anchorReply(id: string, seq: number | null): void {
+      db().prepare("UPDATE chat_replies SET anchor_seq = ?, anchor_searched = 1 WHERE id = ?").run(seq, id);
     },
 
     /** Records the reply, unless its work turn already has one: whether it did. */
     recordReply({ id, chat, workTurnSeq, anchorSeq, at }: ChatReply): boolean {
       const { changes } = db()
         .prepare(
-          `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
         )
-        .run(chat.coordinatorId, id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, at);
+        .run(chat.coordinatorId, id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, anchorSeq === null ? 0 : 1, at);
       return changes === 1;
     },
   };

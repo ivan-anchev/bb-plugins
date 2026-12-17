@@ -3,19 +3,16 @@
 // when it was the user's. A wake's is agent-only, which bb shows nobody, and so is a tool call (bb
 // answers "Message not found" for either, seen live), so such a reply is anchored as its turn ends:
 // on that turn's last words, or, when it said nothing, the last message shown before them.
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { z } from "zod";
-import type { TurnsBb } from "../agents/threads.ts";
 import type { Store } from "../store/store.ts";
+import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
 
-type EventsList = BbPluginApi["sdk"]["threads"]["events"]["list"];
+/** What a search for a reply's anchor came to: its turn still runs; or it ended, and the message shown by then, or none (final). */
+type Search = { kind: "pending" } | { kind: "found"; seq: number } | { kind: "none" };
 
-/** The parts of bb anchoring reads: a work thread's events. */
-export type AnchorBb = TurnsBb & {
-  sdk: { threads: { events: { list(args: Parameters<EventsList>[0]): Promise<readonly { seq: number; data: unknown }[]> } } };
-};
+export function replyAnchors(bb: WorkEventsBb, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
+  /** Each work thread whose scan runs, and whether a turn's end asked for one more pass while it did. */
+  const scans = new Map<string, { again: boolean }>();
 
-export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReplies" | "anchorReply">) {
   /** The seq of the request that started the work turn at `turnSeq`, when the work thread shows it: a message of the user's. why the request: bb 0.52 records a turn's message as its client/turn/requested, right before its turn/started, and no item (seen live). */
   async function shownRequest(workThreadId: string, turnSeq: number): Promise<number | null> {
     const [request] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], beforeSeq: String(turnSeq), order: "desc", limit: "1" });
@@ -23,17 +20,25 @@ export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReplies
   }
 
   /**
-   * The seq of the last message the work thread shows by the end of the work turn at `turnSeq`: an
-   * agent message with words, or a request of the user's; null while the turn runs, or when none of
-   * the last page of each before its end is one.
+   * The last message the work thread shows by the end of the work turn at `turnSeq`: an agent
+   * message with words, or a request of the user's; pending while the turn runs; none when neither
+   * is among the last page of each before its end.
    */
-  async function lastShown(workThreadId: string, turnSeq: number): Promise<number | null> {
+  async function lastShown(workThreadId: string, turnSeq: number): Promise<Search> {
     const [end] = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["turn/completed"], afterSeq: String(turnSeq), order: "asc", limit: "1" });
-    if (end === undefined) return null;
+    if (end === undefined) return { kind: "pending" };
     const before = { threadId: workThreadId, beforeSeq: String(end.seq), order: "desc", limit: "100" } as const;
     const [items, requests] = await Promise.all([bb.sdk.threads.events.list({ ...before, types: ["item/completed"] }), bb.sdk.threads.events.list({ ...before, types: ["client/turn/requested"] })]);
-    const shown = [items.find(({ data }) => hasWords(data))?.seq, requests.find(({ data }) => isShown(data))?.seq].filter((seq) => seq !== undefined);
-    return shown.length === 0 ? null : Math.max(...shown);
+    const shown = [items.find(({ data }) => wordsOf(data) !== null)?.seq, requests.find(({ data }) => isShown(data))?.seq].filter((seq) => seq !== undefined);
+    return shown.length === 0 ? { kind: "none" } : { kind: "found", seq: Math.max(...shown) };
+  }
+
+  /** One pass: each reply still to anchor whose turn has ended is anchored, or settled with none; one whose turn runs waits for a later end. */
+  async function scan(workThreadId: string): Promise<void> {
+    for (const { id, workTurnSeq } of store.unanchoredReplies(workThreadId)) {
+      const search = await lastShown(workThreadId, workTurnSeq);
+      if (search.kind !== "pending") store.anchorReply(id, search.kind === "found" ? search.seq : null);
+    }
   }
 
   return {
@@ -41,26 +46,25 @@ export function replyAnchors(bb: AnchorBb, store: Pick<Store, "unanchoredReplies
     atReply: shownRequest,
 
     /**
-     * A turn of the work thread ended: each of its replies still unanchored whose turn has ended is
+     * A turn of the work thread ended: each of its replies still to anchor whose turn has ended is
      * anchored on the last message shown by then. why every one, not the latest turn's: one whose
-     * anchoring failed (bb's events unread) is tried again at the next turn's end.
+     * search failed (bb's events unread) or found its turn running is tried again at a later end.
+     * why one scan at a time: an end announced while one runs asks it for one more pass, so a
+     * busy work thread never reads the same events twice over in parallel.
      */
     async atTurnEnd(workThreadId: string): Promise<void> {
-      for (const { id, workTurnSeq } of store.unanchoredReplies(workThreadId)) {
-        const seq = await lastShown(workThreadId, workTurnSeq);
-        if (seq !== null) store.anchorReply(id, seq);
+      const running = scans.get(workThreadId);
+      if (running !== undefined) return void (running.again = true);
+      const state = { again: true };
+      scans.set(workThreadId, state);
+      try {
+        while (state.again) {
+          state.again = false;
+          await scan(workThreadId);
+        }
+      } finally {
+        scans.delete(workThreadId);
       }
     },
   };
 }
-
-/** Whether a turn's request shows in its thread: any part of it not the plugin's agent-only text. */
-const isShown = (data: unknown): boolean => {
-  const request = requestSchema.safeParse(data);
-  return request.success && request.data.input.some((part) => part.type !== "text" || part.visibility !== "agent-only");
-};
-const requestSchema = z.object({ input: z.array(z.object({ type: z.string(), visibility: z.string().optional() })) });
-
-/** Whether an item is a message of the agent's with words in it. */
-const hasWords = (data: unknown): boolean => agentMessageSchema.safeParse(data).success;
-const agentMessageSchema = z.object({ item: z.object({ type: z.literal("agentMessage"), text: z.string().trim().min(1) }) });
