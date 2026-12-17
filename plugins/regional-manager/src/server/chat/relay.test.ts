@@ -301,15 +301,18 @@ const failingReads = {
 };
 /** How many reads of each kind the relay has made so far. */
 const readsOf = (kit: Kit): Record<keyof typeof failingReads, number> => ({ status: kit.threadReads.made, queue: kit.queueReads.made, events: kit.turnEvents.reads.length });
-/** Ways the work thread moves while the user's message is open: a setup, then the signals one of bb's reads may fail through. */
-const signalled: { name: string; setup(chat: Chatting): Promise<void>; signals(chat: Chatting): Promise<void> }[] = [
+/**
+ * Ways the work thread moves while the user's message is open: a setup, then its steps, each one
+ * signal of bb's that the relay settles the chat on, which one of bb's reads may fail through.
+ */
+const signalled: { name: string; setup(chat: Chatting): Promise<void>; steps: ((chat: Chatting) => Promise<void>)[] }[] = [
   {
     name: "a wake fails with the user's message queued",
     setup: async ({ wake, send }) => {
       await wake();
       await send("Status?");
     },
-    signals: ({ kit, workThreadId }) => kit.turnFailed(workThreadId, "Overloaded"),
+    steps: [({ kit, workThreadId }) => kit.turnFailed(workThreadId, "Overloaded")],
   },
   {
     name: "bb sends the user's queued message, and its turn ends",
@@ -318,56 +321,58 @@ const signalled: { name: string; setup(chat: Chatting): Promise<void>; signals(c
       await send("Status?");
       await workEnds("Done with the wake.");
     },
-    signals: async ({ kit, workThreadId, workEnds }) => {
-      await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
-      await settled();
-      await workEnds("All green.");
-    },
+    steps: [
+      async ({ kit, workThreadId }) => {
+        await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("not queued"));
+        await settled();
+      },
+      ({ workEnds }) => workEnds("All green."),
+    ],
   },
   {
     name: "the user's message's turn ends as a wake starts",
     setup: async ({ send }) => send("Status?"),
-    signals: async ({ kit, workThreadId }) => {
-      kit.endsUnheard(workThreadId, "All green.");
-      await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-      await kit.emit("thread.idle", { thread: { id: workThreadId, originPluginId: "regional-manager", environmentId: kit.thread(workThreadId).environmentId }, lastAssistantText: "All green." });
-      await settled();
-    },
+    steps: [
+      async ({ kit, workThreadId }) => {
+        kit.endsUnheard(workThreadId, "All green.");
+        await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+        await kit.emit("thread.idle", { thread: { id: workThreadId, originPluginId: "regional-manager", environmentId: kit.thread(workThreadId).environmentId }, lastAssistantText: "All green." });
+        await settled();
+      },
+    ],
   },
 ];
 
-/**
- * Asserts the chat shows only what a run with no failure shows, as far as it got: each turn shown is
- * the expected one, its messages the first of the expected ones, and its end the expected one, or
- * none yet.
- */
-function assertSoFar(shown: ReturnType<typeof textsOf>, expected: ReturnType<typeof textsOf>, message: string): void {
-  assert.ok(shown.length <= expected.length, message);
-  shown.forEach((turn, at) => {
-    const want = expected[at] ?? assert.fail(message);
-    assert.deepEqual({ ...turn, end: turn.end ?? want.end }, { ...want, messages: want.messages.slice(0, turn.messages.length) }, message);
-  });
-}
+const readKinds = Object.keys(failingReads) as (keyof typeof failingReads)[];
 
-for (const { name, setup, signals } of signalled) {
-  test(`each read of bb failing once as ${name} posts nothing it shouldn't; the next tick shows what a run with no failure shows`, async () => {
+for (const { name, setup, steps } of signalled) {
+  test(`each read of bb failing once as ${name}: the settle it fails shows exactly what the chat showed before it; the next tick shows what a run with no failure shows`, async () => {
     const quiet = await chatting();
     await setup(quiet);
-    const before = readsOf(quiet.kit);
-    await signals(quiet);
-    const made = readsOf(quiet.kit);
+    const made: Record<keyof typeof failingReads, number>[] = [];
+    for (const step of steps) {
+      const before = readsOf(quiet.kit);
+      await step(quiet);
+      const after = readsOf(quiet.kit);
+      made.push(Object.fromEntries(readKinds.map((read) => [read, after[read] - before[read]])) as Record<keyof typeof failingReads, number>);
+    }
     const expected = textsOf(quiet.turns());
-    for (const read of Object.keys(failingReads) as (keyof typeof failingReads)[]) {
-      for (let nth = 0; nth < made[read] - before[read]; nth++) {
-        const chat = await chatting();
-        await setup(chat);
-        failingReads[read](chat.kit, [...Array<null>(nth).fill(null), new Error("bb is unreachable")]);
-        await signals(chat);
-        assertSoFar(textsOf(chat.turns()), expected, `as the ${read} read ${nth + 1} failed`);
-        failingReads[read](chat.kit, []);
-        await chat.kit.tick();
-        assert.deepEqual(textsOf(chat.turns()), expected, `after the ${read} read ${nth + 1} failed`);
-        assert.deepEqual(stalePosts(chat), []);
+    for (const [at, step] of steps.entries()) {
+      for (const read of readKinds) {
+        for (let nth = 0; nth < (made[at]?.[read] ?? 0); nth++) {
+          const chat = await chatting();
+          await setup(chat);
+          for (const earlier of steps.slice(0, at)) await earlier(chat);
+          const before = textsOf(chat.turns());
+          failingReads[read](chat.kit, [...Array<null>(nth).fill(null), new Error("bb is unreachable")]);
+          await step(chat);
+          failingReads[read](chat.kit, []);
+          assert.deepEqual(textsOf(chat.turns()), before, `step ${at + 1}'s settle, its ${read} read ${nth + 1} failing, posts and closes nothing`);
+          for (const later of steps.slice(at + 1)) await later(chat);
+          await chat.kit.tick();
+          assert.deepEqual(textsOf(chat.turns()), expected, `after step ${at + 1}'s ${read} read ${nth + 1} failed`);
+          assert.deepEqual(stalePosts(chat), []);
+        }
       }
     }
   });
@@ -1186,3 +1191,18 @@ test("Stop while bb can't read the work thread's requests: no stop reaches the w
   assert.equal(kit.thread(workThreadId).status, "active", "left running");
   assert.deepEqual(textsOf(turns()), [stopped(["Start BBP-9"], ["I couldn't confirm whether my work turn is reading your message, so I left it running: bb is unreachable"])]);
 });
+
+test("a quiet wake failing with its reason only in its turn's end, after an earlier failure and a recovery, shows its own reason, never the earlier one", async () => {
+  const { kit, workThreadId, turns, wake, workEnds } = await chatting();
+  await wake();
+  await kit.turnFailed(workThreadId, "Quota exceeded");
+  await wake();
+  await workEnds("Recovered.");
+  await wake();
+
+  await kit.turnFailed(workThreadId, "Disconnected", { inEnd: true });
+
+  assert.deepEqual(textsOf(turns()), [failedRow("Quota exceeded"), failedRow("Disconnected")]);
+});
+
+const failedRow = (reason: string) => ({ by: "desk", user: [], messages: [failedNote(reason)], end: { status: "completed", error: null } });

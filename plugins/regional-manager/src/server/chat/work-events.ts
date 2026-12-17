@@ -12,7 +12,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { queuedMessageIdSchema, type ChatState, type Fallback, type TurnEnd, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
 import { promptInputsSchema } from "../../model/chat/prompt-input.ts";
-import type { TurnsBb } from "../agents/threads.ts";
+import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
 type EventsList = Threads["events"]["list"];
@@ -94,7 +94,8 @@ async function threadNow(bb: WorkEventsBb, workThreadId: string, status: Awaited
       return { kind: "idle" };
     case "error": {
       // why no request read with no turn of the chat's open or blocked: the failure only adds its row, and the request, the user's whole message, may alone pass bb's cap.
-      if (!state.open && state.blockedBy === null) return { kind: "failed", request: null, reason: announced ?? (await reasonAfter(bb, workThreadId, 0)) };
+      // why bb's reason from the latest turn's start on: an earlier turn's error must never stand for this one's.
+      if (!state.open && state.blockedBy === null) return { kind: "failed", request: null, reason: announced ?? (await reasonAfter(bb, workThreadId, (await latestTurnSeq(bb, workThreadId)) ?? 0)) };
       const [latest] = parsedRequests(await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["client/turn/requested"], order: "desc", limit: "1" }));
       const request = latest === undefined ? null : { id: latest.requestId, ofRead: isUsers(bb, latest, state.retried) };
       return { kind: "failed", request, reason: announced ?? (await reasonAfter(bb, workThreadId, latest?.seq ?? 0)) };
