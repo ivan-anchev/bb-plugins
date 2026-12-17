@@ -854,5 +854,32 @@ test("a work turn records one reply: a second reply in it is refused, one in the
   assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM roles WHERE json_extract(role, '$.kind') = 'chat'"), 0);
 });
 
+test("a reply's anchor is searched for until settled: found, or its turn ended showing none, which is final", () => {
+  const { store } = freshStore();
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
+  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
+  store.recordReply({ id: "reply-user", chat, workTurnSeq: 10, anchorSeq: 9, at: 3_000 });
+  store.recordReply({ id: "reply-wake", chat, workTurnSeq: 20, anchorSeq: null, at: 3_000 });
+  store.recordReply({ id: "reply-quiet", chat, workTurnSeq: 30, anchorSeq: null, at: 3_000 });
+  assert.deepEqual(store.unanchoredReplies(chat.workThreadId), [{ id: "reply-wake", workTurnSeq: 20 }, { id: "reply-quiet", workTurnSeq: 30 }], "a reply anchored as it was posted is settled");
+
+  store.anchorReply("reply-wake", 25);
+  store.anchorReply("reply-quiet", null);
+
+  assert.deepEqual(store.unanchoredReplies(chat.workThreadId), []);
+});
+
+test("a reply anchored before anchor searches were recorded is settled; one without an anchor is searched for again", () => {
+  const { db, storage } = memoryStorage();
+  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_searched"))));
+  db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_work', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, created_at) VALUES (?, 'ticket-1', 'prj_1', 1000)").run(MANAGER);
+  const insert = db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, at) VALUES (?, ?, 'thr_chat', 'thr_work', ?, ?, 3000)");
+  insert.run(MANAGER, "reply-anchored", 10, 9);
+  insert.run(MANAGER, "reply-unanchored", 20, null);
+
+  assert.deepEqual(openStore(storage).unanchoredReplies("thr_work"), [{ id: "reply-unanchored", workTurnSeq: 20 }]);
+});
+
 /** The count a COUNT(*) AS n query reads. */
 const countOf = (db: ReturnType<typeof freshStore>["db"], sql: string): number => z.object({ n: z.number() }).parse(db.prepare(sql).get()).n;

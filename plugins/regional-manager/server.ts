@@ -114,7 +114,7 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
-  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now });
+  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
   registerDesks(bb, relay);
   registerReplyTool(bb, { store, relay });
   answerWorkThreadQuestions(bb, store);
@@ -148,6 +148,7 @@ export default function plugin(host: BbPluginApi): void {
     await finalChecks.tick().catch((error: unknown) => bb.log.warn(`Could not read which final checks are due; the next tick tries again: ${messageOf(error)}`));
     await verify.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the verifiers; the next tick tries again: ${messageOf(error)}`));
     await viewWatch.tick();
+    await relay.tick().catch((error: unknown) => bb.log.warn(`Could not check the chats' open turns; the next tick tries again: ${messageOf(error)}`));
     // why every manager: a write no onChange followed is still published within a minute.
     for (const { id } of store.coordinators()) issueTags.publish(id);
     await inbox.tick(Date.now());

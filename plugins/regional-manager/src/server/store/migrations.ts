@@ -364,6 +364,11 @@ export const MIGRATIONS: readonly string[] = [
   `CREATE TABLE chat_replies (coordinator_id TEXT NOT NULL REFERENCES coordinators (id), id TEXT PRIMARY KEY,
      chat_thread_id TEXT NOT NULL, work_thread_id TEXT NOT NULL, work_turn_seq INTEGER NOT NULL, anchor_seq INTEGER,
      at INTEGER NOT NULL, UNIQUE (work_thread_id, work_turn_seq))`,
+  // Whether a reply's anchor search is settled: found (anchor_seq set), or its turn ended showing no
+  // message, so it is never searched for again (chat/reply-anchor.ts). 0: still to search, after a
+  // read that failed or found its turn running. why set for each anchored reply: those are settled.
+  `ALTER TABLE chat_replies ADD COLUMN anchor_searched INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE chat_replies SET anchor_searched = 1 WHERE anchor_seq IS NOT NULL`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */
