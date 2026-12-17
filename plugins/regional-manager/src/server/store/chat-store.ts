@@ -58,7 +58,7 @@ export function chatStore(db: Db) {
 
     /**
      * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
-     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes. Together or not at all; a
+     * was told it had one), its chat-switched update says so, at `at`, and its refusal and Continue's request go. Together or not at all; a
      * manager with no chat is left as it is. Its chat roles stay, so an old chat's thread still
      * resolves to its manager, and the relay answers there that the chat is closed.
      */
@@ -66,7 +66,7 @@ export function chatStore(db: Db) {
       db().transaction(() => {
         const dropped = chatOf(id);
         if (dropped === null) return;
-        db().prepare("UPDATE coordinators SET chat_ticket = NULL, chat_refusal = NULL WHERE id = ?").run(id);
+        db().prepare("UPDATE coordinators SET chat_ticket = NULL, chat_refusal = NULL, chat_continues = NULL WHERE id = ?").run(id);
         if (dropped.threadId !== null) insertEvent(db, id, { kind: "chat-switched", on: false }, at);
       })();
     },
@@ -80,6 +80,16 @@ export function chatStore(db: Db) {
     /** Keeps `refused` as the manager's chat's refusal; null: none stands. */
     keepChatRefusal(id: CoordinatorId, refused: Refused | null): void {
       db().prepare("UPDATE coordinators SET chat_refusal = ? WHERE id = ?").run(jsonOrNull(refused), id);
+    },
+
+    /** The chat request whose message the manager's chat's Continue stands for, in place of the one bb names; null: the one bb names. */
+    chatContinues(id: CoordinatorId): string | null {
+      return z.object({ request: z.string().min(1).nullable() }).parse(db().prepare("SELECT chat_continues AS request FROM coordinators WHERE id = ?").get(id)).request;
+    },
+
+    /** Keeps `request` as the one the manager's chat's Continue stands for; null: the one bb names. */
+    keepChatContinues(id: CoordinatorId, request: string | null): void {
+      db().prepare("UPDATE coordinators SET chat_continues = ? WHERE id = ?").run(request, id);
     },
 
     /** Every chat thread the manager has had, bound, its current one included: the switch off archives those still live. */

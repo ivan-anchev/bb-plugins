@@ -373,6 +373,10 @@ export const MIGRATIONS: readonly string[] = [
   // chat sends (chat-store.ts): JSON, its chat request and bb's reason. Null: none stands. why on the
   // manager's row, beside its chat's ticket: it is that chat's, and goes with it as the chat closes.
   `ALTER TABLE coordinators ADD COLUMN chat_refusal TEXT`,
+  // The chat request whose message the chat's Continue stands for, where bb's Continue names a later
+  // one (chat-store.ts): a refused message Continue sent, while bb's retries still name the chat's
+  // last request, which a work turn answered. Null: Continue stands for the request bb names.
+  `ALTER TABLE coordinators ADD COLUMN chat_continues TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

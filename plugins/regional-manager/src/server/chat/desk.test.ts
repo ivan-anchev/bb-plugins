@@ -257,6 +257,50 @@ for (const reload of [false, true]) {
   });
 }
 
+for (const reload of [false, true]) {
+  test(`Continue after the refused steer it sent failed in its work turn${reload ? ", the plugin reloading in between," : ""} goes on with that steer, never the corrected one bb's Continue still names`, async () => {
+    const { kit, workThreadId, chatThreadId, sentToWork } = await refusedThenCorrected();
+    const before = sentToWork().length;
+    kit.reload();
+    await kit.desks.retry(chatThreadId);
+    await settled();
+    await kit.turnFailed(workThreadId, "Overloaded");
+    await settled();
+    assert.equal(kit.desks.turns(chatThreadId).at(-1)?.end?.status, "failed", "the turn failed on the steer's work turn");
+
+    if (reload) kit.reload();
+    await kit.desks.retry(chatThreadId);
+    await settled();
+
+    const texts = sentToWork().slice(before).map((input) => input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""));
+    assert.ok(!texts.includes("C8: corrected steer"), "C8, answered long ago, never again");
+    // why two ways: with the relay's memory, bb retries the steer's failed work turn; after a reload, which forgets that turn, the steer is sent again as written.
+    assert.deepEqual([texts, kit.retried().length], reload ? [["C7: refused steer", "C7: refused steer"], 0] : [["C7: refused steer"], 1]);
+    assert.deepEqual(kit.desks.problems(), []);
+  });
+}
+
+test("Continue on a turn that failed on a refused steer bb refuses to read back sends nothing, and says so in the chat", async () => {
+  const { kit, chatThreadId, sentToWork } = await refusedThenCorrected();
+  const before = sentToWork().length;
+  kit.reload();
+  const chatRequests = kit.turnEvents.reads.length;
+
+  // why the third read: the first reads the Continue's own request, the next ones read back from it, C8, then the refused steer.
+  kit.turnEvents.failNext.push(null, null, bbHttpError(413, "event_data_too_large", "Event data too large"));
+  await kit.desks.retry(chatThreadId);
+  await settled();
+
+  assert.equal(kit.turnEvents.reads.length - chatRequests, 3, "it read the refused steer, and failed there");
+  assert.equal(sentToWork().length, before, "nothing sent");
+  const last = kit.desks.turns(chatThreadId).at(-1);
+  assert.deepEqual(
+    [last?.messages.map(({ text }) => text), last?.end],
+    [["I couldn't read back the message that failed, so I sent nothing to my work thread: HTTP 413: Event data too large. Send it again to pass it on."], { status: "completed", error: null }],
+  );
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
 test("Continue on a message refused for its model keeps that model, as bb's Continue does, so it is refused again; sent again on a new pick, it is passed on", async () => {
   const { kit, workThreadId, chatThreadId, send } = await chatting(PROVIDERS[0]);
   const { environmentId } = kit.thread(workThreadId);
