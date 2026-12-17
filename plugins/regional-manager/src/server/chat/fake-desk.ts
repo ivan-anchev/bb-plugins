@@ -22,8 +22,8 @@ export type ShownTurn = {
   end: { status: "completed" | "interrupted" | "failed"; error: string | null } | null;
 };
 
-/** A model and reasoning level, as the chat's picker holds them. */
-type Picked = { model: string; reasoningLevel: string };
+/** A model and reasoning level, as the chat's picker holds them; a message bb sends on a model alone has none. */
+type Picked = { model: string; reasoningLevel?: string };
 
 /**
  * A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for

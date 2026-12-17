@@ -230,8 +230,33 @@ function runsOn(args: SpawnArgs, parent: FakeThread | null): { providerId: strin
  */
 type SpawnBehaviour = { created: boolean; answer: "thread" | "lost" | "refused" };
 
-/** A provider bb can run in every environment, with its models (null: bb can't load them), and those its pickers show only once selected or searched for (an alias such as sonnet): none unless a test sets them. */
-type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[] };
+/**
+ * A provider bb can run in every environment, with its models (null: bb can't load them), and those
+ * its pickers show only once selected or searched for (an alias such as sonnet): none unless a test
+ * sets them. `fallback`: the models it declares to fall back on, which bb lists, as its load timed
+ * out, while it can't load the rest; none: bb can't load them as no one is signed in, and lists none.
+ */
+type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[]; fallback?: CatalogModel[] };
+
+/** The reasoning levels bb knows, lowest first (reasoningLevelValues, bb 0.52). */
+const LEVEL_ORDER = ["none", "low", "medium", "high", "xhigh", "ultracode", "max", "ultra"];
+
+/**
+ * The level a thread at `previous` runs at on the model `entry` an update moves it to with no level
+ * of its own, as bb reconciles it (reconcileReasoningLevel, bb 0.52): `previous`, where the model
+ * lists it (ultracode as xhigh); else the listed level nearest it, the higher on a tie; else the
+ * model's default; a model that lists none keeps it.
+ */
+function reconciledLevel(previous: string, entry: CatalogModel): string {
+  const supported = entry.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
+  const effective = previous === "ultracode" ? "xhigh" : previous;
+  if (supported.length === 0 || supported.includes(previous)) return previous;
+  if (supported.includes(effective)) return effective;
+  const rank = (level: string): number => LEVEL_ORDER.indexOf(level);
+  const from = rank(effective) === -1 ? rank("medium") : rank(effective);
+  const [nearest] = supported.filter((level) => rank(level) !== -1).sort((a, b) => Math.abs(rank(a) - from) - Math.abs(rank(b) - from) || rank(b) - rank(a));
+  return nearest ?? (supported.includes(entry.defaultReasoningEffort) ? entry.defaultReasoningEffort : (supported[0] ?? previous));
+}
 
 /** The reasoning levels a model lists in bb's catalog, lowest first. */
 export const levels = (...efforts: string[]): CatalogModel["supportedReasoningEfforts"] => efforts.map((reasoningEffort) => ({ reasoningEffort }));
@@ -771,7 +796,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     if (next === undefined) throw bbHttpError(400, "invalid_request", `Model "${model}" is not available in this thread's ${thread.providerId} model catalog. Choose a model offered by ${thread.providerId}; changing providers requires starting a new thread.`);
     const supported = next.supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort);
     if (reasoningLevel !== undefined && !supported.includes(reasoningLevel)) throw bbHttpError(400, "invalid_request", `Reasoning level "${reasoningLevel}" is not supported by model "${next.model}". Supported reasoning levels: ${supported.join(", ")}.`);
-    thread.execution = { ...execution, model: next.model, reasoningLevel: reasoningLevel ?? execution.reasoningLevel };
+    thread.execution = { ...execution, model: next.model, reasoningLevel: reasoningLevel ?? reconciledLevel(execution.reasoningLevel, next) };
   }
 
   function startTurn(thread: FakeThread): void {
@@ -1266,6 +1291,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       // As bb does, each model comes with the name and description its pickers show, and each of its levels with one.
       const described = (models: readonly CatalogModel[]) =>
         models.map((model) => ({ ...model, displayName: `${model.model} (display)`, description: `The ${model.model} model`, supportedReasoningEfforts: model.supportedReasoningEfforts.map((level) => ({ ...level, description: `${level.reasoningEffort} reasoning` })) }));
+      // As bb does, a load that timed out lists the provider's fallback models with its error (listFallbackModelsForLoadError).
+      if (provider?.models == null && provider?.fallback !== undefined) return { modelLoadError: { code: "timeout", detail: "Timed out loading models", providerId }, models: described(provider.fallback), selectedOnlyModels: [] };
       if (provider?.models == null) return { modelLoadError: { code: "auth_required", detail: null, providerId }, models: [], selectedOnlyModels: [] };
       return { modelLoadError: null, models: described(provider.models), selectedOnlyModels: described(provider.selectedOnly ?? []) };
     },

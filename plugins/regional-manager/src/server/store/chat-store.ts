@@ -1,13 +1,15 @@
 // A regional manager's chat as the store keeps it: the ticket of a chat role on its coordinators row
 // (null: no chat). The ticket binds the chat's thread through the same path as every role (spawn.ts),
 // and its role names the desk the chat runs on, fixed as it is minted. And each reply the manager
-// posted there, with the work turn it was written in.
+// posted there, with the work turn it was written in; and whether its last turn failed on a message
+// of the user's bb refused for the work thread, kept across a reload or a restart for Continue.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import type { Refused } from "../../model/chat/chat-turn.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import { insertEvent } from "./inbox/inbox-store.ts";
 import { insertTicket } from "./issue/agents-store.ts";
-import type { Db } from "./rows.ts";
+import { jsonOrNull, nullableJson, type Db } from "./rows.ts";
 
 /** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
@@ -56,7 +58,7 @@ export function chatStore(db: Db) {
 
     /**
      * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
-     * was told it had one), its chat-switched update says so, at `at`. Together or not at all; a
+     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes. Together or not at all; a
      * manager with no chat is left as it is. Its chat roles stay, so an old chat's thread still
      * resolves to its manager, and the relay answers there that the chat is closed.
      */
@@ -64,9 +66,20 @@ export function chatStore(db: Db) {
       db().transaction(() => {
         const dropped = chatOf(id);
         if (dropped === null) return;
-        db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+        db().prepare("UPDATE coordinators SET chat_ticket = NULL, chat_refusal = NULL WHERE id = ?").run(id);
         if (dropped.threadId !== null) insertEvent(db, id, { kind: "chat-switched", on: false }, at);
       })();
+    },
+
+    /** The refusal the manager's chat's last turn failed on, which its Continue answers; null: none stands, or one that doesn't read as a refusal. */
+    chatRefusal(id: CoordinatorId): Refused | null {
+      const row = z.object({ refusal: z.unknown() }).parse(db().prepare("SELECT chat_refusal AS refusal FROM coordinators WHERE id = ?").get(id));
+      return nullableJson(refusedSchema).safeParse(row.refusal).data ?? null;
+    },
+
+    /** Keeps `refused` as the manager's chat's refusal; null: none stands. */
+    keepChatRefusal(id: CoordinatorId, refused: Refused | null): void {
+      db().prepare("UPDATE coordinators SET chat_refusal = ? WHERE id = ?").run(jsonOrNull(refused), id);
     },
 
     /** Every chat thread the manager has had, bound, its current one included: the switch off archives those still live. */
@@ -106,3 +119,5 @@ export function chatStore(db: Db) {
 const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
 const threadRowSchema = z.object({ threadId: z.string().min(1) });
 const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable() });
+const refusedSchema = z.object({ reason: z.string() }) satisfies z.ZodType<Refused>;
+

@@ -5,9 +5,11 @@
 import type { BbPluginApi, experimental_PluginServerBridge as Bridge, experimental_PluginServerBridgeModel as DeskModel } from "@get-bb/plugin-sdk";
 import { pickedReasoningLevel, type CatalogModel } from "../../model/agent/execution.ts";
 import { CHAT_PROVIDERS, deskIdOf, isManagerLevel, type ChatProvider } from "../../model/chat/desks.ts";
+import { loaded } from "../execution/catalog.ts";
 import type { Relay } from "./relay.ts";
 
-type SdkCatalogModel = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["models"]>>["models"][number];
+type SdkCatalog = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["models"]>>;
+type SdkCatalogModel = SdkCatalog["models"][number];
 /** A model of bb's catalog as the chat's picker shows it: the plugin's catalog model, with its names and each level's. */
 type PickerModel = Omit<CatalogModel, "supportedReasoningEfforts"> &
   Pick<SdkCatalogModel, "displayName" | "description"> & {
@@ -16,7 +18,7 @@ type PickerModel = Omit<CatalogModel, "supportedReasoningEfforts"> &
 
 type DeskBb = {
   providers: Pick<BbPluginApi["providers"], "register">;
-  sdk: { providers: { models(args: { providerId: string }): Promise<{ models: PickerModel[]; selectedOnlyModels: PickerModel[] }> } };
+  sdk: { providers: { models(args: { providerId: string }): Promise<Pick<SdkCatalog, "modelLoadError"> & { models: PickerModel[]; selectedOnlyModels: PickerModel[] }> } };
 };
 
 export function registerDesks(bb: DeskBb, relay: Relay): void {
@@ -66,8 +68,9 @@ export function registerDesks(bb: DeskBb, relay: Relay): void {
       },
       // why the backing provider's: the chat's picker offers the models its work thread runs on, and a pick moves the work thread (relay.ts).
       // why its selected-only models too: a manager can run on one (an alias such as sonnet), and its chat's picker must show it.
+      // why refused when bb can't load them: bb shows the picker's load error with its reason, where its fallbacks would offer models the work thread may not run.
       listModels: async () => {
-        const { models, selectedOnlyModels } = await bb.sdk.providers.models({ providerId: backing.id });
+        const { models, selectedOnlyModels } = loaded(backing.id, await bb.sdk.providers.models({ providerId: backing.id }));
         return { models: models.flatMap(deskModelOf), selectedOnlyModels: selectedOnlyModels.flatMap(deskModelOf) };
       },
     };

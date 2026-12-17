@@ -4,7 +4,8 @@
 // manager answered; the failed work turn Continue retries; and whether a failure row stands for
 // the work thread's failing streak. Pure: the relay feeds it what the user and the manager do, what
 // bb announces of the queue rows, and what bb reads of the work thread, and carries out what it
-// decides (server/chat/relay.ts). In memory only: a restart ends an open chat turn as interrupted.
+// decides (server/chat/relay.ts). In memory only, but for a refusal, which the relay keeps in the
+// store: a restart ends an open chat turn as interrupted.
 //
 // The two rules the rest rests on. A queue row's fate is only what bb says of it: sent
 // (message.dispatched), removed (message.cancelled), or given up (failed_exhausted in its list); a
@@ -12,7 +13,6 @@
 // to the request it answers: the turn walks the user's requests after its floor in order, so no
 // work turn that ended before the floor is ever posted.
 import { z } from "zod";
-import type { PromptInputs } from "./prompt-input.ts";
 
 /** bb's id of a message queued in the work thread. */
 export const queuedMessageIdSchema = z.string().min(1).brand<"queuedMessageId">();
@@ -24,8 +24,11 @@ export type QueuedMessageId = z.infer<typeof queuedMessageIdSchema>;
  */
 export type Row = { kind: "message"; after: number } | { kind: "wake" };
 
-/** A message of the user's bb refused for the work thread, nothing having read it: bb's reason, and the message as they sent it. */
-type Refused = { reason: string; input: PromptInputs };
+/**
+ * A message of the user's bb refused for the work thread, nothing having read it: bb's reason. why
+ * no message: Continue under the turn that failed on it sends nothing, and says to send it again.
+ */
+export type Refused = { reason: string };
 
 /** The failed work turn a chat turn closed on, which Continue retries: its request, and whether it read the user's message (else it ran ahead of their queued ones). */
 type Blocked = { request: string; read: boolean };
@@ -50,7 +53,7 @@ export type ChatState = {
   /**
    * A message of the user's bb refused for the work thread, with bb's reason: one sent into the open
    * turn, which then ends failed; or the one the last turn failed on, until the user sends anew.
-   * Continue sends exactly it again. Null: none.
+   * Continue under that turn sends nothing. Null: none.
    */
   refused: Refused | null;
 };
@@ -91,7 +94,7 @@ export type Delivery = { kind: "sent"; after: number } | { kind: "queued"; id: Q
 export type ChatEvent =
   /** The user sent a new message: no earlier failure is what Continue retries now. */
   | { kind: "asked" }
-  /** bb refused to take the user's message `input` for the work thread, for `reason`: nothing will answer it. */
+  /** bb refused to take the user's message for the work thread, for `reason`: nothing will answer it. */
   | ({ kind: "refused" } & Refused)
   /** The user's message, or Continue's retry, reached the work thread. */
   | { kind: "forwarded"; delivery: Delivery }
@@ -129,8 +132,8 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
       // why a refusal stays while the turn is open: the turn still ends failed on it, whatever the user sends after.
       return unchanged({ ...state, blockedBy: null, refused: state.open ? state.refused : null });
     case "refused":
-      // why the first one in an open turn: the turn fails on it, and Continue sends it.
-      return unchanged({ ...state, refused: state.open && state.refused !== null ? state.refused : { reason: event.reason, input: event.input } });
+      // why the first one in an open turn: the turn fails on it.
+      return unchanged({ ...state, refused: state.open && state.refused !== null ? state.refused : { reason: event.reason } });
     case "forwarded":
       return { ...unchanged(forwarded(state, event.delivery)), opened: !state.open };
     case "dispatched":
@@ -250,7 +253,7 @@ const raised = (queued: ChatState["queued"], passed: number | undefined): ChatSt
 const without = (queued: ChatState["queued"], ids: readonly QueuedMessageId[]): ChatState["queued"] => new Map([...queued].filter(([id]) => !ids.includes(id)));
 /**
  * The turn ends as `close`. why a completed one with a refused message ends failed, keeping it:
- * nothing answered that message, and Continue under the failed turn sends it again. Any other close
+ * nothing answered that message, and Continue under the failed turn says to send it again. Any other close
  * drops it.
  */
 function closed(state: ChatState, close: Close): ChatStep {
