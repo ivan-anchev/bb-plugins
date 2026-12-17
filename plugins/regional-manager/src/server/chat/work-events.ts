@@ -20,7 +20,7 @@ export type WorkEventsBb = TurnsBb & {
 };
 
 /** The work turn that read the user's latest message: still running (or not recorded yet), or ended, with its last words (null: none). */
-export type ReadTurn = { kind: "running" } | { kind: "ended"; lastWords: string | null };
+type ReadTurn = { kind: "running" } | { kind: "ended"; lastWords: string | null };
 
 /** How far back a read looks: bb's largest page. */
 const PAGE = "100";
