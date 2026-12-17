@@ -137,12 +137,17 @@ test("the board's contract holds an option to its rules: a label on one line of 
   assert.equal(board({ label: "main", details: "x".repeat(3_001) }), false);
 });
 
-test("crew_ask_user refuses a question that names no issue, and asks nothing", async () => {
+test("crew_ask_user from a manager with no chat refuses a question that names no issue and asks nothing; the way forward it names, an issue filed for it, asks", async () => {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
-  await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
 
-  await assert.rejects(kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"] }, threadId), /issue/);
+  const refused = await kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"] }, threadId);
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), /you have no chat, so every question goes into the feed of the issue it is about\. Name that issue in issue, or file one for it with issue_create first and name it\./);
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
+
+  const filed = await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
+  const issue = /\[([A-Z]+-\d+)\]/.exec(textOf(filed))?.[1] ?? assert.fail("no issue id");
+  assert.match(textOf(await kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"], issue }, threadId)), /^Asked the user d1 in [A-Z]+-1's feed/);
 });
 
 test("while a decision waits for the user, an agent's handoff still wakes the regional manager", async () => {

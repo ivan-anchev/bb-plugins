@@ -1,5 +1,6 @@
 // Tests only: the server's modules wired as server.ts wires them, over an in-memory database, a
 // temporary memory folder and a fake bb that records what the plugin registers.
+import { pendingInteractionResolutionSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,6 +63,7 @@ import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
 import { createChats } from "./chat/lifecycle/chats.ts";
 import { registerDesks } from "./chat/desk.ts";
+import { createChatQuestions, questionHandlers } from "./chat/questions/chat-questions.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
 import { createRelay } from "./chat/relay.ts";
 import { registerReplyTool } from "./chat/reply-tool.ts";
@@ -133,7 +135,7 @@ type FakeEventName = keyof FakeEvents;
 type Handlers = { [E in FakeEventName]: ((payload: FakeEvents[E]) => void | Promise<void>)[] };
 
 /** An interaction as bb lists it, with the fields the plugin reads, and how it was settled (null: pending). */
-type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled"; origin: AskOrigin; payload: InteractionPayload };
+type FakeAsk = { id: string; status: "pending" | "resolved" | "cancelled" | "interrupted"; origin: AskOrigin; payload: InteractionPayload };
 
 /** Whose ask it is: a provider's own, or a plugin's form, with its renderer. */
 type AskOrigin = { kind: "provider" } | { kind: "plugin"; pluginId: string; rendererId: string };
@@ -725,7 +727,28 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   let bindings = 0;
   let sequence = 0;
   /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
-  const desks = fakeDesks({ opened: (threadId) => startTurn(fakeThread(threadId)), ended: (threadId) => endTurn(fakeThread(threadId), null), requested: recordRequest, writable: refuseUnwritable });
+  const desks = fakeDesks({
+    opened: (threadId) => startTurn(fakeThread(threadId)),
+    ended: (threadId) => endTurn(fakeThread(threadId), null),
+    requested: recordRequest,
+    writable: refuseUnwritable,
+    carded(threadId, payload) {
+      const thread = fakeThread(threadId);
+      const id = `pint_${++asked}`;
+      thread.asks.push({ id, status: "pending", origin: { kind: "provider" }, payload });
+      thread.hasPendingInteraction = true;
+      thread.activityAt = clock.now;
+      void emit("interaction.pending", { thread: ref(threadId), interaction: { payload } });
+      return id;
+    },
+    cardEnded(threadId, interactionId, status) {
+      const thread = fakeThread(threadId);
+      const ask = thread.asks.find(({ id }) => id === interactionId);
+      if (ask !== undefined) ask.status = status;
+      thread.hasPendingInteraction = thread.asks.some((each) => each.status === "pending");
+    },
+    pendingCards: (threadId) => fakeThread(threadId).asks.filter(({ status }) => status === "pending").map(({ id, payload }) => ({ id, payload: structuredClone(payload) })),
+  });
   let queued = 0;
 
   function fakeThread(threadId: string): FakeThread {
@@ -1160,6 +1183,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     interactions: {
       list: async ({ threadId }: { threadId: string }) => fakeThread(threadId).asks.map((ask) => ({ ...ask })),
       async resolve({ threadId, interactionId, resolution }: { threadId: string; interactionId: string; resolution: { decision: string } | { kind: string; answers?: Record<string, { selected: string[]; freeText?: string }> } }) {
+        // As bb 0.52 does, a resolution its schema refuses (a question's free text past 4,096 characters) is refused whole.
+        const valid = pendingInteractionResolutionSchema.safeParse(resolution);
+        if (!valid.success) throw bbHttpError(400, "invalid_request", valid.error.issues.map(({ message }) => message).join("; "));
         if ("decision" in resolution) {
           if (resolution.decision !== "deny") throw new Error("The plugin only ever declines an ask");
           return settleAsk(threadId, interactionId, { how: "deny" });
@@ -1169,7 +1195,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         const questions = ask?.payload.kind === "user_question" ? ask.payload.questions.map(({ id }) => id) : [];
         const answers = Object.entries(resolution.answers);
         if (answers.length !== questions.length || answers.some(([id, { selected, freeText }]) => !questions.includes(id) || selected.length > 0 || freeText === undefined)) throw new Error("The plugin answers each question with free text only");
-        return settleAsk(threadId, interactionId, { how: "answer", freeText: answers.map(([, { freeText }]) => freeText ?? "").join("\n") });
+        const settled = settleAsk(threadId, interactionId, { how: "answer", freeText: answers.map(([, { freeText }]) => freeText ?? "").join("\n") });
+        // why: a desk's own card resolved through bb answers the desk's request with it.
+        desks.resolved(interactionId, { kind: "user_answer", answers: Object.fromEntries(answers.map(([id, { selected, freeText }]) => [id, { selected, ...(freeText === undefined ? {} : { freeText }) }])) });
+        return settled;
       },
       // As bb does, a plugin's form takes its value as submitted (Codex's question form: an answer to each question, by its place); a provider's request takes a decline.
       async respond({ threadId, interactionId, value }: { threadId: string; interactionId: string; value: unknown }) {
@@ -1408,6 +1437,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       refreshIssues(id);
       views.changed(id);
       viewWatch.changed(id);
+      chatQuestions.changed(id);
     };
     const onRemoved = (id: CoordinatorId) => {
       threadEvents.forget(id);
@@ -1427,6 +1457,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
     written.tell((id) => viewWatch.changed(id));
+    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal });
+    const answer = answerer({ store, inbox, views });
+    const chatQuestions = createChatQuestions({ bb, store, relay, answer });
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));
     const prWatch = createPrWatch({ bb, store, inbox, run, now: () => clock.now });
     const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
@@ -1436,12 +1469,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: () => clock.now });
     const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: () => clock.now });
     registerRoles(bb, store);
-    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal });
-    registerDesks(bb, relay);
+    registerDesks(bb, relay, chatQuestions);
     registerReplyTool(bb, { store, relay });
     answerWorkThreadQuestions(bb, store);
-    const answer = answerer({ store, inbox, views });
-    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly });
+    registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshIssues, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -1453,7 +1484,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {

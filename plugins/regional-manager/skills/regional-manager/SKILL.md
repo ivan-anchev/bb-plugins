@@ -879,12 +879,23 @@ ship, which approach to take), ask with `crew_ask_user`:
 - `recommended`, optional, is the option you recommend, its label written
   exactly as in `options`; one that isn't among them is refused. Give it when you
   have a view; `issue_read` and every agent you start on the issue see it.
-- `issue`, required, names the issue it is about: the question goes into
-  that issue's feed, the issue shows under Needs you until the user answers,
-  and the question and its answer are recorded among the issue's decisions,
-  which `issue_read` and every agent you start on it see. A question no issue
-  holds yet, such as one about a crew rule, goes on the issue whose work
-  raised it, or on one you file for it first.
+- `issue` names the issue it is about: the question goes into that issue's
+  feed, never your chat, the issue shows under Needs you until the user
+  answers, and the question and its answer are recorded among the issue's
+  decisions, which `issue_read` and every agent you start on it see. Without a
+  chat every question names one: a question no issue holds yet, such as one
+  about a crew rule, goes on the issue whose work raised it, or on one you file
+  for it first; leaving it out is refused.
+- With a chat, a question about no one issue (what the user meant, a
+  preference, how they want you to work) leaves `issue` out. It shows in their
+  chat as bb's question card, under a message with its context and each
+  option's details, and waits under Needs you on their board too. bb's card
+  takes at most four options; a question it can't show is refused before
+  anything is asked, saying why. One card shows at a time, in the order you
+  asked. It never expires: Stop sets the card aside, and the question stays
+  open under Needs you, whose row shows it again; so does a restart. When you
+  record its answer or withdraw it, its card closes. Don't repeat the question
+  in `crew_reply`.
 
 It goes into the issue's feed, where the user answers it, and the issue waits
 under Needs you on their board with the question as its line. It returns at

@@ -8,8 +8,8 @@ import type { CoordinatorId } from "../../model/role.ts";
 
 type Coordinators = PluginRpcResult<(typeof contract)["coordinators"]>;
 
-/** `profile` of a started one: null while bb lists its thread no more (archived), which names it. */
-type Manager = { kind: "started"; threadId: string; profile: Profile | null } | { kind: "not-started"; profile: Profile };
+/** `profile` of a started one: null while bb lists its thread no more (archived), which names it. `inChat`: its thread is its chat. */
+type Manager = { kind: "started"; threadId: string; inChat: boolean; profile: Profile | null } | { kind: "not-started"; profile: Profile };
 
 /** The regional manager, once the plugin's read has it; null before, when there is none by that id, or for no id. */
 export const useManager = (coordinatorId: CoordinatorId | null): Manager | null => useManagerRead(coordinatorId).manager;
@@ -53,5 +53,5 @@ function managerOf(list: Coordinators | undefined, threads: readonly PluginSideb
   const started = list?.coordinators.find(({ id }) => id === coordinatorId);
   if (started === undefined) return null;
   const thread = threads.find(({ id }) => id === started.threadId);
-  return { kind: "started", threadId: started.threadId, profile: thread === undefined ? null : { name: thread.displayTitle, description: started.description, avatar: started.avatar } };
+  return { kind: "started", threadId: started.threadId, inChat: started.threadId !== started.workThreadId, profile: thread === undefined ? null : { name: thread.displayTitle, description: started.description, avatar: started.avatar } };
 }

@@ -311,6 +311,15 @@ export const privateContract = defineRpcContract({
     input: z.object({ coordinatorId: coordinatorIdSchema, show: z.boolean() }),
     output: z.object({}),
   },
+  /**
+   * Shows a question the regional manager asked on no issue as its card in the manager's chat again,
+   * after any card it shows now: one set aside with Stop. Nothing for a question settled, on an
+   * issue, already shown, or of a manager with no chat.
+   */
+  showQuestion: {
+    input: z.object({ coordinatorId: coordinatorIdSchema, decisionId: decisionIdSchema }),
+    output: z.object({}),
+  },
   /** Stores the user's answer to a decision and wakes its regional manager. A decision is answered once: a second answer is refused, as is one to the plugin's question at an issue's cap once the issue closed. */
   answerDecision: {
     input: z.object({ coordinatorId: coordinatorIdSchema, decisionId: decisionIdSchema, answer: answerSchema }),

@@ -7,6 +7,7 @@ import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
 import { createChats } from "./src/server/chat/lifecycle/chats.ts";
 import { registerDesks } from "./src/server/chat/desk.ts";
+import { createChatQuestions, questionHandlers } from "./src/server/chat/questions/chat-questions.ts";
 import { createRelay } from "./src/server/chat/relay.ts";
 import { registerReplyTool } from "./src/server/chat/reply-tool.ts";
 import { answerWorkThreadQuestions } from "./src/server/chat/work-asks.ts";
@@ -76,6 +77,7 @@ export default function plugin(host: BbPluginApi): void {
     refreshBoard(id);
     views.changed(id);
     viewWatch.changed(id);
+    chatQuestions.changed(id);
   };
   // why one hook: deletion and the tick's reconcile both remove a regional manager through it.
   const onRemoved = (id: CoordinatorId) => {
@@ -98,6 +100,9 @@ export default function plugin(host: BbPluginApi): void {
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
   written.tell((id) => viewWatch.changed(id));
+  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
+  const answer = answerer({ store, inbox, views });
+  const chatQuestions = createChatQuestions({ bb, store, relay, answer });
   const turns = issueTurns(instance.signal);
   const prWatch = createPrWatch({ bb, store, inbox, run: runHostCli, now: Date.now });
   // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
@@ -116,12 +121,10 @@ export default function plugin(host: BbPluginApi): void {
   void keyIssues();
 
   registerRoles(bb, store);
-  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
-  registerDesks(bb, relay);
+  registerDesks(bb, relay, chatQuestions);
   registerReplyTool(bb, { store, relay });
   answerWorkThreadQuestions(bb, store);
-  const answer = answerer({ store, inbox, views });
-  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), onQuietEnd: relay.endedQuietly });
+  registerCrewTools(bb, { store, inbox, memory, board, answer, onChange: refreshBoard, copyImages: imageCopier(bb), spoke: relay.endedQuietly, chatQuestions });
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
@@ -169,6 +172,7 @@ export default function plugin(host: BbPluginApi): void {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
     ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
     ...chats.handlers,
+    ...questionHandlers(chatQuestions),
     ...boardHandlers({ store, board, inbox, answer }),
     ...settingsHandlers({ bb, store, onChange: (id) => bb.rpc.experimental_invalidate([settingsTag(id)]) }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),

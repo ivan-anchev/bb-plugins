@@ -1,7 +1,7 @@
 // Markdown read as bb reads it (micromark, CommonMark and GFM), so the plugin judges a text by the
 // same blocks bb's renderer draws: the tab's TabMarkdown before it hands text on, and a question's
 // limits on the diagrams and images it holds.
-import type { Nodes, Root } from "mdast";
+import type { Definition, ImageReference, LinkReference, Nodes, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -60,6 +60,43 @@ export function replacedImages(text: string, replace: (image: MarkdownImage) => 
  * manager wrote, so a link counted would refuse, or no longer parse, text the manager kept in bounds.
  */
 export const countedLength = (text: string): number => replacedImages(text, (image) => (image.kind === "inline" ? image.altSource : text.slice(image.start, image.end))).length;
+
+/**
+ * `text` with each link and image that names its destination by a reference (`[text][ref]`,
+ * `[text][]`, `[ref]`, `![alt][ref]`) written inline with the destination its own definition gives,
+ * and its definitions dropped; one whose definition it lacks is left as written. why: texts joined
+ * into one document would share their definitions, the first of a name taking every link to it.
+ */
+export function inlinedReferences(text: string): string {
+  const tree = parsedMarkdown(text);
+  const definitions = new Map<string, Definition>();
+  const references: (LinkReference | ImageReference)[] = [];
+  const visit = (node: Nodes): void => {
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node);
+    if (node.type === "linkReference" || node.type === "imageReference") references.push(node);
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(tree);
+  const edits = [
+    ...references.flatMap((node) => {
+      const definition = definitions.get(node.identifier);
+      return definition === undefined ? [] : [{ ...sourceOf(node), source: inlineSource(text, node, definition) }];
+    }),
+    ...[...definitions.values()].map((node) => ({ ...sourceOf(node), source: "" })),
+  ].sort((a, b) => b.start - a.start);
+  return edits.reduce((out, { start, end, source }) => out.slice(0, start) + source + out.slice(end), text);
+}
+
+/** A reference written inline: its text's own source, then the definition's destination and title. */
+function inlineSource(text: string, node: LinkReference | ImageReference, { url, title }: Definition): string {
+  const { start, end } = sourceOf(node);
+  const titled = title === null || title === undefined ? "" : ` "${title.replaceAll('"', '\\"')}"`;
+  const destination = `(<${url}>${titled})`;
+  if (node.type === "imageReference") return `![${altSourceOf(text.slice(start, end))}]${destination}`;
+  const last = node.children.at(-1);
+  const label = last === undefined ? "" : text.slice(start + 1, sourceOf(last).end);
+  return `[${label}]${destination}`;
+}
 
 /**
  * The source of an inline image's alt text, between its `![` and the `]` that closes it: brackets
