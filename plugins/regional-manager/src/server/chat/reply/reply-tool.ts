@@ -63,7 +63,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .trim()
         .min(1, "unreadSummary is empty: leave it out, or write it.")
         .optional()
-        .describe(`News only: your one line over all the news the user hasn't read, this note included, in at most ${MAX_SUMMARY} characters as shown, what needs them first. It leads the message they go out in together, and is its push. Needed only while other news of yours waits, which this goes out with; the refusal says when, and lists it.`),
+        .describe(`Only with now, while other news of yours waits: it all goes out with this note as one message, and this line leads it and is its push, the only words the user's phone shows. Name this note's update first, then every waiting update, in at most ${MAX_SUMMARY} characters as shown. Not your summary again: a line that only repeats it is refused.`),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, now, unreadSummary }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };
@@ -83,9 +83,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         case "kept":
           return `Kept, not sent yet: the user hasn't read your last news, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
         case "needs-line":
-          return failed(
-            `${REPLY} is refused, and nothing was sent: other news of yours waits for the user, and this goes out with it as one message, led by your unreadSummary, which is also its push. Call ${REPLY} again with the same note and unreadSummary: one line of at most ${MAX_SUMMARY} characters as shown over all of it, this note included, what needs them first.${unreadOf(said.unread)}`,
-          );
+          return failed(`${REPLY} is refused, and nothing was sent: ${LINE_REFUSALS[said.why]} This now note carries every waiting update out with it in one message, and unreadSummary leads that message and is its push, the only words the user's phone shows. Call ${REPLY} again with the same note and an unreadSummary of at most ${MAX_SUMMARY} characters as shown that names this update first, then each kept update below.${unreadOf(said.unread)}`);
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
@@ -106,6 +104,12 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 }
 
 const DONE = "Write nothing more here, and finish only your bookkeeping.";
+
+/** Why a now note's line over the news it carries is refused. */
+const LINE_REFUSALS = {
+  missing: "it has no unreadSummary.",
+  echo: "its unreadSummary only repeats its summary, so the push would name none of the updates it carries.",
+} as const;
 
 /** What the user hasn't read of the manager's news, so a later wake doesn't say it again; nothing when they have read it all. */
 const unreadOf = ({ sent, waiting }: Unread): string =>

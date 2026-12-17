@@ -22,7 +22,7 @@ import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experim
 import { z } from "zod";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
-import { fallbackNote, messageMarkdown, noteIdSchema, noteOfRefused, type News, type Note, type NoteId, type Written } from "../../model/chat/note.ts";
+import { echoes, fallbackNote, messageMarkdown, noteIdSchema, noteOfRefused, type News, type Note, type NoteId, type Written } from "../../model/chat/note.ts";
 import type { Batch } from "../../model/chat/news/batch.ts";
 import type { ChatView } from "../../model/chat/news/delivery.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
@@ -68,7 +68,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
@@ -82,7 +82,7 @@ type Deps = {
  * news and came with no line over it. Or refused, as the work turn already replied, the manager has
  * no chat, or its chat isn't open yet.
  */
-type Said = { kind: "posted" | "sent" | "kept" | "needs-line"; unread: Unread } | { kind: "already-said" | "no-chat" | "not-open" };
+type Said = { kind: "posted" | "sent" | "kept"; unread: Unread } | { kind: "needs-line"; why: "missing" | "echo"; unread: Unread } | { kind: "already-said" | "no-chat" | "not-open" };
 
 export type Relay = ReturnType<typeof createRelay>;
 
@@ -441,8 +441,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    * that turn. A work turn that read the user's message answers it, posted at once into the chat's
    * open turn as its summary and, when it has more, the directive line its Details row draws from
    * (note.ts messageMarkdown). Any other is news (`now`: it can't wait), kept and sent when it is
-   * due (reply/news.ts); news written while other news waits goes out with it, so it needs the
-   * manager's `unreadSummary` over all of it, and is refused without one. why an open turn is settled first: an earlier message's work turn may have
+   * due (reply/news.ts); a now note that carries waiting news out needs the manager's
+   * `unreadSummary`, naming each of them, and is refused without one or with one that only repeats its summary. why an open turn is settled first: an earlier message's work turn may have
    * ended unread, and its words come before this answer; a read that fails fails the call, which the
    * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
@@ -461,9 +461,12 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         // why bb's state before the note is kept: a read that fails fails the call, and the manager's retry must not find the turn already replied.
         const { view, seen } = await chatNow(chat);
         if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, seen);
-        const note = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), unreadSummary });
-        // why only with news waiting: a note joins a batch only when something waits, and a batch is led by its newest note's line, so every one that leads wrote one.
-        if (unreadSummary === null && store.waitingNotes(chat.coordinatorId).length > 0) return { kind: "needs-line", unread: news.unread(chat, seen) };
+        if (store.repliedIn(chat.workThreadId, workTurnSeq)) return { kind: "already-said" };
+        // why only a now note carrying waiting news: its line leads that message and is its push; any other batch leads with its newest note's summary (news/batch.ts).
+        const carries = urgent && store.waitingNotes(chat.coordinatorId).length > 0;
+        const why = !carries ? null : unreadSummary === null ? "missing" : echoes(unreadSummary, written.summary) ? "echo" : null;
+        if (why !== null) return { kind: "needs-line", why, unread: news.unread(chat, seen) };
+        const note = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), unreadSummary: carries ? unreadSummary : null });
         if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq, at: note.at, files })) return { kind: "already-said" };
         apply(chat, spoke);
         const sent = sendDue(chat, view).some(({ id: sentId }) => sentId === note.id);

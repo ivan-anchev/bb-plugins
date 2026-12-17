@@ -46,6 +46,20 @@ export function parsedWritten(written: Written, summaryField: SummaryField = "su
   return problems.length === 0 ? written : { refused: problems.join("\n") };
 }
 
+/**
+ * Whether a line over several notes only says what the note's own summary says: the same words
+ * once case, Markdown, punctuation and spacing are set aside, or fewer of them. why: such a line
+ * names none of the other notes it leads, though it is their push.
+ */
+export const echoes = (line: string, summary: string): boolean => bareWords(summary).includes(bareWords(line));
+
+/** A text's words as a reader sees them, lower case, one space apart, with no marks or punctuation. */
+const bareWords = (markdown: string): string =>
+  visibleText(markdown)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 /** The line as written, or why it is refused: a line is held to the summary's rule, under its own field's name. */
 export function parsedLine(line: string, field: SummaryField): string | { refused: string } {
   const problem = summaryProblem(line, field);

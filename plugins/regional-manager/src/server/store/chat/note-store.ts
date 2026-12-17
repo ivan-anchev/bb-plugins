@@ -41,6 +41,11 @@ export function noteStore(db: Db) {
       })();
     },
 
+    /** Whether the work turn at `workTurnSeq` of the work thread already has its one reply. */
+    repliedIn(workThreadId: string, workTurnSeq: number): boolean {
+      return db().prepare("SELECT 1 FROM chat_replies WHERE work_thread_id = ? AND work_turn_seq = ?").get(workThreadId, workTurnSeq) !== undefined;
+    },
+
     /** Keeps notes no reply row stands for, a turn's fallbacks or a question's context, in one transaction: any failed write keeps none of them. Their images are kept already, with the question they came from, or are the work thread's own. */
     insertNotes(notes: readonly Note[]): void {
       db().transaction(() => notes.forEach((note) => insertNote(db, note)))();

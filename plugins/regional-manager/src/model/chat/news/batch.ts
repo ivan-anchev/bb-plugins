@@ -2,9 +2,9 @@
 // (server/chat/reply/news.ts), and the plugin's rm-notes directive draws its rows (app/chat/notes.tsx).
 //
 // How a batch reads, top to bottom:
-//   1. A first paragraph: one note's own summary; for several, the newest note's unreadSummary, the
-//      manager's line over all of them, which it had to write to go out with the rest. bb's push and
-//      Activity Sidebar's line read this paragraph, so they name all the news it carries.
+//   1. A first paragraph: one note's own summary; for several, the now note's line over all of them,
+//      which it had to write to carry them out, else the newest note's summary. bb's push and
+//      Activity Sidebar's line read this paragraph.
 //   2. One `::rm-notes{ids="…"}` line, which the directive draws as a line of facts (`3 updates ·
 //      14:10 to 15:38`, or one note's time), then one row per note, each opening to its details. One
 //      note keeps the look of a reply: its picture and its Details row.
@@ -34,14 +34,14 @@ export function span(notes: readonly [{ at: number }, ...{ at: number }[]]): { c
 // ------------------------------------------------------------------ layer 2
 
 /**
- * What leads the message: a lone note's summary; else the newest note's line over all of them. why
- * its summary when it wrote no line: crew_reply requires one of a note written while news waits, so
- * only a note kept before that rule leads with its own words.
+ * What leads the message: a lone note's summary; else its first row's, the newest now note's line
+ * over all of them, or its summary, or the newest note's summary. why a line only on a now note:
+ * crew_reply requires one of a now note that carries waiting news, and keeps none on any other.
  */
-function firstParagraph([first, ...rest]: readonly [News, ...News[]]): string {
-  if (rest.length === 0) return first.summary;
-  const newest = rest.reduce((last, note) => (note.at >= last.at ? note : last), first);
-  return newest.unreadSummary ?? newest.summary;
+function firstParagraph(notes: readonly [News, ...News[]]): string {
+  if (notes.length === 1) return notes[0].summary;
+  const lead = notes.reduce((first, note) => (inRowOrder(note, first) < 0 ? note : first));
+  return lead.urgency === "now" ? (lead.unreadSummary ?? lead.summary) : lead.summary;
 }
 
 const inRowOrder = (a: News, b: News): number => rank(a) - rank(b) || b.at - a.at;

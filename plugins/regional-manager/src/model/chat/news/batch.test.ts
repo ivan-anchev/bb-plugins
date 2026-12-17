@@ -4,9 +4,10 @@ import { idsOfDirective, noteIdSchema, type News } from "../note.ts";
 import { coordinatorIdSchema } from "../../role.ts";
 import { composed, rows, span } from "./batch.ts";
 
-// A batch reads as one message: one note leads with its own summary, several with the newest note's
-// line over all of them; under it one directive line names every note in row order, now notes first,
-// then newest first. It is keyed by its oldest note, so a retry names the same item.
+// A batch reads as one message: one note leads with its own summary; several with the newest now
+// note's line over all of them, or with the newest note's summary when none is now. Under it one
+// directive line names every note in row order, now notes first, then newest first. It is keyed by
+// its oldest note, so a retry names the same item.
 
 const note = (n: number, urgency: News["urgency"], minute: number, unreadSummary: string | null = `Line over all, as of ${n}.`): News => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
@@ -26,9 +27,9 @@ const d = note(4, "now", 25);
 
 const ROWS: { notes: [News, ...News[]]; rows: News[]; lead: string }[] = [
   { notes: [a], rows: [a], lead: "Update 1." },
-  { notes: [a, b], rows: [b, a], lead: "Line over all, as of 2." },
-  { notes: [b, a], rows: [b, a], lead: "Line over all, as of 2." },
-  { notes: [a, c, b], rows: [c, b, a], lead: "Line over all, as of 2." },
+  { notes: [a, b], rows: [b, a], lead: "Update 2." },
+  { notes: [b, a], rows: [b, a], lead: "Update 2." },
+  { notes: [a, c, b], rows: [c, b, a], lead: "Line over all, as of 3." },
   { notes: [a, c, b, d], rows: [d, c, b, a], lead: "Line over all, as of 4." },
 ];
 
@@ -45,8 +46,8 @@ for (const row of ROWS) {
   });
 }
 
-test("several notes whose newest wrote no line lead with that note's own summary", () => {
-  const unlined = note(5, "news", 30, null);
+test("a now note that wrote no line leads its batch with its own summary", () => {
+  const unlined = note(5, "now", 30, null);
   assert.equal(composed([a, unlined]).markdown.split("\n\n")[0], "Update 5.");
 });
 
