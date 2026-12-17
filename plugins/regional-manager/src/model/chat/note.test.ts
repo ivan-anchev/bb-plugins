@@ -25,6 +25,8 @@ const cases: [string, Written, RegExp | null][] = [
   ["a heading", note("# Status"), ONE_PARAGRAPH],
   ["an image", note("![the board](/tmp/board.png)"), ONE_PARAGRAPH],
   ["an image mid-sentence", note("Here: ![the board](/tmp/board.png) is the board."), ONE_PARAGRAPH],
+  ["an image inside a link, as a build badge", note("[![Build status](badge.png)](https://example.com/build)"), ONE_PARAGRAPH],
+  ["raw HTML", note("Status: <img src=x>"), ONE_PARAGRAPH],
   ["a table", note("| a | b |\n| - | - |\n| 1 | 2 |"), ONE_PARAGRAPH],
   ["two paragraphs", note("Yes.\n\nBut later."), ONE_PARAGRAPH],
   ["a fence", note("```mermaid\ngraph TD; a-->b\n```"), ONE_PARAGRAPH],
@@ -71,6 +73,8 @@ const minutes: [string, string, number][] = [
   ["a line", "Short.", 1],
   ["460 words", "word ".repeat(460), 2],
   ["a link counts by its words", `${"word ".repeat(689)}[x](https://example.com/${"a/".repeat(500)})`, 3],
+  ["460 one-word bullets", Array.from({ length: 460 }, (_, i) => `- w${i}`).join("\n"), 2],
+  ["460 one-word table cells", `| a | b |\n| - | - |\n${Array.from({ length: 229 }, (_, i) => `| x${i} | y${i} |`).join("\n")}`, 2],
 ];
 
 for (const [label, details, expected] of minutes) {

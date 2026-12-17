@@ -11,12 +11,13 @@
 // link bb draws as a `file://` anchor that opens nothing in a message, so a press on one opens the
 // file in bb's preview, from the work thread's host.
 import "./notes.css";
-import { experimental_copyToClipboard, experimental_Icon as Icon, experimental_showErrorToast, experimental_useRpcQuery, Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import { experimental_copyToClipboard, experimental_Icon as Icon, experimental_useRpcQuery, Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { coordinatorContract as contract, type ChatNotes } from "../../contract.ts";
 import { idsOfDirective, NOTES_DIRECTIVE, readingMinutes } from "../../model/chat/note.ts";
 import { Unfold } from "../ui/motion/unfold.tsx";
 import { ReadFailure } from "../ui/read-failure.tsx";
+import { useKeptInView } from "./kept-in-view.ts";
 
 export const notesDirective = { id: NOTES_DIRECTIVE, component: MessageNotes };
 
@@ -51,14 +52,20 @@ function OneNote({ note, work, message }: { note: ShownNote; work: Work; message
   );
 }
 
-/** The details' row, "Details · 2 min read", and the details it opens in place. */
+/** The details' row, "Details · 2 min read", and the details it opens in place, under the row where the reader pressed it. */
 function Details({ details, work, message }: { details: string; work: Work; message: InMessage }) {
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
   const body = useId();
+  const inView = useKeptInView();
+  const toggle = () => {
+    if (open) inView.release();
+    else if (row.current !== null) inView.keep(row.current);
+    setOpen(!open);
+  };
   return (
     <div className="rmi-notes-details">
-      <button ref={row} type="button" className="rmi-notes-row" aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+      <button ref={row} type="button" className="rmi-notes-row" aria-expanded={open} aria-controls={body} onClick={toggle}>
         <span className="rmi-notes-label">Details</span>
         <span className="rmi-notes-meta">· {readingMinutes(details)} min read</span>
         <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
@@ -91,21 +98,21 @@ function WorkMarkdown({ content, work, message }: { content: string; work: Work;
   );
 }
 
-/** Copy, at the details' foot: their Markdown as the manager wrote it, its images pointed at their copies. */
+/** Copy, at the details' foot: their Markdown as the manager wrote it, its images pointed at their copies; for a moment after, whether it copied. */
 function CopyDetails({ details }: { details: string }) {
-  const [copied, setCopied] = useState(false);
+  const [outcome, setOutcome] = useState<Copied | null>(null);
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => clearTimeout(reset.current ?? undefined), []);
   const copy = async () => {
-    if (!(await experimental_copyToClipboard({ text: details }))) return experimental_showErrorToast({ error: null, fallbackMessage: "Couldn't copy the details." });
-    setCopied(true);
+    setOutcome((await experimental_copyToClipboard({ text: details })) ? "copied" : "failed");
     clearTimeout(reset.current ?? undefined);
-    reset.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
+    reset.current = setTimeout(() => setOutcome(null), SHOWN_FOR_MS);
   };
+  const { label, title, icon } = COPY_LOOKS[outcome ?? "idle"];
   return (
     <div className="rmi-notes-foot">
-      <button type="button" className="rmi-notes-icon" aria-label={copied ? "Copied the details" : "Copy the details"} title={copied ? "Copied" : "Copy"} onClick={() => void copy()}>
-        <Icon name={copied ? "Check" : "Copy"} aria-hidden />
+      <button type="button" className="rmi-notes-icon" aria-label={label} title={title} onClick={() => void copy()}>
+        <Icon name={icon} aria-hidden />
       </button>
     </div>
   );
@@ -126,8 +133,16 @@ function PendingRow() {
 
 /** The name the details are drawn under, at the root of the work thread's storage: no file is read from it. */
 const NOTE_DOCUMENT = "details.md";
-/** How long Copy shows that it copied. */
-const COPIED_FOR_MS = 1_500;
+/** How long Copy shows whether it copied. */
+const SHOWN_FOR_MS = 1_500;
+
+type Copied = "copied" | "failed";
+/** Copy as it reads: ready, just copied, or just failed (bb's clipboard took nothing). */
+const COPY_LOOKS: Record<Copied | "idle", { label: string; title: string; icon: string }> = {
+  idle: { label: "Copy the details", title: "Copy", icon: "Copy" },
+  copied: { label: "Copied the details", title: "Copied", icon: "Check" },
+  failed: { label: "Couldn't copy the details", title: "Couldn't copy", icon: "X" },
+};
 
 /**
  * A press on a local file link, a `file://` anchor bb's Markdown draws, opens the file in bb's
@@ -141,6 +156,17 @@ function useFileLinkOpener(hostId: string) {
     if (link === null || !link.href.startsWith("file:")) return;
     event.preventDefault();
     event.stopPropagation();
-    navigate.experimental_openFilePreview({ target: { kind: "host", hostId, path: decodeURIComponent(new URL(link.href).pathname) }, location: null });
+    navigate.experimental_openFilePreview({ target: { kind: "host", hostId, path: hostPath(new URL(link.href)) }, location: null });
   };
+}
+
+/**
+ * The host's path a `file://` URL names: `/home/me/a.md` as it is; a drive path, `file:///C:/work/a.md`,
+ * as `C:/work/a.md`, without the slash a URL puts before it; a share, `file://server/share/a.md`, as
+ * `//server/share/a.md`.
+ */
+function hostPath(url: URL): string {
+  const path = decodeURIComponent(url.pathname);
+  if (url.host !== "") return `//${url.host}${path}`;
+  return /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path;
 }

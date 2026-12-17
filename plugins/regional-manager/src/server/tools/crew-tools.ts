@@ -38,7 +38,7 @@ const WITHDRAW_QUESTION = "crew_withdraw_question";
 const END_TURN = "crew_end_turn";
 
 /** The most images one question shows. */
-const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context and options' details together" };
+const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context and options' details together", others: "refuse" } as const;
 
 /** What configure offers a regional manager of these tools. */
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];

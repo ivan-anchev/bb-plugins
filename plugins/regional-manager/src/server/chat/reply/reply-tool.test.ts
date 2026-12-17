@@ -99,6 +99,34 @@ test("an image the details or visual name by a local path is copied in and shown
   assert.doesNotMatch(JSON.stringify(note), /\/storage\//, "no local path is kept");
 });
 
+test("an image bb draws from where it is, a web address, a data: URI or a reference, is kept as written beside a copied local one", async () => {
+  const { reply, opened, save } = await asked();
+  const board = save("board.png");
+  const details = `![web](https://example.com/build.png)\n\n![inline](data:image/png;base64,iVBORw0KGgo=)\n\n![ref][shot]\n\n![local](${board})\n\n[shot]: https://example.com/shot.png`;
+
+  assert.match(textOf(await reply({ summary: "The build.", details })), /^Posted/);
+
+  const kept = (await opened())?.notes[0]?.details ?? "";
+  assert.equal(kept.replace(/!\[local\]\([^)]+\)/, "![local](COPY)"), details.replace(`![local](${board})`, "![local](COPY)"), "only the local image changed");
+  assert.match(kept, /!\[local\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^ ]+ "board\.png"\)/);
+});
+
+test("details and visual are kept exactly as written: an indented code block at their start stays code", async () => {
+  const { reply, opened } = await asked();
+  const details = "    const ready = true\n    console.log(ready)\n\nThat's all.";
+  const visual = "\n```mermaid\ngraph TD; a-->b\n```\n";
+
+  assert.match(textOf(await reply({ summary: "Code.", details, visual })), /^Posted/);
+
+  assert.deepEqual((await opened())?.notes.map((note) => [note.details, note.visual]), [[details, visual]]);
+});
+
+test("empty details or visual are refused, saying to leave them out", async () => {
+  const { reply, messages } = await asked();
+  await assert.rejects(() => reply({ summary: "Yes.", details: "  \n " }), /details is empty: leave it out, or write it\./);
+  assert.deepEqual(messages(), []);
+});
+
 test("a second accepted crew_reply in one work turn is refused and posts nothing", async () => {
   const { reply, messages } = await asked();
   await reply({ summary: "Yes.", details: "Because." });

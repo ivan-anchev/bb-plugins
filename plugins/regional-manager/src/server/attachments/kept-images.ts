@@ -13,27 +13,35 @@ import type { imageCopier } from "./copy-in.ts";
 /** Copies in the images at `paths` (copy-in.ts imageCopier). */
 export type CopyImages = ReturnType<typeof imageCopier>;
 
-/** The most images one call shows, and where, as its refusal names them: in `scope` ("one question"), counted in `counted` ("its context and options' details together"). */
-type ImageLimit = { max: number; scope: string; counted: string };
+/**
+ * What a call takes of the images its Markdown shows. `max`: the most it copies in, named in a
+ * refusal as in `scope` ("one question"), counted in `counted` ("its context and options' details
+ * together"). `others`: an image that isn't a local file given inline (a web address, a data: URI, a
+ * reference) is refused, as a question's must all be frozen with it; or kept as written, for bb to
+ * draw as it draws a message's, as a chat note's is.
+ */
+type ImagePolicy = { max: number; scope: string; counted: string; others: "refuse" | "keep" };
 
 /**
  * Each image the Markdown `texts` show copied in, with `kept`, which points a text's images at their
  * copies, and the files to store beside what shows them; or why the call is refused, in lines naming
  * each image and what is wrong with it.
  */
-export async function keptImages(copy: CopyImages, threadId: string, managerId: CoordinatorId, texts: readonly (string | null)[], limit: ImageLimit): Promise<{ kept: (text: string) => string; files: CopiedFile[] } | { refused: string }> {
-  const images = texts.filter((text) => text !== null).flatMap(markdownImages);
-  const refused = writtenRefusal(images, limit);
+export async function keptImages(copy: CopyImages, threadId: string, managerId: CoordinatorId, texts: readonly (string | null)[], policy: ImagePolicy): Promise<{ kept: (text: string) => string; files: CopiedFile[] } | { refused: string }> {
+  const shown = texts.filter((text) => text !== null).flatMap(markdownImages);
+  const images = policy.others === "keep" ? shown.filter((image) => givenRefusal(image) === null) : shown;
+  const refused = writtenRefusal(images, policy);
   if (refused !== null) return { refused };
   const copied = await copy(threadId, pathsOf(images));
   if ("refused" in copied) return { refused: copied.refused.map(({ path, reason }) => `- ${path}: ${reason}`).join("\n") };
-  return { kept: (text) => replacedImages(text, (image) => keptSource(image, managerId, copied.copied)), files: [...copied.copied.values()] };
+  const kept = (text: string) => replacedImages(text, (image) => (givenRefusal(image) === null ? keptSource(image, managerId, copied.copied) : text.slice(image.start, image.end)));
+  return { kept, files: [...copied.copied.values()] };
 }
 
 // ------------------------------------------------------------------ layer 2
 
 /** Why the images as written refuse the call before any file is read, a line per image or the count; null when each can be tried. */
-function writtenRefusal(images: readonly MarkdownImage[], { max, scope, counted }: ImageLimit): string | null {
+function writtenRefusal(images: readonly MarkdownImage[], { max, scope, counted }: ImagePolicy): string | null {
   const lines = images.flatMap((image) => {
     const reason = givenRefusal(image);
     return reason === null ? [] : [`- ${sourceText(image)}: ${reason}`];
@@ -49,7 +57,7 @@ function writtenRefusal(images: readonly MarkdownImage[], { max, scope, counted 
 /** The paths the images were written with, each once, so a file shown twice is copied once. why exact: a path reaches bb's read byte for byte. */
 const pathsOf = (images: readonly MarkdownImage[]): string[] => [...new Set(images.flatMap((image) => (image.kind === "inline" ? [image.url] : [])))];
 
-/** Why an image as written can't be copied in, before any file is read; null when it can be tried. why: only a file in the manager's environment is frozen with what shows it. */
+/** Why an image as written can't be copied in, before any file is read; null when it can be tried. why: only a file in the manager's environment can be frozen with what shows it. */
 function givenRefusal(image: MarkdownImage): string | null {
   if (image.kind === "reference") return "give its path inline, as ![alt](path), not by a reference.";
   if (/^https?:/i.test(image.url)) return "it is a web address; save the image as a file in your environment or thread storage, and give its absolute path.";
@@ -64,8 +72,8 @@ const sourceText = (image: MarkdownImage): string => (image.kind === "inline" ? 
  * The image pointed at its copy, its file's name as its title, its alt text as written. why the alt's
  * own source: it keeps the escapes that hold it where it sits, as `\|` in a table cell. why `|` escaped
  * in the title too: a backslash before it is read the same anywhere, and in a table cell it keeps the
- * cell whole. why throw: a reference refused the call, and every inline image's path was copied in,
- * or the call was refused.
+ * cell whole. why throw: it is called only for a local file given inline, and each of those was
+ * copied in, or the call was refused.
  */
 function keptSource(image: MarkdownImage, managerId: CoordinatorId, copies: ReadonlyMap<string, CopiedFile>): string {
   const file = image.kind === "inline" ? copies.get(image.url) : undefined;

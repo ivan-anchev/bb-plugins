@@ -13,8 +13,11 @@ import type { Relay } from "../relay.ts";
 
 export const REPLY = "crew_reply";
 
-/** The most images one note shows, in its visual and details together. */
-const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together" };
+/** The most local images one note copies in, in its visual and details together; any other image is kept as written, for bb to draw. */
+const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together", others: "keep" } as const;
+
+/** Markdown kept exactly as written, which must show something. why not trimmed: an indented code block at its start would lose its indent and become a paragraph. */
+const written = (field: string) => z.string().refine((text) => text.trim() !== "", `${field} is empty: leave it out, or write it.`);
 
 type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply">; copyImages: CopyImages };
 
@@ -31,27 +34,21 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .min(1)
         .max(2_000)
         .describe(`What the user reads: the result and its main caveat, in at most ${MAX_SUMMARY} characters as shown (a link counts by its words). One paragraph; issue links, bold and code are fine.`),
-      details: z
-        .string()
-        .trim()
-        .min(1)
+      details: written("details")
         .optional()
         .describe(
           `Everything else, folded under the summary until the user opens it: reasoning, options, lists, tables, \`\`\`mermaid diagrams, images as ![what it shows](/absolute/path.png), inline-vis pages as a fence or a file in your thread storage, and issue links. Markdown of up to ${MAX_DETAILS.toLocaleString("en")} characters, drawn as the chat draws a message, files resolved from this thread. Leave it out when the summary says it all.`,
         ),
-      visual: z
-        .string()
-        .trim()
-        .min(1)
+      visual: written("visual")
         .optional()
         .describe('One picture shown open under the summary, only when a picture is the answer: a ```mermaid or ```inline-vis block, an ::inline-vis{source="thread-storage" file="…"} directive, or one image as ![what it shows](/absolute/path.png).'),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual }, { threadId }) => {
-      const written = parsedWritten({ summary, visual: visual ?? null, details: details ?? null });
-      if ("refused" in written) return failed(`${REPLY} is refused, and nothing was sent:\n${written.refused}`);
-      const images = await keptImages(copyImages, threadId, id, [written.visual, written.details], NOTE_IMAGES);
+      const note = parsedWritten({ summary, visual: visual ?? null, details: details ?? null });
+      if ("refused" in note) return failed(`${REPLY} is refused, and nothing was sent:\n${note.refused}`);
+      const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
       if ("refused" in images) return failed(`${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
-      const kept = { summary, visual: written.visual === null ? null : images.kept(written.visual), details: written.details === null ? null : images.kept(written.details) };
+      const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
       const said = await relay.reply(id, kept, images.files);
       switch (said) {
         case "posted":
@@ -71,4 +68,4 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 
 const DESCRIPTION = `Send the user a message in their chat: the only way your words reach them, since they never see this thread. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing: nobody reads text here. To say nothing, end the turn with crew_end_turn.
 The user reads summary, and opens details only if they want them, so summary carries the result: what changed for them, the verdict and its main caveat, in at most ${MAX_SUMMARY} characters as shown, one paragraph. details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
-Images in visual and details: a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, given by its absolute path, at most ${NOTE_IMAGES.max} in one reply; the plugin copies each in as you send, so it shows once the file is gone. A web address or data: URI is refused.`;
+An image in visual or details given by its absolute path, a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;
