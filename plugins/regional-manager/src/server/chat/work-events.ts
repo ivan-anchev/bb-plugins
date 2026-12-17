@@ -169,6 +169,17 @@ export async function lastWords(bb: WorkEventsBb, workThreadId: string, { reques
   }
 }
 
+/**
+ * Whether the chat holds a request bb has recorded that its desk hasn't accepted yet: a message of
+ * the user's on its way to the relay. why read from bb: bb marks the chat read, and says so, as the
+ * user sends, before it hands the desk their message (BBP-262).
+ */
+export async function messageArriving(bb: WorkEventsBb, chatThreadId: string): Promise<boolean> {
+  const newest = { threadId: chatThreadId, order: "desc", limit: "1" } as const;
+  const [[request], [accepted]] = await Promise.all([bb.sdk.threads.events.list({ ...newest, types: ["client/turn/requested"] }), bb.sdk.threads.events.list({ ...newest, types: ["turn/input/accepted"] })]);
+  return request !== undefined && request.seq > (accepted?.seq ?? 0);
+}
+
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
 type Continue = { seq: number; retryOf: string };
 

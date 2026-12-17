@@ -30,9 +30,10 @@ export type Written = { summary: string; visual: string | null; details: string 
  * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
  * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
  * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
- * must act, or something failed.
+ * must act, or something failed. Its `unreadSummary` is the manager's one line over all the news it
+ * goes out with, which leads that message and is its push (news/batch.ts); null when it goes out alone.
  */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number });
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; unreadSummary: string | null });
 /** A note of news, sent or waiting. */
 export type News = Extract<Note, { urgency: "news" | "now" }>;
 
@@ -43,6 +44,12 @@ export type News = Extract<Note, { urgency: "news" | "now" }>;
 export function parsedWritten(written: Written, summaryField: SummaryField = "summary"): Written | { refused: string } {
   const problems = [summaryProblem(written.summary, summaryField), written.visual === null ? null : visualProblem(written.visual), written.details === null ? null : detailsProblem(written.details)].filter((problem) => problem !== null);
   return problems.length === 0 ? written : { refused: problems.join("\n") };
+}
+
+/** The line as written, or why it is refused: a line is held to the summary's rule, under its own field's name. */
+export function parsedLine(line: string, field: SummaryField): string | { refused: string } {
+  const problem = summaryProblem(line, field);
+  return problem === null ? line : { refused: problem };
 }
 
 /**
@@ -152,6 +159,7 @@ type SummaryField = keyof typeof SUMMARY_WORDS;
 const SUMMARY_WORDS = {
   summary: { keep: "Keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
   context: { keep: "Keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
+  unreadSummary: { keep: "Keep what needs them first and the gist of the rest", elsewhere: "Each update's own words are in its summary and details." },
 };
 
 function summaryProblem(summary: string, field: SummaryField): string | null {

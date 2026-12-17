@@ -92,14 +92,14 @@ export function noteStore(db: Db) {
 function insertNote(db: Db, note: Note): void {
   const { id, coordinatorId, summary, visual, details, urgency } = note;
   db()
-    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(id, coordinatorId, summary, visual, details, urgency, note.urgency === "answer" ? null : note.at);
+    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, coordinatorId, summary, visual, details, urgency, note.urgency === "answer" ? null : note.at, note.urgency === "answer" ? null : note.unreadSummary);
 }
 
-const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at";
+const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary";
 
 const writtenSchema = { id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() };
-const newsRowSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number() });
+const newsRowSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable() });
 const noteRowSchema = z.union([z.object({ ...writtenSchema, urgency: z.literal("answer") }), newsRowSchema]) satisfies z.ZodType<Note>;
 
 const newsRows = (rows: readonly unknown[]): News[] => rows.map((row) => newsRowSchema.parse(row));

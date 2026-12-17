@@ -4,9 +4,9 @@ import { noteIdSchema, type News } from "../note.ts";
 import { coordinatorIdSchema } from "../../role.ts";
 import { due, type ChatView } from "./delivery.ts";
 
-// When waiting news goes out: never into a turn reading the user's message; only now notes while a
-// question's card holds the turn; everything as such a turn closes; and, with no turn held,
-// everything once the user has read the chat or any of it is now.
+// When waiting news goes out: never into a turn reading the user's message; all of it into the turn
+// a question's card holds once any of it is now; everything as such a turn closes; and, with no turn
+// held, everything once the user has read the chat or any of it is now.
 
 const note = (n: number, urgency: News["urgency"]): News => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
@@ -16,6 +16,7 @@ const note = (n: number, urgency: News["urgency"]): News => ({
   details: null,
   urgency,
   at: n * 60_000,
+  unreadSummary: null,
 });
 
 const news1 = note(1, "news");
@@ -30,7 +31,7 @@ const ROWS: { view: ChatView; waiting: News[]; due: News[] }[] = [
   { view: { turn: "none", read: false }, waiting: [now3], due: [now3] },
   { view: { turn: "reading" }, waiting: [news1, now3], due: [] },
   { view: { turn: "card" }, waiting: [news1, news2], due: [] },
-  { view: { turn: "card" }, waiting: [news1, now3, news2], due: [now3] },
+  { view: { turn: "card" }, waiting: [news1, now3, news2], due: [news1, now3, news2] },
   { view: { turn: "closing" }, waiting: [news1, now3], due: [news1, now3] },
   { view: { turn: "closing" }, waiting: [], due: [] },
 ];
@@ -41,3 +42,4 @@ for (const row of ROWS) {
     assert.deepEqual(due(row.waiting, row.view), row.due);
   });
 }
+

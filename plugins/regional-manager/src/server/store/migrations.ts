@@ -396,6 +396,9 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE chat_notes ADD COLUMN urgency TEXT NOT NULL DEFAULT 'answer'`,
   `ALTER TABLE chat_notes ADD COLUMN at INTEGER`,
   `ALTER TABLE chat_notes ADD COLUMN posted_at INTEGER`,
+  // The manager's line over all the news a note goes out with (model/chat/note.ts): it leads that
+  // message and is its push. Null: the note goes out alone, or is an answer.
+  `ALTER TABLE chat_notes ADD COLUMN unread_summary TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

@@ -4,7 +4,8 @@
 // The rule in one line: news waits while the user has news from this manager unread; a reply to
 // the user, and anything marked now, never waits. So someone away has at most one unread news
 // message, and one push, from a manager, and someone reading the chat sees news as it comes: bb
-// counts it read as it lands, so the next one is due at once.
+// counts it read as it lands, so the next one is due at once. A now note carries everything that
+// waits out with it, in one message and one push.
 import type { News } from "../note.ts";
 
 /**
@@ -26,9 +27,9 @@ export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
     // why not into the user's turn: a message there before its reply folds into bb's "Worked for" row, which keeps only the turn's last message open.
     case "reading":
       return [];
-    // why the now notes alone, into the card's turn: bb draws them above the card while it waits (BBP-262), and news can wait for the card to settle.
+    // why into the card's turn: bb draws a message there above the card while it waits (BBP-262); a now note carries what waits, as anywhere.
     case "card":
-      return waiting.filter(isNow);
+      return waiting.some(isNow) ? waiting : [];
     case "closing":
       return waiting;
     // why everything with a now note: one message and one push that names all of it (d147 on BBP-256).

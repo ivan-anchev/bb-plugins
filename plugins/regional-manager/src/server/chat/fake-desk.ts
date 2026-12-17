@@ -52,6 +52,8 @@ type TurnHooks = {
   opened(threadId: string): void;
   ended(threadId: string): void;
   requested(threadId: string, request: DeskRequest): void;
+  /** bb records that the desk accepted a request's message, as turn/input/accepted. */
+  accepted(threadId: string): void;
   /** bb marks the thread read as the user sends in it, and says so. */
   readBySending(threadId: string): Promise<void>;
   /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
@@ -123,6 +125,7 @@ export function fakeDesks(hooks: TurnHooks) {
     switch (delta.kind) {
       case "input.accepted": {
         if (!thread.accepted.has(delta.clientRequestId)) problems.push(`${threadId}: accepted ${delta.clientRequestId}, which bb never sent`);
+        hooks.accepted(threadId);
         const message = thread.waiting.find(({ request }) => request === delta.clientRequestId);
         if (message === undefined) return;
         if (turn === null) return void (message.accepted = true);

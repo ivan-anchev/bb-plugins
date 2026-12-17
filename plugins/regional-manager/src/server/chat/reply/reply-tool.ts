@@ -8,7 +8,7 @@
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
 import { z } from "zod";
-import { MAX_DETAILS, MAX_SUMMARY, parsedWritten, type News, type Written } from "../../../model/chat/note.ts";
+import { MAX_DETAILS, MAX_SUMMARY, parsedLine, parsedWritten, type News, type Written } from "../../../model/chat/note.ts";
 import type { Unread } from "./news.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { keptImages, type CopyImages } from "../../attachments/kept-images.ts";
@@ -58,22 +58,34 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .boolean()
         .optional()
         .describe("News only (a reply on a wake): true when the user must act, or something failed. It goes out at once with a push, carrying any news that waits; other news waits until the user has read your last."),
+      unreadSummary: z
+        .string()
+        .trim()
+        .min(1, "unreadSummary is empty: leave it out, or write it.")
+        .optional()
+        .describe(`News only: your one line over all the news the user hasn't read, this note included, in at most ${MAX_SUMMARY} characters as shown, what needs them first. It leads the message they go out in together, and is its push. Needed only while other news of yours waits, which this goes out with; the refusal says when, and lists it.`),
     }),
-    execute: forManager(store, REPLY, async (id, { summary, details, visual, now }, { threadId }) => {
+    execute: forManager(store, REPLY, async (id, { summary, details, visual, now, unreadSummary }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };
       const note = parsedWritten(written);
       if ("refused" in note) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${note.refused}`);
+      const line = unreadSummary === undefined ? null : parsedLine(unreadSummary, "unreadSummary");
+      if (line !== null && typeof line !== "string") return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${line.refused}`);
       const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
       if ("refused" in images) return refused(id, written, `${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
       const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
-      const said = await relay.reply(id, kept, { now: now === true, files: images.files });
+      const said = await relay.reply(id, kept, { now: now === true, unreadSummary: line, files: images.files });
       switch (said.kind) {
         case "posted":
-          return `Posted in the user's chat. ${DONE}`;
+          return `Posted in the user's chat. ${DONE}${unreadOf(said.unread)}`;
         case "sent":
           return `Sent to the user's chat. ${DONE}${unreadOf(said.unread)}`;
         case "kept":
-          return `Kept: the user hasn't read your last news yet, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed. ${DONE}${unreadOf(said.unread)}`;
+          return `Kept, not sent yet: the user hasn't read your last news, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
+        case "needs-line":
+          return failed(
+            `${REPLY} is refused, and nothing was sent: other news of yours waits for the user, and this goes out with it as one message, led by your unreadSummary, which is also its push. Call ${REPLY} again with the same note and unreadSummary: one line of at most ${MAX_SUMMARY} characters as shown over all of it, this note included, what needs them first.${unreadOf(said.unread)}`,
+          );
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
@@ -93,12 +105,12 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
   }
 }
 
-const DONE = "Your turn's message is sent: write nothing more, and finish only your bookkeeping.";
+const DONE = "Write nothing more here, and finish only your bookkeeping.";
 
-/** What the user hasn't read of the manager's news, so a later wake doesn't say it again. */
+/** What the user hasn't read of the manager's news, so a later wake doesn't say it again; nothing when they have read it all. */
 const unreadOf = ({ sent, waiting }: Unread): string =>
-  `\n\nThe user hasn't read these of yours yet, oldest first; don't say them again:\n${[...sent.map(line("sent")), ...waiting.map(line("kept"))].join("\n")}`;
-const line = (how: "sent" | "kept") => (note: News): string => `- ${how}${note.urgency === "now" ? ", now" : ""}: ${note.summary}`;
+  sent.length + waiting.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, oldest first; don't say them again:\n${[...sent.map(listed("sent")), ...waiting.map(listed("kept"))].join("\n")}`;
+const listed = (how: "sent" | "kept") => (note: News): string => `- ${how}${note.urgency === "now" ? ", now" : ""}: ${note.summary}`;
 
 const DESCRIPTION = `Send the user a message in their chat: the only way your words reach them, since they never see this thread. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing: nobody reads text here. To say nothing, end the turn with crew_end_turn.
 The user reads summary, and opens details only if they want them, so summary carries the result: what changed for them, the verdict and its main caveat, in at most ${MAX_SUMMARY} characters as shown, one paragraph. details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.

@@ -658,7 +658,7 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
 
   kit.clock.now += 1;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  await kit.call("crew_reply", { summary: "BBP-5 merged." }, workThreadId);
+  await kit.call("crew_reply", { summary: "BBP-5 merged.", unreadSummary: "BBP-4 and BBP-5 merged." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
   assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: lastWords?.seq }], "the wake's turn said nothing, so it opens on the last words before it");
@@ -757,7 +757,7 @@ test("a work turn's end whose events can't be read leaves the chat's turn Workin
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)).at(-1), answered("Status?", ["All green."]), "once bb reads again, the next signal shows the answer");
+  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).slice(-2), [answered("Status?", ["All green."]), newsTurn("BBP-4 merged.")], "once bb reads again, the next signal shows the answer, and the news kept meanwhile follows as its turn closes");
   assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
 });
 

@@ -22,7 +22,7 @@ type Deps = { bb: NewsBb; store: Pick<Store, "waitingNotes" | "newsSentSince" | 
 export type Unread = { sent: readonly News[]; waiting: readonly News[] };
 
 /** The chat as the user left it: whether they have read all of it, and when they last read it. */
-type Seen = { read: boolean; lastReadAt: number };
+export type Seen = { read: boolean; lastReadAt: number };
 
 export function createNews({ bb, store, now }: Deps) {
   return {

@@ -731,6 +731,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   let spawned = 0;
   let bindings = 0;
   let sequence = 0;
+  /** Each desk thread's turn/input/accepted events, by their sequence, oldest first. */
+  const acceptances = new Map<string, number[]>();
   /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
   const desks = fakeDesks({
     opened: (threadId) => startTurn(fakeThread(threadId)),
@@ -743,6 +745,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       setTimeout(() => void (thread.latestAttentionAt = Math.max(thread.latestAttentionAt, at)), 0);
     },
     requested: recordRequest,
+    accepted: (threadId) => void acceptances.set(threadId, [...(acceptances.get(threadId) ?? []), ++sequence]),
     // As bb does as the user sends in a chat (BBP-262), it marks the chat read, and says so, before the desk hears of the message.
     readBySending: (threadId) => markRead(threadId),
     writable: refuseUnwritable,
@@ -1158,6 +1161,10 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (types?.[0] === "client/turn/requested") {
           const requests = (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? requests.reverse() : requests).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
+        }
+        if (types?.[0] === "turn/input/accepted") {
+          const accepted = (acceptances.get(threadId) ?? []).filter((seq) => seq > after);
+          return upTo(order === "desc" ? accepted.reverse() : accepted).map((seq) => ({ seq, scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }));
         }
         if (types?.[0] === "item/completed") {
           // As bb does, a nested agent's message names the tool call it ran under.

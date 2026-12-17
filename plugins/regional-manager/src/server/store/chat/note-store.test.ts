@@ -113,7 +113,7 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
 // News waits unposted until it is due; posting it shows its message and stamps it in one
 // transaction, and turning the chat off drops what still waits with the switch.
 
-const newsOf = (n: number, urgency: "news" | "now", at: number): Note => ({ ...noteOf(n, null), urgency, at });
+const newsOf = (n: number, urgency: "news" | "now", at: number): Note => ({ ...noteOf(n, null), urgency, at, unreadSummary: n % 2 === 0 ? `Line over ${n}.` : null });
 
 test("news is kept waiting, oldest first; once posted it is news sent since any earlier read, and waits no more", () => {
   const { store } = freshStore();
