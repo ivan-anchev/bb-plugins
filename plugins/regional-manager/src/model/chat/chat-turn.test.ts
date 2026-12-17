@@ -1,31 +1,34 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type QueuedMessageId, type WorkThread } from "./chat-turn.ts";
+import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type End, type QueuedMessageId, type Row, type WorkThread } from "./chat-turn.ts";
 
-type Work = NonNullable<ChatState["turn"]>;
 type Blocked = ChatState["blockedBy"];
 
 const q1 = queuedMessageIdSchema.parse("qm_1");
 const q2 = queuedMessageIdSchema.parse("qm_2");
+const qr = queuedMessageIdSchema.parse("qm_r");
 
-const sent: ChatEvent = { kind: "forwarded", delivery: { kind: "sent" } };
-const queued = (id: QueuedMessageId): ChatEvent => ({ kind: "forwarded", delivery: { kind: "queued", id } });
-const behind: ChatEvent = { kind: "forwarded", delivery: { kind: "behind" } };
+/** The user's message, recorded by bb as the request at `seq`. */
+const sent = (seq: number): ChatEvent => ({ kind: "forwarded", delivery: { kind: "sent", after: seq - 1 } });
+/** The user's message, queued while the work thread's latest event was `after`. */
+const queued = (id: QueuedMessageId, after = 3): ChatEvent => ({ kind: "forwarded", delivery: { kind: "queued", id, row: message(after) } });
+const ahead: ChatEvent = { kind: "forwarded", delivery: { kind: "ahead" } };
 const asked: ChatEvent = { kind: "asked" };
-const spoke: ChatEvent = { kind: "spoke" };
+const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id });
+const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
+const spoke = (request: number): ChatEvent => ({ kind: "spoke", request });
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
-/** bb's read of the work thread on a signal: `left`, the chat's messages still queued; `completed`, the signal was a turn completing (thread.idle), else the tick. */
-const work = (thread: WorkThread, { left = [], gaveUp = [], completed = false }: { left?: QueuedMessageId[]; gaveUp?: QueuedMessageId[]; completed?: boolean } = {}): ChatEvent => ({
+/** bb's read of the work thread: the user's requests after the floor, and the rows the chat waits on that bb gave up. */
+const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, End | null][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
   kind: "work",
-  now: { left: new Set(left), gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), thread },
-  signal: completed ? { kind: "idle" } : { kind: "tick" },
+  now: { gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), requests: requests.map(([seq, end]) => ({ seq, end })), thread },
 });
-const running = (readEnded: boolean): WorkThread => ({ kind: "running", readEnded });
+const running: WorkThread = { kind: "running" };
 const idle: WorkThread = { kind: "idle" };
-const failed = (request: string, ofRead: boolean, reason = "Rate limited"): WorkThread => ({ kind: "failed", request, ofRead, reason });
+const failed = (id: string, ofRead: boolean, reason = "Rate limited"): WorkThread => ({ kind: "failed", request: { id, ofRead }, reason });
 
-const reading = (spoke = false): Work => ({ kind: "reading", spoke });
-const waiting: Work = { kind: "waiting" };
+const message = (after: number): Row => ({ kind: "message", after });
+const wake: Row = { kind: "wake" };
 
 /** Runs the events from a quiet chat, and returns every step. */
 function run(...events: ChatEvent[]): ChatStep[] {
@@ -39,135 +42,188 @@ function run(...events: ChatEvent[]): ChatStep[] {
   return steps;
 }
 
-const chat = (turn: Work | null, { queued = [], blockedBy = null, failing = false }: { queued?: QueuedMessageId[]; blockedBy?: Blocked; failing?: boolean } = {}): ChatState => ({ turn, queued: new Set(queued), blockedBy, failing });
-const shown = (state: ChatState, { opened = false, fallback = false, close = null, failure = null }: Partial<Omit<ChatStep, "state">> = {}): ChatStep => ({ state, opened, fallback, close, failure });
+type Shape = { open?: boolean; queued?: [QueuedMessageId, Row][]; floor?: number | null; answered?: number[]; read?: boolean; retried?: string[]; blockedBy?: Blocked; failing?: boolean };
+const chat = ({ open = false, queued = [], floor = null, answered = [], read = false, retried = [], blockedBy = null, failing = false }: Shape = {}): ChatState => ({
+  open,
+  queued: new Map(queued),
+  floor,
+  answered: new Set(answered),
+  read,
+  retried: new Set(retried),
+  blockedBy,
+  failing,
+});
+const shown = (state: ChatState, { opened = false, fallbacks = [], close = null, failure = null }: Partial<Omit<ChatStep, "state">> = {}): ChatStep => ({ state, opened, fallbacks, close, failure });
 const completedClose = { kind: "completed" } as const;
+const interruptedClose = { kind: "interrupted" } as const;
 const failedClose = (message = "Rate limited") => ({ kind: "failed", message }) as const;
 
 const table: { name: string; events: ChatEvent[]; steps: ChatStep[] }[] = [
   {
-    name: "a message sent at once opens the turn, reading",
-    events: [sent],
-    steps: [shown(chat(reading()), { opened: true })],
+    name: "a message sent at once opens the turn, its request the first after the floor",
+    events: [sent(5)],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true })],
   },
   {
-    name: "a message queued behind a wake opens the turn, waiting; once bb reads it gone from the queue, it is being read",
-    events: [queued(q1), work(running(false))],
-    steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(reading()))],
+    name: "a message queued behind a wake opens the turn, waiting; once bb says it sent it, its request is looked for after the queue's bound",
+    events: [queued(q1), dispatched(q1)],
+    steps: [shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }), shown(chat({ open: true, floor: 3 }))],
   },
   {
-    name: "a message gone from the queue as a turn completes and nothing runs may only be claimed: it waits on until bb reads it sent",
-    events: [queued(q1), work(idle, { completed: true }), work(running(false))],
-    steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(waiting, { queued: [q1] })), shown(chat(reading()))],
-  },
-  {
-    name: "the wake's end while the message waits in the queue leaves the turn open, with no fallback",
-    events: [queued(q1), work(idle, { left: [q1], completed: true })],
-    steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(waiting, { queued: [q1] }))],
+    name: "the wake's end while the message waits, or bb hides it as it claims it, leaves the turn open, with no fallback",
+    events: [queued(q1), work(idle), work(idle)],
+    steps: [shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }), shown(chat({ open: true, queued: [[q1, message(3)]] })), shown(chat({ open: true, queued: [[q1, message(3)]] }))],
   },
   {
     name: "a stale idle, read while the message's own turn runs, leaves the turn open and posts nothing",
-    events: [sent, work(running(false), { completed: true })],
-    steps: [shown(chat(reading()), { opened: true }), shown(chat(reading()))],
+    events: [sent(5), work(running, { requests: [[5, null]] })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ open: true, floor: 4 }))],
   },
   {
-    name: "crew_reply while reading marks the turn spoken; the reading turn's end then closes it with no fallback",
-    events: [sent, spoke, work(idle, { completed: true })],
-    steps: [shown(chat(reading()), { opened: true }), shown(chat(reading(true))), shown(QUIET, { close: completedClose })],
+    name: "crew_reply for the message's request, then that turn's end, closes the turn with no fallback",
+    events: [sent(5), spoke(5), work(idle, { requests: [[5, "completed"]] })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ open: true, floor: 4, answered: [5] })), shown(chat(), { close: completedClose })],
   },
   {
     name: "the reading turn's end, while a wake already runs, closes the turn with the fallback when it didn't speak",
-    events: [sent, work(running(true), { completed: true })],
-    steps: [shown(chat(reading()), { opened: true }), shown(QUIET, { fallback: true, close: completedClose })],
+    events: [sent(5), work(running, { requests: [[5, "completed"]] })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat(), { fallbacks: [5], close: completedClose })],
   },
   {
-    name: "a wake's crew_reply while the message still waits doesn't count as the answer",
-    events: [queued(q1), spoke, work(running(false)), work(idle, { completed: true })],
-    steps: [shown(chat(waiting, { queued: [q1] }), { opened: true }), shown(chat(waiting, { queued: [q1] })), shown(chat(reading())), shown(QUIET, { fallback: true, close: completedClose })],
-  },
-  {
-    name: "two messages queued before either is read: the turn closes after the last one's work turn ends",
-    events: [queued(q1), queued(q2), work(running(false), { left: [q2] }), work(idle, { left: [q2], completed: true }), work(running(false)), work(idle, { completed: true })],
+    name: "a wake's crew_reply while the message still waits answers the wake's request, not the message",
+    events: [queued(q1), spoke(2), dispatched(q1), work(idle, { requests: [[6, "completed"]] })],
     steps: [
-      shown(chat(waiting, { queued: [q1] }), { opened: true }),
-      shown(chat(waiting, { queued: [q1, q2] })),
-      shown(chat(reading(), { queued: [q2] })),
-      shown(chat(waiting, { queued: [q2] }), { fallback: true }),
-      shown(chat(reading())),
-      shown(QUIET, { fallback: true, close: completedClose }),
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ open: true, queued: [[q1, message(3)]], answered: [2] })),
+      shown(chat({ open: true, floor: 3, answered: [2] })),
+      shown(chat({ answered: [2] }), { fallbacks: [6], close: completedClose }),
     ],
+  },
+  {
+    name: "a reply before the chat heard its message was sent still answers it: no fallback",
+    events: [queued(q1), spoke(6), dispatched(q1), work(idle, { requests: [[6, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ open: true, queued: [[q1, message(3)]], answered: [6] })),
+      shown(chat({ open: true, floor: 3, answered: [6] })),
+      shown(chat(), { close: completedClose }),
+    ],
+  },
+  {
+    name: "two messages queued before either is read: each ended turn's words in order, and the turn closes after the last; the second's bound rises past the first's request",
+    events: [queued(q1), queued(q2), dispatched(q1), work(idle, { requests: [[6, "completed"]] }), dispatched(q2), work(idle, { requests: [[8, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ open: true, queued: [[q1, message(3)], [q2, message(3)]] })),
+      shown(chat({ open: true, queued: [[q2, message(3)]], floor: 3 })),
+      shown(chat({ open: true, queued: [[q2, message(6)]], read: true }), { fallbacks: [6] }),
+      shown(chat({ open: true, floor: 6, read: true })),
+      shown(chat(), { fallbacks: [8], close: completedClose }),
+    ],
+  },
+  {
+    name: "a first message's turn ended with no reply and the second's still running: the first's words now, the turn open on the second",
+    events: [sent(5), queued(q2), dispatched(q2), work(running, { requests: [[5, "completed"], [8, null]] }), work(idle, { requests: [[8, "completed"]] })],
+    steps: [
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })),
+      shown(chat({ open: true, floor: 4 })),
+      shown(chat({ open: true, floor: 5, read: true }), { fallbacks: [5] }),
+      shown(chat(), { fallbacks: [8], close: completedClose }),
+    ],
+  },
+  {
+    name: "a message the user removes from the queue, with nothing else of theirs waiting or read, ends the turn stopped, posting nothing",
+    events: [queued(q1), cancelled(q1), work(running)],
+    steps: [shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }), shown(chat({ open: true })), shown(chat(), { close: interruptedClose })],
   },
   {
     name: "the reading turn failing closes the turn as failed with bb's reason and no fallback; read again, the standing failure changes nothing; a new failure with no turn open adds no row to the streak",
-    events: [sent, work(failed("creq_1", true)), work(failed("creq_1", true)), work(failed("creq_2", false))],
+    events: [sent(5), work(failed("creq_5", true), { requests: [[5, "failed"]] }), work(failed("creq_5", true)), work(failed("creq_7", false))],
     steps: [
-      shown(chat(reading()), { opened: true }),
-      shown(chat(null, { blockedBy: { request: "creq_1", read: true }, failing: true }), { close: failedClose() }),
-      shown(chat(null, { blockedBy: { request: "creq_1", read: true }, failing: true })),
-      shown(chat(null, { blockedBy: { request: "creq_1", read: true }, failing: true })),
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true }), { close: failedClose() }),
+      shown(chat({ retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true })),
+      shown(chat({ retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true })),
     ],
   },
   {
-    name: "a wake failing with the message queued closes the turn as failed, keeping the message queued; Continue's retry of the wake opens it waiting, and a standing failure keeps it open",
-    events: [queued(q1), work(failed("creq_w", false, "Overloaded"), { left: [q1] }), behind, work(failed("creq_w", false, "Overloaded"), { left: [q1] }), work(running(false))],
+    name: "a wake failing with the message queued closes the turn as failed, keeping the message queued; Continue's retry of the wake opens it waiting, a standing failure keeps it open, and bb sending the message reads it",
+    events: [queued(q1), work(failed("creq_w", false, "Overloaded")), ahead, work(failed("creq_w", false, "Overloaded")), dispatched(q1), work(running, { requests: [[9, null]] })],
     steps: [
-      shown(chat(waiting, { queued: [q1] }), { opened: true }),
-      shown(chat(null, { queued: [q1], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose("Overloaded") }),
-      shown(chat(waiting, { queued: [q1], blockedBy: { request: "creq_w", read: false }, failing: true }), { opened: true }),
-      shown(chat(waiting, { queued: [q1], blockedBy: { request: "creq_w", read: false }, failing: true })),
-      shown(chat(reading(), { failing: true })),
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose("Overloaded") }),
+      shown(chat({ open: true, queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true }), { opened: true }),
+      shown(chat({ open: true, queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true })),
+      shown(chat({ open: true, floor: 3, blockedBy: { request: "creq_w", read: false }, failing: true })),
+      shown(chat({ open: true, floor: 3, failing: true })),
     ],
   },
   {
     name: "a message still queued after a failure closed the turn reopens it, Working, when bb sends it",
-    events: [queued(q1), work(failed("creq_w", false), { left: [q1] }), work(running(false), { completed: true })],
+    events: [queued(q1), work(failed("creq_w", false)), dispatched(q1)],
     steps: [
-      shown(chat(waiting, { queued: [q1] }), { opened: true }),
-      shown(chat(null, { queued: [q1], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose() }),
-      shown(chat(reading()), { opened: true }),
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose() }),
+      shown(chat({ open: true, floor: 3, blockedBy: { request: "creq_w", read: false }, failing: true }), { opened: true }),
     ],
   },
   {
+    name: "Continue's retry of a wake that bb queues and then gives up on closes the turn as failed with bb's reason",
+    events: [queued(q1), work(failed("creq_w", false, "Overloaded")), { kind: "forwarded", delivery: { kind: "queued", id: qr, row: wake } }, work(failed("creq_w", false, "Overloaded"), { gaveUp: [qr] })],
+    steps: [
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose("Overloaded") }),
+      shown(chat({ open: true, queued: [[q1, message(3)], [qr, wake]], blockedBy: { request: "creq_w", read: false }, failing: true }), { opened: true }),
+      shown(chat({ queued: [[q1, message(3)]], blockedBy: { request: "creq_w", read: false }, failing: true }), { close: failedClose("The provider exited before the turn started") }),
+    ],
+  },
+  {
+    name: "bb sending a wake's retry the chat waits on only takes it off what the chat waits on",
+    events: [{ kind: "forwarded", delivery: { kind: "queued", id: qr, row: wake } }, dispatched(qr)],
+    steps: [shown(chat({ open: true, queued: [[qr, wake]] }), { opened: true }), shown(chat({ open: true }))],
+  },
+  {
     name: "the reading turn completing and then a wake failing, with nothing queued, closes the turn as completed and adds a failure row",
-    events: [sent, work(failed("creq_w", false, "Overloaded"))],
-    steps: [shown(chat(reading()), { opened: true }), shown(chat(null, { failing: true }), { fallback: true, close: completedClose, failure: "Overloaded" })],
+    events: [sent(5), work(failed("creq_w", false, "Overloaded"), { requests: [[5, "completed"]] })],
+    steps: [shown(chat({ open: true, floor: 4 }), { opened: true }), shown(chat({ failing: true }), { fallbacks: [5], close: completedClose, failure: "Overloaded" })],
   },
   {
     name: "a message bb gave up sending closes the turn as failed with bb's reason; with no turn open it is dropped",
-    events: [queued(q1), work(running(false), { gaveUp: [q1] }), queued(q1), stopped(q1), work(running(false), { gaveUp: [q1] })],
+    events: [queued(q1), work(running, { gaveUp: [q1] }), queued(q1), stopped(q1), work(running, { gaveUp: [q1] })],
     steps: [
-      shown(chat(waiting, { queued: [q1] }), { opened: true }),
-      shown(QUIET, { close: failedClose("The provider exited before the turn started") }),
-      shown(chat(waiting, { queued: [q1] }), { opened: true }),
-      shown(chat(null, { queued: [q1] }), { close: { kind: "interrupted" } }),
-      shown(QUIET),
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat(), { close: failedClose("The provider exited before the turn started") }),
+      shown(chat({ open: true, queued: [[q1, message(3)]] }), { opened: true }),
+      shown(chat({ queued: [[q1, message(3)]] }), { close: interruptedClose }),
+      shown(chat()),
     ],
   },
   {
     name: "three failing wakes in a row show one failure row; a completed work turn ends the streak, and the next failure shows another",
-    events: [work(failed("creq_1", false, "Overloaded")), work(failed("creq_2", false, "Overloaded")), work(failed("creq_3", false, "Overloaded")), work(running(false), { completed: true }), work(failed("creq_4", false, "Overloaded"))],
+    events: [work(failed("creq_1", false, "Overloaded")), work(failed("creq_2", false, "Overloaded")), work(failed("creq_3", false, "Overloaded")), work(idle), work(failed("creq_4", false, "Overloaded"))],
     steps: [
-      shown(chat(null, { failing: true }), { failure: "Overloaded" }),
-      shown(chat(null, { failing: true })),
-      shown(chat(null, { failing: true })),
-      shown(QUIET),
-      shown(chat(null, { failing: true }), { failure: "Overloaded" }),
+      shown(chat({ failing: true }), { failure: "Overloaded" }),
+      shown(chat({ failing: true })),
+      shown(chat({ failing: true })),
+      shown(chat()),
+      shown(chat({ failing: true }), { failure: "Overloaded" }),
     ],
   },
   {
     name: "Stop closes the turn as interrupted, keeping what it couldn't take back, and no failure stands for Continue; a new message clears one too",
-    events: [sent, work(failed("creq_1", true)), sent, stopped(q2), asked],
+    events: [sent(5), work(failed("creq_5", true), { requests: [[5, "failed"]] }), sent(7), stopped(q2), asked],
     steps: [
-      shown(chat(reading()), { opened: true }),
-      shown(chat(null, { blockedBy: { request: "creq_1", read: true }, failing: true }), { close: failedClose() }),
-      shown(chat(reading(), { blockedBy: { request: "creq_1", read: true }, failing: true }), { opened: true }),
-      shown(chat(null, { queued: [q2], failing: true }), { close: { kind: "interrupted" } }),
-      shown(chat(null, { queued: [q2], failing: true })),
+      shown(chat({ open: true, floor: 4 }), { opened: true }),
+      shown(chat({ retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true }), { close: failedClose() }),
+      shown(chat({ open: true, floor: 6, retried: ["creq_5"], blockedBy: { request: "creq_5", read: true }, failing: true }), { opened: true }),
+      shown(chat({ retried: ["creq_5"], failing: true }), { close: interruptedClose }),
+      shown(chat({ retried: ["creq_5"], failing: true })),
     ],
   },
   {
     name: "with no turn open, a reply and a Stop change nothing",
-    events: [spoke, stopped()],
+    events: [spoke(3), stopped()],
     steps: [shown(QUIET), shown(QUIET)],
   },
 ];
@@ -176,8 +232,8 @@ for (const { name, events, steps } of table) {
   test(`step: ${name}`, () => assert.deepEqual(run(...events), steps));
 }
 
-test("stopping: a message still queued behind a wake is taken back and the wake is left running; a work turn reading one is stopped", () => {
-  assert.deepEqual(stopping(chat(waiting, { queued: [q1, q2] })), { takeBack: [q1, q2], stopWork: false });
-  assert.deepEqual(stopping(chat(reading(), { queued: [q2] })), { takeBack: [q2], stopWork: true });
-  assert.deepEqual(stopping(chat(reading(true))), { takeBack: [], stopWork: true });
+test("stopping: the user's messages still queued are taken back and a wake's retry is left; the work thread is stopped only while a request of theirs is unaccounted", () => {
+  assert.deepEqual(stopping(chat({ open: true, queued: [[q1, message(3)], [q2, message(3)], [qr, wake]] })), { takeBack: [q1, q2], stopWork: false });
+  assert.deepEqual(stopping(chat({ open: true, floor: 4, queued: [[q2, message(3)]] })), { takeBack: [q2], stopWork: true });
+  assert.deepEqual(stopping(chat({ open: true, floor: 4, answered: [5] })), { takeBack: [], stopWork: true });
 });
