@@ -1700,8 +1700,9 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   file link opens in bb's file preview. Copy, under the open details, copies
   their Markdown; bb's own Copy on the message copies the summary.
 - The plugin checks what the manager wrote, not how: a summary that runs past
-  180 characters, or holds a list, heading, table or image, is refused with
-  the count and what to move into details, and nothing reaches the chat; the
+  180 characters (or 2,000 as written), breaks its line, or holds a list,
+  heading, table or image, is refused with the count and what to move into
+  details, and nothing reaches the chat; the
   manager sends it again, fixed. Images the manager names by a local path are
   copied in as it sends, at most 12 in one reply, so they show once the file
   is gone.

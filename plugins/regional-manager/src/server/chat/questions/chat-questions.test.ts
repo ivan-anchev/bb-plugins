@@ -384,3 +384,23 @@ test("a question asked before the chat held its context to one line comes back a
   assert.equal(turns().at(-1)?.messages.at(-1), `You asked for a daily digest.\n\n::rm-notes{ids="${id}"}`);
   assert.deepEqual(await opened(), [{ id, visual: null, details: `${context}\n\n**09:00**\n\nBefore standup.` }]);
 });
+
+test("in a chat, a context with a hard line break is refused, saying to join the lines; one of 4,100 characters is refused with the chat's rule and details, not the issue feed's 4,000", async () => {
+  const { kit, coordinatorId, ask } = await chatting();
+
+  assert.equal(textOf(await ask({ context: "Build passed.  \nDeploy pending.", options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.");
+  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Keep why you ask, and move the rest into details.");
+  assert.deepEqual(kit.store.decisions(coordinatorId), []);
+});
+
+test("an accepted two-sentence context shows whole above the card, however long its details and options' details run together", async () => {
+  const { ask, turns, opened } = await chatting();
+  const context = "The tests passed. Sign-off is due today.";
+  const details = "d".repeat(19_990);
+
+  assert.match(textOf(await ask({ context, details, options: [{ label: "Canary", details: "Deploy to canary." }, "Wait"] })), /^Asked the user d1/);
+
+  const [id] = await idsShown(turns);
+  assert.deepEqual(turns(), [open([`${context}\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual(await opened(), [{ id, visual: null, details: `${details}\n\n**Canary**\n\nDeploy to canary.` }]);
+});

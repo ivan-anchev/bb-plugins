@@ -166,7 +166,11 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
       question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
-      context: contextSchema
+      // why no limit here: a question on an issue is held to contextSchema's, and one in the chat to a summary's, each with its own refusal (askedRefusal).
+      context: z
+        .string()
+        .trim()
+        .min(1, "A question's context can't be empty; leave it out instead")
         .optional()
         .describe(
           `Why you ask and what rides on the answer, in Markdown of up to 4,000 characters, with at most one \`\`\`mermaid diagram, and images as ![alt](/absolute/path.png). In your chat (no issue), it is one paragraph of at most ${MAX_SUMMARY} characters as shown, and the rest goes in details. Leave it out when the question says it all.`,
@@ -188,7 +192,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     }),
     execute: forManager(store, ASK_USER, async (id, { question, context, details, options, recommended, issue }, { threadId }) => {
       if (issue !== undefined && store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
-      const unshown = issue === undefined ? (chatRefusal(store.chat(id) !== null, { question, options, recommended: recommended ?? null }) ?? contextRefusal(context, details, options)) : detailsOnIssueRefusal(details);
+      const unshown = issue === undefined ? (chatRefusal(store.chat(id) !== null, { question, options, recommended: recommended ?? null }) ?? contextRefusal(context, details, options)) : issueContextRefusal(context, details);
       if (unshown !== null) return failed(unshown);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
@@ -312,9 +316,15 @@ function contextRefusal(context: string | undefined, details: string | undefined
   return "refused" in note ? `${ASK_USER} is refused and nothing was asked:\n${note.refused}` : null;
 }
 
-/** Why a question on an issue can't take details: its feed shows the context whole, so nothing folds. */
-const detailsOnIssueRefusal = (details: string | undefined): string | null =>
-  details === undefined ? null : `${ASK_USER} is refused and nothing was asked: details fold under context only in your chat, for a question on no issue. On an issue, put them in context, which its feed shows whole.`;
+/**
+ * Why a question on an issue can't be asked as written; null: it can. Its feed shows the context
+ * whole, so nothing folds: details are refused, and the context is held to its own limits.
+ */
+function issueContextRefusal(context: string | undefined, details: string | undefined): string | null {
+  if (details !== undefined) return `${ASK_USER} is refused and nothing was asked: details fold under context only in your chat, for a question on no issue. On an issue, put them in context, which its feed shows whole.`;
+  const parsed = context === undefined ? null : contextSchema.safeParse(context);
+  return parsed?.success === false ? `${ASK_USER} is refused and nothing was asked: ${parsed.error.issues.map(({ message }) => message).join("; ")}.` : null;
+}
 
 /** Whose memory a role reads. why the return type: a new role kind fails to compile here until it is given one. */
 function memoryOwner(role: Role): CoordinatorId {

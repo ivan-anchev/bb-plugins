@@ -34,12 +34,11 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
     description: DESCRIPTION,
     presentation: { label: { pending: "Replying to the user", completed: "Replied to the user" }, icon: { glyph: "MessageCircle" } },
     parameters: z.object({
-      // why the schema's max is the source's length, not MAX_SUMMARY: a link's address doesn't show; parsedWritten counts what shows.
+      // why no length here: parsedWritten refuses a summary too long to show, or as written, and the call is then remembered for its turn's fallback, which a schema refusal never reaches.
       summary: z
         .string()
         .trim()
         .min(1)
-        .max(2_000)
         .describe(`What the user reads: the result and its main caveat, in at most ${MAX_SUMMARY} characters as shown (a link counts by its words). One paragraph; issue links, bold and code are fine.`),
       details: written("details")
         .optional()

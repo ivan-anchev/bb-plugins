@@ -46,8 +46,10 @@ export function contextNote({ context, details, options, recommended }: Pick<Dec
   const parts = [...(details === null ? [] : [inlinedReferences(details)]), ...optionDetails];
   const folded = parts.length === 0 ? null : parts.join("\n\n");
   if (context === null) return folded === null ? null : fallbackNote(folded);
-  const written: Written = { summary: inlinedReferences(context), visual: null, details: folded };
-  return "refused" in parsedWritten(written, "context") ? noteOfRefused(written) : written;
+  const summary = inlinedReferences(context);
+  // why the context alone is checked: crew_ask_user accepted it as one line, and what folds under it has no bearing on how it shows.
+  const oneLine = !("refused" in parsedWritten({ summary, visual: null, details: null }, "context"));
+  return oneLine ? { summary, visual: null, details: folded } : noteOfRefused({ summary: context, visual: null, details: folded });
 }
 
 /** The user's answer as the decision stores it: the option they picked, by its label, or their own words; null: the card holds neither. */

@@ -458,6 +458,50 @@ test("a user's turn whose only crew_reply was refused for length shows that call
   assert.deepEqual(kit.desks.problems(), []);
 });
 
+test("a crew_reply over 2,000 characters as written is refused, saying so, and is still what the turn's fallback posts, not its last words", async () => {
+  const { kit, workThreadId, turns, send, workEnds } = await chatting();
+  const summary = `BBP-14 can ship today. ${"The flag stays off until the backfill ends. ".repeat(46)}`.trim();
+  await send("Can BBP-14 ship?");
+
+  const refused = await kit.call("crew_reply", { summary }, workThreadId);
+  assert.ok(summary.length > 2_000);
+  assert.match(textOf(refused), /^crew_reply is refused, and nothing was sent:\nsummary runs 2,\d{3} characters as written; it takes at most 2,000/);
+  await workEnds("Done");
+
+  const [id] = idsIn(turns());
+  assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today.\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: summary }]);
+});
+
+for (const [what, lead, first] of [
+  ["a bold first sentence", "**It passed.** Deploy tomorrow.", "**It passed.**"],
+  ["a bullet before a paragraph", "- Deployment failed.\n\nRollback succeeded.", "Deployment failed."],
+] as const) {
+  test(`a 900-character fallback opening with ${what} leads with that first sentence alone`, async () => {
+    const { kit, turns, send, workEnds } = await chatting();
+    const words = `${lead}\n\n${"The canary is starting. ".repeat(40)}`.slice(0, 900);
+
+    await send("Where are we?");
+    await workEnds(words);
+
+    const [id] = idsIn(turns());
+    assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`${first}\n\n::rm-notes{ids="${id}"}`])]);
+    assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: words }]);
+  });
+}
+
+test("a turn that ends on a bb directive alone posts it as plain text, the directive itself folded under Details, where the work thread's files resolve", async () => {
+  const { kit, turns, send, workEnds } = await chatting();
+  const page = '::inline-vis{source="thread-storage" file="visuals/report.html"}';
+
+  await send("Show me the report");
+  await workEnds(page);
+
+  const [id] = idsIn(turns());
+  assert.deepEqual(textsOf(turns()), [answered("Show me the report", [`\\:\\:inline-vis{source="thread-storage" file="visuals/report.html"}\n\n::rm-notes{ids="${id}"}`])]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: page }]);
+});
+
 test("a refused crew_reply followed by an accepted one shows only the accepted one", async () => {
   const { kit, workThreadId, turns, send, reply, workEnds } = await chatting();
   await send("Can BBP-14 ship?");

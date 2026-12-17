@@ -7,12 +7,14 @@ import type { Nodes, Root, RootContent } from "mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
 import { z } from "zod";
-import { countedLength, parsedMarkdown, sourceOf } from "../markdown.ts";
-import { clipped, headline } from "../one-line.ts";
+import { countedLength, inlinedReferences, parsedMarkdown, sourceOf } from "../markdown.ts";
+import { clipped, firstSentenceEnd } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
+/** The most source a summary takes, links' addresses and Markdown marks included: no summary that shows 180 needs more. */
+const MAX_SUMMARY_SOURCE = 2_000;
 /** A details' limit: a research report's (handoff-tool.ts), so nothing a manager writes today has to be cut. */
 export const MAX_DETAILS = 20_000;
 
@@ -70,33 +72,91 @@ export const readingMinutes = (details: string): number => Math.max(1, Math.roun
 
 // ------------------------------------------------------------------ layer 2
 
-/** `summary` with `words` folded under it, unless it already shows them whole: they are one paragraph, and it is all of it. */
-const withDetails = (summary: string, words: string): Written => ({
-  summary,
-  visual: null,
-  details: isOneParagraph(parsedMarkdown(words)) && summary === clipped(words, Number.POSITIVE_INFINITY) ? null : words,
-});
-
 /**
- * The first sentence of the words' lead block (their first paragraph, else their first block), on
- * one line, as written when it passes as a summary; else its words as a reader sees them, cut to
- * the summary's limit, escaped so they draw as one plain paragraph.
+ * `summary` with `words` folded under it, unless it already shows them whole: they are one
+ * paragraph, and it is all of it, their references written inline.
  */
-function leadSentence(words: string): string {
-  const blocks = parsedMarkdown(words).children;
-  const lead = blocks.find((block) => block.type === "paragraph") ?? blocks[0];
-  if (lead === undefined) return clipped(words, MAX_SUMMARY);
-  const { start, end } = sourceOf(lead);
-  const sentence = headline(words.slice(start, end), Number.POSITIVE_INFINITY);
-  return summaryProblem(sentence, "summary") === null ? sentence : plainParagraph(headline(readerText(lead), MAX_SUMMARY));
+function withDetails(summary: string, words: string): Written {
+  const inlined = inlinedReferences(words);
+  const whole = isOneParagraph(parsedMarkdown(inlined)) && summary === clipped(inlined, Number.POSITIVE_INFINITY);
+  return { summary, visual: null, details: whole ? null : words };
 }
 
-/** What a reader sees of a block, a line per block inside it. why not toString alone: it runs a list's items and a table's cells together. */
-const readerText = (node: Nodes): string => ("children" in node && !PHRASING_PARENTS.includes(node.type) ? node.children.map(readerText).join("\n") : toString(node));
+/**
+ * The first sentence a reader sees of the words, in document order: of their first paragraph, code
+ * block or table cell, or of a heading when they have none, its references written inline. Kept as
+ * written, links and bold included, when some source of it shows exactly that sentence and passes
+ * as a summary; else that sentence as plain text, cut to the summary's limit.
+ */
+function leadSentence(words: string): string {
+  const inlined = inlinedReferences(words);
+  const lead = leadBlock(parsedMarkdown(inlined));
+  if (lead === null) return plainParagraph(clipped(words, MAX_SUMMARY));
+  const shown = clipped(shownText(lead), Number.POSITIVE_INFINITY);
+  const sentence = shown.slice(0, firstSentenceEnd(shown));
+  const { start, end } = sourceOf(lead);
+  return asWritten(inlined.slice(start, end), sentence) ?? plainParagraph(clipped(sentence, MAX_SUMMARY));
+}
+
+/** The words' lead block, as leadSentence picks it; null: they have none. */
+function leadBlock(tree: Root): Nodes | null {
+  const blocks: Nodes[] = [];
+  const visit = (node: Nodes): void => {
+    blocks.push(node);
+    if ("children" in node && !LEAF_BLOCKS.includes(node.type)) node.children.forEach(visit);
+  };
+  visit(tree);
+  return blocks.find((node) => LEAF_BLOCKS.includes(node.type)) ?? blocks.find((node) => node.type === "heading") ?? tree.children[0] ?? null;
+}
+const LEAF_BLOCKS = ["paragraph", "code", "tableCell"];
+
+/**
+ * The shortest start of `source` that shows exactly `sentence` and passes as a summary, on one
+ * line: cut after one of its sentence marks, or past the Markdown that closes there (`**`, `](…)`);
+ * null: none does, as when the sentence ends inside a mark it can't close.
+ */
+function asWritten(source: string, sentence: string): string | null {
+  for (const end of cutPoints(source)) {
+    const candidate = clipped(source.slice(0, end), Number.POSITIVE_INFINITY);
+    const shows = shownOf(candidate);
+    if (shows === sentence) return summaryProblem(candidate, "summary") === null ? candidate : null;
+    if (shows.length > sentence.length + MARK_SLACK) return null;
+  }
+  return null;
+}
+
+/** Where `source` may be cut after a sentence mark: each place from the mark to the next whitespace, then its end. */
+function* cutPoints(source: string): Generator<number> {
+  for (const { index } of source.matchAll(/[.!?。！？]/gu)) {
+    const space = source.slice(index).search(/\s/u);
+    const wordEnd = space === -1 ? source.length : index + space;
+    for (let end = index + 1; end <= wordEnd; end++) yield end;
+  }
+  yield source.length;
+}
+/** How far past the sentence a cut's shown words may run while its closing marks may still drop them: a link's text or a bold run's own sentence marks. */
+const MARK_SLACK = 40;
+
+/** What a reader sees of `markdown`, on one line. */
+const shownOf = (markdown: string): string => clipped(shownText(parsedMarkdown(markdown)), Number.POSITIVE_INFINITY);
+
+/**
+ * What a reader sees of a node: its words, an image's alt, a line per block inside it, and a hard
+ * break as the line break it draws. why not toString alone: it runs a list's items, a table's cells
+ * and the lines either side of a break together.
+ */
+const shownText = (node: Nodes): string => {
+  if (node.type === "break") return "\n";
+  if ("children" in node) return node.children.map(shownText).join(PHRASING_PARENTS.includes(node.type) ? "" : "\n");
+  return toString(node);
+};
 const PHRASING_PARENTS = ["paragraph", "heading", "tableCell", "link", "linkReference", "emphasis", "strong", "delete"];
 
-/** `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would start a heading or a list. */
-const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim();
+/**
+ * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
+ * start a heading or a list, and a colon a directive bb draws (`::inline-vis{…}`), so each is escaped.
+ */
+const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
 
 const WORDS_A_MINUTE = 230;
 
@@ -114,7 +174,11 @@ const SUMMARY_WORDS = {
 
 function summaryProblem(summary: string, field: SummaryField): string | null {
   const words = SUMMARY_WORDS[field];
-  if (!isOneParagraph(parsedMarkdown(summary)) || /^\s*::/mu.test(summary)) return `${field} is one paragraph of plain words, links, bold and code. ${words.elsewhere}`;
+  // why a limit on the source too: a summary that shows 180 never needs more, and the tool's schema no longer stops it before the call is remembered for its turn's fallback.
+  if (summary.length > MAX_SUMMARY_SOURCE) return `${field} runs ${summary.length.toLocaleString("en")} characters as written; it takes at most ${MAX_SUMMARY_SOURCE.toLocaleString("en")}, links' addresses included, and the chat shows at most ${MAX_SUMMARY}. ${words.keep}, and move the rest into details.`;
+  const tree = parsedMarkdown(summary);
+  if (!isOneParagraph(tree) || /^\s*::/mu.test(summary)) return `${field} is one paragraph of plain words, links, bold and code. ${words.elsewhere}`;
+  if (holds(tree, (node) => node.type === "break")) return `${field} breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.`;
   const shown = visibleText(summary).length;
   // why the count and the move: the model fixes it in one call when the refusal names both.
   return shown > MAX_SUMMARY ? `${field} shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. ${words.keep}, and move the rest into details.` : null;
