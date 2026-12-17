@@ -83,6 +83,9 @@ export function noteOfRefused({ summary, visual, details }: Written): Written {
   return { summary: fallbackNote(summary).summary, visual: null, details: shortAnswer(whole) === null ? whole : null };
 }
 
+/** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
+export const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
+
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
 
@@ -141,8 +144,6 @@ const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph",
 
 const WORDS_A_MINUTE = 230;
 
-/** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
-export const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
 /** What a tool calls a note's summary. */
 type SummaryField = keyof typeof SUMMARY_WORDS;
