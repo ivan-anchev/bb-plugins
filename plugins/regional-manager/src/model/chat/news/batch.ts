@@ -2,28 +2,54 @@
 // (server/chat/reply/news.ts), and the plugin's rm-notes directive draws its rows (app/chat/notes.tsx).
 //
 // How a batch reads, top to bottom:
-//   1. A first paragraph: one note's own summary; for several, the now note's line over all of them,
-//      which it had to write to carry them out, else the newest note's summary. bb's push and
-//      Activity Sidebar's line read this paragraph.
+//   1. A first paragraph: one note's own summary; for several, the manager's line over all of them,
+//      the newest unreadSummary among them (delivery.ts lineNeeded says when one is written), else
+//      the first row's summary. bb's push and Activity Sidebar's line read this paragraph.
 //   2. One `::rm-notes{ids="…"}` line, which the directive draws as a line of facts (`3 updates ·
-//      14:10 to 15:38`, or one note's time), then one row per note, each opening to its details. One
-//      note keeps the look of a reply: its picture and its Details row.
-import { NOTES_DIRECTIVE, type News } from "../note.ts";
+//      14:10 to 15:38`, or one note's time), then one row per subject: its latest update, and the
+//      ones it replaced under Earlier. One note keeps the look of a reply: its picture and its Details row.
+//
+// "Replaced" is derived here, from subjects and times, and never stored: within one message, a later
+// update on a subject replaces an earlier one in its row. A sent message never changes.
+import { NOTES_DIRECTIVE, visibleText, type News } from "../note.ts";
+import { subjectKey, subjectText } from "./subject.ts";
 
 /** A news message: its item key in the chat, and its Markdown. */
 export type Batch = { key: string; markdown: string };
+
+/** One subject's row: its latest update, and the updates on it that one replaced, newest first. */
+type Row = { latest: News; earlier: readonly News[] };
 
 /**
  * The message `notes` go out as. why keyed by its oldest note: a retry after a crash between the
  * emit and the store's write names the same item, which bb maps back to the one it drew.
  */
 export function composed(notes: readonly [News, ...News[]]): Batch {
+  // why `notes` in the order they were kept: rows and the lead break a tie in time by it.
   const oldest = notes.reduce((first, note) => (note.at < first.at ? note : first));
-  return { key: `news-${oldest.id}`, markdown: `${firstParagraph(notes)}\n\n::${NOTES_DIRECTIVE}{ids="${rows(notes).map(({ id }) => id).join(",")}"}` };
+  const [first, ...rest] = rows(notes);
+  const ids = [first, ...rest].flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id));
+  const lead = notes.length === 1 ? first.latest.summary : (newestLine(notes) ?? first.latest.summary);
+  return { key: `news-${oldest.id}`, markdown: `${lead}\n\n::${NOTES_DIRECTIVE}{ids="${ids.join(",")}"}` };
 }
 
-/** A batch's rows, one per note: now notes first, then newest first. */
-export const rows = (notes: readonly News[]): News[] => [...notes].sort(inRowOrder);
+/**
+ * One row per subject, case set aside: rows with a now update first, then newest first. A note with
+ * no subject is a row of its own, and is never replaced. `notes` come in the order they were kept:
+ * of two written at the same moment, the one kept later is the newer.
+ */
+export function rows(notes: readonly [News, ...News[]]): [Row, ...Row[]];
+export function rows(notes: readonly News[]): Row[];
+export function rows(notes: readonly News[]): Row[] {
+  const newer = newerIn(notes);
+  const bySubject = new Map<string, Row>();
+  for (const note of [...notes].sort(newer)) {
+    const key = note.about === null ? note.id : `about:${subjectKey(note.about)}`;
+    const row = bySubject.get(key);
+    bySubject.set(key, row === undefined ? { latest: note, earlier: [] } : { ...row, earlier: [...row.earlier, note] });
+  }
+  return [...bySubject.values()].sort((a, b) => rank(a) - rank(b) || newer(a.latest, b.latest));
+}
 
 /** A batch's facts: how many updates it holds, and when the oldest and the newest were written. */
 export function span(notes: readonly [{ at: number }, ...{ at: number }[]]): { count: number; from: number; to: number } {
@@ -31,18 +57,36 @@ export function span(notes: readonly [{ at: number }, ...{ at: number }[]]): { c
   return { count: notes.length, from: Math.min(...times), to: Math.max(...times) };
 }
 
-// ------------------------------------------------------------------ layer 2
-
 /**
- * What leads the message: a lone note's summary; else its first row's, the newest now note's line
- * over all of them, or its summary, or the newest note's summary. why a line only on a now note:
- * crew_reply requires one of a now note that carries waiting news, and keeps none on any other.
+ * What the manager is shown of its news the user hasn't read, so it writes its line from a list,
+ * not from memory: a line per row, oldest first, the sent rows before the waiting ones, each with its
+ * subject, its time, whether it was sent or waits, and its summary as shown; under it, a line for
+ * each update it replaced, newest first, with its time and summary.
  */
-function firstParagraph(notes: readonly [News, ...News[]]): string {
-  if (notes.length === 1) return notes[0].summary;
-  const lead = notes.reduce((first, note) => (inRowOrder(note, first) < 0 ? note : first));
-  return lead.urgency === "now" ? (lead.unreadSummary ?? lead.summary) : lead.summary;
+export function unreadList({ sent, waiting }: { sent: readonly News[]; waiting: readonly News[] }): string[] {
+  const listed = (how: "sent" | "waiting") => ({ latest, earlier }: Row) => {
+    const subject = latest.about === null ? "" : `${subjectText(latest.about)}, `;
+    return [`- ${subject}${clockOf(latest.at)}, ${how}${nowMark(latest)}: ${visibleText(latest.summary)}`, ...earlier.map((note) => `  - earlier, ${clockOf(note.at)}${nowMark(note)}: ${visibleText(note.summary)}`)];
+  };
+  return [...oldestFirst(rows(sent)).flatMap(listed("sent")), ...oldestFirst(rows(waiting)).flatMap(listed("waiting"))];
 }
 
-const inRowOrder = (a: News, b: News): number => rank(a) - rank(b) || b.at - a.at;
-const rank = (note: News): number => (note.urgency === "now" ? 0 : 1);
+// ------------------------------------------------------------------ layer 2
+
+/** Newest first among `notes`, given in the order they were kept: of two written at the same moment, the one kept later. */
+const newerIn = (notes: readonly News[]) => (a: News, b: News): number => b.at - a.at || notes.indexOf(b) - notes.indexOf(a);
+const nowMark = (note: News): string => (note.urgency === "now" ? ", now" : "");
+
+/**
+ * The newest line the manager wrote over the notes, null: none wrote one. why the newest, not the
+ * first row's: a now row comes first, but a note written after it saw it waiting, and its line covers it too.
+ */
+function newestLine(notes: readonly News[]): string | null {
+  const lined = notes.filter((note) => note.unreadSummary !== null).sort(newerIn(notes));
+  return lined[0]?.unreadSummary ?? null;
+}
+const rank = ({ latest, earlier }: Row): number => ([latest, ...earlier].some(({ urgency }) => urgency === "now") ? 0 : 1);
+const oldestFirst = (list: readonly Row[]): Row[] => [...list].sort((a, b) => a.latest.at - b.latest.at);
+
+/** A time as the manager reads every other: UTC, to the minute, as in 2026-12-18T14:14Z. */
+const clockOf = (at: number): string => `${new Date(at).toISOString().slice(0, 16)}Z`;

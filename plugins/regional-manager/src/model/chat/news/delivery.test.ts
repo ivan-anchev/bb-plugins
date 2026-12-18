@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { noteIdSchema, type News } from "../note.ts";
 import { coordinatorIdSchema } from "../../role.ts";
-import { due, type ChatView } from "./delivery.ts";
+import { due, lineNeeded, type ChatView } from "./delivery.ts";
 
 // When waiting news goes out: never into a turn reading the user's message; all of it into the turn
 // a question's card holds once any of it is now; everything as such a turn closes; and, with no turn
@@ -16,6 +16,7 @@ const note = (n: number, urgency: News["urgency"]): News => ({
   details: null,
   urgency,
   at: n * 60_000,
+  about: null,
   unreadSummary: null,
 });
 
@@ -43,3 +44,22 @@ for (const row of ROWS) {
   });
 }
 
+
+// Whether a new note needs the manager's line: over a batch, when it goes out, or waits, with other
+// waiting notes; over itself, when it waits alone while news sent is unread; never when it goes out
+// alone, which leads with its own summary.
+
+const sent0 = note(0, "news");
+const LINES: { label: string; note: News; sent: News[]; waiting: News[]; view: ChatView; needs: "batch" | "unread" | null }[] = [
+  { label: "news to a read chat goes out alone", note: news2, sent: [], waiting: [], view: { turn: "none", read: true }, needs: null },
+  { label: "news while a message of news is unread waits alone", note: news2, sent: [sent0], waiting: [], view: { turn: "none", read: false }, needs: "unread" },
+  { label: "news while news waits will go out with it", note: news2, sent: [sent0], waiting: [news1], view: { turn: "none", read: false }, needs: "batch" },
+  { label: "a now note with nothing waiting goes out alone, though news is unread", note: now3, sent: [sent0], waiting: [], view: { turn: "none", read: false }, needs: null },
+  { label: "a now note carries what waits", note: now3, sent: [], waiting: [news1, news2], view: { turn: "none", read: false }, needs: "batch" },
+  { label: "news behind a card, with nothing unread, waits alone and needs none", note: news2, sent: [], waiting: [], view: { turn: "card" }, needs: null },
+  { label: "news as a turn closes goes out with what waits", note: news2, sent: [], waiting: [news1], view: { turn: "closing" }, needs: "batch" },
+];
+
+for (const row of LINES) {
+  test(`lineNeeded: ${row.label}: ${row.needs ?? "none"}`, () => assert.equal(lineNeeded(row.note, { sent: row.sent, waiting: row.waiting }, row.view), row.needs));
+}

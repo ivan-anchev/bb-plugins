@@ -1,0 +1,31 @@
+/* Activity Sidebar's row, as the plugin's rows share it: the Board's issue rows (issue-row.css) and
+   a chat batch's news rows (app/chat/notes.css). A box that takes the flat wash under the pointer,
+   the press and the focus ring of its one button; whatever else acts in the row (pills, a pull
+   request, an issue's link) sits beside the button in the box, never inside it. Each row lays its
+   box and button out itself. why `:where` on the resets: a row's own layout wins whichever
+   stylesheet bb loads first. Every colour is a bb theme token. */
+:where(.rmi-rowbox) {
+  position: relative;
+  border-radius: 8px;
+}
+@media (hover: hover) {
+  .rmi-rowbox:hover {
+    background: var(--state-hover);
+  }
+}
+.rmi-rowbox:has(> .rmi-row:active) {
+  background: var(--state-active);
+}
+.rmi-rowbox:has(> .rmi-row:focus-visible) {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+:where(.rmi-row) {
+  all: unset;
+  box-sizing: border-box;
+  min-width: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+  user-select: none;
+}

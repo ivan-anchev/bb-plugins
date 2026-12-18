@@ -1,8 +1,9 @@
 /* A note under its summary (notes.tsx): its picture, then a quiet "Details · 2 min read" row drawn
    like bb's own "Worked for" row, 13px with a chevron, not a button or a card; opened, the details
    unfold in place under a hairline rail that shows where they end, with Copy at their foot. A batch
-   of news: a quiet line of facts, then one such row per note, as wide as the message, its summary
-   cut to one line ahead of its time. */
+   of news (news-rows.tsx): a quiet line of facts, then one hairline card with a row per subject,
+   Activity Sidebar's row in shape: chevron, the subject's chip, the summary cut to one line, its
+   time; opened, the update whole, then Earlier. At 360px the summary drops under the chip. */
 .rmi-notes {
   display: flex;
   flex-direction: column;
@@ -81,8 +82,12 @@
   transform: none;
 }
 
-/* The facts above a batch's rows, or one piece of news' time: plugin words, as quiet as the row's meta. */
+/* The facts above a batch's rows, or one piece of news' subject and time: plugin words, as quiet as the row's meta. */
 .rmi-notes-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
   margin: 4px 0 0;
   font-size: 13px;
   line-height: 18px;
@@ -90,36 +95,173 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* why one card: a batch reads as one thing, its rows a list inside it, not loose paragraphs. */
 .rmi-news-rows {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  margin: 2px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 .rmi-news-rows > li {
   min-width: 0;
 }
+.rmi-news-rows > li + li {
+  border-top: 1px solid var(--border-seam, var(--border));
+}
 
-/* why stretched with its line cut: the row is the summary at a glance, its time and chevron always in view, at 360px too. */
-.rmi-notes-row.rmi-news-row {
-  display: flex;
-  align-self: stretch;
-  width: calc(100% + 6px);
-  margin-top: 0;
+/* A batch's row, the shared Activity row (board/issue/row/row-box.css), which gives it its wash,
+   press and focus ring: chevron, chip, the summary cut to one line, its time. Its button is the
+   summary; why stretched over the box: the whole row presses it, but for the chip, whose issue link
+   is its own press. */
+.rmi-rowbox.rmi-news-rowbox {
+  display: grid;
+  grid-template-columns: 14px auto minmax(0, 1fr) auto;
+  grid-template-areas: "chev chip line when";
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 40px;
+  padding: 8px 12px 8px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* why its own columns: with no chip, the line takes the chip's place and its gap. */
+.rmi-rowbox.rmi-news-rowbox:not(:has(> .rmi-subject)) {
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  grid-template-areas: "chev line when";
+}
+/* why a display and a width: the Board's issue row lays its button out as a grid of its own
+   (issue-row.css), and a button, unlike a box, doesn't stretch across its grid area. */
+.rmi-news-rowbox > .rmi-row {
+  grid-area: line;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+}
+.rmi-news-rowbox > .rmi-row::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.rmi-news-rowbox > .rmi-subject {
+  grid-area: chip;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.rmi-news-rowbox > .rmi-subject a[href] {
+  pointer-events: auto;
+}
+.rmi-news-chevron {
+  grid-area: chev;
+  width: 14px;
+  height: 14px;
+  color: var(--subtle-foreground);
+  transform: rotate(-90deg);
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rmi-news-rowbox:has(> .rmi-row[aria-expanded="true"]) .rmi-news-chevron {
+  transform: none;
 }
 .rmi-news-line {
-  flex: 1 1 auto;
+  display: block;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: var(--foreground);
 }
-.rmi-news-row .rmi-notes-meta {
-  flex-shrink: 0;
+/* why hidden, not gone: opened, the summary shows whole below, and the row keeps its height. */
+.rmi-row[aria-expanded="true"] > .rmi-news-line {
+  visibility: hidden;
+}
+.rmi-news-when {
+  grid-area: when;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.rmi-news-rows .rmi-notes-open {
+  margin: 0;
+  padding: 0 14px 12px 34px;
+  border-left: none;
+}
+
+/* A subject: an issue's live glyph, id and status in words, or the manager's short name for it, in a quiet pill. */
+.rmi-subject {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 22px;
+  padding: 0 7px 0 5px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+/* why everything bb's Markdown draws inline: the link is one word in the pill, not a paragraph. */
+.rmi-subject-link,
+.rmi-subject-link * {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+.rmi-subject-status {
+  color: var(--muted-foreground);
+}
+.rmi-subject-words {
+  display: inline-block;
+  padding-left: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 22px;
+  color: var(--muted-foreground);
+}
+
+/* Earlier, inside an opened row: the updates its latest replaced, each dated in a left column. */
+.rmi-earlier {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-seam, var(--border));
+}
+.rmi-earlier-title {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.rmi-earlier-update {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.rmi-earlier-update + .rmi-earlier-update {
+  margin-top: 8px;
+}
+.rmi-earlier-time {
+  font-size: 12px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rmi-earlier-body {
+  min-width: 0;
+  color: var(--muted-foreground);
 }
 
 .rmi-notes-open {
@@ -163,7 +305,33 @@
   height: 14px;
 }
 
+@media (max-width: 640px) {
+  .rmi-rowbox.rmi-news-rowbox,
+  .rmi-rowbox.rmi-news-rowbox:not(:has(> .rmi-subject)) {
+    grid-template-columns: 14px auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chev chip . when"
+      ". line line line";
+  }
+  .rmi-news-line {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .rmi-row[aria-expanded="true"] > .rmi-news-line {
+    display: none;
+  }
+  .rmi-news-rows .rmi-notes-open {
+    padding-left: 14px;
+  }
+  .rmi-earlier-update {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .rmi-news-chevron,
   .rmi-notes-row,
   .rmi-notes-row .rmi-notes-chevron,
   .rmi-notes-icon {

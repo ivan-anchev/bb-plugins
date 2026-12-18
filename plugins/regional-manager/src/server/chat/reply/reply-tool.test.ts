@@ -78,9 +78,10 @@ test("a reply with details shows its summary with the Details row's directive un
   assert.match(message ?? "", /^Yes: \[BBP-14\]\([^)]+\) can ship today, behind the flag\.\n\n::rm-notes\{ids="reply-[0-9a-f-]{36}"\}$/);
   const ids = idsOfDirective(/ids="([^"]+)"/.exec(message ?? "")?.[1]);
   assert.deepEqual(await kit.rpc.chatNotes({ ids }), {
+    coordinatorId,
     work: { threadId: workThreadId, projectId: kit.store.coordinator(coordinatorId)?.projectId ?? "", hostId: LOCAL_HOST, storageRootPath: `/storage/${workThreadId}` },
-    message: { kind: "note", note: { id: ids[0], visual, details }, at: null },
-  }, "an answer is one note, with no time");
+    message: { kind: "note", note: { id: ids[0], visual, details }, news: null },
+  }, "an answer is one note, with no time and no subject");
 });
 
 test("an image the details or visual name by a local path is copied in and shown from the copy; one the plugin can't take refuses the reply, and nothing is sent", async () => {

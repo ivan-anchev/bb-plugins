@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { failWrites } from "../../store/test-store.ts";
-import { coordinating, isRefusal, settled, textOf } from "../../test-harness.ts";
+import { coordinating, ISSUE, issueIn, isRefusal, settled, textOf } from "../../test-harness.ts";
 
 // News from a wake goes out at once only while the user has read the chat; otherwise it waits, and
 // goes out as one message when they read it, or with the next now note. Driven as bb drives the
@@ -25,7 +25,7 @@ async function chatting() {
    * answered. As a manager does, a call refused for want of a line over the unread news is made again
    * with one: "Line: " and its summary.
    */
-  const wake = async (minutes: number, note: { summary: string; now?: boolean }) => {
+  const wake = async (minutes: number, note: { summary: string; now?: boolean; about?: string; unreadSummary?: string }) => {
     kit.clock.now += minutes * MINUTE;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
     const first = textOf(await kit.call("crew_reply", note, workThreadId));
@@ -42,7 +42,9 @@ async function chatting() {
   /** What the directive draws for the chat's last message. */
   const opened = async () => (await kit.rpc.chatNotes({ ids: idsIn(turns().at(-1)?.messages.at(-1) ?? "") }))?.message;
   const waiting = () => kit.store.waitingNotes(coordinatorId).map(({ summary }) => summary);
-  return { kit, db: storage.db, coordinatorId, workThreadId, chatThreadId, turns, wake, read, opened, waiting };
+  /** Files an issue on the manager's board; its id. */
+  const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
+  return { kit, db: storage.db, coordinatorId, workThreadId, chatThreadId, turns, wake, read, opened, waiting, filed };
 }
 
 const idsIn = (message: string): NoteId[] => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(message)?.[1]);
@@ -56,29 +58,33 @@ test("with the chat read, a wake's news goes out at once as a message of its own
   assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [[["BBP-12 merged."], true]]);
   const shown = await opened();
   assert.equal(shown?.kind, "note");
-  assert.equal(shown?.kind === "note" ? shown.at : null, kit.clock.now, "news shows when it was written");
+  assert.deepEqual(shown?.kind === "note" ? shown.news : null, { at: kit.clock.now, about: null }, "news shows when it was written");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("with the user away, three wakes ten minutes apart leave one unread message, the first, and keep two, opening no turn; reading the chat sends both as one message, two rows newest first", async () => {
-  const { kit, turns, wake, read, opened, waiting } = await chatting();
+test("with the user away, one news message stays unread and three updates on two subjects wait, opening no turn; reading the chat sends them as one message: the newest line, then a row per subject, the later update first with the earlier under it", async () => {
+  const { kit, turns, wake, read, opened, waiting, filed } = await chatting();
+  const [merged, ci, handoff] = [await filed("Merge"), await filed("CI"), await filed("Handoff")];
   const start = kit.clock.now;
 
-  assert.match(await wake(10, { summary: "BBP-12 merged." }), /^Sent/);
-  assert.match(await wake(10, { summary: "BBP-14's CI is green." }), /^Kept/);
-  assert.match(await wake(10, { summary: "BBP-15 handed off." }), /^Kept/);
+  assert.match(await wake(10, { summary: `${merged} merged.`, about: merged }), /^Sent/);
+  assert.match(await wake(10, { summary: `${ci}'s CI is running.`, about: ci }), /^Kept/);
+  assert.match(await wake(10, { summary: `${handoff} handed off.`, about: handoff }), /^Kept/);
+  assert.match(await wake(10, { summary: `${ci}'s CI is green.`, about: ci.toLowerCase(), unreadSummary: `${ci}'s CI is green again; ${handoff} handed off.` }), /^Kept/);
 
   assert.deepEqual(turns(), [{ messages: [turns()[0]?.messages[0] ?? ""], ended: true }], "one message, and no turn left open: the row never reads Working");
-  assert.deepEqual(waiting(), ["BBP-14's CI is green.", "BBP-15 handed off."]);
+  assert.deepEqual(waiting(), [`${ci}'s CI is running.`, `${handoff} handed off.`, `${ci}'s CI is green.`]);
 
   await read(5);
   assert.equal(turns().length, 2, "one more message");
-  assert.equal(lead(turns()[1]?.messages[0]), "BBP-15 handed off.", "led by the newest note's summary");
+  assert.equal(lead(turns()[1]?.messages[0]), `${ci}'s CI is green again; ${handoff} handed off.`, "led by the newest note's line");
+  const [green, running, handedOff] = idsIn(turns()[1]?.messages[0] ?? "");
+  const issue = (id: string) => ({ kind: "issue", issueId: id });
   assert.deepEqual(await opened(), {
     kind: "batch",
     rows: [
-      { id: idsIn(turns()[1]?.messages[0] ?? "")[0], summary: "BBP-15 handed off.", visual: null, details: null, at: start + 30 * MINUTE },
-      { id: idsIn(turns()[1]?.messages[0] ?? "")[1], summary: "BBP-14's CI is green.", visual: null, details: null, at: start + 20 * MINUTE },
+      { about: issue(ci), latest: { id: green, summary: `${ci}'s CI is green.`, visual: null, details: null, at: start + 40 * MINUTE }, earlier: [{ id: running, summary: `${ci}'s CI is running.`, visual: null, details: null, at: start + 20 * MINUTE }] },
+      { about: issue(handoff), latest: { id: handedOff, summary: `${handoff} handed off.`, visual: null, details: null, at: start + 30 * MINUTE }, earlier: [] },
     ],
   });
   assert.deepEqual(waiting(), []);
@@ -101,22 +107,93 @@ test("a now note while news is unread and two notes wait goes out at once with b
   assert.equal(turns().length, 2);
   assert.equal(lead(turns()[1]?.messages[0]), line, "its line, naming all three, is the first paragraph, which bb pushes");
   const shown = await opened();
-  assert.deepEqual(shown?.kind === "batch" ? shown.rows.map(({ summary }) => summary) : [], ["BBP-9 gave up after three failed checks; it needs your call.", "BBP-15 handed off.", "BBP-14's CI is green."]);
+  assert.deepEqual(shown?.kind === "batch" ? shown.rows.map(({ latest }) => latest.summary) : [], ["BBP-9 gave up after three failed checks; it needs your call.", "BBP-15 handed off.", "BBP-14's CI is green."]);
   assert.deepEqual(waiting(), []);
 });
 
-test("crew_reply's result says whether its news was sent or kept, and lists what the user hasn't read of it", async () => {
-  const { wake } = await chatting();
+test("crew_reply's result says whether its news was sent or kept, and lists what the user hasn't read of it, a line per subject with its time, sent or waiting", async () => {
+  const { kit, wake, filed } = await chatting();
+  const ci = await filed("CI");
+  const at = (minutes: number) => `${new Date(kit.clock.now + minutes * MINUTE).toISOString().slice(0, 16)}Z`;
+  const [first, second, third] = [at(10), at(20), at(30)];
 
   assert.equal(
     await wake(10, { summary: "BBP-12 merged." }),
-    "Sent to the user's chat. Write nothing more here, and finish only your bookkeeping.\n\nThe user hasn't read these of yours yet, oldest first; don't say them again:\n- sent: BBP-12 merged.",
+    `Sent to the user's chat. Write nothing more here, and finish only your bookkeeping.\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:\n- ${first}, sent: BBP-12 merged.`,
   );
   assert.equal(
-    await wake(10, { summary: "BBP-14's CI is green." }),
-    "Kept, not sent yet: the user hasn't read your last news, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed from you for it. Write nothing more here, and finish only your bookkeeping.\n\nThe user hasn't read these of yours yet, oldest first; don't say them again:\n- sent: BBP-12 merged.\n- kept: BBP-14's CI is green.",
+    await wake(10, { summary: `${ci}'s CI is green.`, about: ci, unreadSummary: `${ci}'s CI is green.` }),
+    `Kept, not sent yet: the user hasn't read your last news, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed from you for it. Write nothing more here, and finish only your bookkeeping.\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:\n- ${first}, sent: BBP-12 merged.\n- ${ci}, ${second}, waiting: ${ci}'s CI is green.`,
   );
-  assert.match(await wake(10, { summary: "BBP-9 needs your call.", now: true }), /\n- sent: BBP-12 merged\.\n- sent: BBP-14's CI is green\.\n- sent, now: BBP-9 needs your call\.$/);
+  assert.match(await wake(10, { summary: "BBP-9 needs your call.", now: true, unreadSummary: `BBP-9 needs your call; ${ci}'s CI is green.` }), new RegExp(`\\n- ${first}, sent: BBP-12 merged\\.\\n- ${ci}, ${second}, sent: ${ci}'s CI is green\\.\\n- ${third}, sent, now: BBP-9 needs your call\\.$`));
+});
+
+test("news while a news message is unread is refused without a line, listing each unread update with its subject, time and whether it was sent or waits; with one, it is kept, and the result lists what is unread", async () => {
+  const { kit, workThreadId, wake, waiting, filed } = await chatting();
+  const [merged, ci] = [await filed("Merge"), await filed("CI")];
+  await wake(10, { summary: `${merged} merged.`, about: merged });
+  kit.clock.now += 10 * MINUTE;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  const sentAt = `${new Date(kit.clock.now - 10 * MINUTE).toISOString().slice(0, 16)}Z`;
+
+  const missing = await kit.call("crew_reply", { summary: `${ci}'s CI is green.`, about: ci }, workThreadId);
+
+  assert.ok(isRefusal(missing));
+  assert.match(textOf(missing), /^crew_reply is refused, and nothing was sent: it has no unreadSummary\. The user has news of yours unread/);
+  assert.match(textOf(missing), new RegExp(`\\n- ${merged}, ${sentAt}, sent: ${merged} merged\\.$`));
+  assert.deepEqual(waiting(), []);
+
+  const kept = textOf(await kit.call("crew_reply", { summary: `${ci}'s CI is green.`, about: ci, unreadSummary: `${ci}'s CI is green.` }, workThreadId));
+  assert.match(kept, /^Kept/);
+  assert.match(kept, new RegExp(`\\n- ${merged}, ${sentAt}, sent: ${merged} merged\\.\\n- ${ci}, [0-9T:-]+Z, waiting: ${ci}'s CI is green\\.$`));
+});
+
+test("a refusal lists every unread update, the ones a later update on the same issue replaced included, each with its time", async () => {
+  const { kit, workThreadId, wake, filed } = await chatting();
+  const ci = await filed("CI");
+  const at = (minutes: number) => `${new Date(kit.clock.now + minutes * MINUTE).toISOString().slice(0, 16)}Z`;
+  const [sentAt, runningAt, greenAt] = [at(10), at(20), at(30)];
+  await wake(10, { summary: "The previous build is archived.", about: "release archive" });
+  await wake(10, { summary: "CI is running.", about: ci, unreadSummary: "CI is running." });
+  await wake(10, { summary: "CI is green.", about: ci, unreadSummary: "CI is green." });
+  kit.clock.now += 10 * MINUTE;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+
+  const refused = await kit.call("crew_reply", { summary: "The guide is ready." }, workThreadId);
+
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), new RegExp(`\\n- release archive, ${sentAt}, sent: The previous build is archived\\.\\n- ${ci}, ${greenAt}, waiting: CI is green\\.\\n  - earlier, ${runningAt}: CI is running\\.$`));
+});
+
+test("about names an issue whatever its case, one row for both; one not on the board is refused, naming it", async () => {
+  const { kit, workThreadId, wake, read, opened, waiting, filed } = await chatting();
+  const ci = await filed("CI");
+  await wake(10, { summary: "BBP-12 merged." });
+  kit.clock.now += 10 * MINUTE;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+
+  const unknown = await kit.call("crew_reply", { summary: "BBP-999 shipped.", about: "BBP-999", unreadSummary: "BBP-999 shipped." }, workThreadId);
+
+  assert.ok(isRefusal(unknown));
+  assert.equal(textOf(unknown), "crew_reply is refused, and nothing was sent:\nabout names BBP-999, which isn't on your board. Name one of your issues by its id, or give what it is about a short name.");
+  assert.deepEqual(waiting(), []);
+  await kit.call("crew_reply", { summary: "CI is running.", about: ci.toLowerCase(), unreadSummary: "CI is running." }, workThreadId);
+  await kit.idle(workThreadId, null);
+  await wake(10, { summary: "CI is green.", about: ci, unreadSummary: "CI is green again." });
+
+  await read(5);
+  const shown = await opened();
+  assert.deepEqual(shown?.kind === "batch" ? shown.rows.map(({ about, latest, earlier }) => [about, latest.summary, earlier.map(({ summary }) => summary)]) : shown, [[{ kind: "issue", issueId: ci }, "CI is green.", ["CI is running."]]]);
+});
+
+test("one waiting update that goes out because the user read leads with its own summary, not its line", async () => {
+  const { turns, wake, read } = await chatting();
+  await wake(10, { summary: "BBP-12 merged." });
+  assert.match(await wake(10, { summary: "BBP-14's CI is green.", unreadSummary: "CI is green." }), /^Kept/);
+
+  await read(5);
+
+  assert.equal(lead(turns()[1]?.messages[0]), "BBP-14's CI is green.");
 });
 
 test("two pieces of news back to back while the chat is read post one message and keep the second, before bb counts the first as unread", async () => {
@@ -127,7 +204,7 @@ test("two pieces of news back to back while the chat is read post one message an
   assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-12 merged." }, workThreadId)), /^Sent/);
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   assert.equal(kit.isRead(chatThreadId), true, "bb hasn't counted the first message yet");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-14 merged." }, workThreadId)), /^Kept/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-14 merged.", unreadSummary: "BBP-14 merged." }, workThreadId)), /^Kept/);
 
   assert.equal(turns().length, 1);
   assert.deepEqual(waiting(), ["BBP-14 merged."]);
@@ -218,25 +295,25 @@ test("turning the chat off drops its waiting news; what was sent stays readable"
   assert.equal((await opened())?.kind, "note");
 });
 
-test("a now note carrying waiting news is refused without a line, or with one that only repeats its summary, naming what to cover; a line naming them is taken", async () => {
+test("a now note carrying waiting news is refused without a line, or with its summary again, listing what to cover; a shorter line that is the summary's opening words is taken", async () => {
   const { kit, workThreadId, wake, waiting } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
-  assert.match(await wake(10, { summary: "BBP-14's CI is green." }), /^Kept/, "ordinary news needs no line");
+  assert.match(await wake(10, { summary: "BBP-14's CI is green.", unreadSummary: "BBP-14's CI is green." }), /^Kept/);
   kit.clock.now += 10 * MINUTE;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  const urgent = { summary: "BBP-9 gave up; it needs your call.", now: true };
+  const urgent = { summary: "BBP-9 gave up; BBP-14's CI is green and it waits on your call.", now: true };
 
   const missing = await kit.call("crew_reply", urgent, workThreadId);
-  const echo = await kit.call("crew_reply", { ...urgent, unreadSummary: "bbp-9 gave up: it needs your call" }, workThreadId);
+  const echo = await kit.call("crew_reply", { ...urgent, unreadSummary: "bbp-9 gave up: BBP-14's CI is green, and it waits on your call" }, workThreadId);
 
   for (const refused of [missing, echo]) {
     assert.ok(isRefusal(refused));
-    assert.match(textOf(refused), /unreadSummary leads that message and is its push[^]*names this update first, then each kept update below\.[^]*\n- sent: BBP-12 merged\.\n- kept: BBP-14's CI is green\.$/);
+    assert.match(textOf(refused), /unreadSummary is your one line over the updates that go out together[^]*leaving out what was sent already\.[^]*\n- [0-9T:-]+Z, sent: BBP-12 merged\.\n- [0-9T:-]+Z, waiting: BBP-14's CI is green\.$/);
   }
   assert.match(textOf(missing), /^crew_reply is refused, and nothing was sent: it has no unreadSummary\./);
-  assert.match(textOf(echo), /^crew_reply is refused, and nothing was sent: its unreadSummary only repeats its summary/);
+  assert.match(textOf(echo), /^crew_reply is refused, and nothing was sent: its unreadSummary is its summary again/);
   assert.deepEqual(waiting(), ["BBP-14's CI is green."]);
-  assert.match(textOf(await kit.call("crew_reply", { ...urgent, unreadSummary: "BBP-9 needs your call; BBP-14's CI is green." }, workThreadId)), /^Sent/, "the refusal's advice works");
+  assert.match(textOf(await kit.call("crew_reply", { ...urgent, unreadSummary: "BBP-9 gave up; BBP-14's CI is green" }, workThreadId)), /^Sent/, "the refusal's advice works, with a line the summary opens with");
   assert.deepEqual(waiting(), []);
 });
 
@@ -246,7 +323,7 @@ test("a second crew_reply in a work turn that already replied is refused as such
   await wake(10, { summary: "BBP-14's CI is green." });
   kit.clock.now += 10 * MINUTE;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  await kit.call("crew_reply", { summary: "BBP-15 handed off." }, workThreadId);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-15 handed off.", unreadSummary: "BBP-15 handed off; BBP-14's CI is green." }, workThreadId)), /^Kept/);
 
   const second = await kit.call("crew_reply", { summary: "BBP-9 needs your call.", now: true }, workThreadId);
 
@@ -254,7 +331,7 @@ test("a second crew_reply in a work turn that already replied is refused as such
   assert.match(textOf(second), /you already replied this turn/);
 });
 
-test("a now note going out alone needs no line, and leads with its own summary", async () => {
+test("a now note going out alone needs no line, though news is unread, and leads with its own summary", async () => {
   const { turns, wake } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
 
@@ -277,7 +354,7 @@ test("the user sending while news waits: the answer comes in their turn, then th
   await kit.idle(workThreadId, null);
   await settled();
 
-  assert.match(answer, /^Posted in the user's chat\.[^]*\n- kept: BBP-14's CI is green\.$/);
+  assert.match(answer, /^Posted in the user's chat\.[^]*\n- [0-9T:-]+Z, waiting: BBP-14's CI is green\.$/);
   const shown = kit.desks.turns(chatThreadId).slice(1).map(({ by, messages }) => [by, messages.map(({ text }) => lead(text))]);
   assert.deepEqual(shown, [["desk", ["BBP-12 merged."]], ["user", ["Yes, once BBP-14 merges."]], ["desk", ["BBP-14's CI is green."]]]);
   assert.deepEqual(waiting(), []);

@@ -5,6 +5,7 @@
 // question's card there again, as it is after Stop set it aside; a manager with no chat has its
 // thread opened, where the user tells it their answer and it records that with crew_record_answer.
 // Answered, it leaves the board.
+import "./row/row-box.css";
 import { experimental_useRpcMutation, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import type { Ref } from "react";
 import { coordinatorContract as contract } from "../../../contract.ts";

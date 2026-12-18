@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { attachmentIdSchema, attachmentUrl } from "../../../model/attachment.ts";
-import { noteIdSchema, type Note } from "../../../model/chat/note.ts";
+import { noteIdSchema, type News, type Note } from "../../../model/chat/note.ts";
+import type { Subject } from "../../../model/chat/news/subject.ts";
+import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
@@ -60,6 +62,7 @@ test("a second note in the same work turn keeps nothing; the next turn's keeps",
 
   assert.equal(store.recordNote(posted(second, 12)), true);
   assert.deepEqual(store.notes([first.id, second.id]), [first, second]);
+  assert.deepEqual(store.notes([second.id, first.id]), [first, second], "in the order they were kept, whatever the order asked");
 });
 
 test("removing a manager removes its notes, and leaves another's", () => {
@@ -113,7 +116,10 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
 // News waits unposted until it is due; posting it shows its message and stamps it in one
 // transaction, and turning the chat off drops what still waits with the switch.
 
-const newsOf = (n: number, urgency: "news" | "now", at: number): Note => ({ ...noteOf(n, null), urgency, at, unreadSummary: n % 2 === 0 ? `Line over ${n}.` : null });
+/** Odd notes are about an issue, even ones about a release in the manager's words, with its line. */
+const newsOf = (n: number, urgency: "news" | "now", at: number): News => ({ ...noteOf(n, null), urgency, at, unreadSummary: n % 2 === 0 ? `Line over ${n}.` : null, about: n % 2 === 0 ? RELEASE : ISSUE });
+const ISSUE: Subject = { kind: "issue", issueId: issueIdSchema.parse("BBP-12") };
+const RELEASE: Subject = { kind: "words", words: "The 0.57 release" };
 
 test("news is kept waiting, oldest first; once posted it is news sent since any earlier read, and waits no more", () => {
   const { store } = freshStore();
@@ -173,4 +179,25 @@ test("turning the chat off drops its waiting news with the switch, keeping what 
   assert.equal(store.chat(MANAGER), null);
   assert.deepEqual(store.waitingNotes(MANAGER), []);
   assert.deepEqual(store.notes([sent.id, kept.id]), [sent], "what was posted stays readable");
+});
+
+test("news kept before subjects reads back about none; a note that is half answer, half news can't be kept", () => {
+  const { db, storage } = memoryStorage();
+  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));
+  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const kept: News = { ...newsOf(1, "news", 3_000), about: null };
+  // why off for these rows alone: they stand for a manager's whole history, of which the test needs its note.
+  db.pragma("foreign_keys = OFF");
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
+  db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency, at) VALUES (?, ?, ?, 'news', ?)").run(kept.id, MANAGER, kept.summary, 3_000);
+  db.pragma("foreign_keys = ON");
+
+  const store = openStore(storage);
+
+  assert.deepEqual(store.waitingNotes(MANAGER), [kept]);
+  const insert = db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency, at, posted_at, unread_summary, about) VALUES (?, ?, 'x', ?, ?, ?, ?, ?)");
+  assert.throws(() => insert.run("a", MANAGER, "answer", null, null, null, "BBP-12"), /CHECK/, "an answer is about nothing");
+  assert.throws(() => insert.run("b", MANAGER, "answer", null, 4_000, null, null), /CHECK/, "an answer is never waiting news");
+  assert.throws(() => insert.run("c", MANAGER, "news", null, null, null, null), /CHECK/, "news has its time");
+  assert.throws(() => insert.run("d", MANAGER, "later", 3_000, null, null, null), /CHECK/);
 });

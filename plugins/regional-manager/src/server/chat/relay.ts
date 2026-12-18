@@ -24,7 +24,8 @@ import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type Chat
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { echoes, fallbackNote, messageMarkdown, noteIdSchema, noteOfRefused, type News, type Note, type NoteId, type Written } from "../../model/chat/note.ts";
 import type { Batch } from "../../model/chat/news/batch.ts";
-import type { ChatView } from "../../model/chat/news/delivery.ts";
+import { lineNeeded, type ChatView } from "../../model/chat/news/delivery.ts";
+import type { Subject } from "../../model/chat/news/subject.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
@@ -441,12 +442,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    * that turn. A work turn that read the user's message answers it, posted at once into the chat's
    * open turn as its summary and, when it has more, the directive line its Details row draws from
    * (note.ts messageMarkdown). Any other is news (`now`: it can't wait), kept and sent when it is
-   * due (reply/news.ts); a now note that carries waiting news out needs the manager's
-   * `unreadSummary`, naming each of them, and is refused without one or with one that only repeats its summary. why an open turn is settled first: an earlier message's work turn may have
+   * due (reply/news.ts), `about` a subject its row folds by, or none; news that goes out with, or
+   * waits with, other news needs the manager's `unreadSummary` (news/delivery.ts lineNeeded), and is
+   * refused without one, or with one over a batch that is its summary again. why an open turn is settled first: an earlier message's work turn may have
    * ended unread, and its words come before this answer; a read that fails fails the call, which the
    * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
-  function reply(id: CoordinatorId, written: Written, { now: urgent, unreadSummary, files }: { now: boolean; unreadSummary: string | null; files: readonly CopiedFile[] }): Promise<Said> {
+  function reply(id: CoordinatorId, written: Written, { now: urgent, about, unreadSummary, files }: { now: boolean; about: Subject | null; unreadSummary: string | null; files: readonly CopiedFile[] }): Promise<Said> {
     return withChat(
       id,
       async (chat): Promise<Said> => {
@@ -462,11 +464,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         const { view, seen } = await chatNow(chat);
         if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, seen);
         if (store.repliedIn(chat.workThreadId, workTurnSeq)) return { kind: "already-said" };
-        // why only a now note carrying waiting news: its line leads that message and is its push; any other batch leads with its newest note's summary (news/batch.ts).
-        const carries = urgent && store.waitingNotes(chat.coordinatorId).length > 0;
-        const why = !carries ? null : unreadSummary === null ? "missing" : echoes(unreadSummary, written.summary) ? "echo" : null;
-        if (why !== null) return { kind: "needs-line", why, unread: news.unread(chat, seen) };
-        const note = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), unreadSummary: carries ? unreadSummary : null });
+        const unread = news.unread(chat, seen);
+        const unlined = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), about, unreadSummary: null });
+        const rule = lineNeeded(unlined, unread, view);
+        // why an echo only over a batch: there the line leads other updates too; over one waiting update it is that update's line.
+        const why = rule === null ? null : unreadSummary === null ? "missing" : rule === "batch" && echoes(unreadSummary, written.summary) ? "echo" : null;
+        if (why !== null) return { kind: "needs-line", why, unread };
+        const note: News = { ...unlined, unreadSummary: rule === null ? null : unreadSummary };
         if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq, at: note.at, files })) return { kind: "already-said" };
         apply(chat, spoke);
         const sent = sendDue(chat, view).some(({ id: sentId }) => sentId === note.id);
@@ -719,7 +723,7 @@ const newKey = () => ({ providerItemId: `note-${randomUUID()}` });
 const noteOf = (chat: Chat, written: Written): Note => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, urgency: "answer" });
 
 /** News of what the manager wrote, under an id the plugin mints. */
-const newsOf = (chat: Chat, written: Written, news: Pick<News, "urgency" | "at" | "unreadSummary">): News => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news });
+const newsOf = (chat: Chat, written: Written, news: Pick<News, "urgency" | "at" | "about" | "unreadSummary">): News => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news });
 
 const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${randomUUID()}`);
 

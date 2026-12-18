@@ -425,7 +425,7 @@ test("the fallback posts the work turn's last words, its lead under Details as w
 
   const [first] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("How do I check it?", [`npm test npm run build\n\n::rm-notes{ids="${first}"}`]), answered("And the update?", ["Update: the migration runs."])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.message, { kind: "note", note: { id: first, visual: null, details: code }, at: null }, "the code block, as written");
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.message, { kind: "note", note: { id: first, visual: null, details: code }, news: null }, "the code block, as written");
 });
 
 // No path posts a wall: a user's turn that ends with no crew_reply posts the manager's words as a
@@ -443,7 +443,7 @@ test("a user's turn ending with 900 characters and no crew_reply shows one messa
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`BBP-12 merged and its agent is archived.\n\n::rm-notes{ids="${id}"}`])]);
   assert.equal(NINE_HUNDRED.length, 900);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: NINE_HUNDRED }, at: null });
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: NINE_HUNDRED }, news: null });
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -460,7 +460,7 @@ test("a user's turn whose only crew_reply was refused for length shows that call
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today, behind the flag.\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: `${summary}\n\n${details}` }, at: null });
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: `${summary}\n\n${details}` }, news: null });
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -476,7 +476,7 @@ test("a crew_reply over 2,000 characters as written is refused, saying so, and i
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today.\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: summary }, at: null });
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: summary }, news: null });
 });
 
 for (const [what, lead, first] of [
@@ -492,7 +492,7 @@ for (const [what, lead, first] of [
 
     const [id] = idsIn(turns());
     assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`${first}\n\n::rm-notes{ids="${id}"}`])]);
-    assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: words }, at: null });
+    assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: words }, news: null });
   });
 }
 
@@ -505,7 +505,7 @@ test("a turn that ends on a bb directive alone posts it as plain text, the direc
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Show me the report", [`\\:\\:inline-vis{source="thread-storage" file="visuals/report.html"}\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: page }, at: null });
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: page }, news: null });
 });
 
 test("a refused crew_reply followed by an accepted one shows only the accepted one", async () => {

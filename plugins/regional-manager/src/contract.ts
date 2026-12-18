@@ -9,6 +9,7 @@ import { compactAtSchema } from "./model/compaction/compact-at.ts";
 import { needsYouSchema } from "./model/board/board-groups.ts";
 import { openIssuesSchema } from "./model/board/open-issues.ts";
 import { noteIdSchema } from "./model/chat/note.ts";
+import type { Subject } from "./model/chat/news/subject.ts";
 import { answerSchema, decisionIdSchema, decisionSchema } from "./model/decision.ts";
 import { executionSchema } from "./model/agent/execution.ts";
 import { commentIdSchema } from "./model/feed/comment-id.ts";
@@ -213,22 +214,27 @@ export const publishedContract = defineRpcContract({
 
 /** A note's picture and details, as a chat message draws them under its summary. */
 const shownNoteSchema = z.object({ id: noteIdSchema, visual: z.string().nullable(), details: z.string().nullable() });
-/** A note's row in a batch of news: its picture and details, its summary, and when it was written. */
-const newsRowSchema = shownNoteSchema.extend({ summary: z.string(), at: z.number() });
+/** What news is about: one of the manager's issues, which shows its live status, or its short name for it. */
+const subjectSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("issue"), issueId: issueIdSchema }), z.object({ kind: z.literal("words"), words: z.string() })]) satisfies z.ZodType<Subject>;
+/** One update in a batch of news: its picture and details, its summary, and when it was written. */
+const updateSchema = shownNoteSchema.extend({ summary: z.string(), at: z.number() });
+/** A subject's row in a batch: what it is about (null: nothing, a row of its own), its latest update, and the updates that one replaced, newest first. */
+const newsRowSchema = z.object({ about: subjectSchema.nullable(), latest: updateSchema, earlier: z.array(updateSchema) });
 
 /**
- * A chat message's notes as the plugin's directive draws them (app/chat/notes.tsx), and the work
- * thread they were written in, whose files they name: its id and project, which bb's Markdown
- * resolves inline-vis files from, and where its storage is, which local paths and file links resolve
- * against. One note is its picture and details, with when it was written if it is news (null: an
- * answer, which shows no time); several are a batch of news, one row per note, now notes first, then
- * newest first, each with its summary and when it was written.
+ * A chat message's notes as the plugin's directive draws them (app/chat/notes.tsx): the manager whose
+ * board a subject's status is read from, and the work thread they were written in, whose files they
+ * name: its id and project, which bb's Markdown resolves inline-vis files from, and where its storage
+ * is, which local paths and file links resolve against. One note is its picture and details, with,
+ * when it is news, when it was written and what it is about (null: an answer, which shows neither);
+ * several are a batch of news, one row per subject, rows with a now update first, then newest first.
  */
 const chatNotesSchema = z.object({
+  coordinatorId: coordinatorIdSchema,
   work: z.object({ threadId: z.string(), projectId: z.string(), hostId: z.string(), storageRootPath: z.string() }),
   message: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("note"), note: shownNoteSchema, at: z.number().nullable() }),
-    z.object({ kind: z.literal("batch"), rows: z.tuple([newsRowSchema, newsRowSchema], newsRowSchema) }),
+    z.object({ kind: z.literal("note"), note: shownNoteSchema, news: z.object({ at: z.number(), about: subjectSchema.nullable() }).nullable() }),
+    z.object({ kind: z.literal("batch"), rows: z.tuple([newsRowSchema], newsRowSchema) }),
   ]),
 });
 export type ChatNotes = z.infer<typeof chatNotesSchema>;
