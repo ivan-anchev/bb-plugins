@@ -20,6 +20,7 @@
   "include": [
     "server.ts",
     "app.tsx",
-    "src"
+    "src",
+    "scripts"
   ]
 }

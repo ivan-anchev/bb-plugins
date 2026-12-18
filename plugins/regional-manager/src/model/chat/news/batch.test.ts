@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { z } from "zod";
 import { idsOfDirective, MAX_SUMMARY, noteIdSchema, visibleText, type News } from "../note.ts";
 import { decisionIdSchema } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
@@ -118,29 +116,6 @@ const UNREAD: { label: string; sent: News[]; waiting: News[]; list: string[] }[]
 for (const { label, sent, waiting, list } of UNREAD) {
   test(`unreadList: ${label}`, () => assert.deepEqual(unreadList({ sent, waiting }), list));
 }
-
-// The recorded batches of the user's own manager, thr_yy5n7jt7zj, to sequence 38,582: each batch of
-// more than one update the chat-noise design's replay (design/a/measure/batches.py) found, with each
-// update's time, whether it was now, and the issue its first line names, its subject. No text.
-const recordedSchema = z.array(z.array(z.object({ at: z.number(), urgency: z.enum(["news", "now"]), about: issueIdSchema.nullable() })).min(2));
-const RECORDED = recordedSchema.parse(JSON.parse(readFileSync(new URL("./fixtures/recorded-batches.json", import.meta.url), "utf8")));
-
-test("the recorded batches replay through rows: 64 updates fold into 51 rows, median 2 a batch, p90 4, max 6", () => {
-  let n = 0;
-  const counts = RECORDED.map((batch) => rows(batch.map(({ at, urgency, about }) => ({ ...note((n += 1), urgency, 0, about === null ? null : issue(about)), at })))).map((folded) => folded.length);
-  const sorted = [...counts].sort((x, y) => x - y);
-  const quantile = (p: number) => sorted[Math.round(p * (sorted.length - 1))];
-
-  assert.equal(
-    RECORDED.reduce((sum, batch) => sum + batch.length, 0),
-    64,
-  );
-  assert.equal(
-    counts.reduce((sum, count) => sum + count, 0),
-    51,
-  );
-  assert.deepEqual([quantile(0.5), quantile(0.9), sorted.at(-1)], [2, 4, 6]);
-});
 
 // A pointer to a question (pointer.ts) is a row of its own, first, in the order asked, and leads
 // its message with its own line, as the plugin writes no line over the manager's news.

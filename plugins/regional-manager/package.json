@@ -15,7 +15,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --test --test-force-exit 'src/**/*.test.ts'",
+    "test": "node --test --test-force-exit 'src/**/*.test.ts' 'scripts/**/*.test.ts'",
     "build": "bb plugin build"
   },
   "engines": {
