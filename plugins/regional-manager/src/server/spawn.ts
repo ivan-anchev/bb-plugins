@@ -135,7 +135,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       }
       const project = await bb.sdk.projects.get({ projectId: request.projectId });
       store.startsOn(id, request.projectId, issueKeyOf(project.name));
-      memory.of(id).seed(typedText(request));
+      memory.of(id).seed(typedText(request), "replaced");
       return spawnWith(ticket, { ...request, title: name, visibility: "visible" });
     },
 
@@ -143,7 +143,8 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
      * Starts the work thread of a regional manager started in a chat, as the chat passes on its first
      * message, `input`: under the ticket it was created with, hidden behind the chat, titled with its
      * name, on the composer's choices kept from its start, the model and level the chat's picker sent
-     * it on in their place when it names them; `input` is its first message and its GOAL.md. One an
+     * it on in their place when it names them; `input` is its first message and its GOAL.md, unless
+     * an earlier start bb refused already wrote one, which the Board may have edited since. One an
      * earlier call spawned but never bound is bound and answered with instead. Returns its thread;
      * rejects as bb's spawn does, or when the manager has no work thread to start.
      */
@@ -155,7 +156,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
         bind(start.ticket, earlier);
         return earlier;
       }
-      memory.of(id).seed(typedText({ input }));
+      memory.of(id).seed(typedText({ input }), "kept");
       const picked = pick.model === undefined ? {} : { model: pick.model, ...(pick.reasoningLevel === undefined ? {} : { reasoningLevel: pick.reasoningLevel }) };
       return spawnWith(start.ticket, { ...start.choices, ...picked, title: start.name, visibility: "hidden", input: [...input] });
     },

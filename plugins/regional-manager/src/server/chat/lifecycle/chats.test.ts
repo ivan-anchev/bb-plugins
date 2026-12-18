@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { memoryFileSchema } from "../../../model/memory-file.ts";
 import { bbHttpError, coordinating, harness, newThreadRequest, settled, startedAgent, textOf } from "../../test-harness.ts";
 
 // A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
@@ -412,7 +413,7 @@ test("a message sent before the scheduled goal starts the work thread and reache
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a work thread bb refuses to spawn as the chat passes on the goal ends the chat's turn failed, saying why; no tick starts it; Continue starts it with the goal, on what the picker sent, and the manager answers in that turn", async () => {
+test("a work thread bb refuses to spawn as the chat passes on the goal ends the chat's turn failed, saying why; no tick starts it; Continue starts it with the goal, on what the goal was sent on, and the manager answers in that turn", async () => {
   const kit = harness();
   kit.desks.firstTurns.holding = true;
   const coordinatorId = await kit.createManager("Webhooks");
@@ -428,11 +429,12 @@ test("a work thread bb refuses to spawn as the chat passes on the goal ends the 
   assert.deepEqual([kit.store.coordinator(coordinatorId), kit.spawned()], [null, 1], "no tick starts it: only the chat exists");
   assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Again") }), { threadId: chatThreadId }, "a start sent again answers with the chat");
 
+  // why a pick before Continue: bb retries a failed request on what it ran on, not on what the picker holds now (retryExecution, bb 0.52).
   await kit.desks.pick(chatThreadId, { model: "sonnet", reasoningLevel: "medium" });
   await kit.desks.retry(chatThreadId);
   await settled();
   const workThreadId = workOf(kit, coordinatorId);
-  assert.deepEqual([kit.thread(workThreadId).spawnedWith.input, kit.thread(workThreadId).spawnedWith.model, kit.thread(workThreadId).spawnedWith.reasoningLevel], [[{ type: "text", text: GOAL, mentions: [] }], "sonnet", "medium"]);
+  assert.deepEqual([kit.thread(workThreadId).spawnedWith.input, kit.thread(workThreadId).spawnedWith.model, kit.thread(workThreadId).spawnedWith.reasoningLevel], [[{ type: "text", text: GOAL, mentions: [] }], "opus", "high"]);
   assert.match(textOf(await kit.call("crew_reply", { summary: "Ready." }, workThreadId)), /^Posted in the user's chat\./);
   await kit.idle(workThreadId, null);
   await settled();
@@ -450,12 +452,60 @@ test("after a refused start, the user's next message starts the work thread with
   await settled();
   kit.spawns.answer = "thread";
 
+  await kit.desks.pick(chatThreadId, { model: "sonnet", reasoningLevel: "medium" });
   await kit.desks.send(chatThreadId, [{ type: "text", text: "Start with the cron box.", mentions: [] }]);
   await settled();
 
-  assert.deepEqual(kit.thread(workOf(kit, coordinatorId)).spawnedWith.input, [{ type: "text", text: "Start with the cron box.", mentions: [] }]);
+  const { input, model, reasoningLevel } = kit.thread(workOf(kit, coordinatorId)).spawnedWith;
+  assert.deepEqual([input, model, reasoningLevel], [[{ type: "text", text: "Start with the cron box.", mentions: [] }], "sonnet", "medium"]);
   assert.deepEqual(shown(kit, chatThreadId).at(-1), { by: "user", user: ["Start with the cron box."], messages: [], end: null }, "Working");
   assert.deepEqual(kit.desks.problems(), []);
+});
+
+/** A manager on Claude Code whose chat passed its goal on to a work thread bb refused to spawn: the chat's turn failed. */
+async function refusedStart() {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
+  kit.spawns.answer = "refused";
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  kit.spawns.answer = "thread";
+  return { kit, coordinatorId, chatThreadId };
+}
+
+const GOAL_FILE = memoryFileSchema.parse("GOAL.md");
+
+for (const how of ["Continue", "the user's next message"] as const) {
+  test(`a GOAL.md edit saved on the Board after a refused start survives ${how}, which then starts the work thread`, async () => {
+    const { kit, coordinatorId, chatThreadId } = await refusedStart();
+    const { text } = await kit.rpc.memoryRead({ coordinatorId, file: GOAL_FILE });
+    assert.equal(text?.content, GOAL, "the refused start wrote the goal");
+    const edited = `${GOAL}\n\nKeep the release on hold.\n`;
+    assert.equal((await kit.rpc.memoryWrite({ coordinatorId, file: GOAL_FILE, content: edited, baseVersion: text?.version ?? null })).outcome, "saved");
+
+    if (how === "Continue") await kit.desks.retry(chatThreadId);
+    else await kit.desks.send(chatThreadId, [{ type: "text", text: "Start with the cron box.", mentions: [] }]);
+    await settled();
+
+    assert.equal(kit.thread(workOf(kit, coordinatorId)).status, "active", "the work thread started");
+    assert.equal((await kit.rpc.memoryRead({ coordinatorId, file: GOAL_FILE })).text?.content, edited);
+    assert.deepEqual(kit.desks.problems(), []);
+  });
+}
+
+test("a goal that mentions a plugin item makes GOAL.md the goal as typed, without the context bb resolved for the mention, which still reaches the work thread", async () => {
+  const kit = harness();
+  const coordinatorId = await kit.createManager("Webhooks");
+  const typed = "Review @Ticket before the move";
+  const mention = { start: 7, end: 14, resource: { kind: "plugin" as const, label: "Ticket", itemId: "tkt_1", pluginId: "tickets" } };
+  await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(typed), input: [{ type: "text", text: typed, mentions: [mention] }] } });
+  await settled();
+
+  const sent = kit.thread(workOf(kit, coordinatorId)).spawnedWith.input ?? [];
+  assert.ok(sent.some((part) => part.type === "text" && part.visibility === "agent-only" && part.text.startsWith("Context for @Ticket")), "the work thread reads the resolved context");
+  assert.equal(readFileSync(join(kit.memory.of(coordinatorId).dir, "GOAL.md"), "utf8"), typed);
 });
 
 test("bb's notice that a thread moved under a chat whose goal is scheduled starts nothing; the goal, as it fires, starts the work thread, and is its first message and its GOAL.md", async () => {

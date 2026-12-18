@@ -96,14 +96,16 @@ export function openMemoryRoot(databasePath: string, revisions: Pick<Store, "mem
         },
 
         /**
-         * Writes each core file but GOAL.md that doesn't exist yet, and GOAL.md whole: the goal exactly
-         * as the user typed it, over one a start that failed before its thread existed wrote. Run as
-         * the regional manager starts, before anyone else writes its memory.
+         * Writes each core file that doesn't exist yet, GOAL.md as `goal`, the goal exactly as the user
+         * typed it. Run as the regional manager starts, before its thread does. `goalThere`: what
+         * becomes of a GOAL.md that exists, as an earlier start that failed wrote it: replaced, when
+         * nobody could edit it since (a manager isn't started until its thread exists); kept, when
+         * its chat started it, whose Board edits memory before its work thread exists.
          */
-        seed(goal: string): void {
+        seed(goal: string, goalThere: "replaced" | "kept"): void {
           for (const [file, text] of seedFiles()) write(file, text, null);
           const current = read(GOAL_FILE).text;
-          if (current?.content !== goal) write(GOAL_FILE, goal, current?.version ?? null);
+          if (current === null || (goalThere === "replaced" && current.content !== goal)) write(GOAL_FILE, goal, current?.version ?? null);
         },
       };
     },

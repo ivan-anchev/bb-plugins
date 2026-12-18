@@ -9,6 +9,7 @@ import { freshStore, MANAGER as ID, OTHER_MANAGER } from "../store/test-store.ts
 import { openMemoryRoot } from "./memory-files.ts";
 
 const NOTES = memoryFileSchema.parse("NOTES.md");
+const GOAL = memoryFileSchema.parse("GOAL.md");
 
 function freshMemory() {
   const writes: string[] = [];
@@ -22,7 +23,7 @@ const revisionOf = (memory: ReturnType<typeof freshMemory>, file: MemoryFile) =>
 
 test("seeding writes the core files, with MEMORY.md indexing them in the plugin's words, and GOAL.md the goal exactly as typed", () => {
   const memory = freshMemory();
-  memory.seed("  Migrate the webhook service\n");
+  memory.seed("  Migrate the webhook service\n", "kept");
 
   assert.deepEqual(readdirSync(memory.dir).sort(), ["CREW.md", "GOAL.md", "MEMORY.md", "NOTES.md", "RULES.md"]);
   assert.match(readFileSync(join(memory.dir, "MEMORY.md"), "utf8"), /^- GOAL\.md: the goal this work was started with\.$/m);
@@ -30,19 +31,29 @@ test("seeding writes the core files, with MEMORY.md indexing them in the plugin'
   assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "  Migrate the webhook service\n");
 });
 
-test("seeding again keeps every file but GOAL.md as it is, and GOAL.md takes the later goal, as after a start that failed", () => {
+test("seeding again keeps every file but GOAL.md as it is, and GOAL.md takes the later goal when it is to be replaced, as after a start that failed before its thread existed", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "replaced");
   writeFileSync(join(memory.dir, "NOTES.md"), "# Notes\n\n1. Inventory the endpoints\n");
-  memory.seed("Retire the cron box");
+  memory.seed("Retire the cron box", "replaced");
 
   assert.equal(readFileSync(join(memory.dir, "NOTES.md"), "utf8"), "# Notes\n\n1. Inventory the endpoints\n");
   assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "Retire the cron box");
 });
 
+test("seeding again with GOAL.md kept leaves it as written since, as a Board edit after a chat's refused start", () => {
+  const memory = freshMemory();
+  memory.seed("Migrate the webhook service", "kept");
+  const edited = memory.write(GOAL, "Migrate the webhook service\n\nKeep the release on hold.\n", versionOf(memory, GOAL));
+  assert.equal(edited.outcome, "saved");
+  memory.seed("Migrate the webhook service", "kept");
+
+  assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "Migrate the webhook service\n\nKeep the release on hold.\n");
+});
+
 test("a write naming the file's current version replaces it and gives its new version", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
 
   const outcome = memory.write(NOTES, "# Notes\n\n1. Inventory the endpoints\n", versionOf(memory, NOTES));
   assert.deepEqual(outcome, { outcome: "saved", version: versionOf(memory, NOTES), revision: revisionOf(memory, NOTES) });
@@ -51,7 +62,7 @@ test("a write naming the file's current version replaces it and gives its new ve
 
 test("a write with a stale version is refused, returns the current text, and leaves the file as it is", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const read = versionOf(memory, NOTES);
   memory.write(NOTES, "# Notes\n\n1. The user's step\n", read);
 
@@ -63,7 +74,7 @@ test("a write with a stale version is refused, returns the current text, and lea
 
 test("a file edited on disk makes a write from the older version stale", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const read = versionOf(memory, NOTES);
   writeFileSync(join(memory.dir, "NOTES.md"), "# Notes\n\nEdited in vim\n");
 
@@ -82,7 +93,7 @@ test("a write with no version creates a new file, and is refused once the file e
 
 test("a write to a file deleted since it was read is refused, saying it is gone", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const read = versionOf(memory, NOTES);
   fs.rmSync(join(memory.dir, "NOTES.md"));
 
@@ -99,7 +110,7 @@ test("only a write that changed a file is announced", () => {
 
 test("a write cut off between its temp file and its rename leaves the old file whole, and the temp file is never read as memory", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const before = memory.read(NOTES);
   const listed = memory.list();
 
@@ -115,7 +126,7 @@ test("a write cut off between its temp file and its rename leaves the old file w
 
 test("a file keeps its revision while it stays the same, and every write that changes it gives the next", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const first = memory.read(NOTES);
   assert.deepEqual(memory.read(NOTES), first, "reading again changes nothing");
 
@@ -129,7 +140,7 @@ test("a file keeps its revision while it stays the same, and every write that ch
 
 test("a file edited on the server's disk gets its next revision when it is next read, even back to an earlier text", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const a = memory.read(NOTES);
 
   writeFileSync(join(memory.dir, "NOTES.md"), "# Notes\n\nEdited in vim\n");
@@ -148,7 +159,7 @@ test("a file edited on the server's disk gets its next revision when it is next 
 
 test("an edit on disk that a write finds is the next revision, and the write's own is the one after", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   const a = memory.read(NOTES);
   writeFileSync(join(memory.dir, "NOTES.md"), "# Notes\n\nEdited in vim\n");
 
@@ -173,7 +184,7 @@ test("each coordinator's files count their revisions apart", () => {
 
 test("the list holds the core files in their order, then the rest by name, and nothing that isn't markdown", () => {
   const memory = freshMemory();
-  memory.seed("Migrate the webhook service");
+  memory.seed("Migrate the webhook service", "kept");
   mkdirSync(join(memory.dir, "notes"));
   writeFileSync(join(memory.dir, "notes", "zones.md"), "");
   writeFileSync(join(memory.dir, "notes", "api.md"), "");

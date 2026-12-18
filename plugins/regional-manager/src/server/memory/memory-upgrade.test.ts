@@ -117,7 +117,7 @@ test("a second run changes nothing, and memory seeded today is never touched", (
   const once = folder(MANAGER);
   const writes = refreshed.length;
 
-  root.of(OTHER_MANAGER).seed("Retire the cron box");
+  root.of(OTHER_MANAGER).seed("Retire the cron box", "kept");
   const seeded = folder(OTHER_MANAGER);
   const seedWrites = refreshed.length;
   upgradeMemoryFrom040(root, [MANAGER, OTHER_MANAGER]);
