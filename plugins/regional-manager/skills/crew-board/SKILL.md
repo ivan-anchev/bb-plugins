@@ -1652,10 +1652,16 @@ hidden from bb's sidebar and Activity Sidebar, and runs as before.
   manager is woken with the rules it reaches you by from then on: only
   `crew_reply` and its question cards.
 - **Off** opens the manager's own thread again, back in the sidebar with its
-  agents under it. News still waiting in the chat is posted there first, as
-  one message led by the manager's line; if it can't be posted, the switch
-  stays on and says why, and turning it off again tries again. The chat is
-  then archived.
+  agents under it and named as the chat was, so a rename in bb's sidebar
+  stays. News still waiting in the chat is posted there first, as one message
+  led by the manager's line; if it can't be posted, the switch stays on and
+  says why, and turning it off again tries again. The chat is then archived.
+  Off is refused while a message you sent or scheduled in the chat still
+  waits to send, since the closed chat would never pass it on: send it or
+  delete it, then turn the chat off.
+- A switch that opened the chat but couldn't finish moving the agents or
+  hiding the work thread still opens the chat, and the next tick, within a
+  minute, finishes the rest.
 - The switch shows what the plugin reads now, not what it showed when the
   editor opened. A change bb refuses is said beside it, and the switch reads
   the manager again to show where it stands. On a provider with no desk (Pi,
