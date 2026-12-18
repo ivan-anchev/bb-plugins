@@ -721,6 +721,16 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     queueDeletes.deleted?.();
     await emit("message.cancelled", { entry: { id: queuedMessageId, threadId: entry.threadId } });
   }
+  /**
+   * As bb does for a spawn scheduled for later, the thread waits idle, its spawn's message a
+   * scheduled row in its queue, the plugin's, which `dispatch` sends as its time comes.
+   */
+  function scheduleSpawnMessage(thread: FakeThread, args: SpawnArgs): void {
+    if (thread.status !== "error") thread.status = "idle";
+    const content = spawnInput(args);
+    const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    queue.push({ id: `qm_${++queued}`, state: "scheduled", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content, threadId: thread.id, text });
+  }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
   const isAgentOnly = (args: SendArgs): boolean => args.input.every((part) => part.type === "text" && part.visibility === "agent-only");
@@ -1067,9 +1077,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
       else if (reused === null) provision(thread);
-      // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
-      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnInput(args) });
-      if (thread.status !== "error") startTurn(thread);
+      if (args.sendAt !== undefined) scheduleSpawnMessage(thread, args);
+      else {
+        // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
+        recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnInput(args) });
+        if (thread.status !== "error") startTurn(thread);
+      }
       if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
       if (behaviour.answer === "lost") throw new Error("socket hang up");
       return { id };

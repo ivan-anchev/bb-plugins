@@ -88,6 +88,19 @@ test("AC6: its goal on a provider with no desk starts it as before: one visible 
   assert.doesNotMatch(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/);
 });
 
+test("a goal scheduled for later on a provider with no desk leaves its one thread idle, the goal waiting in its queue, until bb sends it", async () => {
+  const { kit, coordinatorId } = await created();
+
+  const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "pi", model: "pi-model", sendAt: 5_000_000 } });
+  await settled();
+  const [row] = kit.queued(threadId);
+  assert.deepEqual([kit.thread(threadId).status, kit.thread(threadId).spawnedWith.sendAt, kit.queued(threadId).length], ["idle", 5_000_000, 1], "idle, the goal scheduled");
+  assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), GOAL);
+
+  await kit.dispatch(row ?? assert.fail("no row"));
+  assert.deepEqual([kit.thread(threadId).status, kit.queued(threadId)], ["active", []], "the goal sent, its turn running");
+});
+
 test("AC4: a goal sent twice at once, or again once started, starts one manager with one chat and one work thread, and every send answers with its chat", async () => {
   const { kit, coordinatorId, start } = await created();
 
