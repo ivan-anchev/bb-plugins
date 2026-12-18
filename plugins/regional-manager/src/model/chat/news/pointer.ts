@@ -11,10 +11,10 @@ import { headline } from "../../one-line.ts";
 import { MAX_SUMMARY, plainParagraph, type Note, type NoteId } from "../note.ts";
 
 /** A pointer, as the plugin keeps it once it is posted. */
-export type Pointer = Extract<Note, { asks: DecisionId }>;
+type Pointer = Extract<Note, { asks: DecisionId }>;
 
 /** A question on an issue, as a pointer names it. */
-export type IssueQuestion = Pick<Decision, "id" | "question" | "askedAt"> & { issueId: IssueId };
+type IssueQuestion = Pick<Decision, "id" | "question" | "askedAt"> & { issueId: IssueId };
 
 /**
  * The pointer to `asked`, under the plugin's id `pluginId`, which its link's route names, written at

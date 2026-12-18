@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { attachmentIdSchema, attachmentUrl } from "../../../model/attachment.ts";
 import { noteIdSchema, type News, type Note } from "../../../model/chat/note.ts";
-import { pointerOf, type IssueQuestion } from "../../../model/chat/news/pointer.ts";
+import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import { memoryStorage } from "../../memory-storage.ts";
@@ -238,7 +238,7 @@ function withIssue({ chat }: { chat: boolean }) {
   return { ...fresh, issue, ask };
 }
 
-const pointerTo = (asked: IssueQuestion, n: number) => pointerOf("regional-manager", MANAGER, asked, noteIdSchema.parse(`reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9c${String(n).padStart(2, "0")}`));
+const pointerTo = (asked: Parameters<typeof pointerOf>[2], n: number) => pointerOf("regional-manager", MANAGER, asked, noteIdSchema.parse(`reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9c${String(n).padStart(2, "0")}`));
 
 test("only a question on an issue, asked while the chat is bound, owes a pointer, while it is open", () => {
   const none = withIssue({ chat: false });
