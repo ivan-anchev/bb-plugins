@@ -263,7 +263,7 @@ test("a read and the tick delivering at once post the waiting news once", async 
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a delivery whose store write fails after its message reached bb leaves the notes waiting, and the next posts them again under the same key", async () => {
+test("a delivery whose store write fails shows nothing and leaves the notes waiting; the next shows them once", async () => {
   const { kit, db, chatThreadId, turns, wake, read, waiting } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
   await wake(10, { summary: "BBP-14 merged." });
@@ -271,15 +271,14 @@ test("a delivery whose store write fails after its message reached bb leaves the
   const restore = failWrites(db, "UPDATE", "chat_notes");
 
   await read(5);
-  assert.equal(turns().length, 2, "the message reached bb");
+  assert.equal(turns().length, 1, "nothing reached bb");
   assert.deepEqual(waiting(), ["BBP-14 merged.", "BBP-15 merged."], "the stamp failed, so both still wait");
 
   restore();
   await kit.tick();
   assert.deepEqual(waiting(), []);
-  const batch = kit.desks.turns(chatThreadId)[2]?.messages[0]?.key;
-  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), [batch], "posted again under its key, which bb maps back to the message it drew");
-  assert.equal(turns().filter(({ messages }) => messages.length > 0).length, 2, "the batch shows once");
+  assert.equal(turns().length, 2, "the batch shows once");
+  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), [], "under a key bb never drew: bb would draw a key again as a second message");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -326,9 +325,8 @@ test("turning the chat off whose waiting news fails to post is refused and chang
   assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: false }), { threadId: kit.store.coordinator(coordinatorId)?.workThreadId });
   assert.deepEqual(waiting(), []);
   assert.equal(kit.store.chatOf(coordinatorId), null);
-  const posted = kit.desks.turns(chatThreadId)[2]?.messages[0]?.key;
-  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), [posted], "posted again under its key, which bb maps back to the message it drew");
-  assert.equal(turns().filter(({ messages }) => messages.length > 0).length, 2, "the news shows once");
+  assert.equal(turns().length, 2, "the news shows once");
+  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), [], "under a key bb never drew: bb would draw a key again as a second message");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
