@@ -38,6 +38,18 @@ export function owedPointersOf(db: Db, coordinatorId: CoordinatorId): (Decision 
     .filter(onIssue);
 }
 
+/**
+ * Takes back the pointer the manager's chat owed each of `ids`: questions at an issue's cap that
+ * lapsed as their issue closed before it went out (rounds/cap.ts stillWaits), which get none, as an
+ * answered or withdrawn one gets none.
+ */
+export function dropPointersOf(db: Db, coordinatorId: CoordinatorId, ids: readonly DecisionId[]): void {
+  if (ids.length === 0) return;
+  db()
+    .prepare(`UPDATE decisions SET chat_pointer = 0 WHERE coordinator_id = ? AND id IN (${ids.map(() => "?").join(", ")})`)
+    .run(coordinatorId, ...ids.map(decisionRowId));
+}
+
 /** The managers whose chat owes a line pointing to a question (owedPointersOf). */
 export function managersOwingPointers(db: Db): CoordinatorId[] {
   return db()
@@ -72,8 +84,13 @@ export function withdrawOpenOf(db: Db, coordinatorId: CoordinatorId, issueId: Is
   db().prepare("UPDATE decisions SET outcome = ? WHERE coordinator_id = ? AND issue_id = ? AND cap IS NULL AND outcome IS NULL").run(JSON.stringify(outcome), coordinatorId, issueId);
 }
 
-/** Whether the decision `d` owes its manager's chat a pointer: it was marked for one as asked, is open, and no note points to it yet. */
-const OWES_POINTER = "d.chat_pointer = 1 AND d.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM chat_notes n WHERE n.decision_id = d.id)";
+/**
+ * Whether the decision `d` owes its manager's chat a pointer: it was marked for one as asked, is
+ * open, no note points to it yet, and the manager's chat is bound. why the chat: a question whose
+ * chat went off is pointed to by none, and one asked meanwhile is pointed to in the next chat.
+ */
+const OWES_POINTER = `d.chat_pointer = 1 AND d.outcome IS NULL AND NOT EXISTS (SELECT 1 FROM chat_notes n WHERE n.decision_id = d.id)
+  AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = d.coordinator_id AND ch.thread_id IS NOT NULL)`;
 /** A decision's row id is its number: `d7` is row 7. */
 export const decisionRowId = (id: DecisionId): number => Number(id.slice(1));
 /** A decision's id read from its row id. */

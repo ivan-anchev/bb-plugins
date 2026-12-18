@@ -103,7 +103,7 @@ test("a question on an issue goes into its feed, shows no card, and the chat get
   assert.match(textOf(await ask({ options: ["09:00", "17:00"], issue: "WEB-1" })), /^Asked the user d1 in WEB-1's feed/);
   assert.deepEqual(
     leads(turns()).map(({ messages }) => messages.map((text) => text.replace(/\(.*?\)/u, "(…)"))),
-    [["I have a question for you on [WEB-1](…): Digest at 09\\:00 or 17\\:00?"]],
+    [["I have a question for you on [WEB-1](…): Digest at 09:00 or 17:00?"]],
   );
   assert.deepEqual(cards(), []);
 });
@@ -388,7 +388,7 @@ test("a question on an issue keeps a long context whole in its feed, as before, 
   await settled();
   assert.deepEqual(
     leads(turns()).map(({ messages }) => messages.map((text) => text.replace(/\(.*?\)/u, "(…)"))),
-    [[`I have a question for you on [WEB-1](…): ${QUESTION.replaceAll(":", "\\:")}`]],
+    [[`I have a question for you on [WEB-1](…): ${QUESTION}`]],
     "the pointer, never the context",
   );
 });

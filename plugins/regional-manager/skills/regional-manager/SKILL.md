@@ -891,7 +891,8 @@ ship, which approach to take), ask with `crew_ask_user`:
   you on" the issue's link, then the question's first sentence. It goes out at
   once, even while your news is unread, carrying any news still waiting with
   it under it, or as the user's own turn in the chat closes; a question
-  answered or withdrawn before then gets none. It is the plugin's, so it never
+  answered or withdrawn before then gets none, as does the plugin's question
+  at a cap once its issue closed. It is the plugin's, so it never
   uses up your one `crew_reply` for the turn: don't repeat the question there.
   The plugin's own question at an issue's cap gets the same line. Without a
   chat every question names one: a question no issue holds yet, such as one

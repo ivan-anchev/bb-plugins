@@ -130,12 +130,6 @@ export const visibleText = (markdown: string): string => toString(parsedMarkdown
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
 
-/**
- * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
- * start a heading or a list, and a colon a directive bb draws (`::inline-vis{…}`), so each is escaped.
- */
-export const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
-
 // ------------------------------------------------------------------ layer 2
 
 /** The words as a summary, their references written inline, when they pass as one (summaryProblem); null: they don't. */
@@ -183,6 +177,11 @@ const shownText = (node: Nodes): string => {
 const PHRASING_PARENTS = ["paragraph", "heading", "tableCell", "link", "linkReference", "emphasis", "strong", "delete"];
 const NO_WORDS = ["image", "imageReference", "html", "definition"];
 
+/**
+ * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
+ * start a heading or a list, and a colon a directive bb draws (`::inline-vis{…}`), so each is escaped.
+ */
+const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
 
 const WORDS_A_MINUTE = 230;
 

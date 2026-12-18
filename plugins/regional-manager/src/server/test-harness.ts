@@ -1524,7 +1524,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
-    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, signal: instance.signal });
+    const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, signal: instance.signal });
     // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
     written.tell((id) => {
       viewWatch.changed(id);

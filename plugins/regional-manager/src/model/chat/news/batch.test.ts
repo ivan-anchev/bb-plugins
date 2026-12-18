@@ -160,10 +160,10 @@ test("two pointers come first in the order asked, and the first leads", () => {
   assert.equal(composed([second, first]).markdown.split("\n\n")[0], first.summary);
 });
 
-test("a pointer names the issue as its link and the question's first sentence as plain text, within the summary's limit as shown", () => {
-  const pointer = asked(1, 40, "BBP-12", "Use `main` or *release*? It decides the branch.");
-  assert.equal(pointer.summary, "I have a question for you on [BBP-12](/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/BBP-12): Use \\`main\\` or \\*release\\*?");
-  assert.equal(visibleText(pointer.summary), "I have a question for you on BBP-12: Use `main` or *release*?");
+test("a pointer names the issue as its link and the question's first sentence as written, within the summary's limit as shown", () => {
+  const pointer = asked(1, 40, "BBP-12", "Use `main` or *release* at 09:00? It decides the branch.");
+  assert.equal(pointer.summary, "I have a question for you on [BBP-12](/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/BBP-12): Use `main` or *release* at 09:00?");
+  assert.equal(visibleText(pointer.summary), "I have a question for you on BBP-12: Use main or release at 09:00?", "its Markdown draws, and nothing is escaped");
   assert.deepEqual([pointer.urgency, pointer.about, pointer.unreadSummary, pointer.asks], ["now", { kind: "issue", issueId: "BBP-12" }, null, "d1"]);
   const long = asked(2, 40, "BBP-12", `${"word ".repeat(60)}end?`);
   assert.equal(visibleText(long.summary).length, MAX_SUMMARY);

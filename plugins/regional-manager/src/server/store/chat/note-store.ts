@@ -6,13 +6,13 @@
 // what still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
-import type { Decision } from "../../../model/decision.ts";
+import type { Decision, DecisionId } from "../../../model/decision.ts";
 import { noteIdSchema, type News, type Note, type NoteId } from "../../../model/chat/note.ts";
 import { parsedSubject, subjectText, type IssueSubject, type Subject } from "../../../model/chat/news/subject.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertFiles } from "../attachments-store.ts";
-import { decisionRowId, decisionRowIdSchema, managersOwingPointers, owedPointersOf } from "../inbox/decision-rows.ts";
+import { decisionRowId, decisionRowIdSchema, dropPointersOf, managersOwingPointers, owedPointersOf } from "../inbox/decision-rows.ts";
 import type { Db } from "../rows.ts";
 import type { Chat } from "./chat-store.ts";
 
@@ -79,6 +79,9 @@ export function noteStore(db: Db) {
 
     /** The questions on the manager's issues its chat owes a line pointing to, in the order asked (decision-rows.ts owedPointersOf). */
     owedPointers: (id: CoordinatorId): (Decision & { issueId: IssueId })[] => owedPointersOf(db, id),
+
+    /** Takes back the pointers the manager's chat owed to these questions at a cap, which lapsed first (decision-rows.ts dropPointersOf). */
+    dropPointers: (id: CoordinatorId, ids: readonly DecisionId[]): void => dropPointersOf(db, id, ids),
 
     /** The managers with news waiting, or a question their chat owes a pointer to: the chats' tick sends what is due of it. */
     managersWithNewsWaiting(): CoordinatorId[] {

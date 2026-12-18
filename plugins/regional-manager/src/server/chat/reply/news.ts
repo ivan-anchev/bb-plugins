@@ -6,7 +6,10 @@
 // out, due or not.
 //
 // A question on one of the manager's issues waits here too, as the line pointing to it
-// (model/chat/news/pointer.ts), made as it goes out, for as long as the question is open.
+// (model/chat/news/pointer.ts), made as it goes out, for as long as the question is open. The
+// plugin's own question at an issue's cap also lapses as its issue closes, which only the issues'
+// views tell (rounds/cap.ts stillWaits): its pointer goes out only from a delivery that judged it
+// on them (`capsJudged`), and the relay takes back one that lapsed.
 //
 // Whether the user has read the chat is bb's lastReadAt >= latestAttentionAt, and no news posted
 // since lastReadAt. why the second half: bb counts a message it was just given only once the turn
@@ -22,6 +25,9 @@ import type { Store } from "../../store/store.ts";
 export type NewsBb = { pluginId: string; sdk: { threads: { get(args: { threadId: string }): Promise<{ lastReadAt: number | null; latestAttentionAt: number }> } } };
 
 type Deps = { bb: NewsBb; store: Pick<Store, "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted">; now(): number };
+
+/** Whether the delivery judged the owed pointers to cap questions on the issues' views as they are now, so those still owed go out too. */
+export type CapsJudged = boolean;
 
 /** The manager's news the user hasn't read: sent since their last read, and still waiting. */
 export type Unread = { sent: readonly News[]; waiting: readonly News[] };
@@ -45,10 +51,14 @@ export function createNews({ bb, store, now }: Deps) {
 
   /**
    * What waits to go out in the manager's chat, oldest first: its news, and a pointer to each
-   * question its chat owes one, minted anew on each read and kept only as it is posted.
+   * question its chat owes one, minted anew on each read and kept only as it is posted; to a cap
+   * question only once `caps` judged it still waits.
    */
-  function waiting({ coordinatorId }: Chat): News[] {
-    const pointers = store.owedPointers(coordinatorId).map((asked) => pointerOf(bb.pluginId, coordinatorId, asked, newNoteId()));
+  function waiting({ coordinatorId }: Chat, caps: CapsJudged): News[] {
+    const pointers = store
+      .owedPointers(coordinatorId)
+      .filter(({ cap }) => cap === null || caps)
+      .map((asked) => pointerOf(bb.pluginId, coordinatorId, asked, newNoteId()));
     return [...store.waitingNotes(coordinatorId), ...pointers].sort((a, b) => a.at - b.at);
   }
 
@@ -62,12 +72,12 @@ export function createNews({ bb, store, now }: Deps) {
     },
 
     /** Sends the chat's waiting news that is due in `view` as one message, shown with `show`; the notes sent. */
-    send: (chat: Chat, view: ChatView, show: (batch: Batch) => void): readonly News[] => post(due(waiting(chat), view), show),
+    send: (chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): readonly News[] => post(due(waiting(chat, caps), view), show),
 
     /** Sends all of the chat's waiting news as one message, shown with `show`, due or not, as the Chat switch goes off; the notes sent. */
-    flush: (chat: Chat, show: (batch: Batch) => void): readonly News[] => post(waiting(chat), show),
+    flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): readonly News[] => post(waiting(chat, caps), show),
 
     /** The manager's news the user hasn't read, each oldest first: sent since their last read, and waiting. */
-    unread: (chat: Chat, { lastReadAt }: Seen): Unread => ({ sent: store.newsSentSince(chat.coordinatorId, lastReadAt), waiting: waiting(chat) }),
+    unread: (chat: Chat, { lastReadAt }: Seen, caps: CapsJudged): Unread => ({ sent: store.newsSentSince(chat.coordinatorId, lastReadAt), waiting: waiting(chat, caps) }),
   };
 }
