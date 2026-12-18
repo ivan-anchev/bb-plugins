@@ -25,8 +25,17 @@ export type NoteId = z.infer<typeof noteIdSchema>;
 /** What the manager wrote: its summary, and its picture and details (null: none). */
 export type Written = { summary: string; visual: string | null; details: string | null };
 
-/** A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy. */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId };
+/**
+ * A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy, and
+ * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
+ * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
+ * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
+ * must act, or something failed. Its `unreadSummary` is the manager's one line over all the news it
+ * goes out with, which leads that message and is its push (news/batch.ts); null when it goes out alone.
+ */
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; unreadSummary: string | null });
+/** A note of news, sent or waiting. */
+export type News = Extract<Note, { urgency: "news" | "now" }>;
 
 /**
  * The note as written, or why it is refused, a line per problem, each saying what to move where.
@@ -35,6 +44,26 @@ export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId };
 export function parsedWritten(written: Written, summaryField: SummaryField = "summary"): Written | { refused: string } {
   const problems = [summaryProblem(written.summary, summaryField), written.visual === null ? null : visualProblem(written.visual), written.details === null ? null : detailsProblem(written.details)].filter((problem) => problem !== null);
   return problems.length === 0 ? written : { refused: problems.join("\n") };
+}
+
+/**
+ * Whether a line over several notes only says what the note's own summary says: the same words
+ * once case, Markdown, punctuation and spacing are set aside, or fewer of them. why: such a line
+ * names none of the other notes it leads, though it is their push.
+ */
+export const echoes = (line: string, summary: string): boolean => bareWords(summary).includes(bareWords(line));
+
+/** A text's words as a reader sees them, lower case, one space apart, with no marks or punctuation. */
+const bareWords = (markdown: string): string =>
+  visibleText(markdown)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/** The line as written, or why it is refused: a line is held to the summary's rule, under its own field's name. */
+export function parsedLine(line: string, field: SummaryField): string | { refused: string } {
+  const problem = summaryProblem(line, field);
+  return problem === null ? line : { refused: problem };
 }
 
 /**
@@ -74,6 +103,9 @@ export function noteOfRefused({ summary, visual, details }: Written): Written {
   const whole = [summary, visual, details].filter((part) => part !== null).join("\n\n");
   return { summary: fallbackNote(summary).summary, visual: null, details: shortAnswer(whole) === null ? whole : null };
 }
+
+/** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
+export const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
@@ -133,8 +165,6 @@ const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph",
 
 const WORDS_A_MINUTE = 230;
 
-/** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
-const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
 /** What a tool calls a note's summary. */
 type SummaryField = keyof typeof SUMMARY_WORDS;
@@ -143,6 +173,7 @@ type SummaryField = keyof typeof SUMMARY_WORDS;
 const SUMMARY_WORDS = {
   summary: { keep: "Keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
   context: { keep: "Keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
+  unreadSummary: { keep: "Keep what needs them first and the gist of the rest", elsewhere: "Each update's own words are in its summary and details." },
 };
 
 function summaryProblem(summary: string, field: SummaryField): string | null {

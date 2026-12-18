@@ -8,10 +8,11 @@ import type { ShownTurn } from "./fake-desk.ts";
 const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 
-/** A started Claude Code manager with its chat on, idle: its work thread read the update that says so. */
+/** A started Claude Code manager with its chat on, idle, and read by the user: its work thread read the update that says so. */
 async function chatting() {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const chatThreadId = await kit.chatOn(coordinatorId);
+  await kit.readChat(chatThreadId);
   /** The chat's turns after its first, which only says it opened. */
   const turns = (): ShownTurn[] => kit.desks.turns(chatThreadId).slice(1);
   /** The user sends `text`, and whatever the relay does with it has run. */
@@ -37,6 +38,10 @@ const answered = (user: string, messages: string[], end: ShownTurn["end"] = { st
 /** The note ids the chat's messages name in their Details rows, in order. */
 const idsIn = (turns: ShownTurn[]): NoteId[] => turns.flatMap(({ messages }) => messages.flatMap(({ text }) => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(text)?.[1])));
 const textsOf = (turns: ShownTurn[]) => turns.map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+/** The turns as textsOf gives them, each message by its first paragraph: a note's summary, without the directive line news always carries. */
+const leadsOf = (turns: ShownTurn[]) => textsOf(turns).map((turn) => ({ ...turn, messages: turn.messages.map((text) => text.split("\n\n")[0]) }));
+/** A turn of news the desk opened and closed: its messages' summaries. */
+const newsTurn = (...summaries: string[]) => ({ by: "desk", user: [], messages: summaries, end: { status: "completed", error: null } });
 
 test("turning the chat on spawns it on the desk of the manager's provider, hides the work thread, opens the manager there and wakes it with the chat's rules; again, it answers with the same chat", async () => {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
@@ -87,11 +92,11 @@ test("a second crew_reply in one work turn is refused and shows nothing; the nex
   assert.deepEqual(textsOf(turns()), [answered("Status?", ["All green."])]);
 
   await wake();
-  assert.match(await reply("BBP-4 merged."), /^Posted/);
+  assert.match(await reply("BBP-4 merged."), /^Sent/, "the user read the answer, so news goes out at once");
   assert.equal(turns().length, 2);
 });
 
-test("crew_reply on a wake, with no message of the user's open, posts a turn of its own; a wake with no crew_reply shows nothing at all", async () => {
+test("crew_reply on a wake, with no message of the user's open and the chat read, posts a turn of its own; a wake with no crew_reply shows nothing at all", async () => {
   const { kit, turns, reply, workEnds, wake } = await chatting();
 
   await wake();
@@ -100,7 +105,7 @@ test("crew_reply on a wake, with no message of the user's open, posts a turn of 
 
   await wake();
   await reply("[BBP-12](/plugins/regional-manager/regional-managers/issue/x/BBP-12) passed. Merging is yours.");
-  assert.deepEqual(textsOf(turns()), [{ by: "desk", user: [], messages: ["[BBP-12](/plugins/regional-manager/regional-managers/issue/x/BBP-12) passed. Merging is yours."], end: { status: "completed", error: null } }]);
+  assert.deepEqual(leadsOf(turns()), [newsTurn("[BBP-12](/plugins/regional-manager/regional-managers/issue/x/BBP-12) passed. Merging is yours.")]);
   await workEnds("Sent.");
   assert.equal(turns().length, 1, "the wake's end adds nothing");
   assert.deepEqual(kit.desks.problems(), []);
@@ -120,21 +125,22 @@ test("a message's work turn that ends with neither crew_reply nor crew_end_turn 
   assert.deepEqual(textsOf(turns()), [answered("What's next?", ["Next is BBP-5's review."]), answered("And after?", [NO_WORDS]), answered("Thanks", [])]);
 });
 
-test("a message queued behind a wake waits in the chat turn: the wake's reply and end leave it open, and the work turn that reads it answers it", async () => {
+test("a message queued behind a wake waits in the chat turn: the wake's news waits too, the work turn that reads the message answers it, and the news goes out as that turn closes", async () => {
   const { kit, workThreadId, turns, send, reply, workEnds, wake } = await chatting();
   await wake();
 
   await send("Is BBP-2 blocked?");
   const [queued] = kit.queued(workThreadId);
   assert.ok(queued !== undefined, "the message waits behind the wake");
-  await reply("BBP-7 passed.");
+  assert.match(await reply("BBP-7 passed."), /^Kept/);
   await workEnds("Done with the wake.");
-  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?"], messages: ["BBP-7 passed."], end: null }], "still Working: the message isn't read yet");
+  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?"], messages: [], end: null }], "still Working: the message isn't read yet, and the news waits for its turn to close");
 
   await kit.dispatch(queued);
   await settled();
   await workEnds("No: its dependency closed.");
-  assert.deepEqual(textsOf(turns()), [answered("Is BBP-2 blocked?", ["BBP-7 passed.", "No: its dependency closed."])], "the wake's reply didn't answer the message, so the reading turn's words are posted");
+  assert.deepEqual(leadsOf(turns()), [answered("Is BBP-2 blocked?", ["No: its dependency closed."]), newsTurn("BBP-7 passed.")], "the wake's reply didn't answer the message, so the reading turn's words are posted, and the news follows");
+  assert.deepEqual(kit.desks.problems(), []);
 });
 
 test("Stop while the manager reads the message stops its work turn and ends the chat's turn as interrupted", async () => {
@@ -419,7 +425,7 @@ test("the fallback posts the work turn's last words, its lead under Details as w
 
   const [first] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("How do I check it?", [`npm test npm run build\n\n::rm-notes{ids="${first}"}`]), answered("And the update?", ["Update: the migration runs."])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.notes, [{ id: first, visual: null, details: code }], "the code block, as written");
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.message, { kind: "note", note: { id: first, visual: null, details: code }, at: null }, "the code block, as written");
 });
 
 // No path posts a wall: a user's turn that ends with no crew_reply posts the manager's words as a
@@ -437,7 +443,7 @@ test("a user's turn ending with 900 characters and no crew_reply shows one messa
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`BBP-12 merged and its agent is archived.\n\n::rm-notes{ids="${id}"}`])]);
   assert.equal(NINE_HUNDRED.length, 900);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: NINE_HUNDRED }]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: NINE_HUNDRED }, at: null });
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -454,7 +460,7 @@ test("a user's turn whose only crew_reply was refused for length shows that call
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today, behind the flag.\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: `${summary}\n\n${details}` }]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: `${summary}\n\n${details}` }, at: null });
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -470,7 +476,7 @@ test("a crew_reply over 2,000 characters as written is refused, saying so, and i
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Can BBP-14 ship?", [`BBP-14 can ship today.\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: summary }]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: summary }, at: null });
 });
 
 for (const [what, lead, first] of [
@@ -486,7 +492,7 @@ for (const [what, lead, first] of [
 
     const [id] = idsIn(turns());
     assert.deepEqual(textsOf(turns()), [answered("Where are we?", [`${first}\n\n::rm-notes{ids="${id}"}`])]);
-    assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: words }]);
+    assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: words }, at: null });
   });
 }
 
@@ -499,7 +505,7 @@ test("a turn that ends on a bb directive alone posts it as plain text, the direc
 
   const [id] = idsIn(turns());
   assert.deepEqual(textsOf(turns()), [answered("Show me the report", [`\\:\\:inline-vis{source="thread-storage" file="visuals/report.html"}\n\n::rm-notes{ids="${id}"}`])]);
-  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.notes, [{ id, visual: null, details: page }]);
+  assert.deepEqual((await kit.rpc.chatNotes({ ids: [id] }))?.message, { kind: "note", note: { id, visual: null, details: page }, at: null });
 });
 
 test("a refused crew_reply followed by an accepted one shows only the accepted one", async () => {
@@ -599,7 +605,8 @@ test("after the plugin reloads, a chat turn bb ended is forgotten: the next repl
   await kit.desks.recover(chatThreadId);
   await reply("All green.");
 
-  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Status?"], messages: [], end: { status: "interrupted", error: null } }, { by: "desk", user: [], messages: ["All green."], end: { status: "completed", error: null } }]);
+  assert.deepEqual(leadsOf(turns()), [{ by: "user", user: ["Status?"], messages: [], end: { status: "interrupted", error: null } }, newsTurn("All green.")]);
+  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -614,8 +621,9 @@ test("crew_reply before the chat's first turn gave it a provider session is refu
 
   await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
   await settled();
-  assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Posted/, "the refusal's advice works");
-  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
+  await kit.readChat(chatThreadId);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Sent/, "the refusal's advice works");
+  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -650,7 +658,7 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
 
   kit.clock.now += 1;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  await kit.call("crew_reply", { summary: "BBP-5 merged." }, workThreadId);
+  await kit.call("crew_reply", { summary: "BBP-5 merged.", unreadSummary: "BBP-4 and BBP-5 merged." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
   assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: lastWords?.seq }], "the wake's turn said nothing, so it opens on the last words before it");
@@ -749,7 +757,7 @@ test("a work turn's end whose events can't be read leaves the chat's turn Workin
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)).at(-1), answered("Status?", ["All green."]), "once bb reads again, the next signal shows the answer");
+  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).slice(-2), [answered("Status?", ["All green."]), newsTurn("BBP-4 merged.")], "once bb reads again, the next signal shows the answer, and the news kept meanwhile follows as its turn closes");
   assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
 });
 
@@ -843,7 +851,7 @@ test("two messages sent before either is read: the turn closes after the last on
   await settled();
   await workEnds("BBP-3 is.");
 
-  assert.deepEqual(textsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?", "And BBP-3?"], messages: ["BBP-7 passed.", "BBP-2 isn't blocked.", "BBP-3 is."], end: { status: "completed", error: null } }]);
+  assert.deepEqual(leadsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?", "And BBP-3?"], messages: ["BBP-2 isn't blocked.", "BBP-3 is."], end: { status: "completed", error: null } }, newsTurn("BBP-7 passed.")]);
 });
 
 test("Stop with the message still queued behind a wake takes it back from the work thread, leaves the wake running, and ends the chat's turn as stopped", async () => {

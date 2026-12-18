@@ -1,6 +1,8 @@
 /* A note under its summary (notes.tsx): its picture, then a quiet "Details · 2 min read" row drawn
    like bb's own "Worked for" row, 13px with a chevron, not a button or a card; opened, the details
-   unfold in place under a hairline rail that shows where they end, with Copy at their foot. */
+   unfold in place under a hairline rail that shows where they end, with Copy at their foot. A batch
+   of news: a quiet line of facts, then one such row per note, as wide as the message, its summary
+   cut to one line ahead of its time. */
 .rmi-notes {
   display: flex;
   flex-direction: column;
@@ -77,6 +79,47 @@
 }
 .rmi-notes-row[aria-expanded="true"] .rmi-notes-chevron {
   transform: none;
+}
+
+/* The facts above a batch's rows, or one piece of news' time: plugin words, as quiet as the row's meta. */
+.rmi-notes-facts {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--subtle-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.rmi-news-rows {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rmi-news-rows > li {
+  min-width: 0;
+}
+
+/* why stretched with its line cut: the row is the summary at a glance, its time and chevron always in view, at 360px too. */
+.rmi-notes-row.rmi-news-row {
+  display: flex;
+  align-self: stretch;
+  width: calc(100% + 6px);
+  margin-top: 0;
+}
+.rmi-news-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--foreground);
+}
+.rmi-news-row .rmi-notes-meta {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 .rmi-notes-open {

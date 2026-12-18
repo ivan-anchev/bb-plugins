@@ -900,7 +900,7 @@ test("a chat's refusal is kept until it is cleared or the chat is turned off; on
 /** Records a note of `chat`'s manager as the reply of the work turn at `workTurnSeq`, its id ending in `n`; whether it was. */
 function replied(store: Store, chat: Chat, n: number, workTurnSeq: number, anchorSeq: number | null): { id: NoteId; recorded: boolean } {
   const id = noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
-  const recorded = store.recordNote({ note: { id, coordinatorId: chat.coordinatorId, summary: "All green.", visual: null, details: null }, chat, workTurnSeq, anchorSeq, at: 3_000, files: [] });
+  const recorded = store.recordNote({ note: { id, coordinatorId: chat.coordinatorId, summary: "All green.", visual: null, details: null, urgency: "answer" }, chat, workTurnSeq, anchorSeq, at: 3_000, files: [] });
   return { id, recorded };
 }
 

@@ -37,10 +37,12 @@ type Picked = { model: string; reasoningLevel?: string };
 
 /**
  * A desk thread: its session, its turns, the user's messages waiting for the turn the desk opens for
- * them, every request bb sent it, the id of the user's last, which bb's Retry re-submits, and what
+ * them, each by its request, and whether the desk accepted it yet (bb shows it in the turn open as
+ * it is accepted, or the next one the desk opens; a turn opened before it is accepted isn't theirs),
+ * every request bb sent it, the id of the user's last, which bb's Retry re-submits, and what
  * its picker holds: what it was spawned on, until the user picks another.
  */
-type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: string[]; openItem: string | null; keys: Set<string>; accepted: Set<string>; lastRequest: string | null; picked: Picked };
+type DeskThread = { deskId: string; session: boolean; attached: boolean; turns: ShownTurn[]; waiting: { request: string; text: string[]; accepted: boolean }[]; openItem: string | null; keys: Set<string>; reused: string[]; accepted: Set<string>; lastRequest: string | null; picked: Picked };
 
 /** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message. */
 type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
@@ -50,6 +52,10 @@ type TurnHooks = {
   opened(threadId: string): void;
   ended(threadId: string): void;
   requested(threadId: string, request: DeskRequest): void;
+  /** bb records that the desk accepted a request's message, as turn/input/accepted. */
+  accepted(threadId: string): void;
+  /** bb marks the thread read as the user sends in it, and says so. */
+  readBySending(threadId: string): Promise<void>;
   /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
   writable(threadId: string): void;
   /** bb stores a card the desk asks for as the thread's pending interaction, and announces it; returns its id. */
@@ -117,17 +123,26 @@ export function fakeDesks(hooks: TurnHooks) {
   function apply(threadId: string, thread: DeskThread, delta: Delta): void {
     const turn = open(thread);
     switch (delta.kind) {
-      case "input.accepted":
+      case "input.accepted": {
         if (!thread.accepted.has(delta.clientRequestId)) problems.push(`${threadId}: accepted ${delta.clientRequestId}, which bb never sent`);
+        hooks.accepted(threadId);
+        const message = thread.waiting.find(({ request }) => request === delta.clientRequestId);
+        if (message === undefined) return;
+        if (turn === null) return void (message.accepted = true);
+        turn.user.push(...message.text);
+        thread.waiting = thread.waiting.filter((each) => each !== message);
         return;
+      }
       case "turn.open":
         if (turn !== null) return void problems.push(`${threadId}: a turn opened inside an open turn`);
-        thread.turns.push({ by: thread.waiting.length > 0 ? "user" : "desk", user: thread.waiting.splice(0), messages: [], end: null });
+        const taken = thread.waiting.filter(({ accepted }) => accepted);
+        thread.waiting = thread.waiting.filter(({ accepted }) => !accepted);
+        thread.turns.push({ by: taken.length > 0 ? "user" : "desk", user: taken.flatMap(({ text }) => text), messages: [], end: null });
         return hooks.opened(threadId);
       case "item.open": {
         const key = delta.key.providerItemId;
         if (turn === null || thread.openItem !== null || key === undefined) return void problems.push(`${threadId}: an item opened with no key, no open turn, or inside another`);
-        if (thread.keys.has(key)) return void problems.push(`${threadId}: item key ${key} used twice`);
+        if (thread.keys.has(key)) thread.reused.push(key);
         thread.keys.add(key);
         thread.openItem = key;
         return;
@@ -136,7 +151,11 @@ export function fakeDesks(hooks: TurnHooks) {
         const key = delta.key.providerItemId;
         if (turn === null || key === undefined || thread.openItem !== key) return void problems.push(`${threadId}: an item closed that wasn't open`);
         thread.openItem = null;
-        if (delta.item.type === "agentMessage") turn.messages.push({ key, text: delta.item.text });
+        if (delta.item.type !== "agentMessage") return;
+        // why: bb maps an item key back to the item it drew (bbItemIdByProviderItemId, bb 0.52), so the same message again shows once, and a different one under an old key would replace it.
+        const drawn = thread.turns.flatMap(({ messages }) => messages).find((message) => message.key === key);
+        if (drawn === undefined) turn.messages.push({ key, text: delta.item.text });
+        else if (drawn.text !== delta.item.text) problems.push(`${threadId}: item key ${key} used again for another message`);
         return;
       }
       case "turn.boundary":
@@ -170,10 +189,11 @@ export function fakeDesks(hooks: TurnHooks) {
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
     hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
     if (by === "user" && retryOf === null) thread.lastRequest = clientRequestId;
+    if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
     if (by === "user" && turn !== null) turn.user.push(...text);
-    else if (by === "user") thread.waiting.push(...text);
+    else if (by === "user") thread.waiting.push({ request: clientRequestId, text, accepted: false });
     const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
     if (!thread.attached) {
       const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };
@@ -205,7 +225,7 @@ export function fakeDesks(hooks: TurnHooks) {
     isDesk: (providerId: string): boolean => bridges.has(providerId),
     /** bb made the desk thread on `picked` with its spawn's first message, which it submits as the thread's first turn. */
     async spawned(threadId: string, deskId: string, picked: Picked, input: Input): Promise<void> {
-      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), accepted: new Set(), lastRequest: null, picked });
+      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), reused: [], accepted: new Set(), lastRequest: null, picked });
       if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
     },
@@ -292,6 +312,8 @@ export function fakeDesks(hooks: TurnHooks) {
     },
     /** Every session call bb made to a desk, in order: a copy. */
     sessions: () => sessions.map((call) => ({ ...call })),
+    /** Each item key the desk emitted again in the thread, in order: a copy. */
+    reusedKeys: (threadId: string): string[] => [...deskThread(threadId).reused],
     /** The thread's turns as bb shows them: a copy. */
     turns: (threadId: string): ShownTurn[] => structuredClone(deskThread(threadId).turns),
     /** What bb dropped or refused so far: a copy. */
