@@ -84,10 +84,11 @@ function shownOf({ text }: Said): Shown {
  * read from its store in the bb data folder, opened read-only. why the store: the chatNotes read hands
  * the app no urgency, and a pointer to a question is a now note the plugin writes with no crew_reply.
  */
-function keptNotes(ids: readonly string[]): { urgency: string; decisionId: string | null }[] {
+function keptNotes(ids: readonly string[]): { urgency: string; decisionId: number | null }[] {
   if (notesStore === null) throw new Error("only a chat's messages are read back as notes");
   const rows = notesStore.prepare(`SELECT urgency, decision_id AS decisionId FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids);
-  return z.array(z.object({ urgency: z.string(), decisionId: z.string().nullable() })).parse(rows);
+  // why a number: the store keeps a question by its decisions row (inbox/decision-rows.ts).
+  return z.array(z.object({ urgency: z.string(), decisionId: z.number().int().nullable() })).parse(rows);
 }
 
 /** The plugin's store in the data folder of the bb asked (bb status), opened read-only. */
