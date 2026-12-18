@@ -8,7 +8,7 @@ import { due, lineNeeded, type ChatView } from "./delivery.ts";
 // a question's card holds once any of it is now; everything as such a turn closes; and, with no turn
 // held, everything once the user has read the chat or any of it is now.
 
-const note = (n: number, urgency: News["urgency"]): News => ({
+const note = (n: number, urgency: News["urgency"]): Extract<News, { asks: null }> => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
   coordinatorId: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"),
   summary: `Update ${n}.`,
@@ -18,6 +18,7 @@ const note = (n: number, urgency: News["urgency"]): News => ({
   at: n * 60_000,
   about: null,
   unreadSummary: null,
+  asks: null,
 });
 
 const news1 = note(1, "news");

@@ -96,12 +96,16 @@ test("an answer typed on the card is stored in the user's words, trimmed, and wa
   assert.equal(kit.doorbellsSent(workThreadId).length, rung + 1);
 });
 
-test("a question on an issue goes into its feed and shows nothing in the chat", async () => {
+test("a question on an issue goes into its feed, shows no card, and the chat gets one line pointing to it", async () => {
   const { kit, workThreadId, ask, turns, cards } = await chatting();
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, workThreadId);
 
   assert.match(textOf(await ask({ options: ["09:00", "17:00"], issue: "WEB-1" })), /^Asked the user d1 in WEB-1's feed/);
-  assert.deepEqual([turns(), cards()], [[], []]);
+  assert.deepEqual(
+    leads(turns()).map(({ messages }) => messages.map((text) => text.replace(/\(.*?\)/u, "(…)"))),
+    [["I have a question for you on [WEB-1](…): Digest at 09\\:00 or 17\\:00?"]],
+  );
+  assert.deepEqual(cards(), []);
 });
 
 test("a question bb's card can't show, five options, is refused before bb sees it, saying why, and nothing is asked", async () => {
@@ -369,7 +373,7 @@ test("in a chat, a context of a list, or details or an option's details with no 
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 });
 
-test("a question on an issue keeps a long context whole in its feed, as before, and shows nothing in the chat; details there are refused, saying to put them in context", async () => {
+test("a question on an issue keeps a long context whole in its feed, as before, and only its first line points to it in the chat; details there are refused, saying to put them in context", async () => {
   const { kit, coordinatorId, workThreadId, turns } = await chatting();
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, workThreadId);
   const long = "x".repeat(400);
@@ -381,7 +385,12 @@ test("a question on an issue keeps a long context whole in its feed, as before, 
   const withDetails = await kit.call("crew_ask_user", { question: QUESTION, context: "Short.", details: "More.", issue: "WEB-1" }, workThreadId);
   assert.equal(textOf(withDetails), "crew_ask_user is refused and nothing was asked: details fold under context only in your chat, for a question on no issue. On an issue, put them in context, which its feed shows whole.");
   assert.equal(kit.store.decisions(coordinatorId).length, 1);
-  assert.deepEqual(turns(), []);
+  await settled();
+  assert.deepEqual(
+    leads(turns()).map(({ messages }) => messages.map((text) => text.replace(/\(.*?\)/u, "(…)"))),
+    [[`I have a question for you on [WEB-1](…): ${QUESTION.replaceAll(":", "\\:")}`]],
+    "the pointer, never the context",
+  );
 });
 
 test("a question asked before the chat held its context to one line comes back after a reload as that context's first sentence, the whole context and options' details under Details", async () => {

@@ -698,6 +698,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("DROP INDEX coordinators_chat_ticket");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");
   db.exec("ALTER TABLE decisions DROP COLUMN details");
+  db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   db.exec("DROP TABLE chat_notes");
   db.exec("DROP TABLE chat_replies");
   db.exec("ALTER TABLE checks DROP COLUMN review");
@@ -759,6 +760,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("DROP INDEX coordinators_chat_ticket");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");
   db.exec("ALTER TABLE decisions DROP COLUMN details");
+  db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   db.exec("DROP TABLE chat_notes");
   db.exec("DROP TABLE chat_replies");
   migrated.applied = BEFORE_MUST_FIX;
@@ -872,6 +874,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("DROP INDEX coordinators_chat_ticket");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");
   before.db.exec("ALTER TABLE decisions DROP COLUMN details");
+  before.db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   before.db.exec("DROP TABLE chat_notes");
   before.db.exec("DROP TABLE chat_replies");
   before.db.exec("ALTER TABLE checks DROP COLUMN accepted_at");

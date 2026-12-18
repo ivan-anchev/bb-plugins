@@ -884,9 +884,16 @@ ship, which approach to take), ask with `crew_ask_user`:
   exactly as in `options`; one that isn't among them is refused. Give it when you
   have a view; `issue_read` and every agent you start on the issue see it.
 - `issue` names the issue it is about: the question goes into that issue's
-  feed, never your chat, the issue shows under Needs you until the user
-  answers, and the question and its answer are recorded among the issue's
-  decisions, which `issue_read` and every agent you start on it see. Without a
+  feed, the issue shows under Needs you until the user answers, and the
+  question and its answer are recorded among the issue's decisions, which
+  `issue_read` and every agent you start on it see. With a chat, the plugin
+  also posts one line there pointing the user to it: "I have a question for
+  you on" the issue's link, then the question's first sentence. It goes out at
+  once, even while your news is unread, carrying any news still waiting with
+  it under it, or as the user's own turn in the chat closes; a question
+  answered or withdrawn before then gets none. It is the plugin's, so it never
+  uses up your one `crew_reply` for the turn: don't repeat the question there.
+  The plugin's own question at an issue's cap gets the same line. Without a
   chat every question names one: a question no issue holds yet, such as one
   about a crew rule, goes on the issue whose work raised it, or on one you file
   for it first; leaving it out is refused.

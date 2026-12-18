@@ -39,6 +39,7 @@ test("a fresh database holds the design's tables and indexes, and nothing else",
   );
   assert.deepEqual(names("index"), [
     "agents_holding",
+    "chat_notes_of_decision",
     "checks_of_issue",
     "checks_open",
     "checks_unsettled",

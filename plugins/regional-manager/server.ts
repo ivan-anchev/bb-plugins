@@ -100,8 +100,12 @@ export default function plugin(host: BbPluginApi): void {
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
-  written.tell((id) => viewWatch.changed(id));
   const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, signal: instance.signal });
+  // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
+  written.tell((id) => {
+    viewWatch.changed(id);
+    relay.wrote(id);
+  });
   const answer = answerer({ store, inbox, views });
   const chatQuestions = createChatQuestions({ bb, store, relay, answer });
   const turns = issueTurns(instance.signal);

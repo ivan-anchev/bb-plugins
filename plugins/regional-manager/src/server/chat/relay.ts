@@ -25,7 +25,7 @@ import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type exper
 import { z } from "zod";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
-import { echoes, fallbackNote, messageMarkdown, noteIdSchema, noteOfRefused, type News, type Note, type NoteId, type Written } from "../../model/chat/note.ts";
+import { echoes, fallbackNote, messageMarkdown, newNoteId, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
 import type { Batch } from "../../model/chat/news/batch.ts";
 import { lineNeeded, type ChatView } from "../../model/chat/news/delivery.ts";
 import type { Subject } from "../../model/chat/news/subject.ts";
@@ -75,7 +75,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   /** Spawns and binds the work thread of a manager started in a chat with `input`, its first message, on `pick` (spawn.ts work). */
@@ -786,6 +786,15 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
       threadIds.forEach((threadId) => chats.delete(threadId));
       await Promise.all(threadIds.map((threadId) => managerOfChat(threadId)));
     },
+    /**
+     * The store wrote the manager's facts: when its chat now owes a pointer to a question asked on
+     * one of its issues, the pointer goes out as soon as it is due, unwaited for. why on every write,
+     * not on each way of asking: the store marks the question as it is asked, whoever asks it (the
+     * manager, or the plugin at an issue's cap), so no way of asking has a step to remember.
+     */
+    wrote(id: CoordinatorId): void {
+      if (store.owedPointers(id).length > 0) unwaited(deliver(id));
+    },
     reply,
     endedQuietly,
     tried,
@@ -847,9 +856,10 @@ const newKey = () => ({ providerItemId: `note-${randomUUID()}` });
 const noteOf = (chat: Chat, written: Written): Note => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, urgency: "answer" });
 
 /** News of what the manager wrote, under an id the plugin mints. */
-const newsOf = (chat: Chat, written: Written, news: Pick<News, "urgency" | "at" | "about" | "unreadSummary">): News => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news });
+const newsOf = (chat: Chat, written: Written, news: Pick<ManagersNews, "urgency" | "at" | "about" | "unreadSummary">): ManagersNews => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news, asks: null });
 
-const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${randomUUID()}`);
+/** News the manager wrote, not the plugin's pointer to a question. */
+type ManagersNews = Extract<News, { asks: null }>;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

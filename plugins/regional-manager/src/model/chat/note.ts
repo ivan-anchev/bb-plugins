@@ -3,6 +3,7 @@
 // push and the sidebar's line. Its visual is one picture shown open under it. Its details are
 // everything else, as long and as rich as bb's chat draws, folded until the user opens them.
 // Pure: checking what the manager wrote, and the Markdown the chat shows for it.
+import { randomUUID } from "node:crypto";
 import type { Nodes, Root, RootContent } from "mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
@@ -10,7 +11,8 @@ import { z } from "zod";
 import { countedLength, inlinedReferences, parsedMarkdown } from "../markdown.ts";
 import { clipped, firstSentenceEnd } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
-import type { Subject } from "./news/subject.ts";
+import type { DecisionId } from "../decision.ts";
+import type { IssueSubject, Subject } from "./news/subject.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
@@ -22,6 +24,9 @@ export const MAX_DETAILS = 20_000;
 /** A note's id: the key its chat message is emitted under, minted by the plugin as the note is kept. */
 export const noteIdSchema = z.string().regex(/^reply-[0-9a-f-]{36}$/u).brand("NoteId");
 export type NoteId = z.infer<typeof noteIdSchema>;
+
+/** A new note's id, minted by the plugin as it makes the note: bb gives a tool call no id of its own. */
+export const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${randomUUID()}`);
 
 /** What the manager wrote: its summary, and its picture and details (null: none). */
 export type Written = { summary: string; visual: string | null; details: string | null };
@@ -35,8 +40,14 @@ export type Written = { summary: string; visual: string | null; details: string 
  * news on that subject it goes out with (null: a row of its own). Its `unreadSummary` is the
  * manager's one line over the news that goes out together with it, which leads that message and is
  * its push (news/batch.ts); null when the manager needn't write one (news/delivery.ts lineNeeded).
+ * It `asks` nothing. One note is the plugin's: a pointer (news/pointer.ts) to a question the user was
+ * asked on one of the manager's issues, which `asks` names, is now, about that issue, and has no line.
  */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null });
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & (
+  | { urgency: "answer" }
+  | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null; asks: null }
+  | { urgency: "now"; at: number; about: IssueSubject; unreadSummary: null; asks: DecisionId }
+);
 /** A note of news, sent or waiting. */
 export type News = Extract<Note, { urgency: "news" | "now" }>;
 
@@ -117,6 +128,12 @@ export const visibleText = (markdown: string): string => toString(parsedMarkdown
 /** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
 export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
 
+/**
+ * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
+ * start a heading or a list, and a colon a directive bb draws (`::inline-vis{…}`), so each is escaped.
+ */
+export const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
+
 // ------------------------------------------------------------------ layer 2
 
 /** The words as a summary, their references written inline, when they pass as one (summaryProblem); null: they don't. */
@@ -164,11 +181,6 @@ const shownText = (node: Nodes): string => {
 const PHRASING_PARENTS = ["paragraph", "heading", "tableCell", "link", "linkReference", "emphasis", "strong", "delete"];
 const NO_WORDS = ["image", "imageReference", "html", "definition"];
 
-/**
- * `text` as Markdown that draws as exactly that text, one paragraph: a leading "#" or "1." would
- * start a heading or a list, and a colon a directive bb draws (`::inline-vis{…}`), so each is escaped.
- */
-const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
 
 const WORDS_A_MINUTE = 230;
 

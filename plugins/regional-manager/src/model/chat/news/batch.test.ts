@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { z } from "zod";
-import { idsOfDirective, noteIdSchema, type News } from "../note.ts";
+import { idsOfDirective, MAX_SUMMARY, noteIdSchema, visibleText, type News } from "../note.ts";
+import { decisionIdSchema } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
 import { composed, rows, span, unreadList } from "./batch.ts";
+import { pointerOf } from "./pointer.ts";
 import type { Subject } from "./subject.ts";
 
 // A batch reads as one message: one note leads with its own summary; several with the line of the
@@ -17,7 +19,7 @@ import type { Subject } from "./subject.ts";
 const issue = (id: string): Subject => ({ kind: "issue", issueId: issueIdSchema.parse(id) });
 const words = (text: string): Subject => ({ kind: "words", words: text });
 
-const note = (n: number, urgency: News["urgency"], minute: number, about: Subject | null = null, unreadSummary: string | null = `Line over all, as of ${n}.`): News => ({
+const note = (n: number, urgency: News["urgency"], minute: number, about: Subject | null = null, unreadSummary: string | null = `Line over all, as of ${n}.`): Extract<News, { asks: null }> => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
   coordinatorId: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"),
   summary: `Update ${n}.`,
@@ -27,6 +29,7 @@ const note = (n: number, urgency: News["urgency"], minute: number, about: Subjec
   at: minute * 60_000,
   about,
   unreadSummary,
+  asks: null,
 });
 
 const a = note(1, "news", 10, issue("BBP-12"));
@@ -137,4 +140,31 @@ test("the recorded batches replay through rows: 64 updates fold into 51 rows, me
     51,
   );
   assert.deepEqual([quantile(0.5), quantile(0.9), sorted.at(-1)], [2, 4, 6]);
+});
+
+// A pointer to a question (pointer.ts) is a row of its own, first, in the order asked, and leads
+// its message with its own line, as the plugin writes no line over the manager's news.
+const asked = (n: number, minute: number, issueId: string, question: string) =>
+  pointerOf("regional-manager", a.coordinatorId, { id: decisionIdSchema.parse(`d${n}`), issueId: issueIdSchema.parse(issueId), question, askedAt: minute * 60_000 }, noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`));
+
+test("a pointer leads its message with its own line, its row first; waiting news on its issue keeps a row of its own under it", () => {
+  const pointer = asked(1, 40, "BBP-12", "Cap images at 640px?");
+  const { markdown } = composed([a, b, pointer]);
+  assert.equal(markdown.split("\n\n")[0], pointer.summary, "not the manager's newest line");
+  assert.deepEqual(rows([a, b, pointer]), [{ latest: pointer, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }]);
+});
+
+test("two pointers come first in the order asked, and the first leads", () => {
+  const [first, second] = [asked(1, 40, "BBP-12", "Cap images?"), asked(2, 45, "BBP-14", "Drop Node 20?")];
+  assert.deepEqual(rows([d, second, first]).map(({ latest }) => latest), [first, second, d]);
+  assert.equal(composed([second, first]).markdown.split("\n\n")[0], first.summary);
+});
+
+test("a pointer names the issue as its link and the question's first sentence as plain text, within the summary's limit as shown", () => {
+  const pointer = asked(1, 40, "BBP-12", "Use `main` or *release*? It decides the branch.");
+  assert.equal(pointer.summary, "I have a question for you on [BBP-12](/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/BBP-12): Use \\`main\\` or \\*release\\*?");
+  assert.equal(visibleText(pointer.summary), "I have a question for you on BBP-12: Use `main` or *release*?");
+  assert.deepEqual([pointer.urgency, pointer.about, pointer.unreadSummary, pointer.asks], ["now", { kind: "issue", issueId: "BBP-12" }, null, "d1"]);
+  const long = asked(2, 40, "BBP-12", `${"word ".repeat(60)}end?`);
+  assert.equal(visibleText(long.summary).length, MAX_SUMMARY);
 });
