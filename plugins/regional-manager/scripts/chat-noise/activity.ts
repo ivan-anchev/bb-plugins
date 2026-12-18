@@ -83,6 +83,14 @@ export function chatActivity(chat: readonly Turn[], allWork: readonly Turn[], sh
 
 export const isAccepted = ({ outcome }: Reply): boolean => outcome !== "refused";
 
+/**
+ * How many of a batch's rows show as current an update a later one in their row replaced. why within
+ * a row: a question's pointer is a row of its own beside its issue's news by design (news/batch.ts
+ * rows), so two rows on one issue replace nothing.
+ */
+export const replacedIn = (rows: readonly { latest: { at: number }; earlier: readonly { at: number }[] }[]): number =>
+  rows.filter(({ latest, earlier }) => earlier.some(({ at }) => at > latest.at)).length;
+
 // ------------------------------------------------------------------ layer 2
 
 /** What a reader takes in of a chat message at a glance: its first paragraph as shown, the directive that draws its rows and details left out, as bb's push reads it. */

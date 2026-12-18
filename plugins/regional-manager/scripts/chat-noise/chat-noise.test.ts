@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatActivity, oneThreadActivity, type Shown } from "./activity.ts";
+import { chatActivity, oneThreadActivity, replacedIn, type Shown } from "./activity.ts";
 import { noiseOf } from "./noise.ts";
 import { turnsOf, type Event, type Role } from "./turns.ts";
 
@@ -184,4 +184,12 @@ test("a chat's noise: news per active hour, quiet wakes, and refusals no accepte
       calls: { count: 4, refusedLength: 1, refusedLine: 1, refusedOther: 0, unrecovered: 1, nowKept: 1 },
     },
   );
+});
+
+test("a row shows an update as current only when a later one in that row replaced it; a pointer's row beside its issue's news replaces nothing", () => {
+  const pointer = { about: { kind: "issue", issueId: "WEB-1" }, latest: { at: T0 + 2_000 }, earlier: [] };
+  const issueNews = { about: { kind: "issue", issueId: "WEB-1" }, latest: { at: T0 + 1_000 }, earlier: [{ at: T0 }] };
+  assert.equal(replacedIn([pointer, issueNews]), 0);
+  const stale = { about: null, latest: { at: T0 }, earlier: [{ at: T0 + 1_000 }] };
+  assert.equal(replacedIn([stale]), 1);
 });

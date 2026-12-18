@@ -12,9 +12,9 @@
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { coordinatorContract, publishedContract, type ChatNotes } from "../src/contract.ts";
+import { coordinatorContract, publishedContract } from "../src/contract.ts";
 import { idsInMessage } from "../src/model/chat/note.ts";
-import { chatActivity, oneThreadActivity, type Activity, type Shown } from "./chat-noise/activity.ts";
+import { chatActivity, oneThreadActivity, replacedIn, type Activity, type Shown } from "./chat-noise/activity.ts";
 import { noiseOf } from "./chat-noise/noise.ts";
 import { reportLines } from "./chat-noise/report.ts";
 import { timelineOf } from "./chat-noise/timeline.ts";
@@ -66,18 +66,7 @@ function shownOf({ text }: Said): Shown {
   const { message } = read;
   if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at };
   const updates = message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
-  return { kind: "news", batch: { updates: updates.length, rows: message.rows.length, replacedShown: replacedShown(message.rows) }, newestAt: Math.max(...updates.map(({ at }) => at)) };
-}
-
-type Rows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
-
-/**
- * Rows that show as current an update a later one in their row replaced. why within a row: a
- * question's pointer is a row of its own beside its issue's news by design (batch.ts rows), so two
- * rows on one issue replace nothing.
- */
-function replacedShown(rows: Rows): number {
-  return rows.filter(({ latest, earlier }) => earlier.some(({ at }) => at > latest.at)).length;
+  return { kind: "news", batch: { updates: updates.length, rows: message.rows.length, replacedShown: replacedIn(message.rows) }, newestAt: Math.max(...updates.map(({ at }) => at)) };
 }
 
 /** The thread's log, up to a sequence. */
