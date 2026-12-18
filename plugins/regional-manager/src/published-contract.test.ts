@@ -41,15 +41,15 @@ test("its published output names each started manager's id, threadId, workThread
   assertRequired(started, ["id", "threadId", "workThreadId", "description", "avatar"], "coordinators");
 });
 
-test("a started manager is published as exactly its id, threadId, workThreadId, projectId, description and avatar: the chat it opens in, and the work thread behind it", async () => {
+// why only the start's own facts here: a plugin loaded beside the harness gets no desk turns, so its chat never passes its goal on (chats.test.ts covers that).
+test("a started manager is published as exactly its id, threadId, workThreadId, projectId, description and avatar: the chat it opens in, and its work thread, null until the chat passes on its first message", async () => {
   const loaded = harness().load(plugin);
   const profile = profileNamed("Webhooks");
   const { coordinatorId } = z.object({ coordinatorId: z.string() }).parse(await loaded.callRpc("createCoordinator", { profile }));
   const { threadId } = z.object({ threadId: z.string() }).parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Move the webhooks off cron") }));
 
   const read = z.object({ coordinators: z.array(z.record(z.string(), z.unknown())) }).parse(await loaded.callRpc("coordinators", {}, { experimental_caller: SIDEBAR }));
-  assert.equal(threadId, "thr_2", "its chat, spawned after its work thread");
-  assert.deepEqual(read.coordinators, [{ id: coordinatorId, threadId, workThreadId: "thr_1", projectId: "prj_1", description: null, avatar: profile.avatar }]);
+  assert.deepEqual(read.coordinators, [{ id: coordinatorId, threadId, workThreadId: null, projectId: "prj_1", description: null, avatar: profile.avatar }]);
 });
 
 test("openIssues is keyed by managers' ids, and names each one's issues with their parentId, their reasons, the parents and the decisions", () => {

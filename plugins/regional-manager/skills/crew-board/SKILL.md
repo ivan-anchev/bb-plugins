@@ -35,24 +35,23 @@ board](#the-board)).
    the composer: pick a model that supports Medium or higher. Every picker works as in any new thread: project, environment,
    base branch, model and reasoning, permission mode, attachments.
 6. Type the goal and send it. That starts the regional manager on exactly
-   what the composer shows, with the goal as its first message, which the
-   plugin also writes to `GOAL.md` exactly as you typed it. On Claude Code or
-   Codex it starts in a chat (see [A manager's chat](#a-managers-chat)),
-   titled with its name, which opens in the main panel: your goal is your
-   first message there, Working shows while the manager reads it, then its
-   first reply arrives. The thread it runs in, its work thread, starts on the
-   goal hidden behind the chat; the goal reaches it once. On any other
-   provider it starts in one thread, titled with its name, which opens.
-   Sending again, or twice at once, starts no second manager, thread or chat,
-   and opens the one it started. A goal scheduled for later (Send later)
-   waits in both threads, and the chat shows it scheduled, as bb does. If bb
-   refuses the chat after the work thread started, the start says so and the
-   page keeps its composer, listed under Not started; the plugin spawns the
-   chat on its next minute's tick, with your goal as its first message, and the
-   page opens it then, while sending the goal again spawns it at once. The
-   manager's reply to the goal is kept until then and posted in the goal's turn,
-   and a question it asks you meanwhile waits under Needs you and shows as its
-   card once the chat opens.
+   what the composer shows. On Claude Code or Codex it starts in a chat (see
+   [A manager's chat](#a-managers-chat)), titled with its name, which opens in
+   the main panel with your goal as your first message. As the chat passes
+   that message on, it starts the thread the manager runs in, its work
+   thread, hidden behind the chat, with the message as its first and its
+   `GOAL.md` exactly as you typed it; Working shows while the manager reads
+   it, then its first reply arrives. A goal scheduled for later (Send later)
+   waits in the chat's queue, where bb's Edit, Delete and Send now work as on
+   any scheduled message; the manager has no work thread until it is sent,
+   and a message you send in the chat before it starts the work thread
+   instead, the goal following it. On any other provider it starts in one
+   thread, titled with its name, which opens, the goal its first message and
+   its `GOAL.md`. Sending again, or twice at once, starts no second manager,
+   thread or chat, and opens the one it started. A chat bb refuses refuses the
+   start: the manager stays not started and the page keeps your goal. A work
+   thread bb refuses leaves the chat Working, with one line saying why, and
+   the plugin tries again each minute from the chat's first message.
 
 Until its goal is sent, a regional manager has no thread: nothing wakes or
 polls it, it has no memory files yet, and bb's sidebar doesn't list it. Its
@@ -1680,6 +1679,8 @@ sidebar and Activity Sidebar, and runs as before.
   hiding the work thread still opens the chat, and the plugin retries the
   rest each minute until bb accepts it. A switch on whose chat bb refuses to
   start says why beside the switch and leaves the manager as it was.
+- A manager started in a chat shows the switch on and disabled until its
+  first message reaches its work thread, as it has no thread to go back to.
 - The switch shows what the plugin reads now, not what it showed when the
   editor opened. A change bb refuses is said beside it, and the switch reads
   the manager again to show where it stands. On a provider with no desk (Pi,

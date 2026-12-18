@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BB_DEFAULT, coordinating, harness, isRefusal, ISSUE, newThreadRequest, startedAgent, textOf } from "./test-harness.ts";
+import { BB_DEFAULT, coordinating, harness, isRefusal, ISSUE, newThreadRequest, settled, startedAgent, textOf } from "./test-harness.ts";
 
 const goalOf = (kit: ReturnType<typeof harness>, threadId: string): string => {
   const role = kit.store.roleOfThread(threadId);
@@ -65,8 +65,9 @@ test("a lost start's thread past bb's first page of the plugin's threads still a
   await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
   kit.spawns.answer = "thread";
 
-  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_102" });
-  assert.deepEqual([kit.store.coordinator(coordinatorId)?.workThreadId, kit.spawned()], ["thr_101", 102], "the lost thread is its work thread, and only its chat is new");
+  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_101" });
+  await settled();
+  assert.deepEqual([kit.store.chatOf(coordinatorId)?.threadId, kit.store.chatThreadsOf(coordinatorId)], ["thr_101", ["thr_101"]], "the lost chat is its chat: none spawned again");
 });
 
 test("the spawn answer binds a thread whose thread.created never came", async () => {

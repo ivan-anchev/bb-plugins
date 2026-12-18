@@ -98,8 +98,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
           return failed(`${REPLY} is refused: you have no chat, so the user reads you in this thread. Write your reply here, as your turn's final text.`);
-        case "kept-for-opening":
-          return `Kept: your chat is still opening, and this is posted there, as your answer to the goal, the moment it opens. Nothing more is needed from you for it. ${DONE}`;
         case "not-open":
           return failed(`${REPLY} is refused, and nothing was sent: your chat hasn't opened yet, so it couldn't show the message. Call ${REPLY} again in a minute with the same note.`);
         default:

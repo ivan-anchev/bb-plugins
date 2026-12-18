@@ -35,11 +35,10 @@ export function managerHandlers({ bb, store, chats, onChange }: Deps): PluginRpc
     return start;
   }
 
-  /** The started manager's threads, its chat first: one while it has no chat. */
-  function threadsOf(id: CoordinatorId): Set<string> {
+  /** The started manager's threads, its chat first: one while it has no chat, or while one it started in has no work thread yet. */
+  function threadsOf(id: CoordinatorId, opensIn: string): Set<string> {
     const coordinator = store.coordinator(id);
-    if (coordinator === null) throw new Error(`${id} is started but not listed.`);
-    return new Set([coordinator.threadId, coordinator.workThreadId]);
+    return new Set(coordinator === null ? [opensIn] : [coordinator.threadId, coordinator.workThreadId]);
   }
 
   return {
@@ -61,11 +60,12 @@ export function managerHandlers({ bb, store, chats, onChange }: Deps): PluginRpc
       }),
 
     // why the titles first: a refused rename then writes nothing of the profile. why both threads: the chat is the one the user sees, and the work thread opens beside it.
+    // why the name kept too: a manager started in a chat spawns its work thread titled with it later.
     setProfile: ({ coordinatorId, profile: { name, ...kept } }) =>
       inTurn(coordinatorId, async () => {
         const start = startOf(coordinatorId);
-        if (start.kind === "started") for (const threadId of threadsOf(coordinatorId)) await bb.sdk.threads.update({ threadId, title: name });
-        else store.rename(coordinatorId, name);
+        if (start.kind === "started") for (const threadId of threadsOf(coordinatorId, start.threadId)) await bb.sdk.threads.update({ threadId, title: name });
+        store.rename(coordinatorId, name);
         store.setProfile(coordinatorId, kept);
         onChange();
         return {};

@@ -18,9 +18,10 @@ test("server.ts registers both: the menu reads the default against a codex manag
   const { kit } = await coordinating();
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
-  await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Migrate the webhook service") });
+  // why a manager with one thread: a plugin loaded beside the harness gets no desk turns, so a chat's work thread never starts there.
+  await loaded.callRpc("startCoordinator", { coordinatorId, request: { ...newThreadRequest("Migrate the webhook service"), providerId: "pi" } });
   const { coordinators } = contract.coordinators.output.parse(await loaded.callRpc("coordinators", {}));
-  const { workThreadId } = coordinators.find(({ id }) => id === coordinatorId) ?? assert.fail("not started");
+  const workThreadId = coordinators.find(({ id }) => id === coordinatorId)?.workThreadId ?? assert.fail("no work thread started");
   kit.thread(workThreadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
 
   assert.deepEqual(await loaded.callRpc("settings", { coordinatorId }), { compactAt: null, modelContextWindow: CODEX_WINDOW, showEmptyStatuses: false });

@@ -39,6 +39,13 @@ export const coordinatorSchema = z.object({
   description: profileSchema.shape.description,
   avatar: profileSchema.shape.avatar,
 });
+/**
+ * A started manager as the panel and the managers' readers list it: its work thread null while it was
+ * started in a chat whose first message hasn't reached one yet, as a goal scheduled for later.
+ */
+export const listedCoordinatorSchema = coordinatorSchema.extend({ workThreadId: coordinatorSchema.shape.workThreadId.nullable() });
+export type ListedCoordinator = z.infer<typeof listedCoordinatorSchema>;
+
 export type Coordinator = z.infer<typeof coordinatorSchema>;
 
 /**
@@ -178,6 +185,13 @@ const composerRequestSchema = executionSchema.extend({
 });
 export type ComposerRequest = z.infer<typeof composerRequestSchema>;
 
+/**
+ * What the work thread of a manager started in a chat is spawned on, kept from its start: the
+ * composer's choices without its message, which the chat passes on as the work thread's first.
+ */
+export const startChoicesSchema = composerRequestSchema.omit({ input: true, sendAt: true });
+export type StartChoices = z.infer<typeof startChoicesSchema>;
+
 /** The text the user typed in bb's composer: every text part, in order. */
 export const typedText = ({ input }: Pick<ComposerRequest, "input">): string => input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
 
@@ -195,7 +209,7 @@ export const publishedContract = defineRpcContract({
   /** Every regional manager whose thread exists, and every one not started yet, each newest first. */
   coordinators: {
     input: z.object({}),
-    output: z.object({ coordinators: z.array(coordinatorSchema), notStarted: z.array(notStartedSchema) }),
+    output: z.object({ coordinators: z.array(listedCoordinatorSchema), notStarted: z.array(notStartedSchema) }),
     tags: () => [COORDINATORS_TAG],
     experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name.",
   },

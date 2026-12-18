@@ -3,8 +3,7 @@
 // the Board's one answer path (board/answer.ts), which wakes the manager. It holds no work turn, so
 // the manager goes on, and nothing expires. One card at a time per manager, oldest first. A card set
 // aside (Stop, its Cancel, a reload) leaves the question open under Needs you, and the chat its
-// composer: its row shows it again, as the desk's recovery does for every open one, and as a chat
-// opens for a question asked before it could show one (its start's chat still opening). A question settled elsewhere
+// composer: its row shows it again, as the desk's recovery does for every open one. A question settled elsewhere
 // (answered in words, withdrawn) closes its card, and an answer that lost that race isn't stored.
 import type { PluginLogger, PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract } from "../../../contract.ts";
@@ -32,7 +31,7 @@ type QuestionsBb = {
 type Deps = {
   bb: QuestionsBb;
   store: Pick<Store, "coordinators" | "decisions" | "chat">;
-  relay: Pick<Relay, "ask" | "notice" | "onOpened">;
+  relay: Pick<Relay, "ask" | "notice">;
   answer: Answer;
 };
 
@@ -126,20 +125,14 @@ export function createChatQuestions({ bb, store, relay, answer }: Deps) {
     for (const { id: interactionId } of cards) await bb.sdk.threads.interactions.resolve({ threadId: chat.threadId, interactionId, resolution: closingAnswer(words) });
   }
 
-  /** Every open question on no issue of the manager, oldest first, shown again: `reshow`, as the desk recovers. */
-  function presentAll(id: CoordinatorId, reshow: boolean): void {
-    for (const decision of store.decisions(id).filter(isChatQuestion)) present(id, decision.id, reshow);
-  }
-
-  relay.onOpened((id) => presentAll(id, false));
-
   return {
     /** Shows a question the manager asked on no issue, or one whose row under Needs you was pressed, after any card its chat shows now. */
     present: (id: CoordinatorId, decisionId: DecisionId): void => present(id, decisionId),
     /** Every open question on no issue of each manager whose chat runs on the desk, oldest first: as the desk recovers after a restart or a reload. */
     presentOpen(deskId: string): void {
       for (const { id } of store.coordinators()) {
-        if (store.chat(id)?.deskId === deskId) presentAll(id, true);
+        if (store.chat(id)?.deskId !== deskId) continue;
+        for (const decision of store.decisions(id).filter(isChatQuestion)) present(id, decision.id, true);
       }
     },
     /** Something of the manager's changed: a card whose question was settled elsewhere closes. */

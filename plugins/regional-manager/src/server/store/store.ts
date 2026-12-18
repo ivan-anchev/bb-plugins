@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { coordinatorSchema, notStartedSchema, type Coordinator, type NotStarted } from "../../contract.ts";
+import { coordinatorSchema, listedCoordinatorSchema, notStartedSchema, type Coordinator, type ListedCoordinator, type NotStarted } from "../../contract.ts";
 import { afterCompactionSchema, compactAtSchema, type AfterCompaction, type CompactAt } from "../../model/compaction/compact-at.ts";
 import type { NewProfile, Profile } from "../../model/profile/profile.ts";
 import { memoryRevisionSchema, type MemoryFile, type MemoryRevision, type MemoryVersion } from "../../model/memory-file.ts";
@@ -39,17 +39,20 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   upgradeOldLooks(db);
 
   /** why the work thread from the manager's role and the other from its chat's: a manager's model runs in the thread its ticket binds, which is also the one the user opens until its chat is bound. */
-  function coordinators(id: CoordinatorId | null, { opening }: { opening: boolean } = { opening: true }): Coordinator[] {
+  function coordinators(id: CoordinatorId | null): Coordinator[] {
     return db()
       .prepare(
         `SELECT c.id, COALESCE(ch.thread_id, r.thread_id) AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
            FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
-          WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?) AND (? OR NOT (${OPENING}))
+          WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?)
           ORDER BY c.created_at DESC, c.rowid DESC`,
       )
-      .all(id, id, Number(opening))
+      .all(id, id)
       .map(toCoordinator);
   }
+
+  /** Whether the manager runs: its own thread, the one its ticket binds, is bound. */
+  const runs = (id: CoordinatorId): boolean => db().prepare("SELECT 1 FROM coordinators c JOIN roles r ON r.ticket = c.ticket WHERE c.id = ? AND r.thread_id IS NOT NULL").get(id) !== undefined;
 
   function compactAt(id: CoordinatorId): CompactAt | null {
     return compactAtRowSchema.parse(db().prepare("SELECT compact_at AS compactAt FROM coordinators WHERE id = ?").get(id)).compactAt;
@@ -93,12 +96,16 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     },
 
     /**
-     * Where the regional manager's start stands: started, with its thread; not started, with the
-     * ticket and the name its thread is spawned with; or null: there is no such regional manager, or
-     * it is one 0.3.0 left waiting for its goal, with no name, whose upgrade hasn't run yet (held-managers.ts).
+     * Where the regional manager's start stands: started, with the thread the user opens it in (its
+     * chat, which a manager started in one has before its work thread, or its own thread); not
+     * started, with the ticket and the name its thread is spawned with; or null: there is no such
+     * regional manager, or it is one 0.3.0 left waiting for its goal, with no name, whose upgrade
+     * hasn't run yet (held-managers.ts).
      */
     startOf(id: CoordinatorId): { kind: "started"; threadId: string } | { kind: "not-started"; ticket: string; name: string } | null {
-      const row = db().prepare("SELECT c.ticket, c.name, r.thread_id AS threadId FROM coordinators c JOIN roles r ON r.ticket = c.ticket WHERE c.id = ?").get(id);
+      const row = db()
+        .prepare("SELECT c.ticket, c.name, COALESCE(ch.thread_id, r.thread_id) AS threadId FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = ?")
+        .get(id);
       if (row === undefined) return null;
       const { ticket, name, threadId } = startRowSchema.parse(row);
       if (threadId !== null) return { kind: "started", threadId };
@@ -161,7 +168,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       })();
     },
 
-    /** Renames a regional manager not started yet; once started, its thread's title is its name. */
+    /** Renames a regional manager in the store: the name its thread is spawned with; once a thread is titled with it, that title is its name, which bb keeps. */
     rename(id: CoordinatorId, name: string): void {
       db().prepare("UPDATE coordinators SET name = ? WHERE id = ?").run(name, id);
     },
@@ -172,25 +179,35 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     /** Every regional manager whose thread is bound, newest first. */
     coordinators: (): Coordinator[] => coordinators(null),
 
-    /**
-     * Every regional manager not started yet, newest first, as the panel and the managers' readers
-     * list them: those with no thread, and those whose start's chat no thread has bound yet, so their
-     * page keeps its composer and opens nothing until the chat opens (its bind refreshes the list).
-     */
+    /** Every regional manager not started yet, newest first: it has no thread, neither its own nor a chat. */
     notStarted(): NotStarted[] {
       return db()
         .prepare(
           `SELECT c.id, c.name, c.description, c.avatar
              FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
-            WHERE c.name IS NOT NULL AND (r.thread_id IS NULL OR ${OPENING})
+            WHERE r.thread_id IS NULL AND ch.thread_id IS NULL AND c.name IS NOT NULL
             ORDER BY c.created_at DESC, c.rowid DESC`,
         )
         .all()
         .map((row) => withAvatar(notStartedRowSchema.parse(row)));
     },
 
-    /** Every started regional manager as the panel and the managers' readers list them, newest first: one whose start's chat hasn't opened yet is listed not started (notStarted). */
-    listed: (): Coordinator[] => coordinators(null, { opening: false }),
+    /**
+     * Every started regional manager as the panel and the managers' readers list them, newest first:
+     * each one coordinators lists, and each started in a chat whose work thread is still to start,
+     * its work thread null.
+     */
+    listed(): ListedCoordinator[] {
+      return db()
+        .prepare(
+          `SELECT c.id, COALESCE(ch.thread_id, r.thread_id) AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
+             FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
+            WHERE r.thread_id IS NOT NULL OR ch.thread_id IS NOT NULL
+            ORDER BY c.created_at DESC, c.rowid DESC`,
+        )
+        .all()
+        .map((row) => withAvatar(listedCoordinatorSchema.extend({ avatar: z.string() }).parse(row)));
+    },
 
     /**
      * Every regional manager the 0.3.0 upgrade looks at (held-managers.ts): each one 0.3.0 flagged as
@@ -226,16 +243,16 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
      * Gives the ticket's role to the thread, and returns that role. Idempotent: a ticket binds once,
      * so a second call, or a call naming another thread, changes nothing and returns null. An ended
      * agent's ticket never binds (see bindRole). A verifier's check, or a reviewer's review, starts
-     * running in the thread as it binds, unless its check was superseded meanwhile; the manager of a
-     * chat the switch gave it is told it has one, at `at`. why not one its start gave it: it has had
-     * the chat's rules since its first session (roles.ts).
+     * running in the thread as it binds, unless its check was superseded meanwhile; a manager already
+     * running is told it has a chat, at `at`. why not one whose chat comes first, as a start's does:
+     * its work thread starts after, with the chat's rules from its first session (roles.ts).
      */
     bindTicket(ticket: string, threadId: string, at: number): Role | null {
       return db().transaction(() => {
         const role = bindRole(db, ticket, threadId);
         if (role?.kind === "verifier") startCheck(db, role.checkId, threadId);
         if (role?.kind === "reviewer") startReview(db, role.checkId, threadId);
-        if (role?.kind === "chat" && role.from === "switch") inbox.insertEvent(role.coordinatorId, { kind: "chat-switched", on: true }, at);
+        if (role?.kind === "chat" && runs(role.coordinatorId)) inbox.insertEvent(role.coordinatorId, { kind: "chat-switched", on: true }, at);
         return role;
       })();
     },
@@ -328,9 +345,6 @@ const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchem
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
 const showEmptyStatusesRowSchema = z.object({ show: z.number() });
 const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
-/** A manager whose start gave it a chat no thread has bound yet, as the coordinators row `c` and its chat role `ch` hold it: it is still opening. */
-const OPENING = "ch.thread_id IS NULL AND coalesce(json_extract(ch.role, '$.from'), 'switch') = 'start'";
-
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

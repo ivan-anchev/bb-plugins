@@ -101,7 +101,7 @@ export default function plugin(host: BbPluginApi): void {
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
   written.tell((id) => viewWatch.changed(id));
-  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
+  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, signal: instance.signal });
   const answer = answerer({ store, inbox, views });
   const chatQuestions = createChatQuestions({ bb, store, relay, answer });
   const turns = issueTurns(instance.signal);

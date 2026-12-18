@@ -29,7 +29,7 @@ type SpawnBb = {
   events: { on(event: "thread.created", handler: (payload: { thread: { id: string; originPluginId: string | null } }) => void | Promise<void>): void };
 };
 
-type SpawnStore = Pick<Store, "startsOn" | "insertCheckerTicket" | "bindTicket" | "roleOfThread">;
+type SpawnStore = Pick<Store, "startsOn" | "workToStart" | "insertCheckerTicket" | "bindTicket" | "roleOfThread">;
 
 /** What a child thread is spawned with, beyond its ticket: its regional manager, its parent thread, its title, where it runs, what it runs on and its first message. */
 type ChildRequest = {
@@ -120,15 +120,14 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
   return {
     /**
      * Starts a regional manager not started yet from bb's composer on its page, on what the composer
-     * shows, under the ticket it was created with, titled with its name, and `visibility` as its chat
-     * leaves it: hidden behind one, or visible as the thread the user reads; the request's text is its
-     * first message and its GOAL.md. Its project, the issue key taken from the project's name
+     * shows, under the ticket it was created with, titled with its name, in one visible thread: on a
+     * provider with no desk, so with no chat; the request's text is its first message and its GOAL.md. Its project, the issue key taken from the project's name
      * (issue-key.ts), and its seeded memory exist before the spawn, so its first session and first
      * tool call find them. A thread an earlier start spawned but never bound is
      * bound and answered with instead, its GOAL.md left as that start wrote it. Returns its thread;
      * rejects as bb's project read or spawn does. Callers run one start of a regional manager at a time (manager-rpc.ts).
      */
-    async coordinator(id: CoordinatorId, { ticket, name }: { ticket: string; name: string }, request: ComposerRequest, visibility: "hidden" | "visible"): Promise<string> {
+    async coordinator(id: CoordinatorId, { ticket, name }: { ticket: string; name: string }, request: ComposerRequest): Promise<string> {
       const earlier = await unboundTopLevelThread(ticket);
       if (earlier !== null) {
         bind(ticket, earlier);
@@ -137,7 +136,28 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       const project = await bb.sdk.projects.get({ projectId: request.projectId });
       store.startsOn(id, request.projectId, issueKeyOf(project.name));
       memory.of(id).seed(typedText(request));
-      return spawnWith(ticket, { ...request, title: name, visibility });
+      return spawnWith(ticket, { ...request, title: name, visibility: "visible" });
+    },
+
+    /**
+     * Starts the work thread of a regional manager started in a chat, as the chat passes on its first
+     * message, `input`: under the ticket it was created with, hidden behind the chat, titled with its
+     * name, on the composer's choices kept from its start, the model and level the chat's picker sent
+     * it on in their place when it names them; `input` is its first message and its GOAL.md. One an
+     * earlier call spawned but never bound is bound and answered with instead. Returns its thread;
+     * rejects as bb's spawn does, or when the manager has no work thread to start.
+     */
+    async work(id: CoordinatorId, input: PromptInputs, pick: { model?: string; reasoningLevel?: string }): Promise<string> {
+      const start = store.workToStart(id);
+      if (start === null) throw new Error(`${id} has no work thread to start: it isn't a manager started in a chat that has none yet.`);
+      const earlier = await unboundTopLevelThread(start.ticket);
+      if (earlier !== null) {
+        bind(start.ticket, earlier);
+        return earlier;
+      }
+      memory.of(id).seed(typedText({ input }));
+      const picked = pick.model === undefined ? {} : { model: pick.model, ...(pick.reasoningLevel === undefined ? {} : { reasoningLevel: pick.reasoningLevel }) };
+      return spawnWith(start.ticket, { ...start.choices, ...picked, title: start.name, visibility: "hidden", input: [...input] });
     },
 
     /**

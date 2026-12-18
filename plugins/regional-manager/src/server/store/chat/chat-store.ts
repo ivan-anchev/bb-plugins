@@ -1,12 +1,15 @@
 // A regional manager's chat as the store keeps it: the ticket of a chat role on its coordinators row
 // (null: no chat). The ticket binds the chat's thread through the same path as every role (spawn.ts),
-// and its role names the desk the chat runs on, fixed as it is minted. And where the work thread opens
+// and its role names the desk the chat runs on, fixed as it is minted. A manager started in a chat
+// keeps the composer's choices its work thread is spawned on once the chat passes on its first message. And where the work thread opens
 // on each reply the manager posted there (note-store.ts records them); and whether its last turn failed on a message
 // of the user's bb refused for the work thread, kept across a reload or a restart for Continue.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Refused } from "../../../model/chat/chat-turn.ts";
-import { chatOriginSchema, coordinatorIdSchema, type ChatOrigin, type CoordinatorId } from "../../../model/role.ts";
+import { startChoicesSchema, type StartChoices } from "../../../contract.ts";
+import type { IssueKey } from "../../../model/issue/key/issue-key.ts";
+import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertEvent } from "../inbox/inbox-store.ts";
 import { insertTicket } from "../issue/agents-store.ts";
 import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
@@ -14,40 +17,88 @@ import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
 /** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
 
-/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), the desk it runs on, and how the chat came to be. */
-type ChatTicket = { ticket: string; threadId: string | null; deskId: string; from: ChatOrigin };
+/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), and the desk it runs on. */
+type ChatTicket = { ticket: string; threadId: string | null; deskId: string };
 
 export function chatStore(db: Db) {
-  /** The manager's chat ticket, the thread it bound (null: none yet), its desk, and how the chat came to be; null: the manager has no chat. */
+  /** The manager's chat ticket, the thread it bound (null: none yet), and its desk; null: the manager has no chat. */
   function chatOf(id: CoordinatorId): ChatTicket | null {
     const row = db()
-      .prepare(
-        `SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, json_extract(r.role, '$.deskId') AS deskId, coalesce(json_extract(r.role, '$.from'), 'switch') AS origin
-           FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?`,
-      )
+      .prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, json_extract(r.role, '$.deskId') AS deskId FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?")
       .get(id);
-    if (row === undefined) return null;
-    const { origin, ...ticket } = ticketRowSchema.parse(row);
-    return { ...ticket, from: origin };
+    return row === undefined ? null : ticketRowSchema.parse(row);
   }
 
-  /** Takes back the manager's chat ticket no thread bound. Call inside a transaction. */
+  /**
+   * The manager's chat ticket on `deskId`: minted with its chat role and set on its row when it has
+   * none, or has one no thread bound on another desk, which it replaces, as when a start whose chat
+   * spawn answered nothing is sent again on another provider. A ticket that is bound, or on this
+   * desk, is kept. Call inside a transaction.
+   */
+  function ensureTicket(id: CoordinatorId, deskId: string, at: number): ChatTicket {
+    const existing = chatOf(id);
+    if (existing !== null && (existing.threadId !== null || existing.deskId === deskId)) return existing;
+    if (existing !== null) dropUnbound(id, existing.ticket);
+    const ticket = randomUUID();
+    insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId }, at);
+    db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
+    return { ticket, threadId: null, deskId };
+  }
+
+  /** Takes back the manager's chat ticket no thread bound, with any start's choices kept for its work thread. Call inside a transaction. */
   function dropUnbound(id: CoordinatorId, ticket: string): void {
-    db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+    db().prepare("UPDATE coordinators SET chat_ticket = NULL, start_choices = NULL WHERE id = ?").run(id);
     db().prepare("DELETE FROM roles WHERE ticket = ?").run(ticket);
   }
 
   return {
     chatOf,
 
+    /** Whether the manager reaches the user through a chat: its chat is bound. A manager started in a chat has one before its work thread exists. */
+    speaksInChat: (id: CoordinatorId): boolean => (chatOf(id)?.threadId ?? null) !== null,
+
     /**
-     * Whether the manager reaches the user through a chat: one bound, or one its start gave it, still
-     * opening, which the tick or a start sent again spawns. why the start's before it binds: the
-     * manager has the chat's rules from its first session, and the chat comes with its start.
+     * A manager not started yet starts in a chat on `deskId`: its project, the issue key taken from
+     * the project's name, the composer's choices its work thread is spawned on later, and its chat
+     * ticket (ensureTicket), together or not at all. Returns the ticket.
      */
-    speaksInChat(id: CoordinatorId): boolean {
-      const chat = chatOf(id);
-      return chat !== null && (chat.threadId !== null || chat.from === "start");
+    startsInChat(id: CoordinatorId, { projectId, issueKey, deskId, choices }: { projectId: string; issueKey: IssueKey; deskId: string; choices: StartChoices }, at: number): ChatTicket {
+      return db().transaction(() => {
+        // why the ticket first: replacing one on another desk takes back what its start kept.
+        const ticket = ensureTicket(id, deskId, at);
+        db().prepare("UPDATE coordinators SET project_id = ?, issue_key = ?, start_choices = ? WHERE id = ?").run(projectId, issueKey, JSON.stringify(choices), id);
+        return ticket;
+      })();
+    },
+
+    /**
+     * What the work thread of a manager whose chat is bound, and which has no work thread yet, is
+     * spawned on: the ticket it binds, the manager's name, and the composer's choices kept from its
+     * start; null for any other manager.
+     */
+    workToStart(id: CoordinatorId): { ticket: string; name: string; choices: StartChoices } | null {
+      const row = db()
+        .prepare(
+          `SELECT c.ticket, c.name, c.start_choices AS choices
+             FROM coordinators c JOIN roles r ON r.ticket = c.ticket JOIN roles ch ON ch.ticket = c.chat_ticket
+            WHERE c.id = ? AND r.thread_id IS NULL AND ch.thread_id IS NOT NULL AND c.start_choices IS NOT NULL AND c.name IS NOT NULL`,
+        )
+        .get(id);
+      if (row === undefined) return null;
+      const { choices, ...work } = workRowSchema.parse(row);
+      return { ...work, choices: startChoicesSchema.parse(JSON.parse(choices)) };
+    },
+
+    /** The chat of every manager whose work thread is still to start, its chat bound: the tick starts each one whose chat passed on a message. */
+    chatsAwaitingWork(): { coordinatorId: CoordinatorId; threadId: string }[] {
+      return db()
+        .prepare(
+          `SELECT c.id AS coordinatorId, ch.thread_id AS threadId
+             FROM coordinators c JOIN roles r ON r.ticket = c.ticket JOIN roles ch ON ch.ticket = c.chat_ticket
+            WHERE r.thread_id IS NULL AND ch.thread_id IS NOT NULL AND c.start_choices IS NOT NULL`,
+        )
+        .all()
+        .map((row) => awaitingRowSchema.parse(row));
     },
 
     /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
@@ -63,29 +114,16 @@ export function chatStore(db: Db) {
     },
 
     /**
-     * The manager's chat ticket on `deskId`: minted with its chat role, come `from` the manager's
-     * start or the switch, and set on its row when it has none, or has one no thread bound on another
-     * desk, which it replaces, as when a start bb refused is sent again on another provider. Together
-     * or not at all; a manager whose ticket is bound, or on this desk, keeps it, and nothing is
-     * written. A manager the switch gives a chat hears of it only once the chat binds (store.ts
-     * bindTicket): until then it has none.
+     * The manager's chat ticket on `deskId` (ensureTicket), together or not at all. The manager the
+     * switch gives a chat hears of it only once the chat binds (store.ts bindTicket): until then it
+     * has none.
      */
-    ensureChatTicket(id: CoordinatorId, { deskId, from }: { deskId: string; from: ChatOrigin }, at: number): ChatTicket {
-      return db().transaction(() => {
-        const existing = chatOf(id);
-        if (existing !== null && (existing.threadId !== null || existing.deskId === deskId)) return existing;
-        if (existing !== null) dropUnbound(id, existing.ticket);
-        const ticket = randomUUID();
-        insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId, from }, at);
-        db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
-        return { ticket, threadId: null, deskId, from };
-      })();
-    },
+    ensureChatTicket: (id: CoordinatorId, deskId: string, at: number): ChatTicket => db().transaction(() => ensureTicket(id, deskId, at))(),
 
     /**
      * Takes back the manager's chat ticket while no thread has bound it, as when bb refused to spawn
-     * the chat: the manager has no chat, as before the switch. Together or not at all; a ticket a
-     * thread bound, or none, is left as it is.
+     * the chat: the manager has no chat, as before the switch or its start. Together or not at all; a
+     * ticket a thread bound, or none, is left as it is.
      */
     discardUnboundChat(id: CoordinatorId): void {
       db().transaction(() => {
@@ -146,6 +184,8 @@ export function chatStore(db: Db) {
 
 const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
 const threadRowSchema = z.object({ threadId: z.string().min(1) });
-const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), deskId: z.string().min(1), origin: chatOriginSchema });
+const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), deskId: z.string().min(1) });
+const workRowSchema = z.object({ ticket: z.string().min(1), name: z.string().min(1), choices: z.string() });
+const awaitingRowSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1) });
 const refusedSchema = z.object({ reason: z.string() }) satisfies z.ZodType<Refused>;
 

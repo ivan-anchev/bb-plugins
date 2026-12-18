@@ -693,6 +693,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
   db.exec("ALTER TABLE decisions DROP COLUMN context");
+  db.exec("ALTER TABLE coordinators DROP COLUMN start_choices");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_refusal");
   db.exec("DROP INDEX coordinators_chat_ticket");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");
@@ -753,6 +754,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
   db.exec("ALTER TABLE decisions DROP COLUMN context");
+  db.exec("ALTER TABLE coordinators DROP COLUMN start_choices");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_refusal");
   db.exec("DROP INDEX coordinators_chat_ticket");
   db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");
@@ -865,6 +867,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE coordinators DROP COLUMN after_compaction");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN show_empty_statuses");
   before.db.exec("ALTER TABLE decisions DROP COLUMN context");
+  before.db.exec("ALTER TABLE coordinators DROP COLUMN start_choices");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN chat_refusal");
   before.db.exec("DROP INDEX coordinators_chat_ticket");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN chat_ticket");

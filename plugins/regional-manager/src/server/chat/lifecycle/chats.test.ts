@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import plugin from "../../../../server.ts";
-import { coordinatorContract } from "../../../contract.ts";
 import { bbHttpError, coordinating, harness, newThreadRequest, settled, startedAgent, textOf } from "../../test-harness.ts";
 
 // A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
@@ -335,20 +333,29 @@ test("a rename of the chat in bb's sidebar names the manager's own thread once t
 
 const GOAL = "Migrate the webhook service";
 
-/** The panel starts a manager from its page on Claude Code, which opens it in a chat; its chat, and the work thread behind it. */
-async function startedInChat(kit = harness()) {
-  const { coordinatorId, threadId: chatThreadId } = await kit.startManager("Webhooks", { goal: GOAL, verify: false, inChat: true });
-  await settled();
-  const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("not started");
-  return { kit, coordinatorId, chatThreadId, workThreadId };
-}
-
 /** The chat's turns as bb shows them, each message as written. */
 const shown = (kit: ReturnType<typeof harness>, chatThreadId: string) => kit.desks.turns(chatThreadId).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
 const COMPLETED = { status: "completed", error: null } as const;
+/** The work thread the manager runs in; fails when none has started. */
+const workOf = (kit: ReturnType<typeof harness>, coordinatorId: Parameters<ReturnType<typeof harness>["store"]["coordinator"]>[0]) => kit.store.coordinator(coordinatorId)?.workThreadId ?? assert.fail("no work thread started");
+
+/** The panel starts a manager from its page on Claude Code, its goal sent from the chat at once, or scheduled for later (`sendAt`): its chat. */
+async function startedInChat({ sendAt }: { sendAt?: number } = {}) {
+  const kit = harness();
+  const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), ...(sendAt === undefined ? {} : { sendAt }) } });
+  await settled();
+  /** bb sends the chat's scheduled goal: as its time comes, or Send now. */
+  const sendScheduled = async () => {
+    await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+    await settled();
+  };
+  return { kit, coordinatorId, chatThreadId, sendScheduled };
+}
 
 test("AC1: a manager started in a chat answers its goal there: the goal, Working while the work turn that read it runs, then its one reply; the turn closes as that work turn ends", async () => {
-  const { kit, chatThreadId, workThreadId } = await startedInChat();
+  const { kit, coordinatorId, chatThreadId } = await startedInChat();
+  const workThreadId = workOf(kit, coordinatorId);
   assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [], end: null }], "Working");
 
   assert.match(textOf(await kit.call("crew_reply", { summary: "I'll map the cron jobs first, then plan the move." }, workThreadId)), /^Posted in the user's chat\./);
@@ -356,147 +363,102 @@ test("AC1: a manager started in a chat answers its goal there: the goal, Working
   await settled();
 
   assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: ["I'll map the cron jobs first, then plan the move."], end: COMPLETED }]);
-  assert.deepEqual(kit.sent().filter(({ threadId }) => threadId === workThreadId), [], "the goal reached the work thread once, at its spawn");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-/** A manager whose start bb refused the chat of, after its work thread started: the manager and its work thread. */
-async function chatRefused(kit = harness()) {
-  kit.deskSpawns.refused = true;
-  const coordinatorId = await kit.createManager("Webhooks");
-  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) }), /Unknown provider: rm-chat-claude-code/);
-  const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("not started");
-  return { kit, coordinatorId, workThreadId };
-}
-
-test("AC3, AC5: a chat spawn bb refuses after the work thread exists: the first crew_reply is kept, not reported as posted, through ticks that can't spawn the chat and the end of its turn; the tick that spawns the chat with the goal posts it in the goal's turn, and a start sent again answers with that chat", async () => {
-  const { kit, coordinatorId, workThreadId } = await chatRefused();
-  assert.deepEqual([kit.thread(workThreadId).visibility, kit.store.chat(coordinatorId)], ["hidden", null], "the work thread runs, hidden, with no chat bound");
-
-  const said = textOf(await kit.call("crew_reply", { summary: "I'll map the cron jobs first.", details: "## Plan\nCron, then queues." }, workThreadId));
-  assert.match(said, /^Kept: your chat is still opening, and this is posted there, as your answer to the goal, the moment it opens\./);
+test("a goal scheduled for later waits in the chat alone: the manager is listed started in its chat, with no work thread, which no tick starts; its switch refuses to close a chat it has nothing to close to", async () => {
+  const { kit, coordinatorId, chatThreadId } = await startedInChat({ sendAt: 5_000_000 });
   await kit.tick();
-  await kit.idle(workThreadId, "Replied in the chat.");
-  await settled();
 
-  kit.deskSpawns.refused = false;
+  assert.deepEqual([kit.spawned(), kit.desks.turns(chatThreadId), kit.thread(chatThreadId).spawnedWith.sendAt], [1, [], 5_000_000], "the chat alone, its goal not sent");
+  assert.deepEqual(kit.store.listed().map(({ threadId, workThreadId }) => [threadId, workThreadId]), [[chatThreadId, null]]);
+  assert.deepEqual([kit.store.notStarted(), kit.store.startOf(coordinatorId)], [[], { kind: "started", threadId: chatThreadId }], "so its page opens the chat, and offers no Delete");
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: false }), { code: "conflict", message: /its chat stays on until your first message there reaches it/ });
+});
+
+test("a scheduled goal deleted from the chat's queue never reaches a work thread", async () => {
+  const { kit, coordinatorId } = await startedInChat({ sendAt: 5_000_000 });
+  kit.desks.firstTurns.held.splice(0);
+
   await kit.tick();
-  await settled();
-  const chatThreadId = kit.store.chat(coordinatorId)?.threadId ?? assert.fail("no chat");
-  assert.deepEqual(kit.thread(chatThreadId).spawnedWith.input, [{ type: "text", text: GOAL, mentions: [] }], "the chat opens with the goal, as the start would have");
-  const [turn] = shown(kit, chatThreadId);
-  assert.deepEqual([turn?.user, turn?.end, turn?.messages.map((text) => text.split("\n\n")[0])], [[GOAL], COMPLETED, ["I'll map the cron jobs first."]], "the kept reply, whole with its details row, and not the turn's last words");
-  assert.match(turn?.messages[0] ?? "", /::rm-notes\{ids="/);
+  await kit.tick();
 
-  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Again") }), { threadId: chatThreadId });
-  assert.deepEqual([kit.store.chatThreadsOf(coordinatorId), kit.sent().filter((sent) => sent.threadId === workThreadId)], [[chatThreadId], []], "one chat, and the goal sent nowhere again");
-  assert.deepEqual(kit.store.unannounced(coordinatorId), [], "no chat-switched update");
+  assert.deepEqual([kit.spawned(), kit.store.coordinator(coordinatorId)], [1, null]);
+});
+
+test("Send now on a scheduled goal starts the work thread then, with it", async () => {
+  const { kit, coordinatorId, chatThreadId, sendScheduled } = await startedInChat({ sendAt: 5_000_000 });
+
+  await sendScheduled();
+
+  const workThreadId = workOf(kit, coordinatorId);
+  assert.deepEqual(kit.thread(workThreadId).spawnedWith.input, [{ type: "text", text: GOAL, mentions: [] }]);
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [], end: null }], "Working");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("AC5: while a start's chat hasn't opened, the panel's read lists the manager not started, so its page keeps its composer and opens no hidden work thread; once the chat binds it is listed started, opening its chat", async () => {
-  const kit = harness();
-  const loaded = kit.load(plugin);
-  kit.deskSpawns.refused = true;
-  const { coordinatorId } = coordinatorContract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
-  await assert.rejects(loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest(GOAL) }));
-  const read = async () => coordinatorContract.coordinators.output.parse(await loaded.callRpc("coordinators", {}));
+test("a message sent before the scheduled goal starts the work thread and reaches it once; the goal, sent later, is passed on to it once", async () => {
+  const { kit, coordinatorId, chatThreadId, sendScheduled } = await startedInChat({ sendAt: 5_000_000 });
 
-  const opening = await read();
-  assert.deepEqual([opening.coordinators, opening.notStarted.map(({ id, name }) => [id, name])], [[], [[coordinatorId, "Webhooks"]]]);
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Before you start: the cron box is read-only.", mentions: [] }]);
+  await settled();
+  const workThreadId = workOf(kit, coordinatorId);
+  assert.deepEqual(kit.thread(workThreadId).spawnedWith.input, [{ type: "text", text: "Before you start: the cron box is read-only.", mentions: [] }]);
 
-  kit.deskSpawns.refused = false;
-  const { threadId } = coordinatorContract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest(GOAL) }));
-  const started = await read();
-  assert.deepEqual([started.coordinators.map((c) => [c.id, c.threadId]), started.notStarted], [[[coordinatorId, threadId]], []]);
-  assert.equal(kit.thread(threadId).providerId, "rm-chat-claude-code");
+  await sendScheduled();
+  assert.deepEqual(kit.sent().filter((sent) => sent.threadId === workThreadId).map(({ input }) => input), [[{ type: "text", text: GOAL, mentions: [] }]], "the goal once, behind the first message");
+  assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a start bb refused on Claude Code, sent again on Codex, opens its chat on Codex's desk, where the manager's reply shows", async () => {
+test("a work thread bb refuses to spawn as the chat passes on the goal: the chat stays Working and says why once; each tick tries again from the chat's goal, and the one that starts it carries on in the same turn; a start sent again answers with the chat", async () => {
   const kit = harness();
+  kit.desks.firstTurns.holding = true;
   const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
   kit.spawns.answer = "refused";
-  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) }), /Invalid environment/);
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  await kit.tick();
+
+  const why = "I couldn't start my work thread to read your message, so I'll try again each minute: HTTP 400: Invalid environment";
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [why], end: null }], "Working, said once");
+  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Again") }), { threadId: chatThreadId });
+
   kit.spawns.answer = "thread";
+  await kit.tick();
+  const workThreadId = workOf(kit, coordinatorId);
+  assert.deepEqual(kit.thread(workThreadId).spawnedWith.input, [{ type: "text", text: GOAL, mentions: [] }]);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "Ready." }, workThreadId)), /^Posted in the user's chat\./);
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [why, "Ready."], end: COMPLETED }]);
+  assert.deepEqual([kit.spawned(), kit.desks.problems()], [2, []]);
+});
+
+test("a start whose chat answer bb lost, sent again on Codex, opens its chat on Codex's desk: the ticket left for the lost chat on Claude Code's desk is replaced", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  kit.spawns.answer = "lost";
+  kit.spawns.created = false;
+  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) }), /socket hang up/);
+  kit.desks.firstTurns.held.splice(0);
+  kit.spawns.answer = "thread";
+  kit.spawns.created = true;
 
   const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "codex", model: "gpt-default" } });
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
   await settled();
 
-  const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("not started");
-  assert.deepEqual([kit.thread(chatThreadId).providerId, kit.store.chat(coordinatorId)?.deskId, kit.thread(workThreadId).providerId], ["rm-chat-codex", "rm-chat-codex", "codex"]);
-  assert.match(textOf(await kit.call("crew_reply", { summary: "Ready." }, workThreadId)), /^Posted in the user's chat\./);
-  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: ["Ready."], end: null }]);
+  assert.deepEqual([kit.thread(chatThreadId).providerId, kit.store.chat(coordinatorId)?.deskId, kit.thread(workOf(kit, coordinatorId)).providerId], ["rm-chat-codex", "rm-chat-codex", "codex"]);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-for (const first of ["chat", "work thread"] as const) {
-  test(`a goal scheduled for later waits in both threads; sent, the ${first} first, the chat shows it, Working until the work turn that read it ends, and the manager's reply in that turn`, async () => {
-    const kit = harness();
-    const coordinatorId = await kit.createManager("Webhooks");
-    const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), sendAt: 5_000_000 } });
-    const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("not started");
-    const [goal] = kit.queued(workThreadId);
-    assert.deepEqual([kit.desks.turns(chatThreadId), kit.delivered(workThreadId), kit.thread(chatThreadId).spawnedWith.sendAt], [[], [], 5_000_000], "nothing sent yet");
+test("a profile edit while the chat waits for its goal renames the chat, and the work thread starts with the new name", async () => {
+  const { kit, coordinatorId, chatThreadId, sendScheduled } = await startedInChat({ sendAt: 5_000_000 });
 
-    const sendChat = async () => {
-      await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
-      await settled();
-    };
-    const sendWork = () => kit.dispatch(goal ?? assert.fail("no goal queued"));
-    if (first === "chat") {
-      await sendChat();
-      assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [], end: null }], "Working while the goal waits");
-      await sendWork();
-    } else {
-      await sendWork();
-      await sendChat();
-    }
-    await settled();
+  await kit.rpc.setProfile({ coordinatorId, profile: { name: "Cron mover", description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } });
+  await sendScheduled();
 
-    assert.match(textOf(await kit.call("crew_reply", { summary: "Ready." }, workThreadId)), /^Posted in the user's chat\./);
-    await kit.idle(workThreadId, null);
-    await settled();
-    assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: ["Ready."], end: COMPLETED }]);
-    assert.deepEqual(kit.delivered(workThreadId), [GOAL], "the goal reached the work thread once");
-    assert.deepEqual(kit.desks.problems(), []);
-  });
-}
-
-test("a question on no issue asked before its start's chat opened waits under Needs you, and shows as its card in the goal's turn once the chat opens", async () => {
-  const { kit, coordinatorId, workThreadId } = await chatRefused();
-
-  const asked = textOf(await kit.call("crew_ask_user", { question: "Which queue first?", options: ["Billing", "Email"] }, workThreadId));
-  assert.match(asked, /^Asked the user d\d+ in their chat/);
-  assert.deepEqual(kit.store.decisions(coordinatorId).map(({ question, outcome }) => [question, outcome]), [["Which queue first?", null]]);
-
-  kit.deskSpawns.refused = false;
-  await kit.tick();
-  await settled();
-  const chatThreadId = kit.store.chat(coordinatorId)?.threadId ?? assert.fail("no chat");
-  assert.deepEqual(kit.thread(chatThreadId).asks.filter(({ status }) => status === "pending").length, 1, "its card shows");
-  assert.deepEqual(kit.desks.problems(), []);
-});
-
-test("AC5: a start sent again before any tick spawns the missing chat itself, and answers with it", async () => {
-  const { kit, coordinatorId } = await chatRefused();
-  kit.deskSpawns.refused = false;
-
-  const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
-
-  assert.deepEqual([threadId, kit.thread(threadId).providerId, kit.store.chatThreadsOf(coordinatorId)], [kit.store.chat(coordinatorId)?.threadId, "rm-chat-claude-code", [threadId]]);
-  assert.deepEqual(kit.desks.turns(threadId).flatMap(({ user }) => user), [GOAL]);
-});
-
-test("a work turn that read the goal and ended before its chat opened is answered at once as the chat opens: its last words, and the turn closed", async () => {
-  const { kit, coordinatorId, workThreadId } = await chatRefused();
-  await kit.idle(workThreadId, "Ready. I'll map the cron jobs first.");
-
-  kit.deskSpawns.refused = false;
-  await kit.tick();
-  await settled();
-
-  const chatThreadId = kit.store.chat(coordinatorId)?.threadId ?? assert.fail("no chat");
-  const [turn] = shown(kit, chatThreadId);
-  assert.deepEqual([turn?.user, turn?.end, turn?.messages], [[GOAL], COMPLETED, ["Ready. I'll map the cron jobs first."]]);
-  assert.deepEqual(kit.desks.problems(), []);
+  assert.deepEqual([kit.thread(chatThreadId).title, kit.thread(workOf(kit, coordinatorId)).title], ["Cron mover", "Cron mover"]);
 });

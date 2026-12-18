@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { coordinatorContract as contract, type Coordinator, type NotStarted } from "../../contract.ts";
+import { coordinatorContract as contract, type ListedCoordinator as Coordinator, type NotStarted } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { PROJECT, PROVIDERS, sidebarThread } from "../test-sidebar.ts";
 
@@ -18,7 +18,7 @@ afterEach(cleanup);
 
 const ID = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 const LOOK = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" } as const;
-const manager = (threadId: string, workThreadId = threadId): Coordinator => ({ id: ID, threadId, workThreadId, projectId: PROJECT.id, description: null, avatar: LOOK });
+const manager = (threadId: string, workThreadId: string | null = threadId): Coordinator => ({ id: ID, threadId, workThreadId, projectId: PROJECT.id, description: null, avatar: LOOK });
 
 type Setup = {
   /** What each read of the managers answers, in turn; the last one from then on. */
@@ -60,6 +60,17 @@ test("a manager whose thread is its chat shows the switch on", async () => {
   const { toggle } = mount({ reads: [inChat] });
 
   assert.equal((await toggle()).getAttribute("aria-checked"), "true");
+});
+
+test("a manager started in a chat whose work thread hasn't started shows the switch on and disabled, saying why, and a press asks for nothing", async () => {
+  const { view, toggle } = mount({ reads: [{ coordinators: [manager("thr_chat", null)], notStarted: [] }] });
+
+  const shown = await toggle();
+  fireEvent.click(shown);
+
+  assert.deepEqual([shown.getAttribute("aria-checked"), shown.getAttribute("aria-disabled")], ["true", "true"]);
+  assert.match(shown.ownerDocument.getElementById(shown.getAttribute("aria-describedby") ?? "")?.textContent ?? "", /its chat stays on until your first message there reaches it\.$/);
+  assert.equal(view.rpcCalls.filter(({ method }) => method === "setChat").length, 0);
 });
 
 test("a manager not started yet shows no switch", async () => {

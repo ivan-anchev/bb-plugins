@@ -16,13 +16,10 @@
 // and says so: the user sends the message again. Stop takes back what is still queued and stops only
 // a work turn reading the user's message. A question's card holds the chat's turn open until it
 // settles. Every operation on one manager's chat runs through one serial path, and reads the chat
-// only once it holds it. A chat's first message is its spawn's, never passed on: the goal its
-// manager started on, which the work thread read at its own spawn, holds the chat's first turn open
-// until the work turn that read it ends; the plugin's own line, for a chat the switch gave, is
-// answered with the chat's first words. A goal scheduled for later waits in the work thread's queue,
-// and the chat's turn waits on it as on any queued message. The manager's reply to its goal written
-// before its chat can show it is kept and posted in the goal's turn as the chat opens, so it is never
-// lost or reported as posted early.
+// only once it holds it. A manager started in a chat has no work thread until its chat passes on
+// a message: the first message the chat passes on spawns it, hidden, with that message as its first
+// (spawn.ts work), and every later one is sent to it. A spawn bb refuses leaves the chat Working, and
+// the tick spawns it again from the chat's first message.
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -51,6 +48,8 @@ type CardAnswer = Awaited<ReturnType<Host["requestInteraction"]>>;
 type ModelPick = Pick<TurnStart["options"], "model" | "reasoningLevel">;
 /** How bb took a message for the work thread: it runs at once, recorded as the event at `messageSequence` (null: none recorded, as for /clear), or waits in the queue. */
 type Sent = { delivery: "sent"; messageSequence: number | null } | { delivery: "queued"; queuedMessage: { id: string } };
+/** A manager's chat as its thread stands, with or without a work thread. */
+type ChatThread = Pick<Chat, "coordinatorId" | "threadId" | "deskId">;
 /** bb's word of a queue row, with the thread it was queued in. */
 type RowEvent = { entry: { id: string; threadId: string } };
 
@@ -75,9 +74,11 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "coordinator" | "chat" | "speaksInChat" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "chatsAwaitingWork" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
+  /** Spawns and binds the work thread of a manager started in a chat with `input`, its first message, on `pick` (spawn.ts work). */
+  spawnWork(id: CoordinatorId, input: Input, pick: ModelPick): Promise<string>;
   now(): number;
   /** Aborts as the plugin is disposed: what the relay remembers goes with it. */
   signal: AbortSignal;
@@ -89,10 +90,7 @@ type Deps = {
  * news and came with no line over it. Or refused, as the work turn already replied, the manager has
  * no chat, or its chat isn't open yet.
  */
-type Said = { kind: "posted" | "sent" | "kept"; unread: Unread } | { kind: "needs-line"; why: "missing" | "echo"; unread: Unread } | { kind: "already-said" | "no-chat" | "not-open" | "kept-for-opening" };
-
-/** A reply to the goal kept until the chat opens: the note, its work turn, the message there to open on, its images, and the requests it speaks for. */
-type Early = { note: Note; workTurnSeq: number; anchorSeq: number | null; files: readonly CopiedFile[]; spoke: ChatEvent };
+type Said = { kind: "posted" | "sent" | "kept"; unread: Unread } | { kind: "needs-line"; why: "missing" | "echo"; unread: Unread } | { kind: "already-said" | "no-chat" | "not-open" };
 
 export type Relay = ReturnType<typeof createRelay>;
 
@@ -120,16 +118,16 @@ const NEVER_REACHED = "Your message never reached me, so Continue sent nothing t
 const LOOK_FIRST = "Check my work thread: if your message isn't there or queued, send it again.";
 /** Continue's answer when the relay holds nothing of the failed turn, as after a reload or a restart. */
 const FORGOTTEN = `I can't tell what this Continue is for any more, so I sent nothing to my work thread. ${LOOK_FIRST}`;
-/** The answer to a chat's first message of a session new to the relay when bb won't let it read whether it is the chat's own first. */
-const firstUnread = (why: string): string => `I couldn't tell whether this is my chat's opening message, so I passed nothing on to my work thread: ${why}. If it's a new message of yours, send it again.`;
+/** What the chat says, once, when bb refused to start the work thread of a manager started in it. */
+const workUnstarted = (why: string): string => `I couldn't start my work thread to read your message, so I'll try again each minute: ${why}`;
 /** Continue's answer when bb won't let the relay read what it is. */
 const continueUnread = (why: string): string => `I couldn't tell what this Continue is for, so I sent nothing to my work thread: ${why}. ${LOOK_FIRST}`;
-/** Where a chat's first turn starts reading its work thread: its first request, the goal, and every one after. */
+/** Where a work thread's reading starts as the chat's first message spawns it: its first request, that message, and every one after. */
 const WHOLE_LOG = 0;
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
-export function createRelay({ bb, store, bind, now, signal }: Deps) {
+export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
   /** Each desk's host, by desk id: a chat is answered through the desk it runs on. */
   const hosts = new Map<string, Host>();
   /** Each chat's state, by its thread; a quiet chat has none, but for a refusal the store kept. */
@@ -140,16 +138,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   const closedFailed = new Set<string>();
   /** Chats bb has started or resumed a desk session for since the relay started: each can show what the relay emits. */
   const sessions = new Set<string>();
-  /** Each manager's reply to its goal written before its chat could show it, posted as the chat opens. In memory, as a chat's open turn is. */
-  const early = new Map<CoordinatorId, Early>();
-  /** What is told each chat that opens: its manager's questions, which waited for it, show now. */
-  const openedListeners: ((id: CoordinatorId) => void)[] = [];
   signal.addEventListener("abort", () => {
     chats.clear();
     unsettled.clear();
     closedFailed.clear();
     sessions.clear();
-    early.clear();
   });
   const inTurn = serialBy<CoordinatorId>();
   const anchors = replyAnchors(bb, store);
@@ -294,14 +287,14 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     const id = await managerOfChat(threadId);
     if (id === null) return ownTurn(deskId, threadId, [accepted], NOT_A_CHAT);
     await inTurn(id, async () => {
-      const chat = store.chat(id);
       // why a chat of the manager's that isn't its chat: the user turned the chat off, or off and on again, which closed it.
-      if (chat?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
-      // why only for a chat whose session is new to the relay: bb resumes every other one first (threadResume), and its first message is the turn that started its session.
-      const opening = sessions.has(threadId) ? false : await isFirst(threadId, clientRequestId).catch((error: unknown) => firstUnread(messageOf(error)));
+      if (store.chatOf(id)?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
       sessions.add(threadId);
-      if (typeof opening === "string") return ownTurn(deskId, threadId, [accepted], opening);
-      if (opening) return opened(chat, input, accepted);
+      const chat = store.chat(id);
+      if (chat === null) {
+        emit(deskId, threadId, [accepted]);
+        return startWork({ coordinatorId: id, threadId, deskId }, pick);
+      }
       // why bb's own notices go no further: the one a chat gets is that the plugin moved an agent under it (chat/lifecycle/chats.ts).
       // why only accepted into an open turn: bb steers it into the turn reading the user's message, which must stay open until that turn ends.
       if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
@@ -310,11 +303,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         apply(chat, { kind: "asked" });
         return forward(chat, pick, "message", () => sendAnew(chat, input));
       }
-      // why the plugin's own text after the chat's first message is bb's Continue of a failed turn, or nothing anyone reads, closed as it came.
+      // why the plugin's own text is either: the chat's spawn message, as the switch gives a chat, or bb's Continue of a failed turn.
       // why a read bb refuses is said, not thrown: bb ends the Continue's turn only on what the desk says.
       const retry = await continueOf(bb, threadId, clientRequestId).catch((error: unknown) => continueUnread(messageOf(error)));
       if (typeof retry === "string") return ownTurn(deskId, threadId, [accepted], retry);
-      if (retry === null) return emit(deskId, threadId, [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
+      if (retry === null) return ownTurn(deskId, threadId, [accepted], OPENED);
       const declined = declinedContinue(chat);
       if (declined !== null) return ownTurn(deskId, threadId, [accepted], declined);
       emit(deskId, threadId, [accepted]);
@@ -323,53 +316,47 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   }
 
   /**
-   * The chat's first message, its spawn's, which nothing passes on. The goal the manager's start
-   * opened it with: the work thread reads it as its first request, so the chat's turn reads the work
-   * thread from there, or waits on it in the work thread's queue while it is scheduled for later;
-   * the manager's reply to it written before the chat opened is posted in that turn; and the turn is
-   * held open until the work turn that read the goal ends, or closed at once, with that turn's
-   * words, when it already has. The plugin's own line, for a chat the switch gave: answered with the
-   * chat's first words. Then the chat is announced open.
+   * Starts the work thread of a manager started in its chat, which has none yet: spawned with the
+   * chat's first message, as bb recorded it (a message the user sent before a goal scheduled for
+   * later included), on `pick`, the model and level the chat's picker sent on (none: the start's), and
+   * the chat's turn then reads it from that first request, open until the work turn that read it
+   * ends. A spawn bb refuses leaves the chat's turn open, Working, says why the first time, and the
+   * tick starts it again (startWaitingWork). why the chat's first message, not this one: a message
+   * sent while a refused spawn waits goes to the work thread once it runs, after it.
    */
-  async function opened(chat: Chat, input: Input, accepted: Delta): Promise<void> {
-    if (isPluginOnly(input)) ownTurn(chat.deskId, chat.threadId, [accepted], OPENED);
-    else {
-      emit(chat.deskId, chat.threadId, [accepted]);
-      apply(chat, { kind: "forwarded", delivery: await goalDelivery(chat) });
-      postEarly(chat);
-      await settle(chat, null);
+  async function startWork(thread: ChatThread, pick: ModelPick): Promise<void> {
+    const working = chats.get(thread.threadId)?.open === true;
+    try {
+      if (pick.reasoningLevel !== undefined && !isManagerLevel(pick.reasoningLevel)) throw new Error(`a manager doesn't run on ${pick.reasoningLevel} reasoning. Pick Medium or higher in the chat's picker.`);
+      const first = await firstRequest(bb, thread.threadId);
+      if (first?.input == null) throw new Error("bb shows no message of yours in this chat that reads as one to start it with.");
+      await spawnWork(thread.coordinatorId, first.input, pick);
+    } catch (error) {
+      bb.log.warn(`Could not start the work thread of ${thread.coordinatorId}; the next tick tries again: ${messageOf(error)}`);
+      if (working) return;
+      emit(thread.deskId, thread.threadId, [{ kind: "turn.open" }, ...said(newKey(), workUnstarted(messageOf(error)))]);
+      chats.set(thread.threadId, { ...QUIET, open: true });
+      return;
     }
-    for (const listener of openedListeners) listener(chat.coordinatorId);
+    const chat = store.chat(thread.coordinatorId);
+    if (chat === null) throw new Error(`The work thread of ${thread.coordinatorId} was spawned but isn't bound.`);
+    apply(chat, { kind: "forwarded", delivery: { kind: "sent", after: WHOLE_LOG } });
+    await settle(chat, null);
   }
 
-  /**
-   * How the goal reaches the work thread: recorded as its first request, or still in its queue, as a
-   * goal scheduled for later is until bb sends it (measured live, bb 0.52). why the queue's oldest
-   * row: a work thread that has read nothing has run no turn, so the goal is the first it holds.
-   */
-  async function goalDelivery(chat: Chat): Promise<Delivery> {
-    const recorded: Delivery = { kind: "sent", after: WHOLE_LOG };
-    if ((await firstRequest(bb, chat.workThreadId)) !== null) return recorded;
-    const [goal] = await bb.sdk.threads.queuedMessages.list({ threadId: chat.workThreadId });
-    return goal === undefined ? recorded : { kind: "queued", id: queuedMessageIdSchema.parse(goal.id), row: { kind: "message", after: WHOLE_LOG } };
+  /** The tick's pass: starts the work thread of each manager started in a chat that passed on a message, as bb refused it before; nothing for one whose chat has sent nothing yet, as a goal scheduled for later. */
+  async function startWaitingWork(): Promise<void> {
+    for (const { coordinatorId, threadId } of store.chatsAwaitingWork()) {
+      await inTurn(coordinatorId, async () => {
+        const chat = store.chatOf(coordinatorId);
+        if (chat?.threadId !== threadId || store.chat(coordinatorId) !== null || (await firstRequest(bb, threadId)) === null) return;
+        await startWork({ coordinatorId, threadId, deskId: chat.deskId }, {});
+      }).catch((error: unknown) => bb.log.warn(`Could not start the work thread of ${coordinatorId}; the next tick tries again: ${messageOf(error)}`));
+    }
   }
-
-  /** Posts the manager's reply to its goal kept while the chat couldn't show it, into the goal's open turn, recorded as its work turn's reply. */
-  function postEarly(chat: Chat): void {
-    const kept = early.get(chat.coordinatorId);
-    if (kept === undefined) return;
-    early.delete(chat.coordinatorId);
-    if (!store.recordNote({ note: kept.note, chat, workTurnSeq: kept.workTurnSeq, anchorSeq: kept.anchorSeq, at: now(), files: kept.files })) return;
-    emit(chat.deskId, chat.threadId, saidNote(kept.note));
-    apply(chat, kept.spoke);
-  }
-
-  /** Whether the chat's request `clientRequestId` is its first, its spawn's. */
-  const isFirst = async (threadId: string, clientRequestId: string): Promise<boolean> => (await firstRequest(bb, threadId))?.requestId === clientRequestId;
 
   /** Whether the chat can show what the relay emits: bb started or resumed its desk session, or it has a turn on record. why both: a session bb started is the relay's to know, and bb restores none from its memory. */
   const canShow = async (chat: Chat): Promise<boolean> => sessions.has(chat.threadId) || (await latestTurnSeq(bb, chat.threadId)) !== null;
-
 
   /**
    * Why Continue sends nothing to the work thread, said instead; null: it continues. why nothing on
@@ -468,6 +455,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   async function stop(threadId: string): Promise<void> {
     const id = await managerOfChat(threadId);
     if (id === null) return;
+    // why forgotten with no work thread: bb ends the Working turn a refused start left, and the tick opens a new one once the work thread starts.
+    if (store.chat(id) === null) return inTurn(id, () => void (store.chat(id) === null && chats.delete(threadId)));
     await withChat(
       id,
       async (chat) => {
@@ -549,16 +538,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
   function reply(id: CoordinatorId, written: Written, { now: urgent, about, unreadSummary, files }: { now: boolean; about: Subject | null; unreadSummary: string | null; files: readonly CopiedFile[] }): Promise<Said> {
-    return inTurn(id, async (): Promise<Said> => {
-      const chat = store.chat(id);
-      // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
-      if (chat !== null && (await canShow(chat))) return replied(chat, written, { urgent, about, unreadSummary, files });
-      return store.speaksInChat(id) ? keptForOpening(id, written, files) : { kind: "no-chat" };
-    });
-  }
-
-  /** crew_reply in the manager's chat, which can show it. */
-  async function replied(chat: Chat, written: Written, { urgent, about, unreadSummary, files }: { urgent: boolean; about: Subject | null; unreadSummary: string | null; files: readonly CopiedFile[] }): Promise<Said> {
+    return withChat(
+      id,
+      async (chat): Promise<Said> => {
+        // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
+        if (!(await canShow(chat))) return { kind: "not-open" };
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered, readsUsers } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq, stateOf(chat).retried);
@@ -567,7 +551,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         const spoke: ChatEvent = { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] };
         // why bb's state before the note is kept: a read that fails fails the call, and the manager's retry must not find the turn already replied.
         const { view, seen } = await chatNow(chat);
-        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat.coordinatorId, written), { workTurnSeq, anchorSeq, files }, spoke, seen);
+        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, seen);
         if (store.repliedIn(chat.workThreadId, workTurnSeq)) return { kind: "already-said" };
         const unread = news.unread(chat, seen);
         const unlined = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), about, unreadSummary: null });
@@ -580,26 +564,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         apply(chat, spoke);
         const sent = sendDue(chat, view).some(({ id: sentId }) => sentId === note.id);
         return { kind: sent ? "sent" : "kept", unread: news.unread(chat, seen) };
-  }
-
-  /**
-   * crew_reply before the manager's chat can show it, as while the chat its start gave it opens, or
-   * the tick spawns it after bb refused it: the reply to its goal, from the work turn that read it,
-   * is kept and posted in the goal's turn as the chat opens; any other is refused as not open, and
-   * the manager sends it again. One per work turn, as in the chat.
-   */
-  async function keptForOpening(id: CoordinatorId, written: Written, files: readonly CopiedFile[]): Promise<Said> {
-    const coordinator = store.coordinator(id);
-    if (coordinator === null) return { kind: "no-chat" };
-    const work = coordinator.workThreadId;
-    const workTurnSeq = await latestTurnSeq(bb, work);
-    if (workTurnSeq === null) throw new Error(`${work} called crew_reply with no turn of its own listed.`);
-    if (early.get(id)?.workTurnSeq === workTurnSeq || store.repliedIn(work, workTurnSeq)) return { kind: "already-said" };
-    const { started, steered, readsUsers } = await requestsOfTurn(bb, work, workTurnSeq, new Set());
-    if (!readsUsers) return { kind: "not-open" };
-    const spoke: ChatEvent = { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] };
-    early.set(id, { note: noteOf(id, written), workTurnSeq, anchorSeq: started?.shown === true ? started.seq : null, files, spoke });
-    return { kind: "kept-for-opening" };
+      },
+      { kind: "no-chat" },
+    );
   }
 
   /** Posts the manager's answer into the user's open turn, recorded as its work turn's reply; with the news the user hasn't read, which goes as that turn closes. */
@@ -637,13 +604,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       async (chat) => {
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
         if (!(await canShow(chat))) return "set-aside";
-        const note = context === null ? null : noteOf(chat.coordinatorId, context);
+        const note = context === null ? null : noteOf(chat, context);
         if (note !== null) store.insertNotes([note]);
         apply(chat, { kind: "card-shown" });
         if (note !== null) emit(chat.deskId, chat.threadId, saidNote(note));
         return chat;
       },
-      store.speaksInChat(id) ? "set-aside" : "no-chat",
+      "no-chat",
     );
     if (typeof shown === "string") return shown;
     try {
@@ -689,9 +656,9 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
 
   /** What the chat shows for a work turn that ended with no reply: the reply it tried to send, refused; else its last words; as a note; null: it wrote no words, or too many for bb to read. */
   async function fallbackOf(chat: Chat, fallback: Fallback): Promise<Note | null> {
-    if (fallback.tried !== null) return noteOf(chat.coordinatorId, noteOfRefused(fallback.tried));
+    if (fallback.tried !== null) return noteOf(chat, noteOfRefused(fallback.tried));
     const words = await lastWords(bb, chat.workThreadId, fallback).catch(tooLargeWords(chat));
-    return words === null ? null : noteOf(chat.coordinatorId, fallbackNote(words));
+    return words === null ? null : noteOf(chat, fallbackNote(words));
   }
 
   /** A turn's last words bb refuses to read as too large (413) give none, logged: they never will read. Any other failure is thrown, for the next settle to read again. */
@@ -775,8 +742,6 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   });
 
   return {
-    /** Calls `listener` with the manager each time a chat opens: its first message has been answered. */
-    onOpened: (listener: (id: CoordinatorId) => void): void => void openedListeners.push(listener),
     /** A desk's bridge registered with its host. */
     attach: (deskId: string, host: Host): void => void hosts.set(deskId, host),
     /** What the user sent in a chat, handled unwaited for: bb waits on the bridge only for acceptance. */
@@ -806,18 +771,19 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
      * The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle,
      * settles from bb's state, each on its own: one that can't be read leaves the rest settled. A
      * chat its manager no longer has, closed or replaced by a new one, is forgotten, with what the
-     * relay holds of a turn of it that closed failed. Then each manager's waiting news goes out if it
-     * is due.
+     * relay holds of a turn of it that closed failed; one still waiting for its work thread is kept,
+     * and that work thread is started first. Then each manager's waiting news goes out if it is due.
      */
     async tick(): Promise<void> {
+      await startWaitingWork();
       for (const threadId of new Set([...chats.keys(), ...unsettled, ...closedFailed])) {
         const role = store.roleOfThread(threadId);
         if (role?.kind !== "chat") forget(threadId);
         else await inTurn(role.coordinatorId, async () => {
           const chat = store.chat(role.coordinatorId);
-          if (chat?.threadId !== threadId) forget(threadId);
-          // why only these: a chat whose turn closed failed, with nothing open or waiting, has nothing to settle.
-          else if (chats.has(threadId) || unsettled.has(threadId)) await settle(chat, null);
+          if (store.chatOf(role.coordinatorId)?.threadId !== threadId) forget(threadId);
+          // why only these: a chat whose turn closed failed, with nothing open or waiting, has nothing to settle; one with no work thread yet has none to settle from.
+          else if (chat !== null && (chats.has(threadId) || unsettled.has(threadId))) await settle(chat, null);
         }).catch((error: unknown) => bb.log.warn(`Could not settle the chat ${threadId}; the next tick tries again: ${messageOf(error)}`));
       }
       // why every tick: a read event missed, or a restart, must only delay waiting news.
@@ -848,7 +814,7 @@ const isPluginOnly = (input: Input): boolean => input.every((part) => part.type 
 const newKey = () => ({ providerItemId: `note-${randomUUID()}` });
 
 /** An answer of what the manager wrote, under an id the plugin mints: bb gives a tool call none of its own. */
-const noteOf = (coordinatorId: CoordinatorId, written: Written): Note => ({ id: newNoteId(), coordinatorId, ...written, urgency: "answer" });
+const noteOf = (chat: Chat, written: Written): Note => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, urgency: "answer" });
 
 /** News of what the manager wrote, under an id the plugin mints. */
 const newsOf = (chat: Chat, written: Written, news: Pick<News, "urgency" | "at" | "about" | "unreadSummary">): News => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news });
