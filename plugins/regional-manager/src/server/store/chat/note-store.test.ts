@@ -62,6 +62,7 @@ test("a second note in the same work turn keeps nothing; the next turn's keeps",
 
   assert.equal(store.recordNote(posted(second, 12)), true);
   assert.deepEqual(store.notes([first.id, second.id]), [first, second]);
+  assert.deepEqual(store.notes([second.id, first.id]), [first, second], "in the order they were kept, whatever the order asked");
 });
 
 test("removing a manager removes its notes, and leaves another's", () => {

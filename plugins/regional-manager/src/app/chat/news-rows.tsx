@@ -51,7 +51,8 @@ function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } &
       <div className="rmi-rowbox rmi-news-rowbox">
         <Icon name="ChevronDown" className="rmi-news-chevron" aria-hidden />
         {about !== null && <SubjectChip coordinatorId={context.coordinatorId} about={about} />}
-        <button ref={fold.row} type="button" className="rmi-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
+        {/* why a label: opened, the summary's words are hidden, and the button would have no name left. */}
+        <button ref={fold.row} type="button" className="rmi-row" aria-label={visibleText(latest.summary)} aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
           <span className="rmi-news-line">{visibleText(latest.summary)}</span>
         </button>
         <span className="rmi-notes-meta rmi-news-when">

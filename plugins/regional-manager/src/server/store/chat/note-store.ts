@@ -52,14 +52,16 @@ export function noteStore(db: Db) {
       db().transaction(() => notes.forEach((note) => insertNote(db, note)))();
     },
 
-    /** The notes kept under these ids, in the order asked; an id that names none is left out. */
+    /**
+     * The notes kept under these ids, in the order they were kept; an id that names none is left out.
+     * why that order: a batch's rows break a tie in time by it (news/batch.ts).
+     */
     notes(ids: readonly NoteId[]): Note[] {
       if (ids.length === 0) return [];
-      const rows = db()
-        .prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")})`)
+      return db()
+        .prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`)
         .all(...ids)
         .map((row) => noteRowSchema.parse(row));
-      return ids.flatMap((id) => rows.filter((row) => row.id === id));
     },
 
     /** The manager's news that waits to be posted, oldest first. */

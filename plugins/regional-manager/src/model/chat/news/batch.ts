@@ -25,6 +25,7 @@ type Row = { latest: News; earlier: readonly News[] };
  * emit and the store's write names the same item, which bb maps back to the one it drew.
  */
 export function composed(notes: readonly [News, ...News[]]): Batch {
+  // why `notes` in the order they were kept: rows and the lead break a tie in time by it.
   const oldest = notes.reduce((first, note) => (note.at < first.at ? note : first));
   const [first, ...rest] = rows(notes);
   const ids = [first, ...rest].flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id));
@@ -34,18 +35,20 @@ export function composed(notes: readonly [News, ...News[]]): Batch {
 
 /**
  * One row per subject, case set aside: rows with a now update first, then newest first. A note with
- * no subject is a row of its own, and is never replaced.
+ * no subject is a row of its own, and is never replaced. `notes` come in the order they were kept:
+ * of two written at the same moment, the one kept later is the newer.
  */
 export function rows(notes: readonly [News, ...News[]]): [Row, ...Row[]];
 export function rows(notes: readonly News[]): Row[];
 export function rows(notes: readonly News[]): Row[] {
+  const newer = newerIn(notes);
   const bySubject = new Map<string, Row>();
-  for (const note of [...notes].sort(newestFirst)) {
+  for (const note of [...notes].sort(newer)) {
     const key = note.about === null ? note.id : `about:${subjectKey(note.about)}`;
     const row = bySubject.get(key);
     bySubject.set(key, row === undefined ? { latest: note, earlier: [] } : { ...row, earlier: [...row.earlier, note] });
   }
-  return [...bySubject.values()].sort((a, b) => rank(a) - rank(b) || newestFirst(a.latest, b.latest));
+  return [...bySubject.values()].sort((a, b) => rank(a) - rank(b) || newer(a.latest, b.latest));
 }
 
 /** A batch's facts: how many updates it holds, and when the oldest and the newest were written. */
@@ -70,7 +73,8 @@ export function unreadList({ sent, waiting }: { sent: readonly News[]; waiting: 
 
 // ------------------------------------------------------------------ layer 2
 
-const newestFirst = (a: News, b: News): number => b.at - a.at;
+/** Newest first among `notes`, given in the order they were kept: of two written at the same moment, the one kept later. */
+const newerIn = (notes: readonly News[]) => (a: News, b: News): number => b.at - a.at || notes.indexOf(b) - notes.indexOf(a);
 const nowMark = (note: News): string => (note.urgency === "now" ? ", now" : "");
 
 /**
@@ -78,7 +82,7 @@ const nowMark = (note: News): string => (note.urgency === "now" ? ", now" : "");
  * first row's: a now row comes first, but a note written after it saw it waiting, and its line covers it too.
  */
 function newestLine(notes: readonly News[]): string | null {
-  const lined = notes.filter((note) => note.unreadSummary !== null).sort(newestFirst);
+  const lined = notes.filter((note) => note.unreadSummary !== null).sort(newerIn(notes));
   return lined[0]?.unreadSummary ?? null;
 }
 const rank = ({ latest, earlier }: Row): number => ([latest, ...earlier].some(({ urgency }) => urgency === "now") ? 0 : 1);

@@ -69,6 +69,18 @@ for (const row of ROWS) {
   });
 }
 
+test("of two updates on one subject written at the same moment, the one kept later is the latest; the other goes under Earlier", () => {
+  const [kept1, kept2] = [note(14, "news", 50, issue("BBP-12")), note(15, "news", 50, issue("BBP-12"))];
+  assert.deepEqual(rows([kept1, kept2]), [{ latest: kept2, earlier: [kept1] }]);
+  assert.deepEqual(rows([kept2, kept1]), [{ latest: kept1, earlier: [kept2] }], "the order given is the order kept");
+});
+
+test("of two lines written at the same moment, the one kept later leads", () => {
+  const [kept1, kept2] = [note(16, "news", 50, issue("BBP-12")), note(17, "news", 50, issue("BBP-14"))];
+  assert.equal(composed([kept1, kept2]).markdown.split("\n\n")[0], "Line over all, as of 17.");
+  assert.equal(composed([kept2, kept1]).markdown.split("\n\n")[0], "Line over all, as of 16.");
+});
+
 test("a batch none of whose notes wrote a line leads with its first row's summary", () => {
   const [one, two] = [note(12, "news", 10, null, null), note(13, "now", 5, null, null)];
   assert.equal(composed([one, two]).markdown.split("\n\n")[0], "Update 13.");

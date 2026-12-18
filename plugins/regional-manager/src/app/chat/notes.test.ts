@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { boardTag, coordinatorContract as contract, type Board, type ChatNotes, type IssueRow } from "../../contract.ts";
+import { createElement as h, Fragment } from "react";
+import { boardTag, coordinatorContract as contract, type Board, type ChatNotes, type Coordinator, type IssueRow } from "../../contract.ts";
 import { noteIdSchema } from "../../model/chat/note.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
@@ -22,6 +23,8 @@ afterEach(() => {
 
 const ID = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 const MANAGER = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
+const MANAGER_THREAD = "thr_manager";
+const MANAGER_ROW: Coordinator = { id: MANAGER, threadId: MANAGER_THREAD, workThreadId: "thr_work", projectId: "prj_1", description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } };
 const WORK: ChatNotes["work"] = { threadId: "thr_work", projectId: "prj_1", hostId: "host_local", storageRootPath: "/storage/thr_work" };
 const DETAILS = `## Why\n\n${"word ".repeat(460)}\n\n| check | state |\n| - | - |\n| CI | green |`;
 const VISUAL = "```mermaid\ngraph TD; a-->b\n```";
@@ -54,6 +57,18 @@ const drawn = (view: ReturnType<typeof mount>) =>
     .map((element) => element.textContent);
 /** An issue's chat link, as the manager writes it and bb's Markdown draws it, so the chat-links overlay gives it its glyph, card and press. */
 const LINK = (id: string) => `[${id}](/plugins/regional-manager/regional-managers/issue/${MANAGER}/${id})`;
+/**
+ * The chip's link as bb's Markdown draws it in a message: an anchor in its Markdown preview. why
+ * drawn here: the test's Markdown draws text (BBP-28, BBP-262).
+ */
+function renderedLink(box: Element): HTMLAnchorElement {
+  const markdown = box.querySelector(".rmi-subject-link [data-testid=bb-markdown]") ?? assert.fail("no chip link");
+  markdown.setAttribute("data-markdown-preview", "");
+  const anchor = Object.assign(document.createElement("a"), { textContent: "BBP-14" });
+  anchor.setAttribute("href", `/plugins/regional-manager/regional-managers/issue/${MANAGER}/BBP-14`);
+  markdown.replaceChildren(anchor);
+  return anchor;
+}
 /** A batch row's box: its chevron, chip, button and time. */
 const boxOf = (button: HTMLElement | undefined) => button?.closest(".rmi-rowbox") ?? assert.fail("no row box");
 
@@ -231,6 +246,18 @@ test("a batch counts its updates, earlier ones included, then shows a closed row
   assert.equal(view.queryByRole("region", { name: "Earlier" }), null, "a row that replaced nothing has no Earlier");
 });
 
+test("a row's button keeps its name, the summary's words, when it opens and its words hide", async () => {
+  const summary = "**BBP-14's** CI is [green](https://ci.example/1).";
+  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, summary, TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));
+  const name = "BBP-14's CI is green.";
+  const row = await view.findByRole("button", { name, expanded: false });
+
+  fireEvent.click(row);
+
+  assert.equal(view.getByRole("button", { name, expanded: true }), row);
+  assert.equal(row.getAttribute("aria-label"), name, "named apart from the words CSS hides once it opens");
+});
+
 test("an opened row shows its latest update whole, then Earlier: each replaced update with its time, its summary and its own Details row", async () => {
   const view = mount(() => ({
     coordinatorId: MANAGER,
@@ -265,13 +292,34 @@ test("an issue's chip shows its status as the board reads now, and changes as th
   assert.equal(view.rpcCalls.filter(({ method }) => method === "chatNotes").length, chatReads, "the message isn't read again");
 });
 
-test("pressing a row's issue link leaves the row folded: the link is its own press, beside the row's button", async () => {
-  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "Green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));
+test("pressing a row's issue link opens the issue's tab and leaves the row folded: the link is its own press, beside the row's button", async () => {
+  const { issueLinks } = await import("../chat-links/issue-links.tsx");
+  const { paneMarker } = await import("../chat-links/panes.tsx");
+  board.issues = [issueRow("BBP-14", { title: "CI on Node 22", status: "in-progress" })];
+  const opened: string[] = [];
+  const message = { id: "msg_1", threadId: MANAGER_THREAD, turnId: "turn_1", projectId: null };
+  const answer = (): ChatNotes => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "Green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } });
+  // why the overlay and a pane: the press is the chat-links overlay's, which opens the tab in the manager's pane, as in bb.
+  const Window = () =>
+    h(
+      Fragment,
+      null,
+      h(issueLinks.component, {}),
+      h("section", null, h(paneMarker.component, { threadId: MANAGER_THREAD, projectId: "prj_1", environment: null }), h(notesDirective.component, { attributes: { ids: ID }, source: `::rm-notes{ids="${ID}"}`, message, openWorkspaceFile: null })),
+    );
+  const view = renderSlot({ component: Window }, {}, {
+    pluginId: "regional-manager",
+    experimental_rpcContract: contract,
+    rpc: { chatNotes: answer, board: (): Board => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: board.issues }), coordinators: () => ({ coordinators: [MANAGER_ROW], notStarted: [] }) },
+    experimental_panel: { openTab: ({ title }) => (opened.push(title ?? ""), true) },
+  });
   const row = await view.findByRole("button", { name: /Green/ });
-  const link = boxOf(row).querySelector(".rmi-subject-link") ?? assert.fail("no link");
+  const link = renderedLink(boxOf(row));
 
+  await waitFor(() => assert.ok(link.querySelector(".rmi-issue-glyph"), "the overlay took it for an issue link"));
   fireEvent.click(link);
 
+  await waitFor(() => assert.deepEqual(opened, ["BBP-14 CI on Node 22"]));
   assert.equal(row.getAttribute("aria-expanded"), "false");
   fireEvent.click(row);
   assert.equal(row.getAttribute("aria-expanded"), "true");
