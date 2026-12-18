@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { attachmentIdSchema, attachmentUrl } from "../../../model/attachment.ts";
 import { noteIdSchema, type News, type Note } from "../../../model/chat/note.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
@@ -160,25 +161,44 @@ test("a post whose show throws, or whose stamp fails after it, leaves its news w
   assert.deepEqual(store.waitingNotes(MANAGER), []);
 });
 
-test("turning the chat off drops its waiting news with the switch, keeping what was posted; a failed drop keeps the chat and its news, and the retry drops both", () => {
+test("turning the chat off keeps every note: its news was posted just before; a failed close keeps the chat and writes no update, and the retry closes it", () => {
   const { db, store } = freshStore();
   store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
-  const [sent, kept] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100)];
+  const sent = newsOf(1, "news", 3_000);
   store.recordNote({ ...posted(sent, 10), chat, files: [] });
-  store.recordNote({ ...posted(kept, 12), chat, files: [] });
   store.markPosted([sent.id], 3_050, () => {});
+  const updates = (): number => z.number().parse(db.prepare("SELECT COUNT(*) FROM events WHERE event LIKE '%chat-switched%'").pluck().get());
+  const before = updates();
 
-  const allow = failWrites(db, "DELETE", "chat_notes");
+  const allow = failWrites(db, "INSERT", "events");
   assert.throws(() => store.dropChat(MANAGER, 4_000), /forced failure/);
-  assert.equal(store.coordinator(MANAGER)?.threadId, "thr_chat");
-  assert.deepEqual(store.waitingNotes(MANAGER), [kept]);
+  assert.equal(store.coordinator(MANAGER)?.threadId, "thr_chat", "the chat stays on");
+  assert.equal(updates(), before);
 
   allow();
   store.dropChat(MANAGER, 4_000);
   assert.equal(store.chat(MANAGER), null);
-  assert.deepEqual(store.waitingNotes(MANAGER), []);
-  assert.deepEqual(store.notes([sent.id, kept.id]), [sent], "what was posted stays readable");
+  assert.equal(updates(), before + 1, "the manager is told once");
+  assert.deepEqual(store.notes([sent.id]), [sent], "what was posted stays readable");
+});
+
+test("a chat ticket no thread bound is taken back with its role; a failed delete keeps both, and the retry takes them; a bound one stays", () => {
+  const { db, store } = freshStore();
+  store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+
+  const allow = failWrites(db, "DELETE", "roles");
+  assert.throws(() => store.discardUnboundChat(MANAGER), /forced failure/);
+  assert.notEqual(store.chatOf(MANAGER), null, "the ticket stays with its role");
+
+  allow();
+  store.discardUnboundChat(MANAGER);
+  assert.equal(store.chatOf(MANAGER), null);
+  assert.equal(z.number().parse(db.prepare("SELECT COUNT(*) FROM roles WHERE json_extract(role, '$.kind') = 'chat'").pluck().get()), 0);
+
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 3_000).ticket, "thr_chat", 3_100);
+  store.discardUnboundChat(MANAGER);
+  assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
 });
 
 test("news kept before subjects reads back about none; a note that is half answer, half news can't be kept", () => {

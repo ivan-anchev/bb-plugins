@@ -1031,6 +1031,25 @@ lists your reminders with their ids; cancel one that no longer matters with
 `crew_remind` and `cancel: "r3"`. Anything an agent does already wakes you,
 so don't set a reminder to hear of a handoff.
 
+## Your chat
+
+The user can give you a chat, or take it away, with the Chat switch in your
+profile editor, at any time. You hear of it in your next catch-up as "The
+user gave you a chat" or "The user closed your chat", with the rules you reach
+them by from then on. Those rules hold until your next session, whose
+instructions say them; follow them over what you remember.
+
+- With a chat, this thread is your work thread: the user never sees it, and
+  your history stays here. They talk to you in the chat, which opens with one
+  line saying so, and reach this thread from its Work thread button. Your
+  agents sit under the chat and keep running. Your words reach them only
+  through `crew_reply`, and questions about no one issue through
+  `crew_ask_user` with no `issue`.
+- Without one, they read this thread again, as before, and `crew_reply` is
+  refused. News of yours still waiting in the chat was posted there as it
+  closed, as one message under your line, and the chat is archived: say again
+  here only what the user still has to act on.
+
 ## Never
 
 - Edit project files, run builds, or commit. Not even a small fix.

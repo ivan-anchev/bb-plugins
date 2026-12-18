@@ -54,18 +54,31 @@ export function chatStore(db: Db) {
     },
 
     /**
+     * Takes back the manager's chat ticket while no thread has bound it, as when bb refused to spawn
+     * the chat: the manager has no chat, as before the switch. Together or not at all; a ticket a
+     * thread bound, or none, is left as it is.
+     */
+    discardUnboundChat(id: CoordinatorId): void {
+      db().transaction(() => {
+        const unbound = chatOf(id);
+        if (unbound === null || unbound.threadId !== null) return;
+        db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+        db().prepare("DELETE FROM roles WHERE ticket = ?").run(unbound.ticket);
+      })();
+    },
+
+    /**
      * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
-     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes, with its
-     * news still waiting: those notes' calls stay in the work thread. Together or not at all; a
-     * manager with no chat is left as it is. Its chat roles stay, so an old chat's thread still
-     * resolves to its manager, and the relay answers there that the chat is closed.
+     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes.
+     * Together or not at all; a manager with no chat is left as it is. Its chat roles stay, so an old
+     * chat's thread still resolves to its manager, and the relay answers there that the chat is
+     * closed. Its waiting news was posted in the chat just before (relay.ts closeChat).
      */
     dropChat(id: CoordinatorId, at: number): void {
       db().transaction(() => {
         const dropped = chatOf(id);
         if (dropped === null) return;
         db().prepare("UPDATE coordinators SET chat_ticket = NULL, chat_refusal = NULL WHERE id = ?").run(id);
-        db().prepare("DELETE FROM chat_notes WHERE coordinator_id = ? AND urgency <> 'answer' AND posted_at IS NULL").run(id);
         if (dropped.threadId !== null) insertEvent(db, id, { kind: "chat-switched", on: false }, at);
       })();
     },

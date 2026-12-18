@@ -83,15 +83,16 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * Shows the notes with `show` and marks them posted at `at`, in one transaction: a show that
-     * throws, or a mark that fails after it, leaves them waiting, for the next delivery to post
-     * again under the same key.
+     * Marks the notes posted at `at`, then shows them with `show`, in one transaction: a mark that
+     * fails shows nothing, and a show that throws undoes the mark, so either leaves them waiting for
+     * the next delivery. why the mark first: bb draws every show as a new message, even under a key
+     * it drew before, so a show whose mark then failed would show twice.
      */
     markPosted(ids: readonly NoteId[], at: number, show: () => void): void {
       db().transaction(() => {
-        show();
         const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
         for (const id of ids) mark.run(at, id);
+        show();
       })();
     },
   };

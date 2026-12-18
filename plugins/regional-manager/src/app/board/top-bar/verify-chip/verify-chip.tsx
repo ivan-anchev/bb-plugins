@@ -34,7 +34,7 @@ export function VerifyChip({ coordinatorId, verify }: { coordinatorId: Coordinat
           <Icon name="ChevronDown" aria-hidden className="rmi-verify-chevron" />
         </Trigger>
         <Content className="rmi-verify-menu" aria-label="Verification" align="end" sideOffset={4} collisionPadding={8}>
-          <Switch checked={shown} onChange={change} pending={pending} label="Verify done handoffs" hint={shown ? ON_MEANS : OFF_MEANS} />
+          <Switch checked={shown} onChange={change} disabled={pending} label="Verify done handoffs" hint={shown ? ON_MEANS : OFF_MEANS} />
           {/* why `open` too: the menu stays mounted while it animates out, and the line under the bar takes over as it starts. */}
           {failure !== null && open && <SaveFailure place="menu">{failure}</SaveFailure>}
         </Content>
