@@ -15,6 +15,8 @@ import type { IssueSubject, Subject } from "./news/subject.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
+/** What a summary aims at, well under the limit: one sentence, read whole at a glance. why: managers write to whatever limit they're given, and a glance is shorter than a push. */
+export const SUMMARY_AIM = 100;
 /** The most source a summary takes, links' addresses and Markdown marks included: no summary that shows 180 needs more. */
 const MAX_SUMMARY_SOURCE = 2_000;
 /** A details' limit: a research report's (handoff-tool.ts), so nothing a manager writes today has to be cut. */
@@ -38,7 +40,7 @@ export type Written = { summary: string; visual: string | null; details: string 
  * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
  * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
  * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
- * must act, or something failed. It is `about` a subject, which folds it into one row with the
+ * must act, or something failed that nobody is already fixing. It is `about` a subject, which folds it into one row with the
  * news on that subject it goes out with (null: a row of its own). Its `unreadSummary` is the
  * manager's one line over the news that goes out together with it, which leads that message and is
  * its push (news/batch.ts); null when the manager needn't write one (news/delivery.ts lineNeeded).
@@ -199,22 +201,25 @@ type SummaryField = keyof typeof SUMMARY_WORDS;
 
 /** How each tool's refusal names what its summary holds, and what goes elsewhere. */
 const SUMMARY_WORDS = {
-  summary: { keep: "Keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
-  context: { keep: "Keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
-  unreadSummary: { keep: "Keep what needs them first and the gist of the rest", elsewhere: "Each update's own words are in its summary and details." },
+  summary: { keep: "keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
+  context: { keep: "keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
+  unreadSummary: { keep: "keep what needs them first and the gist of the rest", elsewhere: "Each update's own words are in its summary and details." },
 };
 
 function summaryProblem(summary: string, field: SummaryField): string | null {
   const words = SUMMARY_WORDS[field];
   // why a limit on the source too: a summary that shows 180 never needs more, and the tool's schema no longer stops it before the call is remembered for its turn's fallback.
-  if (summary.length > MAX_SUMMARY_SOURCE) return `${field} runs ${summary.length.toLocaleString("en")} characters as written; it takes at most ${MAX_SUMMARY_SOURCE.toLocaleString("en")}, links' addresses included, and the chat shows at most ${MAX_SUMMARY}. ${words.keep}, and move the rest into details.`;
+  if (summary.length > MAX_SUMMARY_SOURCE) return `${field} runs ${summary.length.toLocaleString("en")} characters as written; it takes at most ${MAX_SUMMARY_SOURCE.toLocaleString("en")}, links' addresses included, and the chat shows at most ${MAX_SUMMARY}. ${shorter(words)}`;
   const tree = parsedMarkdown(summary);
   if (!isOneParagraph(tree) || /^\s*::/mu.test(summary)) return `${field} is one paragraph of plain words, links, bold and code. ${words.elsewhere}`;
   if (holds(tree, (node) => node.type === "break")) return `${field} breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.`;
   const shown = visibleText(summary).length;
   // why the count and the move: the model fixes it in one call when the refusal names both.
-  return shown > MAX_SUMMARY ? `${field} shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. ${words.keep}, and move the rest into details.` : null;
+  return shown > MAX_SUMMARY ? `${field} shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. ${shorter(words)}` : null;
 }
+
+/** How a refusal for length asks for the aim, not the limit: a summary cut just under 180 is still too long to glance at. */
+const shorter = ({ keep }: { keep: string }): string => `Aim for one sentence of about ${SUMMARY_AIM} characters: ${keep}, and move the rest into details.`;
 
 /** One picture: a ```mermaid or ```inline-vis fence, an ::inline-vis directive, or a paragraph that is only an image. */
 function visualProblem(visual: string): string | null {

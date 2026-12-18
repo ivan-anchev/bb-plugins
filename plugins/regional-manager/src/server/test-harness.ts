@@ -657,7 +657,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const memoryWrites: CoordinatorId[] = [];
   const memory = openMemoryRoot(join(mkdtempSync(join(tmpdir(), "coordinator-test-")), "data.db"), openedStore, (id) => memoryWrites.push(id));
   const metadata = new Map<string, Metadata>();
-  const tools = new Map<string, { parameters: z.ZodType; instructions: string | null; run(input: unknown, threadId: string, signal: AbortSignal): Promise<PluginAgentToolResult> }>();
+  const tools = new Map<string, { description: string; parameters: z.ZodType; instructions: string | null; run(input: unknown, threadId: string, signal: AbortSignal): Promise<PluginAgentToolResult> }>();
   let configure: ((context: PluginAgentConfigurationContext) => PluginAgentConfiguration) | null = null;
   const handlers: Partial<Handlers> = {};
   // why a generic function: it keeps each event's handlers typed by that event.
@@ -1388,7 +1388,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry"> & Parameters<typeof createChats>[0]["bb"]["sdk"]["threads"];
   const agents: ToolsBb["agents"] & Parameters<typeof registerRoles>[0]["agents"] = {
     registerTool(tool) {
-      tools.set(tool.name, { parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
+      tools.set(tool.name, { description: tool.description, parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
     },
     configure(provider) {
       configure = provider;
@@ -1985,8 +1985,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (configure === null) throw new Error("No configure callback");
       return configure(configurationContext(threadId, pluginMetadata));
     },
-    /** Every tool the plugin registered, by name, with its parameters and the instructions bb injects with it (null: none). */
-    tools: () => [...tools].map(([name, { parameters, instructions }]) => ({ name, parameters, instructions })),
+    /** Every tool the plugin registered, by name, with the description and parameters the agent reads and the instructions bb injects with it (null: none). */
+    tools: () => [...tools].map(([name, { description, parameters, instructions }]) => ({ name, description, parameters, instructions })),
     /** Calls the tool as the thread's agent would; `signal` aborts as bb's does when the call is cancelled or the thread stopped. */
     async call(tool: string, input: unknown, threadId: string, signal: AbortSignal = new AbortController().signal): Promise<PluginAgentToolResult> {
       const registered = tools.get(tool);

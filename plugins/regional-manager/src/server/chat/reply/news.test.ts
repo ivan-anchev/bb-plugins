@@ -601,7 +601,7 @@ test("an unreadSummary that won't show as one line is refused with its count, an
   const refused = await kit.call("crew_reply", { summary: "BBP-12 merged.", unreadSummary: "a".repeat(181) }, workThreadId);
 
   assert.ok(isRefusal(refused));
-  assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Keep what needs them first and the gist of the rest, and move the rest into details.");
+  assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep what needs them first and the gist of the rest, and move the rest into details.");
   assert.deepEqual(waiting(), []);
 });
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { idsOfDirective } from "../../../model/chat/note.ts";
 import { coordinating, isRefusal, LOCAL_HOST, settled, textOf } from "../../test-harness.ts";
 import { asShown } from "../fake-desk.ts";
@@ -35,6 +36,21 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
+test("crew_reply's description and its summary and unreadSummary aim at one sentence of about 100 characters, 180 the limit; now is for what the user must act on or a failure nobody is already fixing; a manager without a chat is told to write in its thread", async () => {
+  const { kit } = await coordinating({ verify: false });
+  const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
+  const parameter = (name: string): string => {
+    const property = z.toJSONSchema(tool.parameters).properties?.[name];
+    return (typeof property === "object" ? property.description : undefined) ?? assert.fail(`no ${name} description`);
+  };
+  const aim = /about 100 characters[^.]*\b180\b[^.]*limit, not the aim|about 100 characters and at most 180/;
+  for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary"), unreadSummary: parameter("unreadSummary") })) assert.match(text, aim, where);
+  assert.match(parameter("now"), /true when the user must act, or something failed that nobody is already fixing\./);
+  assert.match(parameter("unreadSummary"), /unless your answer to the user's next message carries them: then that answer's summary leads\./);
+  assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
+  assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);
+});
+
 const LINK = (key: string) => `[${key}](/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/${key})`;
 
 test("a summary of 181 visible characters is refused with its count, the limit and the move, and nothing reaches the chat; one of 180 whose source is longer, by a link, is posted", async () => {
@@ -43,7 +59,7 @@ test("a summary of 181 visible characters is refused with its count, the limit a
   const long = await reply({ summary: "a".repeat(181) });
 
   assert.ok(isRefusal(long));
-  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 181 characters; the chat shows at most 180. Keep the result and its main caveat, and move the rest into details.");
+  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 181 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep the result and its main caveat, and move the rest into details.");
   assert.deepEqual(messages(), []);
 
   const summary = `${LINK("BBP-14")} ${"b".repeat(173)}`;

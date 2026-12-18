@@ -54,7 +54,7 @@ test("turning the chat on spawns it on the desk of the manager's provider, hides
   assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)), [{ by: "desk", user: [], messages: [OPENED], end: { status: "completed", error: null } }], "the spawn's own message is shown to nobody");
   assert.ok(kit.invalidated().includes("coordinators"));
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, workThreadId));
-  assert.match(caughtUp, /### The user gave you a chat\n\n[^\n]+ Your words reach them only through crew_reply\. Until your next session, these rules add "How you reach the user"[^\n]*\n\n## How you reach the user\n- The user never sees this thread\./);
+  assert.match(caughtUp, /### The user gave you a chat\n\n[^\n]+ This thread becomes your work thread, where your history stays: the user can open it from the chat, but nothing you write here reaches the chat\. Your words reach them only through crew_reply\. Until your next session, these rules add "How you reach the user"[^\n]*\n\n## How you reach the user\n- This thread is your work thread\./);
   assert.match(kit.configurationFor(workThreadId, {}).instructions ?? "", /## How you reach the user/, "its next session gets the chat's rules");
 
   const spawned = kit.spawned();

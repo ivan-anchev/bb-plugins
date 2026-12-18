@@ -345,7 +345,7 @@ test("a 400-character context is refused, naming the count and details, and noth
 
   const refused = await ask({ context: long, options: ["09:00", "17:00"] });
   assert.ok(isRefusal(refused));
-  assert.equal(textOf(refused), "crew_ask_user is refused and nothing was asked:\ncontext shows 400 characters; the chat shows at most 180. Keep why you ask, and move the rest into details.");
+  assert.equal(textOf(refused), "crew_ask_user is refused and nothing was asked:\ncontext shows 400 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep why you ask, and move the rest into details.");
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []], "no question, no message, no card");
 
   const details = "## What it lists\n\nEvery handoff, verdict and merge since the last one.";
@@ -410,7 +410,7 @@ test("in a chat, a context with a hard line break is refused, saying to join the
   const { kit, coordinatorId, ask } = await chatting();
 
   assert.equal(textOf(await ask({ context: "Build passed.  \nDeploy pending.", options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.");
-  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Keep why you ask, and move the rest into details.");
+  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Aim for one sentence of about 100 characters: keep why you ask, and move the rest into details.");
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 });
 

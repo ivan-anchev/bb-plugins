@@ -44,6 +44,7 @@ test("only a regional manager's rules say how it writes to the user, every direc
     /Pick the format that fits the content.*Never chop connected reasoning into bullets/,
     /Make it short by cutting content: drop low-value material rather than writing clipped, telegraphic sentences/,
     /Stay quiet when nothing changed for the user\. A wake for something you expected, something the user did themselves .*, or something that only confirms work already under way gets your bookkeeping .* and no reply\. End such a turn by calling crew_end_turn with a one-line reason, and write nothing/,
+    /so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./,
   ]) assert.match(section, direction);
   assert.doesNotMatch(rules, /summary for the user at the end of a turn/, "no rule asks for a summary every turn");
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
@@ -249,10 +250,12 @@ test("a manager with a chat is told the user reads it only through crew_reply, w
 
   const rules = kit.configurationFor(threadId, {}).instructions ?? "";
   assert.ok(rules.startsWith("You are a regional manager:"));
-  assert.match(rules, /## How you reach the user\n- The user never sees this thread\.[^\n]*only through crew_reply, one message per turn/);
+  assert.match(rules, /## How you reach the user\n- This thread is your work thread\. The user talks to you in a separate chat and can open this thread from it, but nothing you write here reaches the chat[^\n]*only through crew_reply, one message per turn/);
   assert.equal(rules.split(WRITING_HEADING).length - 1, 1, "one section on writing to the user: the chat's");
   assert.match(rules, /Answer a message of theirs with one crew_reply/);
-  assert.match(rules, /summary is all the user reads unless they choose more[^\n]*at most 180 characters as shown/);
+  assert.match(rules, /summary is all the user reads unless they choose more[^\n]*in one paragraph of one sentence, about 100 characters; 180 as shown is the limit, not the aim\./);
+  assert.match(rules, /Pass now: true only when the user must act, or something failed that nobody is already fixing:/);
+  assert.match(rules, /is such a wake; so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
   assert.deepEqual(kit.configurationFor(threadId, {}).tools, COORDINATOR_TOOLS, "the same tools as with no chat");
   assert.deepEqual(kit.configurationFor(chatThreadId, {}), { tools: [], skills: [] });

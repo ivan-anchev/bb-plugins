@@ -137,7 +137,7 @@ and no tool can turn verification on or off.
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
-| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, at most 180 characters as shown, optional `details` of up to 20,000 characters, folded under a Details row, an optional `visual`, one picture shown open, `now`, for news you must act on or a failure, `about`, what news is about: one of the manager's issues by its id (any case; one not on its board is refused) or a short name of up to 40 characters, and `unreadSummary`, the manager's one line over the updates that go out together, required while you have its news unread and refused over updates that wait with it when it is the summary again. An answer to your message is posted at once, and the one that ends your turn carries the manager's ordinary news still waiting under it, as rows; news from a wake is sent at once only while you have read the chat, and is otherwise kept to go out with the rest when you read it, and the result says which, listing what you haven't read of the manager's yet. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
+| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, one sentence of about 100 characters and at most 180 as shown, optional `details` of up to 20,000 characters, folded under a Details row, an optional `visual`, one picture shown open, `now`, for news you must act on or a failure nobody is already fixing, `about`, what news is about: one of the manager's issues by its id (any case; one not on its board is refused) or a short name of up to 40 characters, and `unreadSummary`, the manager's one line over the updates that go out together, required while you have its news unread and refused over updates that wait with it when it is the summary again. An answer to your message is posted at once, and the one that ends your turn carries the manager's ordinary news still waiting under it, as rows; news from a wake is sent at once only while you have read the chat, and is otherwise kept to go out with the rest when you read it, and the result says which, listing what you haven't read of the manager's yet. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
 | `issue_create` | regional manager | Files an issue: `kind`, `title`, `description`, and optionally `brief`, `doneCriteria`, `status` (todo or backlog), `verifier`, `reviewer`, `parent` and `dependsOn`. Its result names up to three earlier issues sharing two or more words of its title. |
 | `issue_update` | regional manager | Changes an issue's kind (until an agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies, or rests, cancels or accepts it with `status`; with `decision`, alone or with the rest, records what was decided about it and why. |
 | `issue_read` | regional manager | Returns one issue whole: status, what blocks it, plan, its parent and sub-issues, what it depends on and blocks, its decisions, reviewer and verifier named, its agents and what they ran on, every handoff with its verdict, whether a check is in flight, its comments whole by id, and its agent's latest answer. |
@@ -1766,7 +1766,8 @@ sidebar and Activity Sidebar, and runs as before.
   replaced, dated, with its own Details row. A note about nothing is a row of
   its own. A sent message never changes: a later update comes as a new
   message. News the manager marks
-  `now`, because you must act or something failed, never waits: it goes out at
+  `now`, because you must act or something failed that nobody is already
+  fixing, never waits: it goes out at
   once with a push, carrying everything that waited, its row first, led by the
   manager's line over everything it carries, which is the push. With a
   question card open, a `now` note shows above the card at once with
@@ -1781,8 +1782,8 @@ sidebar and Activity Sidebar, and runs as before.
   unread, so a message landing then pushes, and later news waits until you
   move. Turning the chat off posts news still waiting first (see Off above).
 - Each message is the manager's own note. Its summary is the message: one
-  paragraph of at most 180 characters as you read them (a link counts by its
-  words), which is also the whole of bb's push and Activity Sidebar's line for
+  paragraph, one sentence the manager aims at about 100 characters, at most
+  180 as you read them (a link counts by its words), which is also the whole of bb's push and Activity Sidebar's line for
   it. A picture that is the answer shows open under it. Everything else sits
   under a closed **Details · N min read** row (230 words a minute, at least
   1); pressing it opens the details in place, drawn as bb draws a chat
@@ -1794,7 +1795,7 @@ sidebar and Activity Sidebar, and runs as before.
 - The plugin checks what the manager wrote, not how: a summary that runs past
   180 characters (or 2,000 as written), breaks its line, or holds a list,
   heading, table or image, is refused with the count and what to move into
-  details, and nothing reaches the chat; the
+  details (for length, asking for one sentence of about 100), and nothing reaches the chat; the
   manager sends it again, fixed. Images the manager names by a local path are
   copied in as it sends, at most 12 in one reply, so they show once the file
   is gone.
