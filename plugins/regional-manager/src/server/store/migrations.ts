@@ -413,6 +413,16 @@ export const MIGRATIONS: readonly string[] = [
   // The composer's choices a manager started in a chat spawns its work thread on, once its chat passes
   // on its first message (contract.ts StartChoices, JSON); null: it has a work thread, or no chat start.
   `ALTER TABLE coordinators ADD COLUMN start_choices TEXT`,
+
+  // A question on an issue asked while its manager's chat was bound gets one line in that chat
+  // pointing to it (model/chat/news/pointer.ts): chat_pointer is 1, written by the statement that
+  // asks it, so no way of asking can leave it out. The pointer, once posted, is the note that names
+  // the question (decision_id), and a question has one; one answered or withdrawn first gets none.
+  // why the pointer is made as it goes out, not as the question is asked: the question's open state
+  // stays in one place, and the line takes the link the plugin's id gives, which bb hands the server.
+  `ALTER TABLE decisions ADD COLUMN chat_pointer INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE chat_notes ADD COLUMN decision_id INTEGER REFERENCES decisions (id)`,
+  `CREATE UNIQUE INDEX chat_notes_of_decision ON chat_notes (decision_id) WHERE decision_id IS NOT NULL`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

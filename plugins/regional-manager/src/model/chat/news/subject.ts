@@ -6,6 +6,9 @@ import { issueIdSchema, type IssueId } from "../../issue/issue.ts";
 /** An issue of the manager's board, by its id; or the manager's short name for it, as written. */
 export type Subject = { kind: "issue"; issueId: IssueId } | { kind: "words"; words: string };
 
+/** A subject that is one of the manager's issues. */
+export type IssueSubject = Extract<Subject, { kind: "issue" }>;
+
 /** The most a subject in words shows: a chip's short name, not a sentence. */
 export const MAX_SUBJECT_WORDS = 40;
 

@@ -3,12 +3,13 @@ import { test } from "node:test";
 import { z } from "zod";
 import { attachmentIdSchema, attachmentUrl } from "../../../model/attachment.ts";
 import { noteIdSchema, type News, type Note } from "../../../model/chat/note.ts";
+import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
-import { issueIdSchema } from "../../../model/issue/issue.ts";
+import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
-import { failWrites, freshStore, MANAGER, OTHER_MANAGER } from "../test-store.ts";
+import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../test-store.ts";
 import type { Chat } from "./chat-store.ts";
 
 // A note is its work turn's one reply: what it says and the images it shows are kept with that reply
@@ -118,7 +119,10 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
 // transaction, and turning the chat off drops what still waits with the switch.
 
 /** Odd notes are about an issue, even ones about a release in the manager's words, with its line. */
-const newsOf = (n: number, urgency: "news" | "now", at: number): News => ({ ...noteOf(n, null), urgency, at, unreadSummary: n % 2 === 0 ? `Line over ${n}.` : null, about: n % 2 === 0 ? RELEASE : ISSUE });
+const newsOf = (n: number, urgency: "news" | "now", at: number): Extract<News, { asks: null }> => {
+  const { id, coordinatorId, summary, visual, details } = noteOf(n, null);
+  return { id, coordinatorId, summary, visual, details, urgency, at, unreadSummary: n % 2 === 0 ? `Line over ${n}.` : null, about: n % 2 === 0 ? RELEASE : ISSUE, asks: null };
+};
 const ISSUE: Subject = { kind: "issue", issueId: issueIdSchema.parse("BBP-12") };
 const RELEASE: Subject = { kind: "words", words: "The 0.57 release" };
 
@@ -134,7 +138,7 @@ test("news is kept waiting, oldest first; once posted it is news sent since any 
   assert.deepEqual(store.newsSentSince(MANAGER, 0), []);
 
   const shown: string[] = [];
-  store.markPosted([second.id, first.id], 4_000, () => shown.push("batch"));
+  store.markPosted([second, first], 4_000, () => shown.push("batch"));
 
   assert.deepEqual(shown, ["batch"]);
   assert.deepEqual(store.waitingNotes(MANAGER), []);
@@ -149,15 +153,15 @@ test("a post whose show throws, or whose stamp fails after it, leaves its news w
   store.recordNote({ ...posted(first, 10), files: [] });
   store.recordNote({ ...posted(second, 12), files: [] });
 
-  assert.throws(() => store.markPosted([first.id, second.id], 4_000, () => assert.fail("bb is gone")), /bb is gone/);
+  assert.throws(() => store.markPosted([first, second], 4_000, () => assert.fail("bb is gone")), /bb is gone/);
   assert.deepEqual(store.waitingNotes(MANAGER), [first, second]);
 
   const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${second.id}'`);
-  assert.throws(() => store.markPosted([first.id, second.id], 4_000, () => {}), /forced failure/);
+  assert.throws(() => store.markPosted([first, second], 4_000, () => {}), /forced failure/);
   assert.deepEqual(store.waitingNotes(MANAGER), [first, second], "the first stamp was undone with the second");
 
   allow();
-  store.markPosted([first.id, second.id], 4_000, () => {});
+  store.markPosted([first, second], 4_000, () => {});
   assert.deepEqual(store.waitingNotes(MANAGER), []);
 });
 
@@ -167,7 +171,7 @@ test("turning the chat off keeps every note: its news was posted just before; a 
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
   const sent = newsOf(1, "news", 3_000);
   store.recordNote({ ...posted(sent, 10), chat, files: [] });
-  store.markPosted([sent.id], 3_050, () => {});
+  store.markPosted([sent], 3_050, () => {});
   const updates = (): number => z.number().parse(db.prepare("SELECT COUNT(*) FROM events WHERE event LIKE '%chat-switched%'").pluck().get());
   const before = updates();
 
@@ -220,4 +224,58 @@ test("news kept before subjects reads back about none; a note that is half answe
   assert.throws(() => insert.run("b", MANAGER, "answer", null, 4_000, null, null), /CHECK/, "an answer is never waiting news");
   assert.throws(() => insert.run("c", MANAGER, "news", null, null, null, null), /CHECK/, "news has its time");
   assert.throws(() => insert.run("d", MANAGER, "later", 3_000, null, null, null), /CHECK/);
+});
+
+// A question on an issue asked while the manager's chat is bound owes the chat one line pointing to
+// it (model/chat/news/pointer.ts), for as long as it is open; the line is kept only as it posts.
+
+/** MANAGER with its chat bound, and an issue on its board; `chat` false: no chat. */
+function withIssue({ chat }: { chat: boolean }) {
+  const fresh = freshStore();
+  if (chat) fresh.store.bindTicket(fresh.store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
+  const issue = filedIssue(fresh.store, MANAGER, newIssue(), 2_200);
+  const ask = (issueId: IssueId | null, at = 3_000) => fresh.store.insertDecision(MANAGER, { question: "Cap images at 640px?", context: null, details: null, options: [], recommended: null, issueId }, [], at);
+  return { ...fresh, issue, ask };
+}
+
+const pointerTo = (asked: Parameters<typeof pointerOf>[2], n: number) => pointerOf("regional-manager", MANAGER, asked, noteIdSchema.parse(`reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9c${String(n).padStart(2, "0")}`));
+
+test("only a question on an issue, asked while the chat is bound, owes a pointer, while it is open", () => {
+  const none = withIssue({ chat: false });
+  none.ask(none.issue.id);
+  assert.deepEqual([none.store.owedPointers(MANAGER), none.store.managersWithNewsWaiting()], [[], []], "no chat: nothing new");
+
+  const { store, issue, ask } = withIssue({ chat: true });
+  ask(null);
+  const [onIssue, answered] = [ask(issue.id, 3_100), ask(issue.id, 3_200)];
+  store.settleDecision(MANAGER, answered.id, { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 3_300 });
+
+  assert.deepEqual(store.owedPointers(MANAGER).map(({ id }) => id), [onIssue.id], "not the one on no issue, nor the answered one");
+  assert.deepEqual(store.managersWithNewsWaiting(), [MANAGER]);
+});
+
+test("a pointer whose write fails shows nothing, and leaves its question owed and the news with it waiting; the retry posts both once, and a second pointer to it can't be kept", () => {
+  const { db, store, issue, ask } = withIssue({ chat: true });
+  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
+  const news = newsOf(1, "news", 2_500);
+  store.recordNote({ ...posted(news, 10), chat, files: [] });
+  ask(issue.id);
+  const [owed] = store.owedPointers(MANAGER);
+  const pointer = pointerTo(owed ?? assert.fail("nothing owed"), 1);
+  const shown: string[] = [];
+
+  const allow = failWrites(db, "INSERT", "chat_notes");
+  assert.throws(() => store.markPosted([news, pointer], 4_000, () => shown.push("batch")), /forced failure/);
+  assert.equal(shown.length, 0, "nothing shown");
+  assert.deepEqual([store.waitingNotes(MANAGER), store.owedPointers(MANAGER)], [[news], [owed]], "the news's stamp was undone with it");
+
+  allow();
+  store.markPosted([news, pointer], 4_000, () => shown.push("batch"));
+  assert.deepEqual(shown, ["batch"]);
+  assert.deepEqual([store.waitingNotes(MANAGER), store.owedPointers(MANAGER), store.managersWithNewsWaiting()], [[], [], []]);
+  assert.deepEqual(store.newsSentSince(MANAGER, 3_999), [news, pointer]);
+  assert.deepEqual(store.notes([pointer.id]), [pointer], "read back whole");
+
+  assert.throws(() => store.markPosted([pointerTo(owed, 2)], 5_000, () => shown.push("again")), /UNIQUE/);
+  assert.deepEqual(shown, ["batch"], "a question is pointed to once");
 });

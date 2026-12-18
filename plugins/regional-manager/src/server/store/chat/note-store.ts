@@ -6,10 +6,13 @@
 // what still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
+import type { Decision, DecisionId } from "../../../model/decision.ts";
 import { noteIdSchema, type News, type Note, type NoteId } from "../../../model/chat/note.ts";
-import { parsedSubject, subjectText, type Subject } from "../../../model/chat/news/subject.ts";
+import { parsedSubject, subjectText, type IssueSubject, type Subject } from "../../../model/chat/news/subject.ts";
+import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertFiles } from "../attachments-store.ts";
+import { decisionRowId, decisionRowIdSchema, dropPointersOf, managersOwingPointers, owedPointersOf } from "../inbox/decision-rows.ts";
 import type { Db } from "../rows.ts";
 import type { Chat } from "./chat-store.ts";
 
@@ -74,39 +77,55 @@ export function noteStore(db: Db) {
       return newsRows(db().prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE coordinator_id = ? AND urgency <> 'answer' AND posted_at > ? ORDER BY at, rowid`).all(id, at));
     },
 
-    /** The managers with news waiting: the chats' tick sends what is due of it. */
+    /** The questions on the manager's issues its chat owes a line pointing to, in the order asked (decision-rows.ts owedPointersOf). */
+    owedPointers: (id: CoordinatorId): (Decision & { issueId: IssueId })[] => owedPointersOf(db, id),
+
+    /** Takes back the pointers the manager's chat owed to these questions at a cap, which lapsed first (decision-rows.ts dropPointersOf). */
+    dropPointers: (id: CoordinatorId, ids: readonly DecisionId[]): void => dropPointersOf(db, id, ids),
+
+    /** The managers with news waiting, or a question their chat owes a pointer to: the chats' tick sends what is due of it. */
     managersWithNewsWaiting(): CoordinatorId[] {
-      return db()
+      const waiting = db()
         .prepare("SELECT DISTINCT coordinator_id AS id FROM chat_notes WHERE urgency <> 'answer' AND posted_at IS NULL")
         .all()
         .map((row) => z.object({ id: coordinatorIdSchema }).parse(row).id);
+      return [...new Set([...waiting, ...managersOwingPointers(db)])];
     },
 
     /**
-     * Marks the notes posted at `at`, then shows them with `show`, in one transaction: a mark that
-     * fails shows nothing, and a show that throws undoes the mark, so either leaves them waiting for
-     * the next delivery. why the mark first: bb draws every show as a new message, even under a key
-     * it drew before, so a show whose mark then failed would show twice.
+     * Marks the notes posted at `at`, keeping each pointer among them (news/pointer.ts) as it is
+     * posted, then shows them with `show`, in one transaction: a write that fails shows nothing, and a
+     * show that throws undoes every write, so either leaves them waiting for the next delivery. why
+     * the writes first: bb draws every show as a new message, even under a key it drew before, so a
+     * show whose writes then failed would show twice. why a pointer is kept only now: until it goes
+     * out, its question's open state is what says it is owed, so one settled first is never posted.
      */
-    markPosted(ids: readonly NoteId[], at: number, show: () => void): void {
+    markPosted(notes: readonly News[], at: number, show: () => void): void {
       db().transaction(() => {
         const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
-        for (const id of ids) mark.run(at, id);
+        for (const note of notes) {
+          if (note.asks === null) mark.run(at, note.id);
+          else insertNote(db, note, at);
+        }
         show();
       })();
     },
   };
 }
 
-function insertNote(db: Db, note: Note): void {
+/** Keeps a note, unposted; a pointer, posted at `postedAt` (null: unposted). */
+function insertNote(db: Db, note: Note, postedAt: number | null = null): void {
   const { id, coordinatorId, summary, visual, details } = note;
-  const news = note.urgency === "answer" ? { at: null, unreadSummary: null, about: null } : { at: note.at, unreadSummary: note.unreadSummary, about: note.about === null ? null : subjectText(note.about) };
+  const news =
+    note.urgency === "answer"
+      ? { at: null, unreadSummary: null, about: null, asks: null }
+      : { at: note.at, unreadSummary: note.unreadSummary, about: note.about === null ? null : subjectText(note.about), asks: note.asks === null ? null : decisionRowId(note.asks) };
   db()
-    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about);
+    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about, decision_id, posted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about, news.asks, postedAt);
 }
 
-const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary, about";
+const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary, about, decision_id AS asks";
 
 /** A subject as kept: written as the manager's tool took it, so it reads back as it was. */
 const subjectSchema = z.string().transform((about, context): Subject => {
@@ -117,7 +136,20 @@ const subjectSchema = z.string().transform((about, context): Subject => {
 });
 
 const writtenSchema = { id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() };
-const newsRowSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable(), about: subjectSchema.nullable() });
+const managersNewsSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable(), about: subjectSchema.nullable(), asks: z.null() });
+const pointerSchema = z.object({
+  ...writtenSchema,
+  urgency: z.literal("now"),
+  at: z.number(),
+  unreadSummary: z.null(),
+  about: subjectSchema.transform((subject, context): IssueSubject => {
+    if (subject.kind === "issue") return subject;
+    context.addIssue({ code: "custom", message: "A pointer is about an issue." });
+    return z.NEVER;
+  }),
+  asks: decisionRowIdSchema,
+});
+const newsRowSchema = z.union([managersNewsSchema, pointerSchema]) satisfies z.ZodType<News>;
 const noteRowSchema = z.union([z.object({ ...writtenSchema, urgency: z.literal("answer") }), newsRowSchema]) satisfies z.ZodType<Note>;
 
 const newsRows = (rows: readonly unknown[]): News[] => rows.map((row) => newsRowSchema.parse(row));

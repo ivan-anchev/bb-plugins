@@ -10,7 +10,8 @@ import { z } from "zod";
 import { countedLength, inlinedReferences, parsedMarkdown } from "../markdown.ts";
 import { clipped, firstSentenceEnd } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
-import type { Subject } from "./news/subject.ts";
+import type { DecisionId } from "../decision.ts";
+import type { IssueSubject, Subject } from "./news/subject.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
@@ -22,6 +23,12 @@ export const MAX_DETAILS = 20_000;
 /** A note's id: the key its chat message is emitted under, minted by the plugin as the note is kept. */
 export const noteIdSchema = z.string().regex(/^reply-[0-9a-f-]{36}$/u).brand("NoteId");
 export type NoteId = z.infer<typeof noteIdSchema>;
+
+/**
+ * A new note's id, minted by the plugin as it makes the note: bb gives a tool call no id of its own.
+ * why the global crypto: the app imports this module too, and a browser bundle has no node:crypto.
+ */
+export const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${crypto.randomUUID()}`);
 
 /** What the manager wrote: its summary, and its picture and details (null: none). */
 export type Written = { summary: string; visual: string | null; details: string | null };
@@ -35,8 +42,14 @@ export type Written = { summary: string; visual: string | null; details: string 
  * news on that subject it goes out with (null: a row of its own). Its `unreadSummary` is the
  * manager's one line over the news that goes out together with it, which leads that message and is
  * its push (news/batch.ts); null when the manager needn't write one (news/delivery.ts lineNeeded).
+ * It `asks` nothing. One note is the plugin's: a pointer (news/pointer.ts) to a question the user was
+ * asked on one of the manager's issues, which `asks` names, is now, about that issue, and has no line.
  */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null });
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & (
+  | { urgency: "answer" }
+  | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null; asks: null }
+  | { urgency: "now"; at: number; about: IssueSubject; unreadSummary: null; asks: DecisionId }
+);
 /** A note of news, sent or waiting. */
 export type News = Extract<Note, { urgency: "news" | "now" }>;
 

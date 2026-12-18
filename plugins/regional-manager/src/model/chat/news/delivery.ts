@@ -45,10 +45,12 @@ export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
  * why: it goes out now, or will wait, together with other waiting notes, and the line leads that
  * message ("batch"); or it waits alone while news the manager sent is unread ("unread"), when the
  * line covers it alone. null: it goes out alone, and leads with its own summary, so no line is read.
- * why never for a lone note going out: its own summary is its message's first paragraph.
+ * why never for a lone note going out: its own summary is its message's first paragraph. why the
+ * manager's waiting notes alone: a pointer to a question (pointer.ts) leads its message with its own
+ * line, so one waiting asks the manager for no line that would be read.
  */
 export function lineNeeded(note: News, { sent, waiting }: { sent: readonly News[]; waiting: readonly News[] }, chat: ChatView): "batch" | "unread" | null {
-  if (waiting.length > 0) return "batch";
+  if (waiting.some(({ asks }) => asks === null)) return "batch";
   return due([note], chat).length === 0 && sent.length > 0 ? "unread" : null;
 }
 
