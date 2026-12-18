@@ -52,16 +52,16 @@ export function noiseOf(activity: Activity): Noise {
   };
 }
 
+// ------------------------------------------------------------------ layer 2
+
 /** The median, p90 and max of `values`, as the baseline was first measured: the median halfway between the middle two, a percentile the value at its rounded rank. */
-export function spread(values: readonly number[]): Spread {
+function spread(values: readonly number[]): Spread {
   const sorted = [...values].sort((a, b) => a - b);
   if (sorted.length === 0) return { median: 0, p90: 0, max: 0 };
   const middle = (sorted.length - 1) / 2;
   const at = (rank: number): number => sorted[rank] ?? 0;
   return { median: (at(Math.floor(middle)) + at(Math.ceil(middle))) / 2, p90: at(Math.round(0.9 * (sorted.length - 1))), max: at(sorted.length - 1) };
 }
-
-// ------------------------------------------------------------------ layer 2
 
 const HOUR = 3_600_000;
 const hourOf = (at: number): number => Math.floor(at / HOUR);

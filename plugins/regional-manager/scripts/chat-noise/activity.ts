@@ -70,15 +70,15 @@ export function chatActivity(chat: readonly Turn[], work: readonly Turn[], shown
   };
 }
 
-/** What a reader takes in of a chat message at a glance: its first paragraph as shown, the directive that draws its rows and details left out, as bb's push reads it. */
-export function firstParagraph(markdown: string): string {
-  const [lead] = parsedMarkdown(markdown.replace(DIRECTIVE_LINE, "")).children;
-  return lead === undefined ? "" : toString(lead);
-}
-
 export const isAccepted = ({ outcome }: Reply): boolean => outcome !== "refused";
 
 // ------------------------------------------------------------------ layer 2
+
+/** What a reader takes in of a chat message at a glance: its first paragraph as shown, the directive that draws its rows and details left out, as bb's push reads it. */
+function firstParagraph(markdown: string): string {
+  const [lead] = parsedMarkdown(markdown.replace(DIRECTIVE_LINE, "")).children;
+  return lead === undefined ? "" : toString(lead);
+}
 
 const startedBy = (turns: readonly Turn[]): Record<By, number> => ({
   user: turns.filter(({ by }) => by === "user").length,

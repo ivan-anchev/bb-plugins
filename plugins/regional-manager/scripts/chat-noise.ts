@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { coordinatorContract, publishedContract } from "../src/contract.ts";
+import { coordinatorContract, publishedContract, type ChatNotes } from "../src/contract.ts";
 import { subjectKey } from "../src/model/chat/news/subject.ts";
 import { idsInMessage } from "../src/model/chat/note.ts";
 import { chatActivity, oneThreadActivity, type Activity, type Shown } from "./chat-noise/activity.ts";
@@ -67,7 +67,7 @@ function shownOf({ text }: Said): Shown {
   return { kind: "news", batch: { updates: updates.length, rows: message.rows.length, replacedShown: replacedShown(message.rows) } };
 }
 
-type Rows = Extract<NonNullable<ReturnType<typeof coordinatorContract.chatNotes.output.parse>>["message"], { kind: "batch" }>["rows"];
+type Rows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
 
 /** Rows that show as current an update a later one on their subject replaced: a row whose earlier holds a newer update, or a second row on one subject. */
 function replacedShown(rows: Rows): number {

@@ -12,7 +12,7 @@ export type Role = "one-thread" | "chat" | "work";
 export type By = "user" | "wake" | "agent";
 
 /** Why the plugin refused a crew_reply: a summary or line too long to show, a missing or echoed line over unread news, or anything else. */
-export type Refusal = "length" | "line" | "other";
+type Refusal = "length" | "line" | "other";
 
 /** How one crew_reply call ended: posted as an answer, sent as news at once, kept to wait for the user's read, or refused. */
 export type Reply = { now: boolean } & ({ outcome: "posted" | "sent" | "kept" } | { outcome: "refused"; why: Refusal });

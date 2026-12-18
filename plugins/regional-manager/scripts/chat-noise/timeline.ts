@@ -8,8 +8,8 @@
 // in its first line's first 90 characters, else none.
 import type { By, Turn } from "./turns.ts";
 
-export type Label = "answer" | "now" | "news" | "silent";
-export type Moment = { at: number; by: By; label: Label; about: string | null };
+type Label = "answer" | "now" | "news" | "silent";
+type Moment = { at: number; by: By; label: Label; about: string | null };
 
 export function timelineOf(turns: readonly Turn[]): Moment[] {
   return turns.map(({ at, by, messages }) => {

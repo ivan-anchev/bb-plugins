@@ -9,7 +9,7 @@ export function reportLines(heading: string, noise: Noise): string[] {
   const quiet = wakes.count - wakes.spoke;
   return [
     heading,
-    `${noise.kind === "chat" ? "A manager with a chat" : "A manager with one thread"}: ${noise.activeHours} active hours; turns: ${noise.turns.user} the user's, ${noise.turns.wake} wakes, ${noise.turns.agent} agents'.`,
+    `${noise.kind === "chat" ? "A manager with a chat" : "A manager with one thread"}: active hours: ${noise.activeHours}; turns: ${noise.turns.user} the user's, ${noise.turns.wake} wakes, ${noise.turns.agent} agents'.`,
     "",
     `${"".padEnd(LABEL)}${["median", "p90", "max"].map((head) => head.padStart(NUMBER)).join("")}   target`,
     row("Unprompted messages / hour", unprompted.perHour, met(unprompted.perHour.p90 <= 2 && unprompted.perHour.max <= 5, "p90 ≤ 2, max ≤ 5")),
