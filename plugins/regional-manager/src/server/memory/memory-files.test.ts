@@ -9,6 +9,7 @@ import { freshStore, MANAGER as ID, OTHER_MANAGER } from "../store/test-store.ts
 import { openMemoryRoot } from "./memory-files.ts";
 
 const NOTES = memoryFileSchema.parse("NOTES.md");
+const GOAL = memoryFileSchema.parse("GOAL.md");
 
 function freshMemory() {
   const writes: string[] = [];
@@ -30,13 +31,26 @@ test("seeding writes the core files, with MEMORY.md indexing them in the plugin'
   assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "  Migrate the webhook service\n");
 });
 
-test("seeding again keeps every file but GOAL.md as it is, and GOAL.md takes the later goal, as after a start that failed", () => {
+test("seeding again keeps every file as it is, GOAL.md included, as one edited on the Board after a chat's refused start", () => {
   const memory = freshMemory();
   memory.seed("Migrate the webhook service");
   writeFileSync(join(memory.dir, "NOTES.md"), "# Notes\n\n1. Inventory the endpoints\n");
+  const edited = memory.write(GOAL, "Migrate the webhook service\n\nKeep the release on hold.\n", versionOf(memory, GOAL));
+  assert.equal(edited.outcome, "saved");
+
+  assert.equal(memory.seed("Retire the cron box"), null, "no GOAL.md written");
+  assert.equal(readFileSync(join(memory.dir, "NOTES.md"), "utf8"), "# Notes\n\n1. Inventory the endpoints\n");
+  assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "Migrate the webhook service\n\nKeep the release on hold.\n");
+});
+
+test("seeding gives the version of the GOAL.md it wrote, which takes it back, so the next seed writes its own goal", () => {
+  const memory = freshMemory();
+  const seeded = memory.seed("Migrate the webhook service");
+  assert.equal(seeded, versionOf(memory, GOAL));
+
+  memory.remove(GOAL, seeded ?? assert.fail("nothing seeded"));
   memory.seed("Retire the cron box");
 
-  assert.equal(readFileSync(join(memory.dir, "NOTES.md"), "utf8"), "# Notes\n\n1. Inventory the endpoints\n");
   assert.equal(readFileSync(join(memory.dir, "GOAL.md"), "utf8"), "Retire the cron box");
 });
 

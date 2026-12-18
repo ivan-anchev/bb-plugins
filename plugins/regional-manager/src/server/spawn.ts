@@ -4,12 +4,13 @@
 // a spawn answer that never arrives still leaves the thread its role.
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import { typedText, type ComposerRequest, type Coordinator } from "../contract.ts";
 import type { Execution } from "../model/agent/execution.ts";
 import type { PromptInputs } from "../model/chat/prompt-input.ts";
 import { issueKeyOf } from "../model/issue/key/issue-key.ts";
 import { ticketMetadataSchema, type CheckerRole, type CoordinatorId, type Role } from "../model/role.ts";
-import type { MemoryRoot } from "./memory/memory-files.ts";
+import { GOAL_FILE, type MemoryRoot } from "./memory/memory-files.ts";
 import type { Store } from "./store/store.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
@@ -23,6 +24,7 @@ type SpawnBb = {
       spawn(args: SpawnArgs): Promise<{ id: string }>;
       getPluginMetadata: Threads["getPluginMetadata"];
       list(args: { originPluginId: string; hasParent: false; archived: false; includeHidden: true; limit: number; offset: number }): Promise<readonly { id: string }[]>;
+      delete(args: { threadId: string; childThreadsConfirmed: true }): Promise<unknown>;
     };
     projects: { get(args: { projectId: string }): Promise<{ name: string }> };
   };
@@ -121,7 +123,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     /**
      * Starts a regional manager not started yet from bb's composer on its page, on what the composer
      * shows, under the ticket it was created with, titled with its name, in one visible thread: on a
-     * provider with no desk, so with no chat; the request's text is its first message and its GOAL.md. Its project, the issue key taken from the project's name
+     * provider with no desk, so with no chat; the request's text is its first message and its GOAL.md, which a spawn bb refuses takes back. Its project, the issue key taken from the project's name
      * (issue-key.ts), and its seeded memory exist before the spawn, so its first session and first
      * tool call find them. A thread an earlier start spawned but never bound is
      * bound and answered with instead, its GOAL.md left as that start wrote it. Returns its thread;
@@ -135,15 +137,23 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       }
       const project = await bb.sdk.projects.get({ projectId: request.projectId });
       store.startsOn(id, request.projectId, issueKeyOf(project.name));
-      memory.of(id).seed(typedText(request));
-      return spawnWith(ticket, { ...request, title: name, visibility: "visible" });
+      const files = memory.of(id);
+      const seeded = files.seed(typedText(request));
+      try {
+        return await spawnWith(ticket, { ...request, title: name, visibility: "visible" });
+      } catch (error) {
+        // why taken back: bb made no thread, so the manager isn't started, and its next start, on any provider, is the goal; why only one bb refused: after a lost answer the thread bb may have made reads this goal.
+        if (seeded !== null && spawnRefused(error)) files.remove(GOAL_FILE, seeded);
+        throw error;
+      }
     },
 
     /**
      * Starts the work thread of a regional manager started in a chat, as the chat passes on its first
      * message, `input`: under the ticket it was created with, hidden behind the chat, titled with its
      * name, on the composer's choices kept from its start, the model and level the chat's picker sent
-     * it on in their place when it names them; `input` is its first message and its GOAL.md. One an
+     * it on in their place when it names them; `input` is its first message and its GOAL.md, unless
+     * an earlier start bb refused already wrote one, which the Board may have edited since. One an
      * earlier call spawned but never bound is bound and answered with instead. Returns its thread;
      * rejects as bb's spawn does, or when the manager has no work thread to start.
      */
@@ -181,6 +191,16 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     bindByMetadata,
 
     /**
+     * Deletes the top-level thread an earlier call spawned under `ticket` without binding it, if bb
+     * made one: a start sent again on another provider takes the ticket back, and the thread would
+     * stay in the sidebar with no manager. Rejects as bb's list or delete does.
+     */
+    async discardUnbound(ticket: string): Promise<void> {
+      const earlier = await unboundTopLevelThread(ticket);
+      if (earlier !== null) await bb.sdk.threads.delete({ threadId: earlier, childThreadsConfirmed: true });
+    },
+
+    /**
      * Spawns an agent's thread under the ticket it was inserted with, as a child of the thread the user
      * opens its regional manager in (its chat, or its own thread while it has none), so bb's sidebar
      * nests it there, owned by the manager's work thread, on the execution resolved for it, and on `serviceTier` when it inherits its manager's
@@ -210,3 +230,9 @@ function ticketIn(metadata: unknown): string | null {
   const parsed = ticketMetadataSchema.safeParse(metadata);
   return parsed.success ? parsed.data.ticket : null;
 }
+
+/** bb's answer refusing a call, with its status: nothing was made (BbHttpError, bb's SDK). A transport failure has none. */
+const bbRefusalSchema = z.object({ status: z.number() });
+
+/** Whether bb answered a spawn no, so it made no thread; false for a failure with no answer, as a lost one, after which bb may have made it. */
+export const spawnRefused = (error: unknown): boolean => bbRefusalSchema.safeParse(error).success;

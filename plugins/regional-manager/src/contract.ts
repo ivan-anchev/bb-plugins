@@ -192,8 +192,8 @@ export type ComposerRequest = z.infer<typeof composerRequestSchema>;
 export const startChoicesSchema = composerRequestSchema.omit({ input: true, sendAt: true });
 export type StartChoices = z.infer<typeof startChoicesSchema>;
 
-/** The text the user typed in bb's composer: every text part, in order. */
-export const typedText = ({ input }: Pick<ComposerRequest, "input">): string => input.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
+/** The text the user typed in bb's composer: every text part bb shows, in order; never its agent-only text, as a resolved plugin mention's context. */
+export const typedText = ({ input }: Pick<ComposerRequest, "input">): string => input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : [])).join("\n\n");
 
 /** A memory file as the board's Memory lists it: its name, the start of its text (model/memory-file.ts `previewOf`) and when it last changed, in epoch ms. */
 const memoryEntrySchema = z.object({ file: memoryFileSchema, preview: z.string(), modifiedAt: z.number() });

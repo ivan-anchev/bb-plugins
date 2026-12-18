@@ -63,6 +63,7 @@ import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import { notesHandlers } from "./chat/reply/notes-rpc.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
 import { createChats } from "./chat/lifecycle/chats.ts";
+import type { PromptInputs } from "../model/chat/prompt-input.ts";
 import { registerDesks } from "./chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./chat/questions/chat-questions.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
@@ -113,7 +114,7 @@ type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
 type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null; model?: string | null; reasoningLevel?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
-type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: PromptInputs };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
 type ThreadNow = ThreadRef & Pick<HolderThread, "status">;
 type InteractionPayload = PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"];
@@ -603,8 +604,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /**
    * Set `failure` to make every read of one thread by id reject with it, as when bb can't answer; `failNext`, for each of the next reads to fail with its error in turn (null: that one answers);
    * `byThread`, for every read of that thread to reject with its error. `made` counts the reads.
+   * Set `read` to run as bb reads one, before it answers: the answer, as the thread is once it settles, waits for it.
    */
-  const threadReads: { failure: Error | null; failNext: (Error | null)[]; byThread: Map<string, Error>; made: number } = { failure: null, failNext: [], byThread: new Map(), made: 0 };
+  const threadReads: { failure: Error | null; failNext: (Error | null)[]; byThread: Map<string, Error>; read: ((threadId: string) => Promise<void>) | null; made: number } = {
+    failure: null,
+    failNext: [],
+    byThread: new Map(),
+    read: null,
+    made: 0,
+  };
   /** Set `queued` to have bb queue each retry of a failed turn, as it does behind a plugin's wait, instead of sending it at once. */
   const retryDeliveries: { queued: boolean } = { queued: false };
   /** Every retry of a failed turn the plugin asked bb for, in order: the thread, and the turn request it named. */
@@ -653,7 +661,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const handlersOf = <E extends FakeEventName>(event: E): Handlers[E] => (handlers[event] ??= []);
   const fakeThreads = new Map<string, FakeThread>();
   /** bb's queued messages, every thread's, oldest first; `retryOf`: the request a queued retry re-submits (bb's retry payload). */
-  const queue: (QueuedMessage & { threadId: string; text: string; retryOf?: string })[] = [];
+  /** bb's queued messages; `send`, how a desk thread takes a row as bb sends it. */
+  const queue: (QueuedMessage & { threadId: string; text: string; retryOf?: string; send?: () => Promise<void> })[] = [];
   /**
    * Each thread's turns as bb records them requested (client/turn/requested), oldest first: who
    * asked (the thread that sent it, null: none), and the message. As bb does, each is numbered in
@@ -667,7 +676,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * thread shows nobody, as the plugin's wakes are.
    */
   function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): number {
-    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
+    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, mentions: [], ...(agentOnly ? { visibility: "agent-only" as const } : {}) }] });
   }
   /** Records the request, and returns its seq. */
   const recordRequest = (threadId: string, data: TurnRequest): number => {
@@ -679,7 +688,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * itself, that asks the provider to continue, naming the request the chain started from.
    */
   function retryTurn(threadId: string, original: string): void {
-    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", visibility: "agent-only" }] });
+    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }] });
   }
   /** The request a retry of the thread's failed turn re-submits: the one its chain started from, as bb names it. */
   function originalOfFailed(threadId: string): string {
@@ -695,6 +704,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    */
   async function dispatchQueued(entry: (typeof queue)[number], silently = false, steer = false): Promise<void> {
     queue.splice(queue.indexOf(entry), 1);
+    if (entry.send !== undefined) {
+      await entry.send();
+      delivered.push({ threadId: entry.threadId, text: entry.text });
+      if (!silently) await emit("message.dispatched", { entry: { id: entry.id, threadId: entry.threadId } });
+      return;
+    }
     if (entry.retryOf !== undefined) retryTurn(entry.threadId, entry.retryOf);
     else requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user", entry.content.every((part) => part.type === "text" && part.visibility === "agent-only"));
     if (steer && fakeThread(entry.threadId).status !== "active") throw new Error(`Only a running turn takes a steer, and ${entry.threadId} is ${fakeThread(entry.threadId).status}`);
@@ -712,6 +727,19 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     queue.splice(queue.indexOf(entry), 1);
     queueDeletes.deleted?.();
     await emit("message.cancelled", { entry: { id: queuedMessageId, threadId: entry.threadId } });
+  }
+  /**
+   * As bb does for a spawn scheduled for later, the thread waits idle, its spawn's message a
+   * scheduled row in its queue, the plugin's, which `dispatch` sends as its time comes.
+   */
+  function scheduleSpawnMessage(thread: FakeThread, args: SpawnArgs): void {
+    if (thread.status !== "error") thread.status = "idle";
+    queueScheduled(thread.id, spawnInput(args), null);
+  }
+  /** A spawn's message scheduled for later, as a row in the thread's queue; `send`: how a desk thread takes it as bb sends it (null: as any other thread does). */
+  function queueScheduled(threadId: string, content: PromptInputs, send: (() => Promise<void>) | null): void {
+    const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+    queue.push({ id: `qm_${++queued}`, state: "scheduled", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content, threadId, text, ...(send === null ? {} : { send }) });
   }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
@@ -1008,7 +1036,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       lastReadAt: null,
       latestAttentionAt: clock.now,
     });
-    await desks.spawned(id, deskId, { model: execution.model, reasoningLevel: execution.reasoningLevel }, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }], { scheduled: args.sendAt !== undefined });
+    const picked = { model: execution.model, reasoningLevel: execution.reasoningLevel };
+    if (args.sendAt === undefined) await desks.spawned(id, deskId, picked, spawnInput(args));
+    else queueScheduled(id, spawnInput(args), desks.scheduled(id, deskId, picked, spawnInput(args)));
     if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
     if (behaviour.answer === "lost") throw new Error("socket hang up");
     return { id };
@@ -1059,9 +1089,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
       else if (reused === null) provision(thread);
-      // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
-      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnTexts(args) });
-      if (thread.status !== "error") startTurn(thread);
+      if (args.sendAt !== undefined) scheduleSpawnMessage(thread, args);
+      else {
+        // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
+        recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnInput(args) });
+        if (thread.status !== "error") startTurn(thread);
+      }
       if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
       if (behaviour.answer === "lost") throw new Error("socket hang up");
       return { id };
@@ -1303,6 +1336,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, an archived thread is still read by id, and a deleted one is not found.
     async get({ threadId }: { threadId: string }) {
       threadReads.made += 1;
+      if (threadReads.read !== null) await threadReads.read(threadId);
       if (threadReads.failure !== null) throw threadReads.failure;
       const failing = threadReads.failNext.shift() ?? threadReads.byThread.get(threadId);
       if (failing != null) throw failing;
@@ -2015,10 +2049,10 @@ export function newThreadRequest(goal: string): ComposerRequest {
   };
 }
 
-/** A spawn's message as bb records it in the thread's first request: its text parts. */
-function spawnTexts(args: SpawnArgs): TurnRequest["input"] {
-  if (args.input === undefined) return [{ type: "text", text: args.prompt }];
-  return args.input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
+/** A spawn's message as bb records it in the thread's first request: every part, a copy. */
+function spawnInput(args: SpawnArgs): TurnRequest["input"] {
+  if (args.input === undefined) return [{ type: "text", text: args.prompt, mentions: [] }];
+  return structuredClone(args.input);
 }
 
 /** A tool result's text, whichever form it took. */
