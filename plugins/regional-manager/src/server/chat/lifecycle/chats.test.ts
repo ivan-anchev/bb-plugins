@@ -669,7 +669,33 @@ test("a chat deleted after a refused start is forgotten by the relay at the next
   }
 });
 
-test("a start whose chat answer bb lost, sent again on Codex, opens its chat on Codex's desk: the ticket left for the lost chat on Claude Code's desk is replaced", async () => {
+test("a start whose chat answer bb lost, sent again on Codex, opens its chat on Codex's desk: the ticket left for the lost chat on Claude Code's desk is replaced, and that chat deleted", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  kit.spawns.answer = "lost";
+  kit.spawns.created = false;
+  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) }), /socket hang up/);
+  kit.spawns.answer = "thread";
+  kit.spawns.created = true;
+  const onCodex = { ...newThreadRequest(GOAL), providerId: "codex", model: "gpt-default" };
+  kit.threadDeletes.failure = bbHttpError(503, "host_unavailable", "bb is restarting");
+  await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: onCodex }), /bb is restarting/);
+  assert.deepEqual([kit.spawned(), kit.store.chatOf(coordinatorId)?.deskId], [1, "rm-chat-claude-code"], "a delete bb refused changes nothing");
+  kit.threadDeletes.failure = null;
+
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: onCodex });
+  const [lost, ...released] = kit.desks.firstTurns.held.splice(0);
+  await assert.rejects(async () => lost?.(), /Thread not found/, "the lost chat is gone, so its goal reaches nobody");
+  await Promise.all(released.map((release) => release()));
+  await settled();
+
+  assert.deepEqual([kit.thread(chatThreadId).providerId, kit.store.chat(coordinatorId)?.deskId, kit.thread(workOf(kit, coordinatorId)).providerId], ["rm-chat-codex", "rm-chat-codex", "codex"]);
+  assert.deepEqual([chatThreadId === "thr_1", kit.thread("thr_1").deletedAt !== null], [false, true], "the lost chat on Claude Code's desk, deleted");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a start whose chat answer bb lost, sent again on a provider with no desk, deletes that chat and starts in one thread", async () => {
   const kit = harness();
   kit.desks.firstTurns.holding = true;
   const coordinatorId = await kit.createManager("Webhooks");
@@ -680,12 +706,9 @@ test("a start whose chat answer bb lost, sent again on Codex, opens its chat on 
   kit.spawns.answer = "thread";
   kit.spawns.created = true;
 
-  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "codex", model: "gpt-default" } });
-  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
-  await settled();
+  const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "pi", model: "pi-model" } });
 
-  assert.deepEqual([kit.thread(chatThreadId).providerId, kit.store.chat(coordinatorId)?.deskId, kit.thread(workOf(kit, coordinatorId)).providerId], ["rm-chat-codex", "rm-chat-codex", "codex"]);
-  assert.deepEqual(kit.desks.problems(), []);
+  assert.deepEqual([threadId, kit.store.coordinator(coordinatorId)?.threadId, kit.store.chatOf(coordinatorId), kit.thread("thr_1").deletedAt !== null], ["thr_2", "thr_2", null, true]);
 });
 
 test("a profile edit while the chat waits for its goal renames the chat, and the work thread starts with the new name", async () => {

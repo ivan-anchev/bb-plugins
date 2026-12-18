@@ -24,6 +24,7 @@ type SpawnBb = {
       spawn(args: SpawnArgs): Promise<{ id: string }>;
       getPluginMetadata: Threads["getPluginMetadata"];
       list(args: { originPluginId: string; hasParent: false; archived: false; includeHidden: true; limit: number; offset: number }): Promise<readonly { id: string }[]>;
+      delete(args: { threadId: string; childThreadsConfirmed: true }): Promise<unknown>;
     };
     projects: { get(args: { projectId: string }): Promise<{ name: string }> };
   };
@@ -181,6 +182,16 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
 
     /** Binds a thread the plugin spawned to the ticket in its metadata, before bb's spawn answer does: a chat's first turn can come first. */
     bindByMetadata,
+
+    /**
+     * Deletes the top-level thread an earlier call spawned under `ticket` without binding it, if bb
+     * made one: a start sent again on another provider takes the ticket back, and the thread would
+     * stay in the sidebar with no manager. Rejects as bb's list or delete does.
+     */
+    async discardUnbound(ticket: string): Promise<void> {
+      const earlier = await unboundTopLevelThread(ticket);
+      if (earlier !== null) await bb.sdk.threads.delete({ threadId: earlier, childThreadsConfirmed: true });
+    },
 
     /**
      * Spawns an agent's thread under the ticket it was inserted with, as a child of the thread the user

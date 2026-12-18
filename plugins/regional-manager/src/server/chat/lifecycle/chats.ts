@@ -52,7 +52,7 @@ type ChatsBb = ThreadExecutionBb & {
 type Deps = {
   bb: ChatsBb;
   store: Pick<Store, "coordinator" | "startOf" | "roleOfThread" | "agents" | "chat" | "chatOf" | "speaksInChat" | "chatThreadsOf" | "startsInChat" | "ensureChatTicket" | "discardUnboundChat" | "dropChat" | "listed" | "removeCoordinator">;
-  spawner: Pick<Spawner, "coordinator" | "chat">;
+  spawner: Pick<Spawner, "coordinator" | "chat" | "discardUnbound">;
   relay: Pick<Relay, "closeChat" | "serially">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
@@ -89,13 +89,14 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
    * for if any; the relay starts the work thread as the chat passes on its first message
    * (chat/relay.ts), on the composer's choices kept here. A chat bb refuses refuses the start and
    * leaves no ticket, so the manager is not started and its page keeps its goal; one whose answer is
-   * lost leaves its ticket for a start sent again, which finds the chat bb made, or spawns it.
-   * Returns the chat.
+   * lost leaves its ticket for a start sent again, which finds the chat bb made, or spawns it;
+   * sent again on another provider, it deletes that chat first. Returns the chat.
    * On any other provider: one visible thread, as before chats.
    */
   const start = (id: CoordinatorId, notStarted: { ticket: string; name: string }, request: ComposerRequest): Promise<string> =>
     inTurn(id, async () => {
       const backing = backingOf(request.providerId);
+      await discardLostChat(id, backing === null ? null : deskIdOf(backing));
       if (backing === null) {
         store.discardUnboundChat(id);
         return spawner.coordinator(id, notStarted, request);
@@ -112,6 +113,17 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
         throw error;
       }
     });
+
+  /**
+   * Deletes the chat bb made for an earlier start whose answer was lost, when this start, on
+   * `deskId` (null: a provider with no desk), takes its ticket back: one on another desk. Nothing
+   * when the manager has no unbound chat ticket, or one on this desk, whose chat this start finds.
+   */
+  async function discardLostChat(id: CoordinatorId, deskId: string | null): Promise<void> {
+    const earlier = store.chatOf(id);
+    if (earlier === null || earlier.threadId !== null || earlier.deskId === deskId) return;
+    await spawner.discardUnbound(earlier.ticket);
+  }
 
   /** A started manager's threads converged, as a start sent again finds it: the thread the user opens it in, its chat for one started in a chat. */
   async function opened(id: CoordinatorId): Promise<string> {
