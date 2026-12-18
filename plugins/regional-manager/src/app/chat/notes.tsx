@@ -37,12 +37,26 @@ function ReadNotes({ ids, message }: { ids: string | undefined; message: InMessa
   // why nothing: the manager is gone, and its notes with it.
   if (read.data === null) return null;
   const { coordinatorId, work, message: shown } = read.data;
-  return (
-    <div className="rmi-notes">
-      {shown.kind !== "batch" && <OneNote note={shown.note} news={shown.kind === "note" ? shown.news : null} coordinatorId={coordinatorId} work={work} message={message} />}
-      {shown.kind !== "note" && <NewsBatch rows={shown.rows} coordinatorId={coordinatorId} work={work} message={message} />}
-    </div>
-  );
+  return <div className="rmi-notes">{bodyOf(shown, { coordinatorId, work, message })}</div>;
+}
+
+/** What the directive draws of a message's notes: one note, a batch of news, or an answer's note over the news it carries. */
+function bodyOf(shown: ChatNotes["message"], context: { coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
+  switch (shown.kind) {
+    case "note":
+      return <OneNote note={shown.note} news={shown.news} {...context} />;
+    case "batch":
+      return <NewsBatch rows={shown.rows} {...context} />;
+    case "answer":
+      return (
+        <>
+          <OneNote note={shown.note} news={null} {...context} />
+          <NewsBatch rows={shown.rows} {...context} />
+        </>
+      );
+    default:
+      return shown satisfies never;
+  }
 }
 
 /** A note under its summary: when it is news, what it is about and when it was written; its picture shown open; then its details, folded. */
