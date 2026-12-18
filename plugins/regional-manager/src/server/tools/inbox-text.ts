@@ -61,7 +61,7 @@ export function updatesText(events: readonly StoredEvent[], lookups: Lookups): s
 const chatSwitchedText = (on: boolean, when: string): string =>
   on
     ? `### The user gave you a chat\n\n${when} From now on the user talks to you in a chat of its own and never sees this thread, where your history stays: they open it from the chat. Your words reach them only through crew_reply. Until your next session, these rules add "How you reach the user" to your instructions and replace "How you write to the user":\n\n${CHAT_RULES}`
-    : `### The user closed your chat\n\n${when} From now on the user reads this thread again, as before they had a chat: what you write here reaches them, and crew_reply is refused. Until your next session, these rules replace "How you reach the user" and "How you write to the user" in your instructions:\n\n${THREAD_RULES}`;
+    : `### The user closed your chat\n\n${when} From now on the user reads this thread again, as before they had a chat: what you write here reaches them, and crew_reply is refused. Any news of yours that waited in the chat was posted there as it closed, and the chat is archived: say again here only what they still have to act on. Until your next session, these rules replace "How you reach the user" and "How you write to the user" in your instructions:\n\n${THREAD_RULES}`;
 
 function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
   const { titles, decision } = lookups;
