@@ -44,7 +44,7 @@ import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
 import { createNews, type CapsJudged, type NewsBb, type Seen, type Unread } from "./reply/news.ts";
 import type { CurrentViews } from "../issues/views/current-views.ts";
-import { continueOf, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
+import { continueOf, ensureReadable, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -403,6 +403,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     try {
       if (pick.reasoningLevel !== undefined && !isManagerLevel(pick.reasoningLevel)) throw new Error(`a manager doesn't run on ${pick.reasoningLevel} reasoning. Pick Medium or higher in the chat's picker.`);
       input = await inputOf();
+      ensureReadable(input);
     } catch (error) {
       return workUnstarted(messageOf(error));
     }
@@ -450,6 +451,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
 
   /** Sends the user's message to the work thread as a request of its own, behind any turn it runs. */
   async function sendAnew(chat: Chat, input: Input): Promise<Delivery> {
+    ensureReadable(input);
     const after = await boundOf(chat);
     return deliveryOf(await send(chat, input), { kind: "message", after });
   }

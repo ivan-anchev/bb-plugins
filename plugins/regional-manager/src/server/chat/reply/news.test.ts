@@ -604,3 +604,55 @@ test("an unreadSummary that won't show as one line is refused with its count, an
   assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Keep what needs them first and the gist of the rest, and move the rest into details.");
   assert.deepEqual(waiting(), []);
 });
+
+test("a now note kept while the user's message was on its way goes out at the next tick once bb refuses that message", async () => {
+  const { kit, workThreadId, chatThreadId, turns, waiting } = await chatting();
+  const refuse = await kit.desks.refused(chatThreadId, [{ type: "text", text: "Is BBP-15 next?", mentions: [] }]);
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+
+  const kept = textOf(await kit.call("crew_reply", { summary: "BBP-9 needs your call.", now: true }, workThreadId));
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.match(kept, /^Kept/, "the message on its way holds it for that message's turn");
+  assert.deepEqual(waiting(), ["BBP-9 needs your call."]);
+
+  refuse();
+  await kit.tick();
+  await settled();
+
+  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [[["BBP-9 needs your call."], true]]);
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+/** A message of the user's past what bb reads back in one answer (8 MiB, bb 0.52). */
+const OVERSIZED = [{ type: "text" as const, text: "a".repeat(8 * 1024 * 1024), mentions: [] }];
+
+test("a message past what bb reads back (8 MiB) is never passed on: the chat says why at once, and news after it goes out", async () => {
+  const { kit, chatThreadId, turns, wake, waiting } = await chatting();
+  const sends = kit.sent().length;
+
+  await kit.desks.send(chatThreadId, OVERSIZED);
+  await settled();
+
+  assert.deepEqual(kit.sent().slice(sends), [], "the work thread never holds it, so every read of its requests stays under bb's cap");
+  assert.deepEqual(turns(), [{ messages: ["I couldn't pass that on to my work thread: your message is 8.0 MiB, and bb reads one back only under 8 MiB. Send it in parts, or attach it as a file."], ended: true }]);
+
+  assert.match(await wake(10, { summary: "BBP-12 merged." }), /^Sent/);
+  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]).at(-1), [["BBP-12 merged."], true]);
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("bb's notice after a message past what bb reads back is still taken, so a now note goes out at once", async () => {
+  const { kit, chatThreadId, turns, wake } = await chatting();
+  await kit.desks.send(chatThreadId, OVERSIZED);
+  await settled();
+
+  await kit.desks.notice(chatThreadId, "thr_x is now a child of this thread.");
+  await settled();
+
+  assert.match(await wake(10, { summary: "BBP-9 needs your call.", now: true }), /^Sent/);
+  assert.equal(lead(turns().at(-1)?.messages[0]), "BBP-9 needs your call.");
+  assert.deepEqual(kit.desks.problems(), []);
+});

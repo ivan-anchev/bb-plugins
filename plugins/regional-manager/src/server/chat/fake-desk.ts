@@ -80,6 +80,8 @@ type TurnHooks = {
   drew(threadId: string, text: string): number;
   /** bb records that the desk accepted a request's message, as turn/input/accepted. */
   accepted(threadId: string): void;
+  /** bb records that it refused a request at the door, as client/turn/rejected. */
+  rejected(threadId: string, requestId: string): void;
   /** bb marks the thread read as the user sends in it, and says so. */
   readBySending(threadId: string): Promise<void>;
   /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
@@ -279,6 +281,19 @@ export function fakeDesks(hooks: TurnHooks) {
     },
     /** The user sends a message in the chat. */
     send: (threadId: string, input: Input): Promise<void> => submit(threadId, input, "user"),
+    /**
+     * The user sends a message in the chat that bb refuses at the door, before the desk hears of it,
+     * as it does a turn it can't confirm started (client/turn/rejected, bb 0.52): bb records its
+     * request and marks the chat read, then records its refusal as the test calls what this returns.
+     */
+    async refused(threadId: string, input: Input): Promise<() => void> {
+      hooks.writable(threadId);
+      deskThread(threadId);
+      const requestId = `req_${++requests}`;
+      hooks.requested(threadId, { requestId, initiator: "user", senderThreadId: null, input: structuredClone(input) });
+      await hooks.readBySending(threadId);
+      return () => hooks.rejected(threadId, requestId);
+    },
     /** Someone sends the chat a message on `picked`, as `bb thread tell --model` does: bb takes any model and level, and the chat keeps them. */
     async tell(threadId: string, input: Input, picked: Picked): Promise<void> {
       deskThread(threadId).picked = { ...picked };
