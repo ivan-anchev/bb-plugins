@@ -1494,7 +1494,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const chatQuestions = createChatQuestions({ bb, store, relay, answer });
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));
     const prWatch = createPrWatch({ bb, store, inbox, run, now: () => clock.now });
-    const chats = createChats({ bb, store, spawner, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
+    const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: () => clock.now });
     const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
     const issues = createIssues({ bb, store, views, onChange });
     const review = createReview({ bb, store, spawner, memory, turns, now: () => clock.now });

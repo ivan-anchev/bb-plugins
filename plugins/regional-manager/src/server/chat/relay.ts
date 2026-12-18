@@ -18,7 +18,7 @@
 // settles. Every operation on one manager's chat runs through one serial path, and reads the chat
 // only once it holds it.
 import { randomUUID } from "node:crypto";
-import type { PluginLogger, experimental_PluginServerBridgeHost as Host, experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
+import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
@@ -88,7 +88,7 @@ type Said = { kind: "posted" | "sent" | "kept"; unread: Unread } | { kind: "need
 export type Relay = ReturnType<typeof createRelay>;
 
 /** A chat's first words: its spawn's message is the plugin's, and only says the chat opened. */
-const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
+const OPENED = "I'll talk with you here from now on. My history, and what I do between your messages, stay in my work thread: open it with Work thread, above the composer.";
 /** What a work turn that read the user's message and wrote no words leaves in the chat, or one whose words can't be read. */
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 /** A failure of the work thread with no chat turn open, with bb's reason. */
@@ -201,11 +201,35 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   }
 
   /** Sends the chat's due news as one message: into the open turn a card holds, else in a turn of its own. */
-  const sendDue = (chat: Chat, view: ChatView): readonly News[] =>
-    news.send(chat, view, ({ key, markdown }: Batch) => {
-      const message = said({ providerItemId: key }, markdown);
-      emit(chat.deskId, chat.threadId, view.turn === "card" ? message : [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
+  const sendDue = (chat: Chat, view: ChatView): readonly News[] => news.send(chat, view, (batch) => showBatch(chat, batch, view.turn === "card"));
+
+  /** Shows news as one message: into the turn open in the chat, or in a turn of its own. */
+  function showBatch(chat: Chat, { key, markdown }: Batch, intoOpenTurn: boolean): void {
+    const message = said({ providerItemId: key }, markdown);
+    emit(chat.deskId, chat.threadId, intoOpenTurn ? message : [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
+  }
+
+  /**
+   * The Chat switch going off, in the manager's serial path: all of its chat's waiting news goes out
+   * first, due or not, as one message led by the manager's line, then `drop` closes the chat. why in
+   * this path: a reply landing between the two would be kept for a chat that no longer takes it. A
+   * send that fails closes nothing, and the news still waits for the next try.
+   */
+  const closeChat = (id: CoordinatorId, drop: () => void): Promise<void> =>
+    inTurn(id, () => {
+      const chat = store.chat(id);
+      if (chat !== null) postWaiting(chat);
+      drop();
     });
+
+  /** Sends all of the chat's waiting news; refused, with bb's reason, when the chat can't take it. */
+  function postWaiting(chat: Chat): void {
+    try {
+      news.flush(chat, (batch) => showBatch(chat, batch, turnOf(chat) !== "none"));
+    } catch (error) {
+      throw new Refusal({ code: "conflict", message: `The news waiting in its chat couldn't be posted there, so the chat stays on. Try again: ${messageOf(error)}` });
+    }
+  }
 
   /** Sends the manager's due news, in its serial path. */
   const deliver = (id: CoordinatorId): Promise<void> => withChat(id, async (chat) => void sendDue(chat, (await chatNow(chat)).view), undefined);
@@ -674,6 +698,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
     tried,
     ask,
     notice,
+    closeChat,
     /**
      * The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle,
      * settles from bb's state, each on its own: one that can't be read leaves the rest settled. A

@@ -11,12 +11,13 @@ import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type Plugin
 import { z } from "zod";
 import type { Coordinator, coordinatorContract } from "../../../contract.ts";
 import type { Execution } from "../../../model/agent/execution.ts";
-import { backingOf, deskIdOf, type ChatProvider } from "../../../model/chat/desks.ts";
+import { backingOf, deskIdOf, noChatOn, type ChatProvider } from "../../../model/chat/desks.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { threadsById } from "../../agents/threads.ts";
 import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-execution.ts";
 import { serialBy } from "../../manager/in-turn.ts";
 import type { Spawner } from "../../spawn.ts";
+import type { Relay } from "../relay.ts";
 import type { Store } from "../../store/store.ts";
 
 type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
@@ -44,6 +45,7 @@ type Deps = {
   bb: ChatsBb;
   store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chat" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "dropChat">;
   spawner: Pick<Spawner, "chat">;
+  relay: Pick<Relay, "closeChat">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
   /** The switch went off: the manager's chat-switched update is recorded, and it is woken to read it. */
@@ -53,7 +55,7 @@ type Deps = {
 
 export type Chats = ReturnType<typeof createChats>;
 
-export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }: Deps) {
+export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff, now }: Deps) {
   // why one path per manager: the switch and each converge read bb and act on it, and two must never interleave their awaits.
   const inTurn = serialBy<CoordinatorId>();
 
@@ -171,7 +173,7 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
     const execution = await threadExecution(bb, workThreadId);
     if (execution === null) throw new Refusal({ code: "conflict", message: "The manager's thread has no turn on record yet. Try again once its first turn has started." });
     const backing = backingOf(execution.providerId);
-    if (backing === null) throw new Refusal({ code: "conflict", message: `A manager on ${execution.providerId} can't have a chat yet: chats run in front of Claude Code and Codex managers.` });
+    if (backing === null) throw new Refusal({ code: "conflict", message: noChatOn(execution.providerId) });
     return { execution, backing };
   }
 
@@ -184,14 +186,15 @@ export function createChats({ bb, store, spawner, onChange, onSwitchedOff, now }
 
   /**
    * Records the switch, in the manager's serial path: on, a chat ticket on the desk of its
-   * provider; off, none, with the update that tells it, refused while the manager is archived.
+   * provider; off, none, with the update that tells it, once the chat's waiting news is posted
+   * there, refused while the manager is archived.
    */
   const record = (id: CoordinatorId, on: boolean): Promise<void> =>
     inTurn(id, async () => {
       const coordinator = startedManager(id);
       if (!on) {
         await refuseArchivedChat(id);
-        return store.dropChat(id, now());
+        return relay.closeChat(id, () => store.dropChat(id, now()));
       }
       if (store.chatOf(id) !== null) return;
       const { backing } = await backedExecution(coordinator);

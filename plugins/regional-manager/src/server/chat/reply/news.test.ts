@@ -283,16 +283,69 @@ test("a delivery whose store write fails after its message reached bb leaves the
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("turning the chat off drops its waiting news; what was sent stays readable", async () => {
+test("turning the chat off first posts its waiting news in the chat as one message, led by the manager's line, then closes the chat", async () => {
   const { kit, coordinatorId, turns, wake, opened, waiting } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
   await wake(10, { summary: "BBP-14 merged." });
+  await wake(10, { summary: "BBP-15 merged." });
 
   await kit.rpc.setChat({ coordinatorId, on: false });
 
   assert.deepEqual(waiting(), []);
+  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [
+    [["BBP-12 merged."], true],
+    [["Line: BBP-15 merged."], true],
+  ]);
+  const shown = await opened();
+  assert.deepEqual(shown?.kind === "batch" ? shown.rows.map(({ latest }) => latest.summary) : shown, ["BBP-15 merged.", "BBP-14 merged."]);
+  assert.equal(kit.store.chatOf(coordinatorId), null, "and the chat is off");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("turning the chat off with nothing waiting posts nothing", async () => {
+  const { kit, coordinatorId, turns, wake } = await chatting();
+  await wake(10, { summary: "BBP-12 merged." });
+
+  await kit.rpc.setChat({ coordinatorId, on: false });
+
   assert.equal(turns().length, 1);
-  assert.equal((await opened())?.kind, "note");
+  assert.equal(kit.store.chatOf(coordinatorId), null);
+});
+
+test("turning the chat off whose waiting news fails to post is refused and changes nothing; once the store takes it, a second try posts it once and closes the chat", async () => {
+  const { kit, db, coordinatorId, chatThreadId, turns, wake, waiting } = await chatting();
+  await wake(10, { summary: "BBP-12 merged." });
+  await wake(10, { summary: "BBP-14 merged." });
+  const restore = failWrites(db, "UPDATE", "chat_notes");
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: false }), { code: "conflict", message: /^The news waiting in its chat couldn't be posted there, so the chat stays on\. Try again: / });
+
+  assert.deepEqual(waiting(), ["BBP-14 merged."], "still waiting");
+  assert.notEqual(kit.store.chatOf(coordinatorId), null, "and the chat still on");
+  restore();
+  assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: false }), { threadId: kit.store.coordinator(coordinatorId)?.workThreadId });
+  assert.deepEqual(waiting(), []);
+  assert.equal(kit.store.chatOf(coordinatorId), null);
+  const posted = kit.desks.turns(chatThreadId)[2]?.messages[0]?.key;
+  assert.deepEqual(kit.desks.reusedKeys(chatThreadId), [posted], "posted again under its key, which bb maps back to the message it drew");
+  assert.equal(turns().filter(({ messages }) => messages.length > 0).length, 2, "the news shows once");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("turning the chat off whose close fails after its news posted is refused; a second try closes it and posts nothing again", async () => {
+  const { kit, db, coordinatorId, turns, wake, waiting } = await chatting();
+  await wake(10, { summary: "BBP-12 merged." });
+  await wake(10, { summary: "BBP-14 merged." });
+  const restore = failWrites(db, "UPDATE", "coordinators");
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: false }), /forced failure/);
+
+  assert.deepEqual(waiting(), [], "the news went out");
+  assert.notEqual(kit.store.chatOf(coordinatorId), null, "the chat stayed on");
+  restore();
+  await kit.rpc.setChat({ coordinatorId, on: false });
+  assert.equal(kit.store.chatOf(coordinatorId), null);
+  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-14 merged."]], "posted once");
 });
 
 test("a now note carrying waiting news is refused without a line, or with its summary again, listing what to cover; a shorter line that is the summary's opening words is taken", async () => {

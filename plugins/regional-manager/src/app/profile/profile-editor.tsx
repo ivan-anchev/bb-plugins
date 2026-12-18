@@ -1,5 +1,5 @@
 // A regional manager's profile, edited in place on its page until it starts and below its thread's
-// context row after: its fields, with Save and Cancel.
+// context row after: its fields, with Save and Cancel, and, once it is started, its Chat switch.
 import { experimental_useRpcMutation } from "@get-bb/plugin-sdk/app";
 import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { coordinatorContract as contract } from "../../contract.ts";
@@ -7,6 +7,7 @@ import type { Profile } from "../../model/profile/profile.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { Button } from "../ui/button.tsx";
 import { useHoldEscape } from "../ui/hold-escape.ts";
+import { ChatSwitch } from "./chat-switch.tsx";
 import { draftOf, NAME_MISSING, profileOf, type ProfileDraft } from "./profile-draft.ts";
 import { ProfileFields } from "./profile-fields.tsx";
 
@@ -88,6 +89,8 @@ export function ProfileEditor({ coordinatorId, profile, draft, onChange, onClose
         </Button>
         {trailing !== undefined && <span className="ml-auto">{trailing}</span>}
       </div>
+      {/* why below Save: it changes the manager at once, not with the fields. */}
+      <ChatSwitch coordinatorId={coordinatorId} />
     </form>
   );
 }

@@ -5,7 +5,7 @@ import { bbHttpError, coordinating, harness, isRefusal, newThreadRequest, settle
 import { idsOfDirective, type NoteId } from "../../model/chat/note.ts";
 import type { ShownTurn } from "./fake-desk.ts";
 
-const OPENED = "I'll talk with you here from now on. What I do between your messages stays in my work thread: open it with Work thread, above the composer.";
+const OPENED = "I'll talk with you here from now on. My history, and what I do between your messages, stay in my work thread: open it with Work thread, above the composer.";
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 
 /** A started Claude Code manager with its chat on, idle, and read by the user: its work thread read the update that says so. */
@@ -54,7 +54,7 @@ test("turning the chat on spawns it on the desk of the manager's provider, hides
   assert.deepEqual(textsOf(kit.desks.turns(chatThreadId)), [{ by: "desk", user: [], messages: [OPENED], end: { status: "completed", error: null } }], "the spawn's own message is shown to nobody");
   assert.ok(kit.invalidated().includes("coordinators"));
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, workThreadId));
-  assert.match(caughtUp, /### The user gave you a chat\n\n[^\n]+ Until your next session, these rules replace "How you write to the user"[^\n]*\n\n## How you reach the user\n- The user never sees this thread\./);
+  assert.match(caughtUp, /### The user gave you a chat\n\n[^\n]+ Your words reach them only through crew_reply\. Until your next session, these rules add "How you reach the user"[^\n]*\n\n## How you reach the user\n- The user never sees this thread\./);
   assert.match(kit.configurationFor(workThreadId, {}).instructions ?? "", /## How you reach the user/, "its next session gets the chat's rules");
 
   const spawned = kit.spawned();

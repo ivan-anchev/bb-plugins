@@ -28,3 +28,6 @@ export const deskIdOf = (backing: ChatProvider): string => `rm-chat-${backing.id
 
 /** The provider a manager on `providerId` gets its chat in front of; null: none, and the manager keeps one thread. */
 export const backingOf = (providerId: string): ChatProvider | null => CHAT_PROVIDERS.find(({ id }) => id === providerId) ?? null;
+
+/** Why a manager on `provider` (its name) can't have a chat: said by the switch, and by the server as it refuses one. */
+export const noChatOn = (provider: string): string => `A manager on ${provider} can't have a chat yet: chats run in front of ${CHAT_PROVIDERS.map(({ name }) => name).join(" and ")} managers.`;

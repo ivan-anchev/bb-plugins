@@ -7,15 +7,15 @@ type SwitchProps = {
   label: ReactNode;
   /** What on or off means, read after the name. */
   hint: ReactNode;
-  /** While a change is saving: the switch keeps focus but takes no input. */
-  pending?: boolean;
+  /** While a change is saving, or when it can't change at all: the switch keeps focus but takes no input. */
+  disabled?: boolean;
 };
 
 /**
  * An on/off switch as a menu row: its name, the switch at the row's end, and a line under them on
  * what the state means. The name toggles it too.
  */
-export function Switch({ checked, onChange, label, hint, pending = false }: SwitchProps) {
+export function Switch({ checked, onChange, label, hint, disabled = false }: SwitchProps) {
   const ids = useId();
   return (
     <div className="flex flex-col">
@@ -31,9 +31,9 @@ export function Switch({ checked, onChange, label, hint, pending = false }: Swit
           aria-checked={checked}
           aria-labelledby={`${ids}-label`}
           aria-describedby={`${ids}-hint`}
-          // why aria-disabled: a disabled button drops focus to the page while the change saves.
-          aria-disabled={pending}
-          onClick={pending ? undefined : () => onChange(!checked)}
+          // why aria-disabled: a disabled button drops focus to the page while the change saves, and can't be reached to read why.
+          aria-disabled={disabled}
+          onClick={disabled ? undefined : () => onChange(!checked)}
           className={`relative inline-flex h-[18px] w-8 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background aria-disabled:cursor-default aria-disabled:opacity-70 motion-reduce:transition-none ${checked ? "bg-foreground" : "bg-muted-foreground/45"}`}
         >
           <span

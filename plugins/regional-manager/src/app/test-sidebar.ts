@@ -71,4 +71,4 @@ const provider = (id: string, displayName: string): ProviderInfo => ({
   maintenance: { health: false, installation: false, usage: false },
 });
 
-export const PROVIDERS: readonly ProviderInfo[] = [provider("claude-code", "Claude Code"), provider("codex", "Codex")];
+export const PROVIDERS: readonly ProviderInfo[] = [provider("claude-code", "Claude Code"), provider("codex", "Codex"), provider("pi", "Pi")];
