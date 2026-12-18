@@ -180,19 +180,6 @@ export async function messageArriving(bb: WorkEventsBb, chatThreadId: string): P
   return request !== undefined && request.seq > (accepted?.seq ?? 0);
 }
 
-/** The parts of bb reading a thread's requests uses. */
-export type RequestsBb = { sdk: { threads: { events: { list(args: Parameters<EventsList>[0]): Promise<readonly { seq: number; data: unknown }[]> } } } };
-
-/**
- * The thread's first request, as bb recorded it: its id, and its message as written (null: one that
- * doesn't read as a message); null: bb shows none yet. A thread a plugin spawns with a message
- * records it first (seq 1, measured live on bb 0.52): a work thread's goal, or a chat's first message.
- */
-export async function firstRequest(bb: RequestsBb, threadId: string): Promise<{ requestId: string; input: z.infer<typeof promptInputsSchema> | null } | null> {
-  const [request] = parsedRequests(await bb.sdk.threads.events.list({ threadId, types: ["client/turn/requested"], order: "asc", limit: "1" }));
-  return request === undefined ? null : { requestId: request.requestId, input: promptInputsSchema.safeParse(request.input).data ?? null };
-}
-
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
 type Continue = { seq: number; retryOf: string };
 

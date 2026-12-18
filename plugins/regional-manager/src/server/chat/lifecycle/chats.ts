@@ -51,11 +51,13 @@ type ChatsBb = ThreadExecutionBb & {
 
 type Deps = {
   bb: ChatsBb;
-  store: Pick<Store, "coordinator" | "coordinators" | "startOf" | "roleOfThread" | "agents" | "chat" | "chatOf" | "speaksInChat" | "chatThreadsOf" | "startsInChat" | "ensureChatTicket" | "discardUnboundChat" | "dropChat">;
+  store: Pick<Store, "coordinator" | "coordinators" | "startOf" | "roleOfThread" | "agents" | "chat" | "chatOf" | "speaksInChat" | "chatThreadsOf" | "startsInChat" | "ensureChatTicket" | "discardUnboundChat" | "dropChat" | "listed" | "removeCoordinator">;
   spawner: Pick<Spawner, "coordinator" | "chat">;
   relay: Pick<Relay, "closeChat">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
+  /** A manager was removed with everything it owns, as its chat was deleted before it had a work thread. */
+  onRemoved(id: CoordinatorId): void;
   /** The switch went off: the manager's chat-switched update is recorded, and it is woken to read it. */
   onSwitchedOff(id: CoordinatorId): void;
   now(): number;
@@ -63,17 +65,17 @@ type Deps = {
 
 export type Chats = ReturnType<typeof createChats>;
 
-export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff, now }: Deps) {
+export function createChats({ bb, store, spawner, relay, onChange, onRemoved, onSwitchedOff, now }: Deps) {
   // why one path per manager: the switch and each converge read bb and act on it, and two must never interleave their awaits.
   const inTurn = serialBy<CoordinatorId>();
 
   /** Brings the manager's threads to what its chat ticket says, in its serial path; nothing for a manager that is gone. */
   const converge = (id: CoordinatorId): Promise<void> => inTurn(id, () => align(id));
 
-  /** Brings the manager's threads to what its chat ticket says; nothing for a manager that is gone. Run in its serial path. */
+  /** Brings the manager's threads to what its chat ticket says; one started in a chat with no work thread yet only goes with its chat; nothing for a manager that is gone. Run in its serial path. */
   async function align(id: CoordinatorId): Promise<void> {
     const coordinator = store.coordinator(id);
-    if (coordinator === null) return;
+    if (coordinator === null) return removeIfChatGone(id);
     const wanted = store.chatOf(id);
     if (wanted === null) return toOneThread(coordinator);
     const chat = wanted.threadId ?? (await spawnChat(coordinator, wanted.ticket));
@@ -117,6 +119,18 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     const start = store.startOf(id);
     if (start?.kind !== "started") throw new Error(`${id} is started but has no thread.`);
     return start.threadId;
+  }
+
+  /**
+   * Removes a manager started in a chat, which has no work thread yet, once bb says its chat is
+   * gone: the user deleted the manager the only way they see it, as deleting a running manager's
+   * threads removes it (agents.ts remove). Nothing for any other manager.
+   */
+  async function removeIfChatGone(id: CoordinatorId): Promise<void> {
+    const chatThreadId = store.chatOf(id)?.threadId ?? null;
+    if (chatThreadId === null || store.startOf(id)?.kind !== "started" || !(await isGone(chatThreadId))) return;
+    store.removeCoordinator(id);
+    onRemoved(id);
   }
 
   // ---- on: the pair ------------------------------------------------------------------------------
@@ -316,9 +330,9 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     start,
     opened,
     deleteChats,
-    /** The tick's pass: every manager converged, each failure logged for the next tick. */
+    /** The tick's pass: every started manager converged, one whose chat waits for its first message included, each failure logged for the next tick. */
     async reconcile(): Promise<void> {
-      for (const { id } of store.coordinators()) await converge(id).catch(warned(id));
+      for (const { id } of store.listed()) await converge(id).catch(warned(id));
     },
   };
 }

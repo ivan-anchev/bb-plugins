@@ -188,12 +188,13 @@ export function fakeDesks(hooks: TurnHooks) {
     const texts = input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
     hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
-    if (by === "user" && retryOf === null) thread.lastRequest = clientRequestId;
     if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
     // why a plugin's message too: bb shows what of a spawn's message isn't agent-only as the user's, as a manager's goal opens its chat.
     const shown = by === "user" || (by === "plugin" && text.length > 0);
+    // why a shown one: bb's Continue re-submits the thread's last message, a spawn's visible one included.
+    if (shown && retryOf === null) thread.lastRequest = clientRequestId;
     if (shown && turn !== null) turn.user.push(...text);
     else if (shown) thread.waiting.push({ request: clientRequestId, text, accepted: false });
     const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;

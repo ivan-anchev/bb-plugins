@@ -889,11 +889,10 @@ test("a manager started in a chat is started once its chat binds, listed with no
   assert.deepEqual(store.listed().map(({ threadId, workThreadId, projectId }) => [threadId, workThreadId, projectId]), [["thr_chat", null, "prj_1"]]);
   assert.deepEqual([store.notStarted(), store.coordinators(), store.chat(MANAGER), store.speaksInChat(MANAGER)], [[], [], null, true]);
   assert.deepEqual(store.workToStart(MANAGER), { ticket: "ticket-1", name: "Scout", choices: CHOICES });
-  assert.deepEqual(store.chatsAwaitingWork(), [{ coordinatorId: MANAGER, threadId: "thr_chat" }]);
   assert.deepEqual(store.unannounced(MANAGER), [], "no chat-switched update: its work thread starts with the chat's rules");
 
   store.bindTicket("ticket-1", "thr_work", 2_200);
-  assert.deepEqual([store.chat(MANAGER)?.workThreadId, store.coordinator(MANAGER)?.threadId, store.workToStart(MANAGER), store.chatsAwaitingWork()], ["thr_work", "thr_chat", null, []]);
+  assert.deepEqual([store.chat(MANAGER)?.workThreadId, store.coordinator(MANAGER)?.threadId, store.workToStart(MANAGER)], ["thr_work", "thr_chat", null]);
   assert.deepEqual(store.listed().map(({ workThreadId }) => workThreadId), ["thr_work"]);
 });
 

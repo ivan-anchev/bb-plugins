@@ -8,12 +8,13 @@ import type { Inbox } from "../inbox/inbox.ts";
 import type { Store } from "../store/store.ts";
 import type { FeedReader } from "./feed-reader.ts";
 
-type Deps = { store: Pick<Store, "coordinator" | "issue">; reader: FeedReader; inbox: Pick<Inbox, "commentIssue"> };
+type Deps = { store: Pick<Store, "startOf" | "issue">; reader: FeedReader; inbox: Pick<Inbox, "commentIssue"> };
 
 type FeedMethods = "issueFeed" | "roundBodies" | "commentIssue";
 
 export function feedHandlers({ store, reader, inbox }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, FeedMethods>> {
-  const started = (id: CoordinatorId): boolean => store.coordinator(id) !== null;
+  // why started, not running: a manager started in a chat has its issues' tabs before its first message starts its work thread.
+  const started = (id: CoordinatorId): boolean => store.startOf(id)?.kind === "started";
 
   return {
     issueFeed: async ({ coordinatorId, issueId }) => {

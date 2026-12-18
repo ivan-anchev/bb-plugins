@@ -50,8 +50,10 @@ board](#the-board)).
    its `GOAL.md`. Sending again, or twice at once, starts no second manager,
    thread or chat, and opens the one it started. A chat bb refuses refuses the
    start: the manager stays not started and the page keeps your goal. A work
-   thread bb refuses leaves the chat Working, with one line saying why, and
-   the plugin tries again each minute from the chat's first message.
+   thread bb refuses ends the chat's turn failed, with one line saying why;
+   Continue under it, or your next message, starts it again. Until it starts,
+   the manager's Board, settings and memory already read, and deleting the
+   chat removes the manager.
 
 Until its goal is sent, a regional manager has no thread: nothing wakes or
 polls it, it has no memory files yet, and bb's sidebar doesn't list it. Its
@@ -1590,7 +1592,7 @@ method, input, outputSchema })`.
   coordinators: {
     id: string;           // the manager, keying its memory
     threadId: string;     // the thread the user opens, which bb titles with its name
-    workThreadId: string; // the thread its model runs in: wakes, agents, compaction
+    workThreadId: string | null; // the thread its model runs in: wakes, agents, compaction; null while a manager started in a chat has had no message passed on yet
     projectId: string;
     description: string | null;
     avatar: { kind: "blob"; shape: string; hue: string; expression: string };

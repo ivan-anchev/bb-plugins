@@ -107,7 +107,7 @@ export default function plugin(host: BbPluginApi): void {
   const turns = issueTurns(instance.signal);
   const prWatch = createPrWatch({ bb, store, inbox, run: runHostCli, now: Date.now });
   // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
-  const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
+  const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onRemoved, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
   const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
   const issues = createIssues({ bb, store, views, onChange });
   const review = createReview({ bb, store, spawner, memory, turns, now: Date.now });

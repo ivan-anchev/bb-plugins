@@ -14,7 +14,7 @@ type SettingsBb = { sdk: { threads: { context(args: { threadId: string }): Promi
 
 type Deps = {
   bb: SettingsBb;
-  store: Pick<Store, "coordinator" | "compactAt" | "setCompactAt" | "showsEmptyStatuses" | "setShowEmptyStatuses">;
+  store: Pick<Store, "startOf" | "coordinator" | "compactAt" | "setCompactAt" | "showsEmptyStatuses" | "setShowEmptyStatuses">;
   /** The Board and its menu read the settings with settingsTag; a set makes them stale. */
   onChange(id: CoordinatorId): void;
 };
@@ -23,17 +23,24 @@ type SettingsMethods = Pick<typeof coordinatorContract, "settings" | "setCompact
 
 export function settingsHandlers({ bb, store, onChange }: Deps): PluginRpcHandlers<SettingsMethods> {
   // why refuse an unknown id, or one not started: there is no thread to measure, nothing to compact, and no Board.
-  function known(id: CoordinatorId): Coordinator {
+  function known(id: CoordinatorId): void {
+    if (store.startOf(id)?.kind !== "started") throw new Refusal({ code: "not_found", message: `There is no started regional manager ${id}.` });
+  }
+
+  /** The window of the thread the manager runs in, as bb last measured it; null before it is measured, or before a manager started in a chat has a work thread. */
+  async function windowOf(id: CoordinatorId): Promise<number | null> {
     const coordinator = store.coordinator(id);
-    if (coordinator === null) throw new Refusal({ code: "not_found", message: `There is no started regional manager ${id}.` });
-    return coordinator;
+    if (coordinator === null) return null;
+    const { usage } = await bb.sdk.threads.context({ threadId: coordinator.workThreadId });
+    return usage === null ? null : usage.modelContextWindow;
   }
 
   return {
     settings: async ({ coordinatorId }) => {
-      const { usage } = await bb.sdk.threads.context({ threadId: known(coordinatorId).workThreadId });
+      known(coordinatorId);
+      const modelContextWindow = await windowOf(coordinatorId);
       // why read after bb answers: a set made meanwhile is the one the menu must show.
-      return { compactAt: store.compactAt(coordinatorId), modelContextWindow: usage === null ? null : usage.modelContextWindow, showEmptyStatuses: store.showsEmptyStatuses(coordinatorId) };
+      return { compactAt: store.compactAt(coordinatorId), modelContextWindow, showEmptyStatuses: store.showsEmptyStatuses(coordinatorId) };
     },
 
     setCompactAt: ({ coordinatorId, compactAt }) => {

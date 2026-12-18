@@ -89,18 +89,6 @@ export function chatStore(db: Db) {
       return { ...work, choices: startChoicesSchema.parse(JSON.parse(choices)) };
     },
 
-    /** The chat of every manager whose work thread is still to start, its chat bound: the tick starts each one whose chat passed on a message. */
-    chatsAwaitingWork(): { coordinatorId: CoordinatorId; threadId: string }[] {
-      return db()
-        .prepare(
-          `SELECT c.id AS coordinatorId, ch.thread_id AS threadId
-             FROM coordinators c JOIN roles r ON r.ticket = c.ticket JOIN roles ch ON ch.ticket = c.chat_ticket
-            WHERE r.thread_id IS NULL AND ch.thread_id IS NOT NULL AND c.start_choices IS NOT NULL`,
-        )
-        .all()
-        .map((row) => awaitingRowSchema.parse(row));
-    },
-
     /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
     chat(id: CoordinatorId): Chat | null {
       const row = db()
@@ -186,6 +174,5 @@ const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.st
 const threadRowSchema = z.object({ threadId: z.string().min(1) });
 const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), deskId: z.string().min(1) });
 const workRowSchema = z.object({ ticket: z.string().min(1), name: z.string().min(1), choices: z.string() });
-const awaitingRowSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1) });
 const refusedSchema = z.object({ reason: z.string() }) satisfies z.ZodType<Refused>;
 

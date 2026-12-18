@@ -17,9 +17,9 @@
 // a work turn reading the user's message. A question's card holds the chat's turn open until it
 // settles. Every operation on one manager's chat runs through one serial path, and reads the chat
 // only once it holds it. A manager started in a chat has no work thread until its chat passes on
-// a message: the first message the chat passes on spawns it, hidden, with that message as its first
-// (spawn.ts work), and every later one is sent to it. A spawn bb refuses leaves the chat Working, and
-// the tick spawns it again from the chat's first message.
+// a message of the user's: that message spawns it, hidden, as its first (spawn.ts work), and every
+// later one is sent to it. bb's notices never start it. A spawn bb refuses ends the chat's turn
+// failed, and Continue, or the next message, starts it.
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -37,7 +37,7 @@ import type { Chat } from "../store/chat/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
 import { createNews, type NewsBb, type Seen, type Unread } from "./reply/news.ts";
-import { continueOf, firstRequest, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
+import { continueOf, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -74,7 +74,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "chatsAwaitingWork" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   /** Spawns and binds the work thread of a manager started in a chat with `input`, its first message, on `pick` (spawn.ts work). */
@@ -118,11 +118,11 @@ const NEVER_REACHED = "Your message never reached me, so Continue sent nothing t
 const LOOK_FIRST = "Check my work thread: if your message isn't there or queued, send it again.";
 /** Continue's answer when the relay holds nothing of the failed turn, as after a reload or a restart. */
 const FORGOTTEN = `I can't tell what this Continue is for any more, so I sent nothing to my work thread. ${LOOK_FIRST}`;
-/** What the chat says, once, when bb refused to start the work thread of a manager started in it. */
-const workUnstarted = (why: string): string => `I couldn't start my work thread to read your message, so I'll try again each minute: ${why}`;
+/** What the chat says, ending its turn failed, when bb refused to start the work thread of a manager started in it. */
+const workUnstarted = (why: string): string => `I couldn't start my work thread to read your message: ${why}. Press Continue to try again, or send it again.`;
 /** Continue's answer when bb won't let the relay read what it is. */
 const continueUnread = (why: string): string => `I couldn't tell what this Continue is for, so I sent nothing to my work thread: ${why}. ${LOOK_FIRST}`;
-/** Where a work thread's reading starts as the chat's first message spawns it: its first request, that message, and every one after. */
+/** Where a work thread's reading starts as a chat's message spawns it: its first request, that message, and every one after. */
 const WHOLE_LOG = 0;
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
@@ -291,13 +291,10 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
       if (store.chatOf(id)?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
       sessions.add(threadId);
       const chat = store.chat(id);
-      if (chat === null) {
-        emit(deskId, threadId, [accepted]);
-        return startWork({ coordinatorId: id, threadId, deskId }, pick);
-      }
-      // why bb's own notices go no further: the one a chat gets is that the plugin moved an agent under it (chat/lifecycle/chats.ts).
+      // why bb's own notices go no further, and never start a work thread: the one a chat gets is that a thread moved under it (chat/lifecycle/chats.ts).
       // why only accepted into an open turn: bb steers it into the turn reading the user's message, which must stay open until that turn ends.
-      if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
+      if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, chat !== null && isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
+      if (chat === null) return startWork({ coordinatorId: id, threadId, deskId }, accepted, () => startingInput(threadId, input, clientRequestId), pick);
       if (!isPluginOnly(input)) {
         emit(deskId, threadId, [accepted]);
         apply(chat, { kind: "asked" });
@@ -316,27 +313,21 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
   }
 
   /**
-   * Starts the work thread of a manager started in its chat, which has none yet: spawned with the
-   * chat's first message, as bb recorded it (a message the user sent before a goal scheduled for
-   * later included), on `pick`, the model and level the chat's picker sent on (none: the start's), and
-   * the chat's turn then reads it from that first request, open until the work turn that read it
-   * ends. A spawn bb refuses leaves the chat's turn open, Working, says why the first time, and the
-   * tick starts it again (startWaitingWork). why the chat's first message, not this one: a message
-   * sent while a refused spawn waits goes to the work thread once it runs, after it.
+   * Starts the work thread of a manager started in its chat, which has none yet, as the chat passes
+   * on a message of the user's: spawned with that message (`inputOf`), on `pick`, the model and level
+   * the chat's picker sent it on (none: the start's), and the chat's turn then reads it from that
+   * first request, open until the work turn that read it ends. A spawn bb refuses ends the chat's
+   * turn failed, saying why; Continue under it, or the user's next message, starts it again with its own.
    */
-  async function startWork(thread: ChatThread, pick: ModelPick): Promise<void> {
-    const working = chats.get(thread.threadId)?.open === true;
+  async function startWork(thread: ChatThread, accepted: Delta, inputOf: () => Promise<Input>, pick: ModelPick): Promise<void> {
+    emit(thread.deskId, thread.threadId, [accepted]);
     try {
       if (pick.reasoningLevel !== undefined && !isManagerLevel(pick.reasoningLevel)) throw new Error(`a manager doesn't run on ${pick.reasoningLevel} reasoning. Pick Medium or higher in the chat's picker.`);
-      const first = await firstRequest(bb, thread.threadId);
-      if (first?.input == null) throw new Error("bb shows no message of yours in this chat that reads as one to start it with.");
-      await spawnWork(thread.coordinatorId, first.input, pick);
+      await spawnWork(thread.coordinatorId, await inputOf(), pick);
     } catch (error) {
-      bb.log.warn(`Could not start the work thread of ${thread.coordinatorId}; the next tick tries again: ${messageOf(error)}`);
-      if (working) return;
-      emit(thread.deskId, thread.threadId, [{ kind: "turn.open" }, ...said(newKey(), workUnstarted(messageOf(error)))]);
-      chats.set(thread.threadId, { ...QUIET, open: true });
-      return;
+      bb.log.warn(`Could not start the work thread of ${thread.coordinatorId}: ${messageOf(error)}`);
+      const why = workUnstarted(messageOf(error));
+      return emit(thread.deskId, thread.threadId, [{ kind: "turn.open" }, ...said(newKey(), why), { kind: "turn.boundary", status: "failed", error: { message: why } }]);
     }
     const chat = store.chat(thread.coordinatorId);
     if (chat === null) throw new Error(`The work thread of ${thread.coordinatorId} was spawned but isn't bound.`);
@@ -344,15 +335,17 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
     await settle(chat, null);
   }
 
-  /** The tick's pass: starts the work thread of each manager started in a chat that passed on a message, as bb refused it before; nothing for one whose chat has sent nothing yet, as a goal scheduled for later. */
-  async function startWaitingWork(): Promise<void> {
-    for (const { coordinatorId, threadId } of store.chatsAwaitingWork()) {
-      await inTurn(coordinatorId, async () => {
-        const chat = store.chatOf(coordinatorId);
-        if (chat?.threadId !== threadId || store.chat(coordinatorId) !== null || (await firstRequest(bb, threadId)) === null) return;
-        await startWork({ coordinatorId, threadId, deskId: chat.deskId }, {});
-      }).catch((error: unknown) => bb.log.warn(`Could not start the work thread of ${coordinatorId}; the next tick tries again: ${messageOf(error)}`));
-    }
+  /**
+   * The message a work thread still to start is spawned with: the user's own, as the desk handed it
+   * over; for bb's Continue under a start that failed, the message it re-submits. A Continue bb
+   * won't let the relay read, or whose message it no longer lists, is refused, said as the start's failure.
+   */
+  async function startingInput(threadId: string, input: Input, clientRequestId: string): Promise<Input> {
+    if (!isPluginOnly(input)) return input;
+    const retry = await continueOf(bb, threadId, clientRequestId);
+    const original = retry === null ? null : await originalOf(bb, threadId, retry);
+    if (original === null) throw new Error("bb no longer shows the message this retries, so send it again");
+    return original;
   }
 
   /** Whether the chat can show what the relay emits: bb started or resumed its desk session, or it has a turn on record. why both: a session bb started is the relay's to know, and bb restores none from its memory. */
@@ -455,8 +448,6 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
   async function stop(threadId: string): Promise<void> {
     const id = await managerOfChat(threadId);
     if (id === null) return;
-    // why forgotten with no work thread: bb ends the Working turn a refused start left, and the tick opens a new one once the work thread starts.
-    if (store.chat(id) === null) return inTurn(id, () => void (store.chat(id) === null && chats.delete(threadId)));
     await withChat(
       id,
       async (chat) => {
@@ -771,19 +762,18 @@ export function createRelay({ bb, store, bind, spawnWork, now, signal }: Deps) {
      * The tick: each chat with anything open, waiting or standing, or a signal it couldn't settle,
      * settles from bb's state, each on its own: one that can't be read leaves the rest settled. A
      * chat its manager no longer has, closed or replaced by a new one, is forgotten, with what the
-     * relay holds of a turn of it that closed failed; one still waiting for its work thread is kept,
-     * and that work thread is started first. Then each manager's waiting news goes out if it is due.
+     * relay holds of a turn of it that closed failed. Then each manager's waiting news goes out if it
+     * is due.
      */
     async tick(): Promise<void> {
-      await startWaitingWork();
       for (const threadId of new Set([...chats.keys(), ...unsettled, ...closedFailed])) {
         const role = store.roleOfThread(threadId);
         if (role?.kind !== "chat") forget(threadId);
         else await inTurn(role.coordinatorId, async () => {
           const chat = store.chat(role.coordinatorId);
-          if (store.chatOf(role.coordinatorId)?.threadId !== threadId) forget(threadId);
-          // why only these: a chat whose turn closed failed, with nothing open or waiting, has nothing to settle; one with no work thread yet has none to settle from.
-          else if (chat !== null && (chats.has(threadId) || unsettled.has(threadId))) await settle(chat, null);
+          if (chat?.threadId !== threadId) forget(threadId);
+          // why only these: a chat whose turn closed failed, with nothing open or waiting, has nothing to settle.
+          else if (chats.has(threadId) || unsettled.has(threadId)) await settle(chat, null);
         }).catch((error: unknown) => bb.log.warn(`Could not settle the chat ${threadId}; the next tick tries again: ${messageOf(error)}`));
       }
       // why every tick: a read event missed, or a restart, must only delay waiting news.
