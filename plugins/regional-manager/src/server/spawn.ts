@@ -41,8 +41,8 @@ type ChildRequest = {
   prompt: string;
 };
 
-/** What a manager's chat is spawned with, beyond its ticket: its project, its title, its desk, the model and level its picker starts on, and its first message. */
-type ChatRequest = { projectId: string; title: string; deskId: string; model: string; reasoningLevel: string; input: PromptInputs };
+/** What a manager's chat is spawned with, beyond its ticket: its project, its title, its desk, the model and level its picker starts on, its first message, and when that is sent (none: now). */
+type ChatRequest = { projectId: string; title: string; deskId: string; model: string; reasoningLevel: string; input: PromptInputs; sendAt?: number };
 
 /** What a verifier or a reviewer is spawned for: one check of an issue. */
 export type CheckerRequest = ChildRequest & { role: CheckerRole };
@@ -146,15 +146,15 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
      * message is `input`, which the relay answers and never passes on (chat/relay.ts): the goal the
      * user started the manager with, or the plugin's own line, shown to nobody. A chat an earlier call
      * spawned but never bound is bound and answered with instead. Returns its thread; rejects as bb's
-     * spawn does.
+     * spawn does. `sendAt`: bb holds that first message until then, as a start scheduled for later.
      */
-    async chat(ticket: string, { projectId, title, deskId, model, reasoningLevel, input }: ChatRequest): Promise<string> {
+    async chat(ticket: string, { projectId, title, deskId, model, reasoningLevel, input, sendAt }: ChatRequest): Promise<string> {
       const earlier = await unboundTopLevelThread(ticket);
       if (earlier !== null) {
         bind(ticket, earlier);
         return earlier;
       }
-      return spawnWith(ticket, { projectId, title, providerId: deskId, model, reasoningLevel, permissionMode: "auto", environment: { type: "project-default" }, input: [...input] });
+      return spawnWith(ticket, { projectId, title, providerId: deskId, model, reasoningLevel, permissionMode: "auto", environment: { type: "project-default" }, input: [...input], ...(sendAt === undefined ? {} : { sendAt }) });
     },
 
     /** Binds a thread the plugin spawned to the ticket in its metadata, before bb's spawn answer does: a chat's first turn can come first. */

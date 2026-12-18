@@ -1047,7 +1047,8 @@ over what you remember.
   your history stays here. They talk to you in the chat, which opens with your
   goal when you started with it, or else with one line saying so, and reach
   this thread from its Work thread button. Answer your goal there with
-  `crew_reply` in your first turn. Your
+  `crew_reply` in your first turn; if the chat is still opening, the reply is
+  kept and posted there as it opens, and the result says so. Your
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.

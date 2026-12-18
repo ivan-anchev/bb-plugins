@@ -461,10 +461,9 @@ type Storage = Pick<PluginStorage, "database" | "migrate">;
 /**
  * `storage`: the plugin's database, as bb keeps it across reloads; a test may give one an earlier
  * version of the plugin used. `turnWaitMs`: how long a tool call waits for its issue's turn (null:
- * the plugin's own bound); a test shortens it to see a call refused. `chatOpeningWaitMs`, likewise:
- * how long crew_reply waits for its chat to open.
+ * the plugin's own bound); a test shortens it to see a call refused.
  */
-export function harness(spawns: SpawnBehaviour = { created: true, answer: "thread" }, stops: StopBehaviour = "idle", storage: Storage = memoryStorage().storage, turnWaitMs: number | null = null, chatOpeningWaitMs: number | null = null) {
+export function harness(spawns: SpawnBehaviour = { created: true, answer: "thread" }, stops: StopBehaviour = "idle", storage: Storage = memoryStorage().storage, turnWaitMs: number | null = null) {
   const behaviour = { ...spawns };
   /** Set `refused` to have bb refuse each spawn on the plugin's desks before it makes a thread, as for a provider it has no bridge for. */
   const deskSpawns = { refused: false };
@@ -1012,7 +1011,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       lastReadAt: null,
       latestAttentionAt: clock.now,
     });
-    await desks.spawned(id, deskId, { model: execution.model, reasoningLevel: execution.reasoningLevel }, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }]);
+    await desks.spawned(id, deskId, { model: execution.model, reasoningLevel: execution.reasoningLevel }, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }], { scheduled: args.sendAt !== undefined });
     if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
     if (behaviour.answer === "lost") throw new Error("socket hang up");
     return { id };
@@ -1061,11 +1060,18 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         latestAttentionAt: clock.now,
       };
       fakeThreads.set(id, thread);
-      // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
-      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnTexts(args) });
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
       else if (reused === null) provision(thread);
-      if (thread.status !== "error") startTurn(thread);
+      // As bb does (measured live, bb 0.52), a spawn's message scheduled for later waits in the thread's queue until bb sends it, and only then is its request recorded.
+      if (args.sendAt !== undefined) {
+        const text = spawnTexts(args).map((part) => part.text).join("\n");
+        queue.push({ id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [] }], threadId: id, text });
+        thread.status = "idle";
+      } else {
+        // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
+        recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnTexts(args) });
+        if (thread.status !== "error") startTurn(thread);
+      }
       if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
       if (behaviour.answer === "lost") throw new Error("socket hang up");
       return { id };
@@ -1495,7 +1501,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
     written.tell((id) => viewWatch.changed(id));
-    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal, ...(chatOpeningWaitMs === null ? {} : { openingWaitMs: chatOpeningWaitMs }) });
+    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal });
     const answer = answerer({ store, inbox, views });
     const chatQuestions = createChatQuestions({ bb, store, relay, answer });
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));

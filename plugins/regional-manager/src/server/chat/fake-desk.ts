@@ -225,10 +225,14 @@ export function fakeDesks(hooks: TurnHooks) {
       reasoningLevel === undefined || levels.get(deskId)?.includes(reasoningLevel) === true ? null : `Reasoning level ${reasoningLevel} is not supported by ${deskId}`,
     /** Whether the provider is one of the plugin's desks. */
     isDesk: (providerId: string): boolean => bridges.has(providerId),
-    /** bb made the desk thread on `picked` with its spawn's first message, which it submits as the thread's first turn. */
-    async spawned(threadId: string, deskId: string, picked: Picked, input: Input): Promise<void> {
+    /**
+     * bb made the desk thread on `picked` with its spawn's first message, which it submits as the
+     * thread's first turn; `scheduled`, at the time it was scheduled for, which a test reaches by
+     * releasing it from `firstTurns.held` (measured live, bb 0.52).
+     */
+    async spawned(threadId: string, deskId: string, picked: Picked, input: Input, { scheduled }: { scheduled: boolean } = { scheduled: false }): Promise<void> {
       threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), reused: [], accepted: new Set(), lastRequest: null, picked });
-      if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
+      if (firstTurns.holding || scheduled) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
     },
     /** The user sends a message in the chat. */

@@ -800,7 +800,7 @@ for (const [write, table] of [
     restore();
     const { ticket, threadId } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_100);
     assert.equal(threadId, null);
-    assert.deepEqual(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-claude-code", from: "switch" }, 2_200), { ticket, threadId: null, from: "switch" }, "a second call keeps the first ticket, and its desk");
+    assert.deepEqual(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_200), { ticket, threadId: null, deskId: "rm-chat-codex", from: "switch" }, "a second call on its desk keeps the first ticket");
     assert.equal(chatRoles(db), 1);
     assert.deepEqual(store.roleFor("thr_x", ticket), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" });
     assert.deepEqual(store.unannounced(MANAGER), [], "an unbound chat is none the manager is told of");
@@ -828,6 +828,30 @@ for (const [write, table] of [
   });
 }
 
+for (const [write, table] of [
+  ["DELETE", "roles"],
+  ["INSERT", "roles"],
+  ["UPDATE", "coordinators"],
+] as const) {
+  test(`a chat ticket no thread bound, asked for on another desk, as a start sent again on another provider: one whose ${write} on ${table} fails leaves the first ticket whole; the same call then replaces it, once; a bound one is kept`, () => {
+    const { db, store } = freshStore();
+    const first = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-claude-code", from: "start" }, 2_000);
+    const restore = failWrites(db, write, table);
+
+    assert.throws(() => store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "start" }, 2_100), /forced failure/);
+    assert.deepEqual([store.chatOf(MANAGER), chatRoles(db)], [first, 1]);
+
+    restore();
+    const second = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "start" }, 2_200);
+    assert.notEqual(second.ticket, first.ticket);
+    assert.deepEqual([store.chatOf(MANAGER), chatRoles(db), store.roleFor("thr_x", first.ticket)], [{ ticket: second.ticket, threadId: null, deskId: "rm-chat-codex", from: "start" }, 1, null]);
+    assert.deepEqual(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "start" }, 2_300), second, "the same desk again changes nothing");
+
+    store.bindTicket(second.ticket, "thr_chat", 2_400);
+    assert.equal(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-claude-code", from: "start" }, 2_500).ticket, second.ticket, "a bound chat is kept");
+  });
+}
+
 test("a chat the manager's start gave it binds with no update for it: it has the chat's rules from its first session", () => {
   const { store } = freshStore();
   const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "start" }, 2_000);
@@ -835,7 +859,7 @@ test("a chat the manager's start gave it binds with no update for it: it has the
   assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_100), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "start" });
 
   assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
-  assert.deepEqual(store.chatOf(MANAGER), { ticket, threadId: "thr_chat", from: "start" });
+  assert.deepEqual(store.chatOf(MANAGER), { ticket, threadId: "thr_chat", deskId: "rm-chat-codex", from: "start" });
   assert.deepEqual(store.unannounced(MANAGER), []);
 });
 

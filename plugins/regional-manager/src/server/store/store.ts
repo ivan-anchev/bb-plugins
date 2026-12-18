@@ -39,15 +39,15 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   upgradeOldLooks(db);
 
   /** why the work thread from the manager's role and the other from its chat's: a manager's model runs in the thread its ticket binds, which is also the one the user opens until its chat is bound. */
-  function coordinators(id: CoordinatorId | null): Coordinator[] {
+  function coordinators(id: CoordinatorId | null, { opening }: { opening: boolean } = { opening: true }): Coordinator[] {
     return db()
       .prepare(
         `SELECT c.id, COALESCE(ch.thread_id, r.thread_id) AS threadId, r.thread_id AS workThreadId, c.project_id AS projectId, c.description, c.avatar
            FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
-          WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?)
+          WHERE r.thread_id IS NOT NULL AND (? IS NULL OR c.id = ?) AND (? OR NOT (${OPENING}))
           ORDER BY c.created_at DESC, c.rowid DESC`,
       )
-      .all(id, id)
+      .all(id, id, Number(opening))
       .map(toCoordinator);
   }
 
@@ -172,18 +172,25 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     /** Every regional manager whose thread is bound, newest first. */
     coordinators: (): Coordinator[] => coordinators(null),
 
-    /** Every regional manager not started yet, newest first. */
+    /**
+     * Every regional manager not started yet, newest first, as the panel and the managers' readers
+     * list them: those with no thread, and those whose start's chat no thread has bound yet, so their
+     * page keeps its composer and opens nothing until the chat opens (its bind refreshes the list).
+     */
     notStarted(): NotStarted[] {
       return db()
         .prepare(
           `SELECT c.id, c.name, c.description, c.avatar
-             FROM coordinators c JOIN roles r ON r.ticket = c.ticket
-            WHERE r.thread_id IS NULL AND c.name IS NOT NULL
+             FROM coordinators c JOIN roles r ON r.ticket = c.ticket LEFT JOIN roles ch ON ch.ticket = c.chat_ticket
+            WHERE c.name IS NOT NULL AND (r.thread_id IS NULL OR ${OPENING})
             ORDER BY c.created_at DESC, c.rowid DESC`,
         )
         .all()
         .map((row) => withAvatar(notStartedRowSchema.parse(row)));
     },
+
+    /** Every started regional manager as the panel and the managers' readers list them, newest first: one whose start's chat hasn't opened yet is listed not started (notStarted). */
+    listed: (): Coordinator[] => coordinators(null, { opening: false }),
 
     /**
      * Every regional manager the 0.3.0 upgrade looks at (held-managers.ts): each one 0.3.0 flagged as
@@ -321,6 +328,9 @@ const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchem
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
 const showEmptyStatusesRowSchema = z.object({ show: z.number() });
 const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
+/** A manager whose start gave it a chat no thread has bound yet, as the coordinators row `c` and its chat role `ch` hold it: it is still opening. */
+const OPENING = "ch.thread_id IS NULL AND coalesce(json_extract(ch.role, '$.from'), 'switch') = 'start'";
+
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

@@ -44,11 +44,15 @@ board](#the-board)).
    goal hidden behind the chat; the goal reaches it once. On any other
    provider it starts in one thread, titled with its name, which opens.
    Sending again, or twice at once, starts no second manager, thread or chat,
-   and opens the one it started. If bb refuses the chat after the work thread
-   started, the start says so; the plugin spawns the chat on its next minute's
-   tick, with your goal as its first message, and sending the goal again
-   spawns it at once. Either way the manager's first reply waits for the chat
-   and is posted there.
+   and opens the one it started. A goal scheduled for later (Send later)
+   waits in both threads, and the chat shows it scheduled, as bb does. If bb
+   refuses the chat after the work thread started, the start says so and the
+   page keeps its composer, listed under Not started; the plugin spawns the
+   chat on its next minute's tick, with your goal as its first message, and the
+   page opens it then, while sending the goal again spawns it at once. The
+   manager's reply to the goal is kept until then and posted in the goal's turn,
+   and a question it asks you meanwhile waits under Needs you and shows as its
+   card once the chat opens.
 
 Until its goal is sent, a regional manager has no thread: nothing wakes or
 polls it, it has no memory files yet, and bb's sidebar doesn't list it. Its

@@ -83,7 +83,8 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
    * Starts a manager not started yet, as its goal arrives from its page, in its serial path, so no
    * converge spawns its chat meanwhile. On a provider with a desk: its work thread hidden, the goal
    * its first message, then its chat, spawned with the same message, so the conversation opens with
-   * the user's words, which the relay answers and never passes on (chat/relay.ts). Returns the chat.
+   * the user's words, which the relay answers and never passes on (chat/relay.ts), at the time the
+   * goal is scheduled for, if any. Returns the chat.
    * A start that stopped halfway leaves the chat's ticket unbound, and the next converge spawns the
    * chat; one run again finds each thread an earlier run spawned. On any other provider: one
    * visible thread, as before chats, and no chat ticket left from a run on another provider.
@@ -98,7 +99,8 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
       const deskId = deskIdOf(backing);
       const { ticket } = store.ensureChatTicket(id, { deskId, from: "start" }, now());
       await spawner.coordinator(id, notStarted, request, "hidden");
-      return spawner.chat(ticket, { projectId: request.projectId, title: notStarted.name, deskId, model: request.model, reasoningLevel: request.reasoningLevel, input: request.input });
+      // why the start's schedule too: the goal waits in the work thread until then, and the chat shows it waiting, as bb shows a scheduled message.
+      return spawner.chat(ticket, { projectId: request.projectId, title: notStarted.name, deskId, model: request.model, reasoningLevel: request.reasoningLevel, input: request.input, ...(request.sendAt === undefined ? {} : { sendAt: request.sendAt }) });
     });
 
   /** A started manager's threads converged, as a start sent again finds it: the thread the user opens it in. why converge: a start that stopped before its chat spawned spawns it now. */

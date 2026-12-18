@@ -73,7 +73,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .optional()
         .describe(`News only, needed while the user has news of yours unread: your one line over the updates that go out together, this one and the ones that wait, most urgent first, in at most ${MAX_SUMMARY} characters as shown. It leads the message they go out in and is its push, the only words the user's phone shows. Leave out updates already sent: the user sees them above it. Over updates that wait with this one, not your summary again: that is refused. A call that needs it is refused with the list to cover.`),
     }),
-    execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now, unreadSummary }, { threadId, signal }) => {
+    execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now, unreadSummary }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };
       const note = parsedWritten(written);
       if ("refused" in note) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${note.refused}`);
@@ -84,7 +84,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
       const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
       if ("refused" in images) return refused(id, written, `${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
       const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
-      const said = await relay.reply(id, kept, { now: now === true, about: subject, unreadSummary: line, files: images.files, signal });
+      const said = await relay.reply(id, kept, { now: now === true, about: subject, unreadSummary: line, files: images.files });
       switch (said.kind) {
         case "posted":
           return `Posted in the user's chat. ${DONE}${unreadOf(said.unread)}`;
@@ -98,6 +98,8 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
           return failed(`${REPLY} is refused: you have no chat, so the user reads you in this thread. Write your reply here, as your turn's final text.`);
+        case "kept-for-opening":
+          return `Kept: your chat is still opening, and this is posted there, as your answer to the goal, the moment it opens. Nothing more is needed from you for it. ${DONE}`;
         case "not-open":
           return failed(`${REPLY} is refused, and nothing was sent: your chat hasn't opened yet, so it couldn't show the message. Call ${REPLY} again in a minute with the same note.`);
         default:

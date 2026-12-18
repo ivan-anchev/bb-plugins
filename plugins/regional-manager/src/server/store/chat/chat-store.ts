@@ -14,22 +14,41 @@ import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
 /** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
 
-/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), and how the chat came to be. */
-type ChatTicket = { ticket: string; threadId: string | null; from: ChatOrigin };
+/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), the desk it runs on, and how the chat came to be. */
+type ChatTicket = { ticket: string; threadId: string | null; deskId: string; from: ChatOrigin };
 
 export function chatStore(db: Db) {
-  /** The manager's chat ticket, the thread it bound (null: none yet), and how the chat came to be; null: the manager has no chat. */
+  /** The manager's chat ticket, the thread it bound (null: none yet), its desk, and how the chat came to be; null: the manager has no chat. */
   function chatOf(id: CoordinatorId): ChatTicket | null {
     const row = db()
-      .prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, coalesce(json_extract(r.role, '$.from'), 'switch') AS origin FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?")
+      .prepare(
+        `SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, json_extract(r.role, '$.deskId') AS deskId, coalesce(json_extract(r.role, '$.from'), 'switch') AS origin
+           FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?`,
+      )
       .get(id);
     if (row === undefined) return null;
     const { origin, ...ticket } = ticketRowSchema.parse(row);
     return { ...ticket, from: origin };
   }
 
+  /** Takes back the manager's chat ticket no thread bound. Call inside a transaction. */
+  function dropUnbound(id: CoordinatorId, ticket: string): void {
+    db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+    db().prepare("DELETE FROM roles WHERE ticket = ?").run(ticket);
+  }
+
   return {
     chatOf,
+
+    /**
+     * Whether the manager reaches the user through a chat: one bound, or one its start gave it, still
+     * opening, which the tick or a start sent again spawns. why the start's before it binds: the
+     * manager has the chat's rules from its first session, and the chat comes with its start.
+     */
+    speaksInChat(id: CoordinatorId): boolean {
+      const chat = chatOf(id);
+      return chat !== null && (chat.threadId !== null || chat.from === "start");
+    },
 
     /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
     chat(id: CoordinatorId): Chat | null {
@@ -44,19 +63,22 @@ export function chatStore(db: Db) {
     },
 
     /**
-     * The manager's chat ticket: minted with its chat role on `deskId`, come `from` the manager's
-     * start or the switch, and set on its row when it has none. Together or not at all; a manager
-     * that has one keeps it, and nothing is written. A manager the switch gives a chat hears of it
-     * only once the chat binds (store.ts bindTicket): until then it has none.
+     * The manager's chat ticket on `deskId`: minted with its chat role, come `from` the manager's
+     * start or the switch, and set on its row when it has none, or has one no thread bound on another
+     * desk, which it replaces, as when a start bb refused is sent again on another provider. Together
+     * or not at all; a manager whose ticket is bound, or on this desk, keeps it, and nothing is
+     * written. A manager the switch gives a chat hears of it only once the chat binds (store.ts
+     * bindTicket): until then it has none.
      */
     ensureChatTicket(id: CoordinatorId, { deskId, from }: { deskId: string; from: ChatOrigin }, at: number): ChatTicket {
       return db().transaction(() => {
         const existing = chatOf(id);
-        if (existing !== null) return existing;
+        if (existing !== null && (existing.threadId !== null || existing.deskId === deskId)) return existing;
+        if (existing !== null) dropUnbound(id, existing.ticket);
         const ticket = randomUUID();
         insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId, from }, at);
         db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
-        return { ticket, threadId: null, from };
+        return { ticket, threadId: null, deskId, from };
       })();
     },
 
@@ -68,9 +90,7 @@ export function chatStore(db: Db) {
     discardUnboundChat(id: CoordinatorId): void {
       db().transaction(() => {
         const unbound = chatOf(id);
-        if (unbound === null || unbound.threadId !== null) return;
-        db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
-        db().prepare("DELETE FROM roles WHERE ticket = ?").run(unbound.ticket);
+        if (unbound !== null && unbound.threadId === null) dropUnbound(id, unbound.ticket);
       })();
     },
 
@@ -126,6 +146,6 @@ export function chatStore(db: Db) {
 
 const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
 const threadRowSchema = z.object({ threadId: z.string().min(1) });
-const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), origin: chatOriginSchema });
+const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), deskId: z.string().min(1), origin: chatOriginSchema });
 const refusedSchema = z.object({ reason: z.string() }) satisfies z.ZodType<Refused>;
 

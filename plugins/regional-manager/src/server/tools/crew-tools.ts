@@ -46,7 +46,7 @@ const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context, 
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
 type Deps = {
-  store: Pick<Store, "roleOfThread" | "chat" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
+  store: Pick<Store, "roleOfThread" | "speaksInChat" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
   inbox: Pick<Inbox, "unread" | "markRead" | "settleDecision">;
   memory: MemoryRoot;
   board: Pick<BoardReader, "issues">;
@@ -192,7 +192,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     }),
     execute: forManager(store, ASK_USER, async (id, { question, context, details, options, recommended, issue }, { threadId }) => {
       if (issue !== undefined && store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
-      const unshown = issue === undefined ? (chatRefusal(store.chat(id) !== null, { question, options, recommended: recommended ?? null }) ?? contextRefusal(context, details, options)) : issueContextRefusal(context, details);
+      const unshown = issue === undefined ? (chatRefusal(store.speaksInChat(id), { question, options, recommended: recommended ?? null }) ?? contextRefusal(context, details, options)) : issueContextRefusal(context, details);
       if (unshown !== null) return failed(unshown);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);

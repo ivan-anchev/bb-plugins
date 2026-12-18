@@ -166,7 +166,7 @@ export default function plugin(host: BbPluginApi): void {
 
   bb.rpc.register(
     publishedContract,
-    { coordinators: () => ({ coordinators: store.coordinators(), notStarted: store.notStarted() }), ...openIssuesHandler({ store, board }) },
+    { coordinators: () => ({ coordinators: store.listed(), notStarted: store.notStarted() }), ...openIssuesHandler({ store, board }) },
     { experimental_discoverable: true, experimental_description: "The regional managers, and each started one's open work." },
   );
   bb.rpc.register(privateContract, {

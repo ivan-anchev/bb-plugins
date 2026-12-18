@@ -610,29 +610,11 @@ test("after the plugin reloads, a chat turn bb ended is forgotten: the next repl
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("crew_reply before the chat's first turn gave it a provider session waits for that turn, since bb would drop the message, and goes out once it has one", async () => {
+test("crew_reply on a wake before the chat's first turn gave it a provider session is refused, since bb would drop the message, and taken once it has one", async () => {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   kit.desks.firstTurns.holding = true;
   const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
-
-  let said: string | null = null;
-  const early = kit.call("crew_reply", { summary: "Hello" }, workThreadId).then((result) => (said = textOf(result)));
-  await settled();
-  assert.equal(said, null, "it waits: nothing posted, nothing reported");
-
-  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
-  await early;
-  assert.match(said ?? "", /^(Sent|Kept)/);
-  await kit.readChat(chatThreadId);
-  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
-  assert.deepEqual(kit.desks.problems(), []);
-});
-
-test("crew_reply whose chat doesn't open within the wait is refused as not open, nothing sent; the refusal's advice works once it opens", async () => {
-  const kit = harness(undefined, undefined, undefined, null, 5);
-  const { threadId: workThreadId, coordinatorId } = await kit.startManager("Migrate the webhook service", { verify: false });
-  kit.desks.firstTurns.holding = true;
-  const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
 
   const early = await kit.call("crew_reply", { summary: "Hello" }, workThreadId);
   assert.ok(isRefusal(early));
@@ -642,7 +624,7 @@ test("crew_reply whose chat doesn't open within the wait is refused as not open,
   await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
   await settled();
   await kit.readChat(chatThreadId);
-  assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Sent/, "the refusal's advice works");
   assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
   assert.deepEqual(kit.desks.problems(), []);
 });
