@@ -10,7 +10,7 @@ import type { Answer } from "./answer.ts";
 import type { BoardReader } from "./board.ts";
 
 type Deps = {
-  store: Pick<Store, "coordinator">;
+  store: Pick<Store, "startOf">;
   board: Pick<BoardReader, "read" | "needsYou" | "openIssues">;
   inbox: Pick<Inbox, "setVerify">;
   /** Stores the user's answer from a question's card (answer.ts). */
@@ -21,7 +21,8 @@ type BoardMethods = "board" | "needsYou" | "setVerify" | "answerDecision";
 
 export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
   // why refuse an unknown id, or one not started: it would read as a board with no issues, and one not started has no board.
-  const started = (id: CoordinatorId): boolean => store.coordinator(id) !== null;
+  // why started, not running: a manager started in a chat has its Board before its first message starts its work thread.
+  const started = (id: CoordinatorId): boolean => store.startOf(id)?.kind === "started";
   function known(id: CoordinatorId): CoordinatorId {
     if (!started(id)) throw new Refusal({ code: "not_found", message: `There is no started regional manager ${id}.` });
     return id;
@@ -61,6 +62,6 @@ export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcH
 /** Each board's open work, for another plugin. why none for an unknown id, or one not started, as needsYou: one refusal would fail every key read with it. */
 export function openIssuesHandler({ store, board }: Pick<Deps, "store" | "board">): PluginRpcHandlers<Pick<typeof publishedContract, "openIssues">> {
   return {
-    openIssues: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, store.coordinator(id) === null ? openIssues([], []) : await board.openIssues(id)] as const))),
+    openIssues: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, store.startOf(id)?.kind === "started" ? await board.openIssues(id) : openIssues([], [])] as const))),
   };
 }

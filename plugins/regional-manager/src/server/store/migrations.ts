@@ -410,6 +410,9 @@ export const MIGRATIONS: readonly string[] = [
      SELECT id, coordinator_id, summary, visual, details, urgency, at, posted_at, unread_summary FROM chat_notes`,
   `DROP TABLE chat_notes`,
   `ALTER TABLE chat_notes_sum RENAME TO chat_notes`,
+  // The composer's choices a manager started in a chat spawns its work thread on, once its chat passes
+  // on its first message (contract.ts StartChoices, JSON); null: it has a work thread, or no chat start.
+  `ALTER TABLE coordinators ADD COLUMN start_choices TEXT`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

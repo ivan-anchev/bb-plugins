@@ -10,10 +10,11 @@ import type { MemoryRoot } from "./memory-files.ts";
 
 type MemoryMethods = Pick<typeof coordinatorContract, "memoryList" | "memoryRead" | "memoryWrite">;
 
-export function memoryHandlers(store: Pick<Store, "coordinator">, memory: MemoryRoot, inbox: Pick<Inbox, "record">): PluginRpcHandlers<MemoryMethods> {
+export function memoryHandlers(store: Pick<Store, "startOf">, memory: MemoryRoot, inbox: Pick<Inbox, "record">): PluginRpcHandlers<MemoryMethods> {
   // why refuse an unknown id, or one not started: its memory would read as an empty folder, and a write would make one.
+  // why started, not running: a manager started in a chat has its memory before its first message starts its work thread.
   function of(id: CoordinatorId) {
-    if (store.coordinator(id) === null) throw new Error(`There is no started regional manager ${id}.`);
+    if (store.startOf(id)?.kind !== "started") throw new Error(`There is no started regional manager ${id}.`);
     return memory.of(id);
   }
 

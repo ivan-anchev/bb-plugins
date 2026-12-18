@@ -31,7 +31,7 @@ async function created() {
   return { kit, coordinatorId, listed, start, setProfile };
 }
 
-test("server.ts registers the record's RPC: Create spawns nothing, and the goal starts the regional manager in a thread titled with its name", async () => {
+test("server.ts registers the record's RPC: Create spawns nothing, and the goal starts the regional manager in a chat titled with its name", async () => {
   const kit = harness();
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: PROFILE }));
@@ -39,69 +39,99 @@ test("server.ts registers the record's RPC: Create spawns nothing, and the goal 
   assert.deepEqual(contract.coordinators.output.parse(await loaded.callRpc("coordinators", {})), { coordinators: [], notStarted: [{ id: coordinatorId, ...PROFILE }] });
 
   const { threadId } = contract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest(GOAL) }));
-  assert.equal(kit.thread(threadId).title, "Webhooks");
-  assert.deepEqual(loaded.experimental_rpcInvalidations.filter((tags) => tags?.includes(COORDINATORS_TAG)).length, 2, "the create and the bind each refresh the list");
+  assert.deepEqual([kit.thread(threadId).title, kit.thread(threadId).providerId], ["Webhooks", "rm-chat-claude-code"]);
+  assert.deepEqual(loaded.experimental_rpcInvalidations.filter((tags) => tags?.includes(COORDINATORS_TAG)).length, 2, "the create and the chat's bind refresh the list");
 });
 
-test("its goal starts it: one thread, titled with its name, the goal its first message and its GOAL.md, on what the composer picked; it is then listed as started", async () => {
-  const { kit, coordinatorId, listed, start } = await created();
+for (const { providerId, model, deskId } of [
+  { providerId: "claude-code", model: "opus", deskId: "rm-chat-claude-code" },
+  { providerId: "codex", model: "gpt-default", deskId: "rm-chat-codex" },
+]) {
+  test(`AC1-2: its goal on ${providerId} starts it in a chat, the goal the user's first message there, Working; the chat passes it on by spawning the work thread with it, hidden, once, with its GOAL.md`, async () => {
+    const { kit, coordinatorId, listed } = await created();
+    const request = { ...newThreadRequest(GOAL), providerId, model };
 
-  const threadId = await start();
+    const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request });
+    await settled();
 
-  const thread = kit.thread(threadId);
-  assert.deepEqual([thread.title, thread.spawnedWith.input, thread.spawnedWith.environment], ["Webhooks", newThreadRequest(GOAL).input, newThreadRequest(GOAL).environment]);
-  assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), GOAL);
-  const { coordinators, notStarted } = await listed();
-  assert.deepEqual([coordinators.map((c) => [c.id, c.threadId, c.projectId, c.description]), notStarted], [[[coordinatorId, threadId, "prj_1", PROFILE.description]], []]);
+    const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("no work thread started");
+    const [work, chat] = [kit.thread(workThreadId), kit.thread(chatThreadId)];
+    assert.deepEqual([chat.title, chat.visibility, chat.providerId, chat.environmentId, chat.spawnedWith.input], ["Webhooks", "visible", deskId, null, request.input]);
+    assert.deepEqual([work.title, work.visibility, work.providerId, work.spawnedWith.input, work.spawnedWith.environment], ["Webhooks", "hidden", providerId, [{ type: "text", text: GOAL, mentions: [] }], request.environment]);
+    assert.deepEqual(kit.desks.picked(chatThreadId), { model, reasoningLevel: "high" }, "its picker starts on what the composer picked");
+    assert.deepEqual(kit.desks.turns(chatThreadId), [{ by: "user", user: [GOAL], messages: [], end: null }], "the goal, and Working");
+    assert.deepEqual(kit.sent().filter((sent) => sent.threadId === workThreadId), [], "the goal reached the work thread once, as its first message");
+    assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), GOAL);
+    const { coordinators } = await listed();
+    assert.deepEqual(coordinators.map((c) => [c.threadId, c.workThreadId]), [[chatThreadId, workThreadId]]);
+    assert.deepEqual(kit.desks.problems(), []);
+  });
+}
+
+test("AC2: a manager started in a chat has the chat's rules from its first session, and no update that it was given one", async () => {
+  const { kit, coordinatorId, start } = await created();
+  await start();
+  await settled();
+  const { workThreadId } = kit.store.coordinator(coordinatorId) ?? assert.fail("no work thread started");
+
+  assert.match(kit.configurationFor(workThreadId, {}).instructions ?? "", /## How you reach the user/);
+  assert.deepEqual(kit.store.unannounced(coordinatorId), [], "no chat-switched update");
 });
 
-test("a goal sent twice at once, or again once started, spawns one thread, and every send answers with it", async () => {
-  const { kit, start } = await created();
+test("AC6: its goal on a provider with no desk starts it as before: one visible thread, the thread's own rules, no chat", async () => {
+  const { kit, coordinatorId } = await created();
+
+  const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "pi", model: "pi-model" } });
+
+  assert.deepEqual([kit.spawned(), kit.thread(threadId).visibility, kit.thread(threadId).providerId], [1, "visible", "pi"]);
+  assert.deepEqual([kit.store.coordinator(coordinatorId)?.threadId, kit.store.coordinator(coordinatorId)?.workThreadId, kit.store.chatOf(coordinatorId)], [threadId, threadId, null]);
+  assert.doesNotMatch(kit.configurationFor(threadId, {}).instructions ?? "", /## How you reach the user/);
+});
+
+test("AC4: a goal sent twice at once, or again once started, starts one manager with one chat and one work thread, and every send answers with its chat", async () => {
+  const { kit, coordinatorId, start } = await created();
 
   const [first, second] = await Promise.all([start(), start()]);
   const again = await start("Something else");
+  await settled();
 
-  assert.equal(kit.spawned(), 1);
+  assert.equal(kit.spawned(), 2);
   assert.deepEqual([second, again], [first, first]);
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, first);
+  assert.deepEqual(kit.desks.turns(first).flatMap(({ user }) => user), [GOAL], "the chat shows the goal once");
 });
 
-test("a start bb refuses before it makes a thread leaves the regional manager not started, and its goal sent again starts it, GOAL.md the later goal", async () => {
-  const { kit, coordinatorId, start } = await created();
+test("a chat bb refuses refuses the start and leaves no ticket: the regional manager is not started, its page keeps its goal, and the goal sent again starts it", async () => {
+  const { kit, coordinatorId, start, listed } = await created();
   kit.spawns.answer = "refused";
   await assert.rejects(start("First try"), /Invalid environment/);
-  assert.equal(kit.store.startOf(coordinatorId)?.kind, "not-started");
+  assert.deepEqual([kit.store.startOf(coordinatorId)?.kind, kit.store.chatOf(coordinatorId), (await listed()).notStarted.map(({ id }) => id)], ["not-started", null, [coordinatorId]]);
 
   kit.spawns.answer = "thread";
   const threadId = await start("Second try");
+  await settled();
 
-  assert.deepEqual([kit.spawned(), kit.store.coordinator(coordinatorId)?.threadId], [1, threadId]);
+  assert.deepEqual([kit.spawned(), kit.store.coordinator(coordinatorId)?.threadId], [2, threadId]);
   assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), "Second try");
+  assert.deepEqual(kit.desks.turns(threadId).flatMap(({ user }) => user), ["Second try"]);
 });
 
-test("a start whose thread bb made, but whose answer and thread.created were both lost, is answered by its goal sent again with that thread: no second thread, GOAL.md the first goal, one role", async () => {
+test("a chat bb made whose answer and thread.created were both lost is answered by its goal sent again with that chat: none spawned again, and its work thread starts once", async () => {
   const { kit, coordinatorId, start } = await created();
+  kit.desks.firstTurns.holding = true;
   kit.spawns.answer = "lost";
   kit.spawns.created = false;
   await assert.rejects(start("First try"), /socket hang up/);
-  assert.equal(kit.store.roleOfThread("thr_1"), null, "nothing bound the thread");
+  assert.equal(kit.store.roleOfThread("thr_1"), null, "nothing bound the chat");
 
   kit.spawns.answer = "thread";
+  kit.spawns.created = true;
   const threadId = await start("Second try");
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
 
-  assert.deepEqual([threadId, kit.spawned(), kit.store.coordinator(coordinatorId)?.threadId], ["thr_1", 1, "thr_1"]);
-  assert.deepEqual(kit.store.roleOfThread("thr_1"), { kind: "coordinator", coordinatorId });
-  assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), "First try");
-});
-
-test("a start whose lost thread the user archived before sending the goal again spawns a new one", async () => {
-  const { kit, coordinatorId, start } = await created();
-  kit.spawns.answer = "lost";
-  kit.spawns.created = false;
-  await assert.rejects(start("First try"), /socket hang up/);
-  kit.thread("thr_1").archivedAt = 5_000;
-  kit.spawns.answer = "thread";
-  const threadId = await start("Second try");
-  assert.deepEqual([threadId, kit.spawned(), kit.store.coordinator(coordinatorId)?.threadId], ["thr_2", 2, "thr_2"]);
+  assert.deepEqual([threadId, kit.store.chatThreadsOf(coordinatorId), kit.store.coordinator(coordinatorId)?.workThreadId, kit.spawned()], ["thr_1", ["thr_1"], "thr_2", 2]);
+  assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), "First try", "the chat's own first message");
 });
 
 test("a start the composer's contract doesn't allow is refused before it runs: no project, no memory, no thread", async () => {
@@ -123,9 +153,9 @@ test("a start passes on only the composer's fields: one bb would take from anoth
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: PROFILE }));
 
-  const { threadId } = contract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: { ...newThreadRequest(GOAL), executionInputSources: { permissionMode: "explicit" }, visibility: "hidden" } }));
+  const { threadId } = contract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: { ...newThreadRequest(GOAL), providerId: "pi", executionInputSources: { permissionMode: "explicit" }, visibility: "hidden" } }));
 
-  assert.equal("visibility" in kit.thread(threadId).spawnedWith, false);
+  assert.equal(kit.thread(threadId).spawnedWith.visibility, "visible", "the plugin's, as the manager has no chat");
   assert.equal("executionInputSources" in kit.thread(threadId).spawnedWith, false);
 });
 

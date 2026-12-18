@@ -101,13 +101,13 @@ export default function plugin(host: BbPluginApi): void {
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
   written.tell((id) => viewWatch.changed(id));
-  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: Date.now, signal: instance.signal });
+  const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, signal: instance.signal });
   const answer = answerer({ store, inbox, views });
   const chatQuestions = createChatQuestions({ bb, store, relay, answer });
   const turns = issueTurns(instance.signal);
   const prWatch = createPrWatch({ bb, store, inbox, run: runHostCli, now: Date.now });
   // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
-  const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
+  const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onRemoved, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
   const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
   const issues = createIssues({ bb, store, views, onChange });
   const review = createReview({ bb, store, spawner, memory, turns, now: Date.now });
@@ -166,12 +166,12 @@ export default function plugin(host: BbPluginApi): void {
 
   bb.rpc.register(
     publishedContract,
-    { coordinators: () => ({ coordinators: store.coordinators(), notStarted: store.notStarted() }), ...openIssuesHandler({ store, board }) },
+    { coordinators: () => ({ coordinators: store.listed(), notStarted: store.notStarted() }), ...openIssuesHandler({ store, board }) },
     { experimental_discoverable: true, experimental_description: "The regional managers, and each started one's open work." },
   );
   bb.rpc.register(privateContract, {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
-    ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
+    ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }),
     ...chats.handlers,
     ...questionHandlers(chatQuestions),
     ...boardHandlers({ store, board, inbox, answer }),

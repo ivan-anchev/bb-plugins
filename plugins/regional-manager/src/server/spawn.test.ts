@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BB_DEFAULT, coordinating, harness, isRefusal, ISSUE, newThreadRequest, startedAgent, textOf } from "./test-harness.ts";
+import { BB_DEFAULT, coordinating, harness, isRefusal, ISSUE, newThreadRequest, settled, startedAgent, textOf } from "./test-harness.ts";
 
 const goalOf = (kit: ReturnType<typeof harness>, threadId: string): string => {
   const role = kit.store.roleOfThread(threadId);
@@ -63,9 +63,11 @@ test("a lost start's thread past bb's first page of the plugin's threads still a
   kit.spawns.answer = "lost";
   const coordinatorId = await kit.createManager("Webhooks");
   await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
+  kit.spawns.answer = "thread";
 
   assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_101" });
-  assert.equal(kit.spawned(), 101);
+  await settled();
+  assert.deepEqual([kit.store.chatOf(coordinatorId)?.threadId, kit.store.chatThreadsOf(coordinatorId)], ["thr_101", ["thr_101"]], "the lost chat is its chat: none spawned again");
 });
 
 test("the spawn answer binds a thread whose thread.created never came", async () => {
@@ -105,7 +107,7 @@ test("a regional manager is spawned titled with its name, its goal its first mes
 
   const thread = kit.thread(threadId);
   const { pluginMetadata: _, ...spawned } = thread.spawnedWith;
-  assert.deepEqual(spawned, { ...request, title: "Webhooks" });
+  assert.deepEqual(spawned, { ...request, title: "Webhooks", visibility: "visible" });
   assert.deepEqual([thread.providerId, thread.execution?.model, thread.execution?.permissionMode], ["claude-code", "opus", "accept-edits"]);
   assert.notEqual(thread.providerId, BB_DEFAULT.providerId);
 });

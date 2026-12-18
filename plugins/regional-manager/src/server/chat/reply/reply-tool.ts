@@ -99,7 +99,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         case "no-chat":
           return failed(`${REPLY} is refused: you have no chat, so the user reads you in this thread. Write your reply here, as your turn's final text.`);
         case "not-open":
-          return failed(`${REPLY} is refused: your chat is still opening, and couldn't show the message yet. Call ${REPLY} again in a moment with the same note.`);
+          return failed(`${REPLY} is refused, and nothing was sent: your chat hasn't opened yet, so it couldn't show the message. Call ${REPLY} again in a minute with the same note.`);
         default:
           return said satisfies never;
       }

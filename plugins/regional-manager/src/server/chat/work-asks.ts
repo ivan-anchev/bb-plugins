@@ -16,10 +16,11 @@ type WorkAsksBb = AsksBb & {
   events: { on(event: "interaction.pending", handler: (payload: { thread: { id: string } }) => void | Promise<void>): void };
 };
 
-export function answerWorkThreadQuestions(bb: WorkAsksBb, store: Pick<Store, "roleOfThread" | "chat">): void {
+export function answerWorkThreadQuestions(bb: WorkAsksBb, store: Pick<Store, "roleOfThread" | "speaksInChat">): void {
   bb.events.on("interaction.pending", async ({ thread }) => {
     const role = store.roleOfThread(thread.id);
-    if (role?.kind !== "coordinator" || store.chat(role.coordinatorId)?.workThreadId !== thread.id) return;
+    // why a manager's own thread is its work thread: its ticket binds the thread it runs in.
+    if (role?.kind !== "coordinator" || !store.speaksInChat(role.coordinatorId)) return;
     for (const { asked, refused } of await answerQuestions(bb, thread.id, ASK_THE_PLUGIN_WAY)) {
       if (refused !== null) bb.log.warn(`Could not answer "${asked}" in the work thread ${thread.id}; it waits there unseen: ${refused}`);
     }

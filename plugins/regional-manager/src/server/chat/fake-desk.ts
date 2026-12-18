@@ -188,12 +188,15 @@ export function fakeDesks(hooks: TurnHooks) {
     const texts = input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
     hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
-    if (by === "user" && retryOf === null) thread.lastRequest = clientRequestId;
     if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
-    if (by === "user" && turn !== null) turn.user.push(...text);
-    else if (by === "user") thread.waiting.push({ request: clientRequestId, text, accepted: false });
+    // why a plugin's message too: bb shows what of a spawn's message isn't agent-only as the user's, as a manager's goal opens its chat.
+    const shown = by === "user" || (by === "plugin" && text.length > 0);
+    // why a shown one: bb's Continue re-submits the thread's last message, a spawn's visible one included.
+    if (shown && retryOf === null) thread.lastRequest = clientRequestId;
+    if (shown && turn !== null) turn.user.push(...text);
+    else if (shown) thread.waiting.push({ request: clientRequestId, text, accepted: false });
     const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
     if (!thread.attached) {
       const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };
@@ -223,10 +226,14 @@ export function fakeDesks(hooks: TurnHooks) {
       reasoningLevel === undefined || levels.get(deskId)?.includes(reasoningLevel) === true ? null : `Reasoning level ${reasoningLevel} is not supported by ${deskId}`,
     /** Whether the provider is one of the plugin's desks. */
     isDesk: (providerId: string): boolean => bridges.has(providerId),
-    /** bb made the desk thread on `picked` with its spawn's first message, which it submits as the thread's first turn. */
-    async spawned(threadId: string, deskId: string, picked: Picked, input: Input): Promise<void> {
+    /**
+     * bb made the desk thread on `picked` with its spawn's first message, which it submits as the
+     * thread's first turn; `scheduled`, at the time it was scheduled for, which a test reaches by
+     * releasing it from `firstTurns.held` (measured live, bb 0.52).
+     */
+    async spawned(threadId: string, deskId: string, picked: Picked, input: Input, { scheduled }: { scheduled: boolean } = { scheduled: false }): Promise<void> {
       threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), reused: [], accepted: new Set(), lastRequest: null, picked });
-      if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
+      if (firstTurns.holding || scheduled) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
     },
     /** The user sends a message in the chat. */

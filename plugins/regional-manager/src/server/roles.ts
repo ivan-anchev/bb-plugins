@@ -27,11 +27,11 @@ const GUIDE_SKILL = "crew-board";
 
 type RolesBb = { agents: Pick<PluginAgents, "configure"> };
 
-export function registerRoles(bb: RolesBb, store: Pick<Store, "roleFor" | "chat">): void {
+export function registerRoles(bb: RolesBb, store: Pick<Store, "roleFor" | "speaksInChat">): void {
   bb.agents.configure((ctx) => {
     const role = store.roleFor(ctx.thread.id, ticketOf(ctx));
-    // why read on every configure: a chat binding changes it, and bb configures each new session afresh. why bound: until then the user reads the manager's own thread.
-    return role === null ? { tools: [], skills: [GUIDE_SKILL] } : configurationFor(role, role.kind === "coordinator" && store.chat(role.coordinatorId) !== null);
+    // why read on every configure: a chat binding changes it, and bb configures each new session afresh (chat-store.ts speaksInChat).
+    return role === null ? { tools: [], skills: [GUIDE_SKILL] } : configurationFor(role, role.kind === "coordinator" && store.speaksInChat(role.coordinatorId));
   });
 }
 

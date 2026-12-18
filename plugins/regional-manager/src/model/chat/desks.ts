@@ -29,5 +29,8 @@ export const deskIdOf = (backing: ChatProvider): string => `rm-chat-${backing.id
 /** The provider a manager on `providerId` gets its chat in front of; null: none, and the manager keeps one thread. */
 export const backingOf = (providerId: string): ChatProvider | null => CHAT_PROVIDERS.find(({ id }) => id === providerId) ?? null;
 
+/** Why the chat of a manager started in it can't close before its work thread starts, which it would close to: said by the switch, and by the server as it refuses. */
+export const CHAT_STAYS = "This manager started in its chat and hasn't read a message yet, so its chat stays on until your first message there reaches it.";
+
 /** Why a manager on `provider` (its name) can't have a chat: said by the switch, and by the server as it refuses one. */
 export const noChatOn = (provider: string): string => `A manager on ${provider} can't have a chat yet: chats run in front of ${CHAT_PROVIDERS.map(({ name }) => name).join(" and ")} managers.`;

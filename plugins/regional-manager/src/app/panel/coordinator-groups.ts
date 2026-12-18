@@ -1,6 +1,6 @@
 // The panel's list: every regional manager not started yet, then each one bb still lists, under its project.
 import type { PluginSidebarThreadsState } from "@get-bb/plugin-sdk/app";
-import type { Coordinator, NotStarted } from "../../contract.ts";
+import type { ListedCoordinator as Coordinator, NotStarted } from "../../contract.ts";
 
 /** A row: the regional manager as bb lists it, and the plugin's record of it. */
 type CoordinatorGroup<Project, Thread> = { project: Project; rows: { coordinator: Coordinator; thread: Thread }[] };
