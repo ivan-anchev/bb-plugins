@@ -604,3 +604,43 @@ test("an unreadSummary that won't show as one line is refused with its count, an
   assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Keep what needs them first and the gist of the rest, and move the rest into details.");
   assert.deepEqual(waiting(), []);
 });
+
+test("a now note kept while the user's message was on its way goes out at the next tick once bb refuses that message", async () => {
+  const { kit, workThreadId, chatThreadId, turns, waiting } = await chatting();
+  const refuse = await kit.desks.refused(chatThreadId, [{ type: "text", text: "Is BBP-15 next?", mentions: [] }]);
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+
+  const kept = textOf(await kit.call("crew_reply", { summary: "BBP-9 needs your call.", now: true }, workThreadId));
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.match(kept, /^Kept/, "the message on its way holds it for that message's turn");
+  assert.deepEqual(waiting(), ["BBP-9 needs your call."]);
+
+  refuse();
+  await kit.tick();
+  await settled();
+
+  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [[["BBP-9 needs your call."], true]]);
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("news goes out at once though the chat's newest request is past what bb answers (413), since the desk already took it", async () => {
+  const { kit, workThreadId, chatThreadId, turns, read } = await chatting();
+  await kit.desks.send(chatThreadId, [{ type: "text", text: "Is BBP-15 next?", mentions: [] }]);
+  await settled();
+  await kit.call("crew_reply", { summary: "Yes, once BBP-14 merges." }, workThreadId);
+  await kit.idle(workThreadId, null);
+  await settled();
+  await read(1);
+  kit.turnEvents.tooLarge = { threadId: chatThreadId, limit: 0 };
+
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  const said = textOf(await kit.call("crew_reply", { summary: "BBP-12 merged." }, workThreadId));
+  await kit.idle(workThreadId, null);
+  await settled();
+
+  assert.match(said, /^Sent to the user's chat\./);
+  assert.equal(lead(turns().at(-1)?.messages[0]), "BBP-12 merged.");
+  assert.deepEqual(kit.desks.problems(), []);
+});

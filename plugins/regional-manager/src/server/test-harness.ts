@@ -568,7 +568,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const kinds: { worktrees: Set<string>; sandboxes: Set<string> } = { worktrees: new Set(), sandboxes: new Set() };
   /**
    * bb's event reads. Set `failure` to make every read of a thread's events reject with it, as when bb can't answer; `failNext`, for each of the next reads to fail with its error in turn (null: that one answers);
-   * `failType`, for reads of its type to fail with its error; `tooLarge`, for reads of the thread's turn requests that ask for more than `limit` (or for no limit) to be refused as bb refuses an answer past 8 MiB;
+   * `failType`, for reads of its type to fail with its error; `tooLarge`, for reads of the thread's turn requests whose answer holds more than `limit` of them to be refused as bb refuses an answer past 8 MiB;
    * `pending`, to hold every read until it settles; `holding`, to keep each answer, as read when called, until the test calls its release in `held`.
    * Each read is logged in `reads` by its thread, type, lower bound and limit (null: none).
    */
@@ -761,6 +761,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   let sequence = 0;
   /** Each desk thread's turn/input/accepted events, by their sequence, oldest first. */
   const acceptances = new Map<string, number[]>();
+  /** Each desk thread's client/turn/rejected events, oldest first: its sequence, and the request bb refused. */
+  const rejections = new Map<string, { seq: number; requestId: string }[]>();
   /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
   const desks = fakeDesks({
     opened: (threadId) => startTurn(fakeThread(threadId)),
@@ -780,6 +782,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       return seq;
     },
     accepted: (threadId) => void acceptances.set(threadId, [...(acceptances.get(threadId) ?? []), ++sequence]),
+    rejected: (threadId, requestId) => void rejections.set(threadId, [...(rejections.get(threadId) ?? []), { seq: ++sequence, requestId }]),
     // As bb does as the user sends in a chat (BBP-262), it marks the chat read, and says so, before the desk hears of the message.
     readBySending: (threadId) => markRead(threadId),
     writable: refuseUnwritable,
@@ -1190,8 +1193,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         if (turnEvents.failure !== null) throw turnEvents.failure;
         const failing = turnEvents.failNext.shift();
         if (failing != null) throw failing;
-        const { tooLarge } = turnEvents;
-        if (tooLarge?.threadId === threadId && types?.[0] === "client/turn/requested" && (limit === undefined || Number(limit) > tooLarge.limit)) throw bbHttpError(413, "event_data_too_large", "Event data too large");
         if (turnEvents.failType !== null && types?.includes(turnEvents.failType.type) === true) throw turnEvents.failType.error;
         const thread = fakeThread(threadId);
         if (thread.deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
@@ -1201,11 +1202,17 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         const ofTurn = (turnSeq: number) => ({ kind: "turn" as const, turnId: turnIdOf(threadId, turnSeq) });
         if (types?.[0] === "client/turn/requested") {
           const requests = (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
-          return upTo(order === "desc" ? requests.reverse() : requests).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
+          const answer = upTo(order === "desc" ? requests.reverse() : requests);
+          if (turnEvents.tooLarge?.threadId === threadId && answer.length > turnEvents.tooLarge.limit) throw bbHttpError(413, "event_data_too_large", "Event data too large");
+          return answer.map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
         }
-        if (types?.[0] === "turn/input/accepted") {
-          const accepted = (acceptances.get(threadId) ?? []).filter((seq) => seq > after);
-          return upTo(order === "desc" ? accepted.reverse() : accepted).map((seq) => ({ seq, scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }));
+        // As bb does, a request's settling: the desk accepted it, or bb refused it at the door, in the thread's one sequence.
+        if (types?.[0] === "turn/input/accepted" || types?.[0] === "client/turn/rejected") {
+          const settled = [
+            ...(types.includes("turn/input/accepted") ? (acceptances.get(threadId) ?? []).map((seq) => ({ seq, data: null })) : []),
+            ...(types.includes("client/turn/rejected") ? (rejections.get(threadId) ?? []).map(({ seq, requestId }) => ({ seq, data: { requestId, reason: "turn_start_unconfirmed", message: "The agent did not start a turn for this message" } })) : []),
+          ].filter(({ seq }) => seq > after).sort((a, b) => a.seq - b.seq);
+          return upTo(order === "desc" ? settled.reverse() : settled).map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
         }
         if (types?.[0] === "item/completed") {
           // As bb does, a nested agent's message names the tool call it ran under.
@@ -1216,7 +1223,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const items = all.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? items.reverse() : items).map(({ seq, data }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data, createdAt: thread.activityAt }));
         }
-        // As bb does for a read of a turn's start with other types: every turn start and end in the thread's one sequence (the fake refuses no request at the door).
+        // As bb does for a read of a turn's start with other types: every turn start and end in the thread's one sequence (the fake refuses a request at the door only in a chat).
         if (types?.[0] === "turn/started" && types.length > 1) {
           const lifecycle = [...thread.turns, ...thread.ends].filter((seq) => seq > after).sort((a, b) => a - b);
           return upTo(order === "desc" ? lifecycle.reverse() : lifecycle).map((seq) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn <= seq))), data: null, createdAt: thread.activityAt }));
@@ -1235,8 +1242,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const errors = thread.errors.filter(({ seq }) => seq > after);
           return upTo(order === "desc" ? errors.reverse() : errors).map(({ seq, detail }) => ({ seq, scope: { kind: "thread" as const }, data: { message: "Provider error", detail, providerThreadId: `provider-${threadId}` }, createdAt: thread.activityAt }));
         }
-        // As bb does when it refused no request at the door, which the fake never does.
-        if (types?.[0] === "client/turn/rejected") return [];
         if (types?.[0] === "thread/contextWindowUsage/updated") {
           const { measurement } = thread;
           return measurement === null || measurement.seq <= after ? [] : [{ seq: measurement.seq, scope: ofTurn(measurement.turnSeq), data: { contextWindowUsage: { usedTokens: measurement.usedTokens } }, createdAt: thread.activityAt }];

@@ -173,14 +173,17 @@ export async function lastWords(bb: WorkEventsBb, workThreadId: string, { reques
 }
 
 /**
- * Whether the chat holds a request bb has recorded that its desk hasn't accepted yet: a message of
- * the user's on its way to the relay. why read from bb: bb marks the chat read, and says so, as the
- * user sends, before it hands the desk their message (BBP-262).
+ * Whether the chat holds a request bb hasn't settled yet: a message of the user's on its way to the
+ * relay. bb settles a request as the desk accepts it (turn/input/accepted) or as bb refuses it at the
+ * door (client/turn/rejected), and holds it unsettled until then (bb 0.52). why read from bb: bb
+ * marks the chat read, and says so, as the user sends, before it hands the desk their message
+ * (BBP-262). why a request after the latest settling, not the latest request: a request carries the
+ * user's whole message, which may alone pass bb's 8 MiB cap, so one is read only while on its way.
  */
 export async function messageArriving(bb: WorkEventsBb, chatThreadId: string): Promise<boolean> {
-  const newest = { threadId: chatThreadId, order: "desc", limit: "1" } as const;
-  const [[request], [accepted]] = await Promise.all([bb.sdk.threads.events.list({ ...newest, types: ["client/turn/requested"] }), bb.sdk.threads.events.list({ ...newest, types: ["turn/input/accepted"] })]);
-  return request !== undefined && request.seq > (accepted?.seq ?? 0);
+  const [settled] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["turn/input/accepted", "client/turn/rejected"], order: "desc", limit: "1" });
+  const [arriving] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], afterSeq: String(settled?.seq ?? 0), order: "asc", limit: "1" });
+  return arriving !== undefined;
 }
 
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
