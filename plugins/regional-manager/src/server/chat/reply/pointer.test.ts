@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { noteIdSchema } from "../../../model/chat/note.ts";
+import { noteIdSchema, visibleText } from "../../../model/chat/note.ts";
 import { decisionIdSchema } from "../../../model/decision.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { issueLinkMarkdown } from "../../../model/issue/link/issue-link.ts";
@@ -83,13 +83,25 @@ test("a question on an issue, with the user elsewhere, posts exactly one line in
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a question's line keeps its colons and Markdown as written, so bb's push reads it as the chat shows it", async () => {
+test("a question's line keeps its colons as written, so bb's push reads it as the chat shows it", async () => {
   const { design, pointer, turns, message, ask } = await chatting();
 
   await ask(design, "Preview time: 09:00 or 17:00?");
 
   const line = pointer(design, "Preview time: 09:00 or 17:00?");
   assert.deepEqual(turns(), [deskTurn(message(line, line))]);
+  assert.doesNotMatch(line, /\\/u, "no backslash for the push to keep");
+});
+
+test("a question's line reads as the question's words, as the issue's feed shows them: __init__ isn't bold", async () => {
+  const { kit, design, pointer, turns, message, ask } = await chatting();
+  const question = "Should __init__ or __new__ validate the input?";
+
+  await ask(design, question);
+
+  const line = pointer(design, "Should \\_\\_init\\_\\_ or \\_\\_new\\_\\_ validate the input?");
+  assert.deepEqual(turns(), [deskTurn(message(line, line))]);
+  assert.equal(visibleText(line), `${OPENING}${design}: ${kit.store.decision(d1)?.question}`, "the plugin's Markdown reader reads back the feed's question");
 });
 
 test("the manager's one crew_reply is still its own in the work turn that asked", async () => {
@@ -126,6 +138,37 @@ test("the plugin's own question at an issue's third failed verification gets a l
 
   const line = pointer(issue, "✗ Failed verification, 0 of 1 criteria passed.");
   assert.deepEqual(turns().slice(before).filter(({ messages }) => messages.some((text) => text.startsWith(OPENING))), [deskTurn(message(line, line))]);
+});
+
+test("a cap question asked while the user's message is answered leads the waiting news in one message as that turn closes, its row first", async () => {
+  const { kit, workThreadId, coordinatorId, pointer, turns, message, wake, send } = await chatting({ verify: true });
+  const { issue, agentThreadId } = await startedAgent(kit, workThreadId);
+  await failsVerification(kit, coordinatorId, agentThreadId);
+  await failsVerification(kit, coordinatorId, agentThreadId);
+  const fresh = threadIn(textOf(await kit.call("agent_start", { issue }, workThreadId)));
+  await settled();
+  const before = turns().length;
+  await wake({ summary: "Build OK.", unreadSummary: "Both updates." });
+  await wake({ summary: "Docs OK.", unreadSummary: "Both updates." });
+  await wake({ summary: "Tests OK.", unreadSummary: "Both updates." });
+  await send("Check progress.");
+  for (const queued of kit.queued(workThreadId)) await kit.dispatch(queued);
+  await settled();
+
+  await failsVerification(kit, coordinatorId, fresh);
+  await settled();
+  assert.deepEqual(kit.store.owedPointers(coordinatorId).map(({ id }) => id), [d1], "asked at the cap, while the user's message is answered");
+  await kit.call("crew_reply", { summary: "I checked." }, workThreadId);
+  await kit.idle(workThreadId, null);
+  await settled();
+
+  const line = pointer(issue, "✗ Failed verification, 0 of 1 criteria passed.");
+  assert.deepEqual(turns().slice(before), [
+    deskTurn(message("Build OK.", "Build OK.")),
+    { by: "user", user: ["Check progress."], messages: ["I checked."], end: COMPLETED },
+    deskTurn(message(line, line, "Tests OK.", "Docs OK.")),
+  ]);
+  assert.deepEqual(kit.desks.problems(), []);
 });
 
 test("a cap question whose issue is canceled while the user's message is answered gets no line, as it no longer takes an answer", async () => {

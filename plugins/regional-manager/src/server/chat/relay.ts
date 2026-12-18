@@ -203,11 +203,26 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
     ];
     if (deltas.length > 0) emit(chat.deskId, chat.threadId, deltas);
     // why with the close: the user was just here, and a reply or a question carries the waiting news out with it.
-    // why a pointer to a cap question after it: it goes out once judged on the issues' views, which this step can't await.
-    if (next.close !== null && !state.open) {
-      sendDue(chat, { turn: "closing" }, false);
-      pointToCaps(chat.coordinatorId);
-    }
+    if (next.close !== null && !state.open) sendClosing(chat);
+  }
+
+  /**
+   * Sends the waiting news as the chat's turn closes, as one message. With a pointer to a cap
+   * question owed, the news waits for it to be judged on the issues' views first, in the manager's
+   * serial path right after this step, which can't await them: so the pointer, if it still waits,
+   * leads the same message, as a now note does (CN06 3). A judgment that changes kept overtaking
+   * sends the news without it; the pointer follows from the next delivery.
+   */
+  function sendClosing(chat: Chat): void {
+    if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, { turn: "closing" }, true);
+    const sending = inTurn(chat.coordinatorId, async () => {
+      const caps = await capsJudged(chat);
+      // why the turn read again: a message the user sent meanwhile holds the news for its own close.
+      if (store.chat(chat.coordinatorId)?.threadId !== chat.threadId) return;
+      const turn = turnOf(chat);
+      sendDue(chat, turn === "none" ? { turn: "closing" } : { turn }, caps);
+    });
+    leftForTick(chat.threadId, sending);
   }
 
   /** What holds the chat's turn: a question's card, the user's message, or nothing. */
@@ -238,11 +253,6 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
     const lapsed = (current: readonly IssueView[]) => caps.filter((asked) => current.some(({ issue, status }) => issue.id === asked.issueId && !stillWaits(asked, isClosed(status))));
     const judged = await views.whileCurrent(chat.coordinatorId, (current) => store.dropPointers(chat.coordinatorId, lapsed(current).map(({ id }) => id)));
     return judged !== null;
-  }
-
-  /** Sends what the chat owes of pointers to cap questions as soon as a delivery has judged them, unwaited for. */
-  function pointToCaps(id: CoordinatorId): void {
-    if (store.owedPointers(id).some(({ cap }) => cap !== null)) unwaited(deliver(id));
   }
 
   /** Sends the chat's due news as one message: into the open turn a card holds, else in a turn of its own. */
