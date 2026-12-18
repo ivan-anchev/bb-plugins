@@ -51,9 +51,12 @@ board](#the-board)).
    thread or chat, and opens the one it started. A chat bb refuses refuses the
    start: the manager stays not started and the page keeps your goal. A work
    thread bb refuses ends the chat's turn failed, with one line saying why;
-   Continue under it, or your next message, starts it again. Until it starts,
-   the manager's Board, settings and memory already read, and deleting the
-   chat removes the manager.
+   Continue under it, or your next message, starts it again, and a `GOAL.md`
+   you edited on the Board meanwhile stays as you saved it. When bb's answer
+   to that start is lost, the chat says it couldn't confirm the start, and
+   Continue finds the work thread if bb made it. Until it starts, the
+   manager's Board, settings and memory already read, and deleting the chat
+   removes the manager.
 
 Until its goal is sent, a regional manager has no thread: nothing wakes or
 polls it, it has no memory files yet, and bb's sidebar doesn't list it. Its
