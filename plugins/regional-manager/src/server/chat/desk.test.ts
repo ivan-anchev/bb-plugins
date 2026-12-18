@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bbHttpError, harness, levels, newThreadRequest, settled } from "../test-harness.ts";
+import { asShown } from "./fake-desk.ts";
 
 /**
  * Each provider's catalog in bb for these tests: Claude Code with a model that lists only Low (as
@@ -134,7 +135,7 @@ test("a pick the work thread can't run where it runs fails the chat's turn with 
 
   const why = `I couldn't pass that on to my work thread: HTTP 400: Model "sonnet" is not available in this thread's claude-code model catalog. Choose a model offered by claude-code; changing providers requires starting a new thread.`;
   const [, turn] = kit.desks.turns(chatThreadId);
-  assert.deepEqual([turn?.messages.map(({ text }) => text), turn?.end], [[why], { status: "failed", error: why }], "said, as bb's failure row shows no reason");
+  assert.deepEqual([turn?.messages.map(({ text }) => asShown(text)), turn?.end], [[why], { status: "failed", error: why }], "said, as bb's failure row shows no reason");
   assert.equal(kit.sent().length, sent, "nothing sent");
   assert.equal(kit.thread(workThreadId).execution?.model, "opus");
 });
@@ -184,7 +185,7 @@ test("a message on Low, as bb thread tell --model can send it, is refused with w
 
   const why = "I couldn't pass that on to my work thread: a manager doesn't run on low reasoning. Pick Medium or higher in the chat's picker.";
   const [, turn] = kit.desks.turns(chatThreadId);
-  assert.deepEqual([turn?.messages.map(({ text }) => text), turn?.end], [[why], { status: "failed", error: why }]);
+  assert.deepEqual([turn?.messages.map(({ text }) => asShown(text)), turn?.end], [[why], { status: "failed", error: why }]);
   assert.equal(kit.sent().length, sent);
   assert.equal(kit.thread(workThreadId).execution?.reasoningLevel, "xhigh");
 });
@@ -205,7 +206,7 @@ test("a message bb refuses while the chat's turn is open is said at once, and th
   const why = `I couldn't pass that on to my work thread: HTTP 400: Model "sonnet" is not available in this thread's claude-code model catalog. Choose a model offered by claude-code; changing providers requires starting a new thread.`;
   const [, turn] = kit.desks.turns(chatThreadId);
   assert.deepEqual(
-    [turn?.user, turn?.messages.map(({ text }) => text), turn?.end],
+    [turn?.user, turn?.messages.map(({ text }) => asShown(text)), turn?.end],
     [["Status?", "And BBP-3?"], [why, "ok"], { status: "failed", error: why }],
   );
   assert.deepEqual(kit.desks.problems(), []);
@@ -253,7 +254,7 @@ const said = (text: string) => [{ type: "text" as const, text, mentions: [] }];
 /** The chat's last turn: what it says, and how it ended. */
 const lastTurn = (kit: Awaited<ReturnType<typeof chatting>>["kit"], chatThreadId: string) => {
   const last = kit.desks.turns(chatThreadId).at(-1);
-  return [last?.messages.map(({ text }) => text), last?.end];
+  return [last?.messages.map(({ text }) => asShown(text)), last?.end];
 };
 const declined = (text: string) => [[text], { status: "completed", error: null }];
 const NEVER_REACHED = "Your message never reached me, so Continue sent nothing to my work thread. Send it again to pass it on.";

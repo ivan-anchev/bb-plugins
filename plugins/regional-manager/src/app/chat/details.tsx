@@ -28,14 +28,18 @@ export function Details({ visual = null, details, work, message }: { visual?: st
         <div className="rmi-notes-open">
           {visual !== null && <WorkMarkdown content={visual} work={work} message={message} />}
           {details !== null && <WorkMarkdown content={details} work={work} message={message} />}
-          {details !== null && <CopyDetails details={details} />}
+          {details !== null && (
+            <div className="rmi-notes-foot">
+              <CopyDetails details={details} />
+            </div>
+          )}
         </div>
       </Unfold>
     </div>
   );
 }
 
-/** Copy, at the details' foot: their Markdown as the manager wrote it, its images pointed at their copies; for a moment after, whether it copied. */
+/** Copy, for the details' foot: their Markdown as the manager wrote it, its images pointed at their copies; for a moment after, whether it copied. */
 export function CopyDetails({ details }: { details: string }) {
   const [outcome, setOutcome] = useState<Copied | null>(null);
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -47,11 +51,9 @@ export function CopyDetails({ details }: { details: string }) {
   };
   const { label, title, icon } = COPY_LOOKS[outcome ?? "idle"];
   return (
-    <div className="rmi-notes-foot">
-      <button type="button" className="rmi-notes-icon" aria-label={label} title={title} onClick={() => void copy()}>
-        <Icon name={icon} aria-hidden />
-      </button>
-    </div>
+    <button type="button" className="rmi-notes-icon" aria-label={label} title={title} onClick={() => void copy()}>
+      <Icon name={icon} aria-hidden />
+    </button>
   );
 }
 

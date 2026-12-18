@@ -230,8 +230,11 @@ export const publishedContract = defineRpcContract({
 const shownNoteSchema = z.object({ id: noteIdSchema, visual: z.string().nullable(), details: z.string().nullable() });
 /** What news is about: one of the manager's issues, which shows its live status, or its short name for it. */
 const subjectSchema = z.discriminatedUnion("kind", [z.object({ kind: z.literal("issue"), issueId: issueIdSchema }), z.object({ kind: z.literal("words"), words: z.string() })]) satisfies z.ZodType<Subject>;
-/** One update in a batch of news: its picture and details, its summary, and when it was written. */
-const updateSchema = shownNoteSchema.extend({ summary: z.string(), at: z.number() });
+/**
+ * One update in a batch of news: its picture and details, its summary, when it was written, and, when
+ * it has one, the work thread's message its Show in work thread opens at (absent: it has none).
+ */
+const updateSchema = shownNoteSchema.extend({ summary: z.string(), at: z.number(), opensAt: z.number().int().optional() });
 /** A subject's row in a batch: what it is about (null: nothing, a row of its own), its latest update, and the updates that one replaced, newest first. */
 const newsRowSchema = z.object({ about: subjectSchema.nullable(), latest: updateSchema, earlier: z.array(updateSchema) });
 
@@ -404,6 +407,15 @@ export const privateContract = defineRpcContract({
   chatNotes: {
     input: z.object({ ids: z.array(noteIdSchema).min(1).max(500) }),
     output: chatNotesSchema.nullable(),
+  },
+  /**
+   * Where Show in work thread opens on a message of a manager's chat: its work thread, at the work
+   * turn that wrote the message's first note (messageSeq null: none known, as for the plugin's own
+   * lines, which open it unanchored). Null when the thread is no manager's chat with a work thread.
+   */
+  workTurnOfMessage: {
+    input: z.object({ threadId: z.string().min(1), messageSeq: z.number().int() }),
+    output: z.object({ workThreadId: z.string(), messageSeq: z.number().int().nullable() }).nullable(),
   },
   /**
    * Writes a Markdown attachment into its manager's thread storage, where bb's side panel can open it,

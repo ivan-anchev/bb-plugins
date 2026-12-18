@@ -423,6 +423,14 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE decisions ADD COLUMN chat_pointer INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE chat_notes ADD COLUMN decision_id INTEGER REFERENCES decisions (id)`,
   `CREATE UNIQUE INDEX chat_notes_of_decision ON chat_notes (decision_id) WHERE decision_id IS NOT NULL`,
+
+  // Where the work thread opens on a note, Show in work thread's target (note-store.ts): the seq of
+  // a message the work thread shows, of the work turn that wrote the note; null: none (yet), as for
+  // the plugin's pointer. why moved off chat_replies: a turn's fallback is a note too, with no reply
+  // row, so every note keeps its anchor in one place.
+  `ALTER TABLE chat_notes ADD COLUMN anchor_seq INTEGER`,
+  `UPDATE chat_notes SET anchor_seq = (SELECT anchor_seq FROM chat_replies WHERE chat_replies.id = chat_notes.id)`,
+  `ALTER TABLE chat_replies DROP COLUMN anchor_seq`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

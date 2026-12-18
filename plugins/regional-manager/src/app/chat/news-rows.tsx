@@ -1,9 +1,11 @@
 // A batch of news under the manager's line: a quiet line of facts, "3 updates · 14:10 to 15:38",
 // then one card with a row per subject, in the order the plugin gives them. A row is the subject's
 // chip, its latest summary on one line, its time and "· 1 earlier"; opened, the summary whole, its
-// picture and details, then Earlier: each update it replaced, dated, with its own Details row.
+// picture and details, then Earlier: each update it replaced, dated, with its own Details row. Each
+// update the work thread can show the turn of has Show in work thread: at the opened row's foot,
+// beside Copy, and beside each earlier update's time.
 import "../board/issue/row/row-box.css";
-import { experimental_Icon as Icon, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import { experimental_Icon as Icon, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { ChatNotes } from "../../contract.ts";
 import { span } from "../../model/chat/news/batch.ts";
 import { visibleText } from "../../model/chat/note.ts";
@@ -13,6 +15,8 @@ import { shortTime } from "../ui/time.ts";
 import { CopyDetails, Details } from "./details.tsx";
 import { SubjectChip } from "./subject-chip.tsx";
 import { useFold, WorkMarkdown } from "./work-markdown.tsx";
+import { SHOW_IN_WORK } from "../thread/show-in-work.ts";
+import { openWork } from "../thread/work-thread.ts";
 
 type Work = ChatNotes["work"];
 type BatchRows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
@@ -66,7 +70,12 @@ function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } &
           {latest.visual !== null && <WorkMarkdown content={latest.visual} work={work} message={message} />}
           {latest.details !== null && <WorkMarkdown content={latest.details} work={work} message={message} />}
           {earlier.length > 0 && <Earlier updates={earlier} work={work} message={message} />}
-          {latest.details !== null && <CopyDetails details={latest.details} />}
+          {(latest.opensAt !== undefined || latest.details !== null) && (
+            <div className="rmi-notes-foot">
+              {latest.opensAt !== undefined && <ShowInWork workThreadId={work.threadId} opensAt={latest.opensAt} />}
+              {latest.details !== null && <CopyDetails details={latest.details} />}
+            </div>
+          )}
         </div>
       </Unfold>
     </div>
@@ -81,6 +90,11 @@ function Earlier({ updates, work, message }: { updates: readonly Update[]; work:
       {updates.map((update) => (
         <div key={update.id} className="rmi-earlier-update">
           <span className="rmi-earlier-time">{shortTime(update.at)}</span>
+          {update.opensAt !== undefined && (
+            <span className="rmi-earlier-action">
+              <ShowInWork workThreadId={work.threadId} opensAt={update.opensAt} />
+            </span>
+          )}
           <div className="rmi-earlier-body">
             <WorkMarkdown content={update.summary} work={work} message={message} />
             {(update.visual !== null || update.details !== null) && <Details visual={update.visual} details={update.details} work={work} message={message} />}
@@ -88,6 +102,16 @@ function Earlier({ updates, work, message }: { updates: readonly Update[]; work:
         </div>
       ))}
     </section>
+  );
+}
+
+/** Show in work thread for one update: the work thread in a split on the right, at the turn that wrote it. */
+function ShowInWork({ workThreadId, opensAt }: { workThreadId: string; opensAt: number }) {
+  const navigate = useBbNavigate();
+  return (
+    <button type="button" className="rmi-notes-icon" aria-label={SHOW_IN_WORK} title={SHOW_IN_WORK} onClick={() => openWork(navigate, { workThreadId, messageSeq: opensAt })}>
+      <Icon name="PanelRight" aria-hidden />
+    </button>
   );
 }
 

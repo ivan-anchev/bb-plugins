@@ -82,18 +82,59 @@ test("removing a manager removes its notes, and leaves another's", () => {
 // A note no reply row stands for, a turn's fallback or a question's context, is kept on its own,
 // all of one settle's notes in one transaction.
 
-test("notes no reply stands for are kept and read back; a failed write of one keeps none of them, and the retry keeps both", () => {
+test("notes no reply stands for are kept and read back, each opening the work thread where it was kept to; a failed write of one keeps none of them, and the retry keeps both", () => {
   const { db, store } = freshStore();
   const [fallback, context] = [noteOf(1, "All 900 characters."), noteOf(2, null)];
+  const kept = [{ note: fallback, anchorSeq: 41 }, { note: context, anchorSeq: null }];
   const allow = failWrites(db, "INSERT", "chat_notes", `NEW.id = '${context.id}'`);
 
-  assert.throws(() => store.insertNotes([fallback, context]), /forced failure/);
+  assert.throws(() => store.insertNotes(kept), /forced failure/);
   assert.deepEqual(store.notes([fallback.id, context.id]), [], "the first write was undone with the second");
 
   allow();
-  store.insertNotes([fallback, context]);
+  store.insertNotes(kept);
   assert.deepEqual(store.notes([fallback.id, context.id]), [fallback, context]);
+  assert.deepEqual([...store.anchorsOf([fallback.id, context.id])], [[fallback.id, 41]], "the fallback opens at its words; the context nowhere");
   assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), [], "no reply was recorded for them");
+});
+
+test("a reply kept unanchored is anchored once its turn ends; a failed write of either the anchor or the search leaves it to search for, and the retry anchors it", () => {
+  const { db, store } = freshStore();
+  const [answer, wake] = [noteOf(1, null), noteOf(2, null)];
+  store.recordNote({ ...posted(answer, 10), anchorSeq: 9, files: [] });
+  store.recordNote({ ...posted(wake, 20), files: [] });
+  assert.deepEqual([...store.anchorsOf([answer.id, wake.id])], [[answer.id, 9]], "an answer opens at the user's message as it is kept");
+  assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), [{ id: wake.id, workTurnSeq: 20 }]);
+
+  for (const table of ["chat_notes", "chat_replies"]) {
+    const allow = failWrites(db, "UPDATE", table);
+    assert.throws(() => store.anchorReply(wake.id, 25), /forced failure/, table);
+    assert.deepEqual([...store.anchorsOf([wake.id])], [], `no anchor once ${table}'s write failed`);
+    assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), [{ id: wake.id, workTurnSeq: 20 }], `still to search for once ${table}'s write failed`);
+    allow();
+  }
+
+  store.anchorReply(wake.id, 25);
+  assert.deepEqual([...store.anchorsOf([answer.id, wake.id])], [[answer.id, 9], [wake.id, 25]]);
+  assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), []);
+});
+
+test("a reply's anchor kept on its reply before the upgrade is its note's after it", () => {
+  const { db, storage } = memoryStorage();
+  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_seq"))));
+  const [anchored, searching] = [noteOf(1, null), noteOf(2, null)];
+  db.pragma("foreign_keys = OFF");
+  db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
+  for (const [note, turn, anchor] of [[anchored, 10, 9], [searching, 20, null]] as const) {
+    db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(MANAGER, note.id, CHAT.threadId, CHAT.workThreadId, turn, anchor, anchor === null ? 0 : 1, 2_000);
+    db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency) VALUES (?, ?, ?, 'answer')").run(note.id, MANAGER, note.summary);
+  }
+  db.pragma("foreign_keys = ON");
+
+  const store = openStore(storage);
+
+  assert.deepEqual([...store.anchorsOf([anchored.id, searching.id])], [[anchored.id, 9]]);
+  assert.deepEqual(store.unanchoredReplies(CHAT.workThreadId), [{ id: searching.id, workTurnSeq: 20 }]);
 });
 
 test("a reply's note kept before the upgrade reads back after it, and a note with no reply can then be kept", () => {
@@ -110,7 +151,7 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
 
   const store = openStore(storage);
   const fallback = noteOf(2, "No reply stands for this one.");
-  store.insertNotes([fallback]);
+  store.insertNotes([{ note: fallback, anchorSeq: null }]);
 
   assert.deepEqual(store.notes([reply.id, fallback.id]), [reply, fallback]);
 });

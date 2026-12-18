@@ -37,6 +37,7 @@ import { stillWaits } from "../../model/verdict/rounds/cap.ts";
 import { latestTurnSeq } from "../agents/threads.ts";
 import { serialBy } from "../manager/in-turn.ts";
 import type { Chat } from "../store/chat/chat-store.ts";
+import type { Anchored } from "../store/chat/note-store.ts";
 import { spawnRefused } from "../spawn.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
@@ -672,7 +673,8 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
         if (!(await canShow(chat))) return "set-aside";
         const note = context === null ? null : noteOf(chat, context);
-        if (note !== null) store.insertNotes([note]);
+        // why no anchor: a question's context opens the work thread unanchored, as the plugin's own lines do.
+        if (note !== null) store.insertNotes([{ note, anchorSeq: null }]);
         apply(chat, { kind: "card-shown" });
         if (note !== null) emit(chat.deskId, chat.threadId, saidNote(note));
         return chat;
@@ -707,11 +709,11 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
     const state = stateOf(chat);
     const work = await readWork(bb, chat.workThreadId, state, announced);
     const next = step(state, { kind: "work", now: work });
-    const notes: (Note | null)[] = [];
-    for (const fallback of next.fallbacks) notes.push(await fallbackOf(chat, fallback));
+    const fallbacks: (Anchored | null)[] = [];
+    for (const fallback of next.fallbacks) fallbacks.push(await fallbackOf(chat, fallback));
     signal.throwIfAborted();
-    store.insertNotes(notes.filter((note) => note !== null));
-    show(chat, next, notes);
+    store.insertNotes(fallbacks.filter((kept) => kept !== null));
+    show(chat, next, fallbacks.map((kept) => kept?.note ?? null));
     unsettled.delete(chat.threadId);
     const stuck: string[] = [];
     for (const { id } of work.gaveUp) {
@@ -721,11 +723,15 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
     return stuck;
   }
 
-  /** What the chat shows for a work turn that ended with no reply: the reply it tried to send, refused; else its last words; as a note; null: it wrote no words, or too many for bb to read. */
-  async function fallbackOf(chat: Chat, fallback: Fallback): Promise<Note | null> {
-    if (fallback.tried !== null) return noteOf(chat, noteOfRefused(fallback.tried));
+  /**
+   * What the chat shows for a work turn that ended with no reply, as a note opening the work thread
+   * on that turn: the reply it tried to send, refused, at the user's message the turn read; else its
+   * last words, at those words; null: it wrote no words, or too many for bb to read.
+   */
+  async function fallbackOf(chat: Chat, fallback: Fallback): Promise<Anchored | null> {
+    if (fallback.tried !== null) return { note: noteOf(chat, noteOfRefused(fallback.tried)), anchorSeq: fallback.request };
     const words = await lastWords(bb, chat.workThreadId, fallback).catch(tooLargeWords(chat));
-    return words === null ? null : noteOf(chat, fallbackNote(words));
+    return words === null ? null : { note: noteOf(chat, fallbackNote(words.text)), anchorSeq: words.seq };
   }
 
   /** A turn's last words bb refuses to read as too large (413) give none, logged: they never will read. Any other failure is thrown, for the next settle to read again. */

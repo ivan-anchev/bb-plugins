@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { memoryStorage } from "../memory-storage.ts";
 import { bbHttpError, coordinating, harness, isRefusal, newThreadRequest, settled, textOf } from "../test-harness.ts";
 import { idsOfDirective, type NoteId } from "../../model/chat/note.ts";
-import type { ShownTurn } from "./fake-desk.ts";
+import { asShown, type ShownTurn } from "./fake-desk.ts";
 
 const OPENED = "I'll talk with you here from now on. My history, and what I do between your messages, stay in my work thread: open it with Work thread, above the composer.";
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
@@ -37,7 +37,7 @@ async function chatting() {
 const answered = (user: string, messages: string[], end: ShownTurn["end"] = { status: "completed", error: null }) => ({ by: "user", user: [user], messages, end });
 /** The note ids the chat's messages name in their Details rows, in order. */
 const idsIn = (turns: ShownTurn[]): NoteId[] => turns.flatMap(({ messages }) => messages.flatMap(({ text }) => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(text)?.[1])));
-const textsOf = (turns: ShownTurn[]) => turns.map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+const textsOf = (turns: ShownTurn[]) => turns.map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
 /** The turns as textsOf gives them, each message by its first paragraph: a note's summary, without the directive line news always carries. */
 const leadsOf = (turns: ShownTurn[]) => textsOf(turns).map((turn) => ({ ...turn, messages: turn.messages.map((text) => text.split("\n\n")[0]) }));
 /** A turn of news the desk opened and closed: its messages' summaries. */
@@ -639,7 +639,7 @@ test("each reply is recorded with the work turn it was written in, and the messa
 
   const work = kit.thread(workThreadId);
   const [shown] = kit.desks.turns(chatThreadId).at(-1)?.messages ?? [];
-  const rows = storage.db.prepare("SELECT id, chat_thread_id AS chat, work_thread_id AS work, work_turn_seq AS turn, anchor_seq AS anchor FROM chat_replies").all();
+  const rows = storage.db.prepare("SELECT r.id, chat_thread_id AS chat, work_thread_id AS work, work_turn_seq AS turn, n.anchor_seq AS anchor FROM chat_replies r JOIN chat_notes n ON n.id = r.id").all();
   assert.deepEqual(rows, [{ id: shown?.key, chat: chatThreadId, work: workThreadId, turn: work.turns.at(-1), anchor: (work.turns.at(-1) ?? 0) - 1 }], "the chat's message is keyed by the reply's id");
   assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
 });
@@ -648,7 +648,7 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   await kit.chatOn(coordinatorId);
-  const anchors = () => storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies ORDER BY at, rowid").all();
+  const anchors = () => storage.db.prepare("SELECT n.anchor_seq AS anchor FROM chat_replies r JOIN chat_notes n ON n.id = r.id ORDER BY r.at, r.rowid").all();
 
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId);
@@ -739,7 +739,7 @@ test("a work turn's end whose events can't be read leaves the chat's turn Workin
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  const anchors = () => storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies ORDER BY at, rowid").all();
+  const anchors = () => storage.db.prepare("SELECT n.anchor_seq AS anchor FROM chat_replies r JOIN chat_notes n ON n.id = r.id ORDER BY r.at, r.rowid").all();
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId);
 
@@ -802,7 +802,7 @@ test("an anchor search that fails while a turn's end asked for another still mak
   await settled();
 
   const lastWords = kit.thread(workThreadId).messages.at(-1)?.seq;
-  assert.deepEqual(storage.db.prepare("SELECT anchor_seq AS anchor FROM chat_replies").all(), [{ anchor: lastWords }]);
+  assert.deepEqual(storage.db.prepare("SELECT n.anchor_seq AS anchor FROM chat_replies r JOIN chat_notes n ON n.id = r.id").all(), [{ anchor: lastWords }]);
 });
 
 test("the previous turn's idle, delivered after the send answered \"sent\", leaves the chat's turn open and posts nothing", async () => {
@@ -898,7 +898,7 @@ function stalePosts({ kit, chatThreadId, workThreadId }: Chatting): string[] {
   const work = kit.thread(workThreadId);
   const endOf = (seq: number): number => work.ends.find((end) => end > seq) ?? Infinity;
   return kit.desks.turns(chatThreadId).flatMap(({ messages }, turn) => {
-    const stale = new Set(work.messages.filter(({ seq }) => endOf(seq) < (opened[turn] ?? 0)).map(({ text }) => text));
+    const stale = new Set(work.messages.filter(({ seq }) => endOf(seq) < (opened[turn] ?? 0)).map(({ text }) => asShown(text)));
     return messages.flatMap(({ text }) => (stale.has(text) ? [text] : []));
   });
 }

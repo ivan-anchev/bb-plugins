@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { memoryFileSchema } from "../../../model/memory-file.ts";
 import { createChats } from "./chats.ts";
 import { bbHttpError, coordinating, harness, newThreadRequest, settled, startedAgent, textOf } from "../../test-harness.ts";
+import { asShown } from "../fake-desk.ts";
 
 // A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
 // unarchive and delete of the chat, as server.ts wires them, against a fake bb as strict as bb 0.52.
@@ -185,7 +186,7 @@ test("off then on gives a new chat; a message typed in the old one is answered w
   await settled();
 
   assert.deepEqual(
-    kit.desks.turns(chatThreadId).slice(-1).map(({ messages }) => messages.map(({ text }) => text)),
+    kit.desks.turns(chatThreadId).slice(-1).map(({ messages }) => messages.map(({ text }) => asShown(text))),
     [[CLOSED]],
   );
   assert.equal(kit.sent().length, sent, "nothing forwarded");
@@ -242,7 +243,7 @@ test("bb's notice steered into a chat turn reading the user's message leaves tha
   await kit.idle(workThreadId, null);
   await settled();
   const last = kit.desks.turns(chatThreadId).at(-1);
-  assert.deepEqual([last?.user, last?.messages.map(({ text }) => text), last?.end], [["Status?"], ["All green."], { status: "completed", error: null }]);
+  assert.deepEqual([last?.user, last?.messages.map(({ text }) => asShown(text)), last?.end], [["Status?"], ["All green."], { status: "completed", error: null }]);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -343,7 +344,7 @@ test("a rename of the chat in bb's sidebar names the manager's own thread once t
 const GOAL = "Migrate the webhook service";
 
 /** The chat's turns as bb shows them, each message as written. */
-const shown = (kit: ReturnType<typeof harness>, chatThreadId: string) => kit.desks.turns(chatThreadId).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+const shown = (kit: ReturnType<typeof harness>, chatThreadId: string) => kit.desks.turns(chatThreadId).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
 const COMPLETED = { status: "completed", error: null } as const;
 /** The work thread the manager runs in; fails when none has started. */
 const workOf = (kit: ReturnType<typeof harness>, coordinatorId: Parameters<ReturnType<typeof harness>["store"]["coordinator"]>[0]) => kit.store.coordinator(coordinatorId)?.workThreadId ?? assert.fail("no work thread started");

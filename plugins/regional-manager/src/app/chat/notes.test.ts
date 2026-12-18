@@ -339,3 +339,47 @@ test("a batch spanning days shows the date of a time that isn't today's", async 
   const dated = new Date(yesterday).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   assert.equal(view.container.querySelector(".rmi-notes-facts")?.textContent, `2 updates · ${dated} to ${shown(TODAY_1538)}`);
 });
+
+// Show in work thread on a batch's rows: each opened row's latest update, and each update under
+// Earlier, that the work thread can show the turn of opens it there in a split on the right; one
+// with no turn offers none. A note with nothing beyond its summary draws nothing, and reads nothing.
+
+test("an opened row offers Show in work thread beside Copy, and each earlier update its own, each opening the work thread at the turn that wrote it; an update with no turn offers none", async () => {
+  const view = mount(() => ({
+    coordinatorId: MANAGER,
+    work: WORK,
+    message: {
+      kind: "batch",
+      rows: [
+        { about: BBP_14, latest: { ...update(ID_2, "BBP-14's CI is green.", TODAY_1414, { details: "All checks." }), opensAt: 52 }, earlier: [{ ...update(ID_3, "BBP-14's CI is running.", TODAY_1410), opensAt: 31 }] },
+        { about: null, latest: update(ID, "Cap images at 640px?", TODAY_1538), earlier: [] },
+      ],
+    },
+  }));
+  const [green, pointer] = await view.findAllByRole("button", { expanded: false });
+  assert.equal(view.queryByRole("button", { name: "Show in work thread" }), null, "folded, a row shows none");
+
+  fireEvent.click(green ?? assert.fail("no row"));
+  const opened = green?.closest(".rmi-notes-details") ?? assert.fail("no row");
+  const foot = within(opened.querySelector(".rmi-notes-foot") ?? assert.fail("no foot"));
+  assert.deepEqual(
+    foot.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
+    ["Show in work thread", "Copy the details"],
+  );
+  fireEvent.click(foot.getByRole("button", { name: "Show in work thread" }));
+  fireEvent.click(within(view.getByRole("region", { name: "Earlier" })).getByRole("button", { name: "Show in work thread" }));
+  assert.deepEqual(view.navigateCalls, [
+    { method: "toThread", threadId: "thr_work", options: { split: true, messageSeq: 52 } },
+    { method: "toThread", threadId: "thr_work", options: { split: true, messageSeq: 31 } },
+  ]);
+
+  fireEvent.click(pointer ?? assert.fail("no second row"));
+  assert.equal(view.getAllByRole("button", { name: "Show in work thread" }).length, 2, "the second row opened, with no turn, adds none");
+});
+
+test("a note's line that names a summary alone draws nothing, and reads nothing", async () => {
+  const props = { attributes: { ids: ID, only: "summary" }, source: `::rm-notes{ids="${ID}" only="summary"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
+  const view = renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: () => null } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([view.container.textContent, view.rpcCalls.length], ["", 0]);
+});

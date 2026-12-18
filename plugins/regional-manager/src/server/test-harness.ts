@@ -773,6 +773,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       setTimeout(() => void (thread.latestAttentionAt = Math.max(thread.latestAttentionAt, at)), 0);
     },
     requested: recordRequest,
+    // As bb does, a desk's message is an item/completed event of its chat, which the message's link names by its seq.
+    drew(threadId, text) {
+      const seq = ++sequence;
+      fakeThread(threadId).messages.push({ seq, text });
+      return seq;
+    },
     accepted: (threadId) => void acceptances.set(threadId, [...(acceptances.get(threadId) ?? []), ++sequence]),
     // As bb does as the user sends in a chat (BBP-262), it marks the chat read, and says so, before the desk hears of the message.
     readBySending: (threadId) => markRead(threadId),
