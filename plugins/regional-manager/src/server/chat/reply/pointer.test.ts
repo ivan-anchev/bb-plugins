@@ -7,6 +7,7 @@ import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { issueLinkMarkdown } from "../../../model/issue/link/issue-link.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { coordinating, failsVerification, ISSUE, issueIn, settled, startedAgent, textOf, threadIn, toCap } from "../../test-harness.ts";
+import { asShown } from "../fake-desk.ts";
 
 // A question the user is asked on one of a chat manager's issues gets one line in the chat, the
 // plugin's, pointing to it: a now note about the issue. It goes out at once as a message of its own
@@ -34,7 +35,7 @@ async function chatting(options: { verify?: boolean } = {}) {
   /** The pointer's line to `question` on `issueId`. */
   const pointer = (issueId: string, question: string) => `${OPENING}${issueLinkMarkdown(PLUGIN_ID, { coordinatorId, issueId: issueIdSchema.parse(issueId) })}: ${question}`;
   /** The chat's turns after its first, which only says it opened, exactly as bb holds them: who opened each, the user's words, every message whole, and its end. */
-  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
   /** A note's id, by its summary as the store keeps it. */
   const idOf = (summary: string) => z.string().parse(storage.db.prepare("SELECT id FROM chat_notes WHERE summary = ?").pluck().get(summary));
   /** The message notes go out as: `lead`, then the directive naming each note, by its summary, row by row. */

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { idsOfDirective } from "../../../model/chat/note.ts";
 import { coordinating, isRefusal, LOCAL_HOST, settled, textOf } from "../../test-harness.ts";
+import { asShown } from "../fake-desk.ts";
 
 // crew_reply takes a note the manager writes whole: a summary of one paragraph the chat shows as the
 // message, at most 180 characters as a reader sees them; at most one picture, shown open; and details,
@@ -18,7 +19,7 @@ async function asked() {
   await kit.desks.send(chatThreadId, [{ type: "text", text: "Can BBP-14 ship today?", mentions: [] }]);
   await settled();
   const reply = (note: object) => kit.call("crew_reply", note, workThreadId);
-  const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages.map(({ text }) => text));
+  const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages.map(({ text }) => asShown(text)));
   /** The note the chat's last message names, as its Details row reads it. */
   const opened = async () => {
     const directive = /::rm-notes\{ids="([^"]+)"\}/.exec(messages().at(-1) ?? "")?.[1];

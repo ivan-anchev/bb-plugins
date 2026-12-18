@@ -26,13 +26,19 @@ type CardAnswer = Awaited<ReturnType<Host["requestInteraction"]>>;
 type Waiting = { threadId: string; deskId: string; answer(answer: CardAnswer): void; reject(error: Error): void };
 type Input = TurnStart["input"];
 
-/** A turn of a desk thread as bb shows it: who opened it, the user's messages and the desk's, and how it ended (null: still open). */
+/** A turn of a desk thread as bb shows it: who opened it, the user's messages and the desk's, each by its key and the seq of its item/completed, and how it ended (null: still open). */
 export type ShownTurn = {
   by: "user" | "desk";
   user: string[];
-  messages: { key: string; text: string }[];
+  messages: { key: string; text: string; seq: number }[];
   end: { status: "completed" | "interrupted" | "failed"; error: string | null } | null;
 };
+
+/**
+ * A desk message's text as the chat shows it: a note's directive line that draws nothing, as a
+ * summary's alone does (note.ts messageMarkdown), left out; the rest as written.
+ */
+export const asShown = (text: string): string => text.replace(/\n\n::rm-notes\{ids="[^"]*" only="summary"\}$/u, "");
 
 /** A model and reasoning level, as the chat's picker holds them; a message bb sends on a model alone has none. */
 type Picked = { model: string; reasoningLevel?: string };
@@ -70,6 +76,8 @@ type TurnHooks = {
   opened(threadId: string): void;
   ended(threadId: string): void;
   requested(threadId: string, request: DeskRequest): void;
+  /** bb records a message the desk drew, as the item/completed event its message link names; its seq. */
+  drew(threadId: string, text: string): number;
   /** bb records that the desk accepted a request's message, as turn/input/accepted. */
   accepted(threadId: string): void;
   /** bb marks the thread read as the user sends in it, and says so. */
@@ -172,7 +180,7 @@ export function fakeDesks(hooks: TurnHooks) {
         if (delta.item.type !== "agentMessage") return;
         // why: bb maps an item key back to the item it drew (bbItemIdByProviderItemId, bb 0.52), so the same message again shows once, and a different one under an old key would replace it.
         const drawn = thread.turns.flatMap(({ messages }) => messages).find((message) => message.key === key);
-        if (drawn === undefined) turn.messages.push({ key, text: delta.item.text });
+        if (drawn === undefined) turn.messages.push({ key, text: delta.item.text, seq: hooks.drew(threadId, delta.item.text) });
         else if (drawn.text !== delta.item.text) problems.push(`${threadId}: item key ${key} used again for another message`);
         return;
       }

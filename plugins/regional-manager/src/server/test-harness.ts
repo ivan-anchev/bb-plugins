@@ -10,7 +10,7 @@ import { createFakePluginHost, type FakePluginHarness } from "@get-bb/plugin-sdk
 import { z } from "zod";
 import type { EnvironmentProvider } from "../model/agent/agent.ts";
 import type { HolderThread } from "../model/issue/status.ts";
-import { issueTag, settingsTag, roundBodyKey, type ComposerRequest, type Coordinator } from "../contract.ts";
+import { issueTag, noteTag, settingsTag, roundBodyKey, type ComposerRequest, type Coordinator } from "../contract.ts";
 import type { Profile } from "../model/profile/profile.ts";
 import { roundKeySchema } from "../model/feed/round.ts";
 import type { IssueId } from "../model/issue/issue.ts";
@@ -773,6 +773,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       setTimeout(() => void (thread.latestAttentionAt = Math.max(thread.latestAttentionAt, at)), 0);
     },
     requested: recordRequest,
+    // As bb does, a desk's message is an item/completed event of its chat, which the message's link names by its seq.
+    drew(threadId, text) {
+      const seq = ++sequence;
+      fakeThread(threadId).messages.push({ seq, text });
+      return seq;
+    },
     accepted: (threadId) => void acceptances.set(threadId, [...(acceptances.get(threadId) ?? []), ++sequence]),
     // As bb does as the user sends in a chat (BBP-262), it marks the chat read, and says so, before the desk hears of the message.
     readBySending: (threadId) => markRead(threadId),
@@ -1524,7 +1530,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
-    const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, signal: instance.signal });
+    const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, refreshNote: (id) => invalidated.push(noteTag(id)), signal: instance.signal });
     // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
     written.tell((id) => {
       viewWatch.changed(id);

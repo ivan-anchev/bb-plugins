@@ -87,17 +87,25 @@ export function parsedLine(line: string, field: SummaryField): string | { refuse
 }
 
 /**
- * The chat message's Markdown: the summary as its first paragraph, then, when there is more, the
- * directive line the plugin's app draws as the picture and the Details row (app/chat/notes.tsx).
- * why the summary stays plain Markdown: bb's push and Activity Sidebar's line read the message's first paragraph.
+ * The chat message's Markdown: the summary as its first paragraph, then the directive line naming
+ * the note, which the plugin's app draws as the picture and the Details row (app/chat/notes.tsx), or
+ * as nothing when there is no more: `only="summary"`. why the summary stays plain Markdown: bb's
+ * push and Activity Sidebar's line read the message's first paragraph. why a line even for a summary
+ * alone: it is what names the message's note, where Show in work thread finds the turn that wrote it.
  */
-export const messageMarkdown = (id: NoteId, { summary, visual, details }: Written): string => (visual === null && details === null ? summary : `${summary}\n\n::${NOTES_DIRECTIVE}{ids="${id}"}`);
+export const messageMarkdown = (id: NoteId, { summary, visual, details }: Written): string => `${summary}\n\n::${NOTES_DIRECTIVE}{ids="${id}"${visual === null && details === null ? ` ${ONLY}="${SUMMARY_ONLY}"` : ""}}`;
 
 /** The directive's name, bb's messageDirective id for the plugin's notes. */
 export const NOTES_DIRECTIVE = "rm-notes";
+/** The directive's attribute, and its value, for a note that has nothing beyond its summary: the directive draws nothing. */
+export const ONLY = "only";
+export const SUMMARY_ONLY = "summary";
 
 /** The ids a notes directive names, as its attribute holds them; none that isn't a note's. */
 export const idsOfDirective = (ids: string | undefined): NoteId[] => (ids ?? "").split(",").flatMap((id) => noteIdSchema.safeParse(id.trim()).data ?? []);
+
+/** The notes a chat message names, as the plugin wrote its Markdown (messageMarkdown, news/batch.ts composed); none: a line of the plugin's own, or no message of the plugin's. */
+export const idsInMessage = (markdown: string): NoteId[] => idsOfDirective(new RegExp(`^::${NOTES_DIRECTIVE}\\{ids="([^"]*)"`, "mu").exec(markdown)?.[1]);
 
 /**
  * The one note the plugin makes of the manager's words: a user's turn that ended with no reply

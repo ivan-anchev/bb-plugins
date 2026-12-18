@@ -2,7 +2,7 @@
 // recorded as the reply of the work turn it was written in, with what it says and the images it
 // shows; and each the plugin posts of the manager's words otherwise, a turn's fallback or a
 // question's context; so the chat's rows can read it back when the user opens one (the chatNotes
-// RPC). News waits here, unposted, until it is due (chat/reply/news.ts); a chat switched off drops
+// RPC), each with where the work thread opens on it, Show in work thread's target. News waits here, unposted, until it is due (chat/reply/news.ts); a chat switched off drops
 // what still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
@@ -17,11 +17,13 @@ import type { Db } from "../rows.ts";
 import type { Chat } from "./chat-store.ts";
 
 /**
- * A note as it is kept: the chat it goes to, the work turn it was written in, by the seq of that
- * turn's turn/started, and the work thread's message to open on it (null: none yet; see
- * chat/reply-anchor.ts), with the images it shows, each copied in.
+ * A note with where the work thread opens on it: the seq of a message the work thread shows, of the
+ * work turn that wrote it; null: none, as for a question's context, or none yet (chat/reply-anchor.ts).
  */
-type Kept = { note: Note; chat: Chat; workTurnSeq: number; anchorSeq: number | null; at: number; files: readonly CopiedFile[] };
+export type Anchored = { note: Note; anchorSeq: number | null };
+
+/** A reply as it is kept: the chat it goes to, the work turn it was written in, by the seq of that turn's turn/started, and the images it shows, each copied in. */
+type Kept = Anchored & { chat: Chat; workTurnSeq: number; at: number; files: readonly CopiedFile[] };
 
 export function noteStore(db: Db) {
   return {
@@ -34,12 +36,12 @@ export function noteStore(db: Db) {
       return db().transaction(() => {
         const { changes } = db()
           .prepare(
-            `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
           )
-          .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq, anchorSeq === null ? 0 : 1, at);
+          .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq === null ? 0 : 1, at);
         if (changes === 0) return false;
-        insertNote(db, note);
+        insertNote(db, note, { anchorSeq, postedAt: null });
         insertFiles(db, note.coordinatorId, files);
         return true;
       })();
@@ -50,9 +52,39 @@ export function noteStore(db: Db) {
       return db().prepare("SELECT 1 FROM chat_replies WHERE work_thread_id = ? AND work_turn_seq = ?").get(workThreadId, workTurnSeq) !== undefined;
     },
 
-    /** Keeps notes no reply row stands for, a turn's fallbacks or a question's context, in one transaction: any failed write keeps none of them. Their images are kept already, with the question they came from, or are the work thread's own. */
-    insertNotes(notes: readonly Note[]): void {
-      db().transaction(() => notes.forEach((note) => insertNote(db, note)))();
+    /** Keeps notes no reply row stands for, a turn's fallbacks or a question's context, each with its anchor, in one transaction: any failed write keeps none of them. Their images are kept already, with the question they came from, or are the work thread's own. */
+    insertNotes(notes: readonly Anchored[]): void {
+      db().transaction(() => notes.forEach(({ note, anchorSeq }) => insertNote(db, note, { anchorSeq, postedAt: null })))();
+    },
+
+    /** The work thread's replies whose anchor is still to search for, each with its work turn, oldest first. */
+    unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
+      return db()
+        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND NOT anchor_searched ORDER BY work_turn_seq")
+        .all(workThreadId)
+        .map((row) => z.object({ id: z.string(), workTurnSeq: z.number().int() }).parse(row));
+    },
+
+    /**
+     * Settles a reply's anchor: its note opens the work thread at the message at `seq`; null, its turn
+     * ended and showed none, so it is never searched for again. Both writes or neither: a failed one
+     * leaves the reply to search for, so the next turn's end anchors it.
+     */
+    anchorReply(id: string, seq: number | null): void {
+      db().transaction(() => {
+        db().prepare("UPDATE chat_notes SET anchor_seq = ? WHERE id = ?").run(seq, id);
+        db().prepare("UPDATE chat_replies SET anchor_searched = 1 WHERE id = ?").run(id);
+      })();
+    },
+
+    /** Where the work thread opens on each of these notes that has an anchor, by its id. */
+    anchorsOf(ids: readonly NoteId[]): ReadonlyMap<NoteId, number> {
+      if (ids.length === 0) return new Map();
+      const rows = db()
+        .prepare(`SELECT id, anchor_seq AS anchorSeq FROM chat_notes WHERE anchor_seq IS NOT NULL AND id IN (${ids.map(() => "?").join(", ")})`)
+        .all(...ids)
+        .map((row) => z.object({ id: noteIdSchema, anchorSeq: z.number().int() }).parse(row));
+      return new Map(rows.map(({ id, anchorSeq }) => [id, anchorSeq]));
     },
 
     /**
@@ -105,7 +137,7 @@ export function noteStore(db: Db) {
         const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
         for (const note of notes) {
           if (note.asks === null) mark.run(at, note.id);
-          else insertNote(db, note, at);
+          else insertNote(db, note, { anchorSeq: null, postedAt: at });
         }
         show();
       })();
@@ -113,16 +145,16 @@ export function noteStore(db: Db) {
   };
 }
 
-/** Keeps a note, unposted; a pointer, posted at `postedAt` (null: unposted). */
-function insertNote(db: Db, note: Note, postedAt: number | null = null): void {
+/** Keeps a note opening the work thread at `anchorSeq` (null: nowhere), unposted; a pointer, posted at `postedAt` (null: unposted). */
+function insertNote(db: Db, note: Note, { anchorSeq, postedAt }: { anchorSeq: number | null; postedAt: number | null }): void {
   const { id, coordinatorId, summary, visual, details } = note;
   const news =
     note.urgency === "answer"
       ? { at: null, unreadSummary: null, about: null, asks: null }
       : { at: note.at, unreadSummary: note.unreadSummary, about: note.about === null ? null : subjectText(note.about), asks: note.asks === null ? null : decisionRowId(note.asks) };
   db()
-    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about, decision_id, posted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about, news.asks, postedAt);
+    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about, decision_id, posted_at, anchor_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about, news.asks, postedAt, anchorSeq);
 }
 
 const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary, about, decision_id AS asks";

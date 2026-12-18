@@ -154,19 +154,6 @@ export function chatStore(db: Db) {
         .all(id)
         .map((row) => threadRowSchema.parse(row).threadId);
     },
-
-    /** The work thread's replies whose anchor is still to search for, each with its work turn, oldest first. */
-    unanchoredReplies(workThreadId: string): { id: string; workTurnSeq: number }[] {
-      return db()
-        .prepare("SELECT id, work_turn_seq AS workTurnSeq FROM chat_replies WHERE work_thread_id = ? AND NOT anchor_searched ORDER BY work_turn_seq")
-        .all(workThreadId)
-        .map((row) => z.object({ id: z.string(), workTurnSeq: z.number().int() }).parse(row));
-    },
-
-    /** Settles a reply's anchor: the work thread's message at `seq`; null, its turn ended and showed none, so it is never searched for again. */
-    anchorReply(id: string, seq: number | null): void {
-      db().prepare("UPDATE chat_replies SET anchor_seq = ?, anchor_searched = 1 WHERE id = ?").run(seq, id);
-    },
   };
 }
 

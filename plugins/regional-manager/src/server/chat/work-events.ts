@@ -154,14 +154,17 @@ export async function requestsOfTurn(
 }
 
 /**
- * The words of the last message of the work turn that read the fallback's request, before that
- * turn's end, as written; null: none. why page back from its end: a turn of many tool calls can end
- * long after its last words.
+ * The last message of the work turn that read the fallback's request, before that turn's end: its
+ * words, as written, and its seq; null: none. why page back from its end: a turn of many tool calls
+ * can end long after its last words.
  */
-export async function lastWords(bb: WorkEventsBb, workThreadId: string, { request, end }: Fallback): Promise<string | null> {
+export async function lastWords(bb: WorkEventsBb, workThreadId: string, { request, end }: Fallback): Promise<{ text: string; seq: number } | null> {
   for (let before = end; ; ) {
     const items = await bb.sdk.threads.events.list({ threadId: workThreadId, types: ["item/completed"], afterSeq: String(request), beforeSeq: String(before), order: "desc", limit: String(PAGE) });
-    const words = items.map(({ data }) => wordsOf(data)).find((each) => each !== null);
+    const words = items.flatMap(({ seq, data }) => {
+      const text = wordsOf(data);
+      return text === null ? [] : [{ text, seq }];
+    })[0];
     const oldest = items.at(-1);
     if (words !== undefined) return words;
     if (items.length < PAGE || oldest === undefined) return null;

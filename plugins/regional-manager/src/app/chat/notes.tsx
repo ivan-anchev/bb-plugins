@@ -8,7 +8,7 @@
 import "./notes.css";
 import { experimental_useRpcQuery, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type ChatNotes } from "../../contract.ts";
-import { idsOfDirective, NOTES_DIRECTIVE } from "../../model/chat/note.ts";
+import { idsOfDirective, NOTES_DIRECTIVE, ONLY, SUMMARY_ONLY } from "../../model/chat/note.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { ReadFailure } from "../ui/read-failure.tsx";
 import { shortTime } from "../ui/time.ts";
@@ -25,7 +25,12 @@ type OneMessage = Extract<ChatNotes["message"], { kind: "note" }>;
 type InMessage = PluginMessageDirectiveProps["message"];
 
 function MessageNotes({ attributes, message }: PluginMessageDirectiveProps) {
-  const read = experimental_useRpcQuery({ contract, method: "chatNotes", input: { ids: idsOfDirective(attributes.ids) } });
+  // why nothing, unread: the line only names a note that has nothing beyond its summary (note.ts messageMarkdown).
+  return attributes[ONLY] === SUMMARY_ONLY ? null : <ReadNotes ids={attributes.ids} message={message} />;
+}
+
+function ReadNotes({ ids, message }: { ids: string | undefined; message: InMessage }) {
+  const read = experimental_useRpcQuery({ contract, method: "chatNotes", input: { ids: idsOfDirective(ids) } });
   if (read.error !== null) return <ReadFailure onRetry={() => void read.refetch()}>Could not read this message's details: {read.error.message}</ReadFailure>;
   if (read.data === undefined) return <PendingRow />;
   // why nothing: the manager is gone, and its notes with it.

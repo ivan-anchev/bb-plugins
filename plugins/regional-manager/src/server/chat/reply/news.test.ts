@@ -4,6 +4,7 @@ import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { failWrites } from "../../store/test-store.ts";
 import { coordinating, ISSUE, issueIn, isRefusal, settled, textOf } from "../../test-harness.ts";
+import { asShown } from "../fake-desk.ts";
 
 // News from a wake goes out at once only while the user has read the chat; otherwise it waits, and
 // goes out as one message when they read it, or with the next now note. Driven as bb drives the
@@ -19,7 +20,7 @@ async function chatting() {
   const chatThreadId = await kit.chatOn(coordinatorId);
   await kit.readChat(chatThreadId);
   /** The chat's turns after its first, which only says it opened: each one's messages, and whether it ended. */
-  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ messages, end }) => ({ messages: messages.map(({ text }) => text), ended: end !== null }));
+  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ messages, end }) => ({ messages: messages.map(({ text }) => asShown(text)), ended: end !== null }));
   /**
    * `minutes` pass, then a wake's turn writes `note` with crew_reply and ends; what crew_reply
    * answered. As a manager does, a call refused for want of a line over the unread news is made again
@@ -80,6 +81,7 @@ test("with the user away, one news message stays unread and three updates on two
   assert.equal(lead(turns()[1]?.messages[0]), `${ci}'s CI is green again; ${handoff} handed off.`, "led by the newest note's line");
   const [green, running, handedOff] = idsIn(turns()[1]?.messages[0] ?? "");
   const issue = (id: string) => ({ kind: "issue", issueId: id });
+  // why no opensAt: a wake's request is shown nobody, and these wakes said nothing, so no update has a turn to open.
   assert.deepEqual(await opened(), {
     kind: "batch",
     rows: [

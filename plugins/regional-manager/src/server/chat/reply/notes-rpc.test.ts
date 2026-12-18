@@ -1,0 +1,183 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { idsInMessage } from "../../../model/chat/note.ts";
+import { coordinating, harness, ISSUE, issueIn, newThreadRequest, settled, textOf } from "../../test-harness.ts";
+
+// Show in work thread: each message the manager writes in its chat opens its hidden work thread at
+// the work turn that wrote it; a batch's message opens its first row's turn, and each row's updates
+// their own. Driven as bb drives the plugin: the user sends in the chat, a work turn calls crew_reply
+// or ends with words, a wake writes news, and the app asks where a message of the chat opens, by the
+// seq bb gives that message.
+
+const MINUTE = 60_000;
+
+/** A started manager with its chat on, read by the user, and what the tests do in it. */
+async function chatting() {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  const chatThreadId = await kit.chatOn(coordinatorId);
+  await kit.readChat(chatThreadId);
+  /** The chat's messages after its opening line, each with the seq bb records it under. */
+  const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages);
+  /** Where Show in work thread opens on the chat's message at `seq`. */
+  const opensAt = (seq: number) => kit.rpc.workTurnOfMessage({ threadId: chatThreadId, messageSeq: seq });
+  /** The user sends `text`; the seq of the request the work thread shows for it. */
+  const send = async (text: string): Promise<number> => {
+    await kit.desks.send(chatThreadId, [{ type: "text", text, mentions: [] }]);
+    await settled();
+    return (kit.thread(workThreadId).turns.at(-1) ?? 0) - 1;
+  };
+  /** The work turn ends with `words` as its last message (null: none), and the relay has run on it; the seq of those words. */
+  const workEnds = async (words: string | null): Promise<number | undefined> => {
+    await kit.idle(workThreadId, words);
+    await settled();
+    return kit.thread(workThreadId).messages.find(({ text }) => text === words)?.seq;
+  };
+  /** `minutes` pass, then a wake's turn writes `note` with crew_reply and ends with `words`; the seq of those words. */
+  const wake = async (minutes: number, note: { summary: string; about?: string; unreadSummary?: string }, words: string) => {
+    kit.clock.now += minutes * MINUTE;
+    await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+    assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^(Sent|Kept)/u);
+    return workEnds(words);
+  };
+  return { kit, workThreadId, chatThreadId, messages, opensAt, send, workEnds, wake };
+}
+
+test("each reply opens the work thread at the user's message its turn read: two replies, each at its own", async () => {
+  const { kit, workThreadId, messages, opensAt, send, workEnds } = await chatting();
+  const first = await send("Status?");
+  await kit.call("crew_reply", { summary: "All green." }, workThreadId);
+  await workEnds("Replied.");
+  const second = await send("And BBP-4?");
+  await kit.call("crew_reply", { summary: "BBP-4 merged.", details: "## Why\nIts CI passed." }, workThreadId);
+  await workEnds("Replied again.");
+
+  const [green, merged] = messages();
+  assert.deepEqual([green?.text.split("\n\n")[0], merged?.text.split("\n\n")[0]], ["All green.", "BBP-4 merged."]);
+  assert.deepEqual(await opensAt(green?.seq ?? 0), { workThreadId, messageSeq: first }, "a summary alone, its line naming it");
+  assert.deepEqual(await opensAt(merged?.seq ?? 0), { workThreadId, messageSeq: second }, "one with details");
+  assert.notEqual(first, second);
+});
+
+test("a fallback opens at the words it posts; the plugin's own lines open the work thread unanchored", async () => {
+  const { kit, chatThreadId, workThreadId, messages, opensAt, send, workEnds } = await chatting();
+  await send("What's next?");
+  const words = await workEnds("Next is BBP-5's review.");
+  await send("And after?");
+  await workEnds(null);
+
+  const [fallback, notice] = messages();
+  assert.equal(fallback?.text.split("\n\n")[0], "Next is BBP-5's review.");
+  assert.deepEqual(await opensAt(fallback?.seq ?? 0), { workThreadId, messageSeq: words ?? assert.fail("no words recorded") });
+  assert.match(notice?.text ?? "", /^I ended that turn without a reply\./);
+  assert.deepEqual(await opensAt(notice?.seq ?? 0), { workThreadId, messageSeq: null }, "the no-reply notice");
+  const [opening] = kit.desks.turns(chatThreadId)[0]?.messages ?? [];
+  assert.deepEqual(await opensAt(opening?.seq ?? 0), { workThreadId, messageSeq: null }, "the chat's opening line");
+});
+
+test("a turn whose crew_reply was refused, and that sent none, posts what it tried, opening at the user's message that turn read", async () => {
+  const { kit, workThreadId, messages, opensAt, send, workEnds } = await chatting();
+  const asked = await send("Why did CI fail?");
+  const refused = textOf(await kit.call("crew_reply", { summary: `A flaky test. ${"More words. ".repeat(20)}` }, workThreadId));
+  assert.match(refused, /shows \d+ characters/u);
+  await workEnds("Tried to reply.");
+
+  const [tried] = messages();
+  assert.match(tried?.text ?? "", /^A flaky test\./u);
+  assert.deepEqual(await opensAt(tried?.seq ?? 0), { workThreadId, messageSeq: asked });
+});
+
+test("a message of three rows from three wakes opens at its first row's turn; each row's updates, the one it replaced included, open at their own", async () => {
+  const { kit, workThreadId, messages, opensAt, wake } = await chatting();
+  const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
+  const [merged, ci, handoff] = [await filed("Merge"), await filed("CI"), await filed("Handoff")];
+  await wake(10, { summary: `${merged} merged.`, about: merged }, "Told the user it merged.");
+  const running = await wake(10, { summary: `${ci}'s CI is running.`, about: ci, unreadSummary: `${merged} merged; ${ci}'s CI is running.` }, "CI is running.");
+  const handedOff = await wake(10, { summary: `${handoff} handed off.`, about: handoff, unreadSummary: `${ci}'s CI is running; ${handoff} handed off.` }, "Handoff noted.");
+  const green = await wake(10, { summary: `${ci}'s CI is green.`, about: ci, unreadSummary: `${ci}'s CI is green; ${handoff} handed off.` }, "CI is green.");
+  await kit.readChat(kit.store.coordinators()[0]?.threadId ?? "");
+  await settled();
+
+  const batch = messages().at(-1) ?? assert.fail("no batch sent");
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(batch.text) });
+  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("not a batch");
+  assert.deepEqual(
+    rows.map(({ latest, earlier }) => [latest.summary, latest.opensAt, earlier.map(({ summary, opensAt: at }) => [summary, at])]),
+    [
+      [`${ci}'s CI is green.`, green, [[`${ci}'s CI is running.`, running]]],
+      [`${handoff} handed off.`, handedOff, []],
+    ],
+  );
+  assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: green }, "the first row's turn");
+});
+
+test("no message opens a work thread from a thread that is no manager's chat with one: its work thread, another thread, or a chat whose first message hasn't started its work thread", async () => {
+  const { kit, workThreadId, messages, send } = await chatting();
+  await send("Status?");
+  await kit.call("crew_reply", { summary: "All green." }, workThreadId);
+  const [reply] = messages();
+  assert.equal(await kit.rpc.workTurnOfMessage({ threadId: workThreadId, messageSeq: reply?.seq ?? 0 }), null);
+  assert.equal(await kit.rpc.workTurnOfMessage({ threadId: "thr_other", messageSeq: reply?.seq ?? 0 }), null);
+
+  const later = harness();
+  const coordinatorId = await later.createManager("Webhooks");
+  const { threadId: chatThreadId } = await later.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest("Migrate the webhook service"), sendAt: 5_000_000 } });
+  await settled();
+  assert.equal(await later.rpc.workTurnOfMessage({ threadId: chatThreadId, messageSeq: 1 }), null);
+});
+
+test("the plugin's pointer to a question on an issue opens the work thread unanchored, and its row in a batch offers no turn of its own", async () => {
+  const { kit, workThreadId, messages, opensAt, wake } = await chatting();
+  const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
+  const [design, ci] = [await filed("Image width"), await filed("CI")];
+  await wake(10, { summary: `${ci} merged.`, about: ci }, "Told the user it merged.");
+  const running = await wake(10, { summary: `${ci}'s release is out.`, about: ci, unreadSummary: `${ci} merged and is out.` }, "Release noted.");
+
+  await kit.call("crew_ask_user", { question: "Cap images at 640px?", options: ["Cap", "Fill"], issue: design }, workThreadId);
+  await settled();
+
+  const batch = messages().at(-1) ?? assert.fail("no message sent");
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(batch.text) });
+  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("not a batch");
+  assert.deepEqual(
+    rows.map(({ latest }) => ["opensAt" in latest, latest.opensAt]),
+    [
+      [false, undefined],
+      [true, running],
+    ],
+    "the pointer's row first, with no turn; the news it carried out, at its own",
+  );
+  assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: null }, "the message leads with the pointer, so it opens unanchored");
+});
+
+test("wakes that showed nothing in their own turns open nothing of an earlier turn: their batch's message and every row open the work thread unanchored", async () => {
+  const { kit, workThreadId, messages, opensAt } = await chatting();
+  const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
+  const [ci, docs] = [await filed("CI"), await filed("Docs")];
+  /** A wake that writes `note` and ends with no words, as the chat's rules ask of news. */
+  const quiet = async (note: { summary: string; about: string; unreadSummary?: string }) => {
+    kit.clock.now += 10 * MINUTE;
+    await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+    assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^(Sent|Kept)/u);
+    await kit.idle(workThreadId, null);
+    await settled();
+  };
+  await quiet({ summary: `${ci} started.`, about: ci });
+  await quiet({ summary: `${docs} is ready.`, about: docs, unreadSummary: `${ci} started; ${docs} is ready.` });
+  await quiet({ summary: `${ci} passed.`, about: ci, unreadSummary: `${ci} passed; ${docs} is ready.` });
+  await kit.readChat(kit.store.coordinators()[0]?.threadId ?? "");
+  await settled();
+
+  const batch = messages().at(-1) ?? assert.fail("no batch sent");
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(batch.text) });
+  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("not a batch");
+  assert.deepEqual(
+    rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map((update) => [update.summary, "opensAt" in update])),
+    [
+      [`${ci} passed.`, false],
+      [`${docs} is ready.`, false],
+    ],
+    "the first wake went out alone, as the user had read the chat; the two after it waited as one batch",
+  );
+  assert.deepEqual(await opensAt(messages()[0]?.seq ?? 0), { workThreadId, messageSeq: null }, "the first wake's own message too");
+  assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: null });
+});

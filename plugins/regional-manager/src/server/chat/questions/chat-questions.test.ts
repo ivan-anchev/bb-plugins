@@ -5,7 +5,7 @@ import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { decisionIdSchema } from "../../../model/decision.ts";
 import { parsedMarkdown } from "../../../model/markdown.ts";
 import { coordinating, doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../test-harness.ts";
-import type { ShownTurn } from "../fake-desk.ts";
+import { asShown, type ShownTurn } from "../fake-desk.ts";
 
 // A question on no issue, asked by a manager with a chat: the card bb shows there, its answer, and
 // what becomes of it as the user stops it, the manager settles it elsewhere, or the plugin reloads.
@@ -27,7 +27,7 @@ async function chatting() {
     return result;
   };
   /** The chat's turns after its first, which only says it opened: who opened each, its messages' text, and its end. */
-  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ by, user, messages, end }: ShownTurn) => ({ by, user, messages: messages.map(({ text }) => text), end }));
+  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ by, user, messages, end }: ShownTurn) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
   /** The chat's cards as bb keeps them: each one's status, question and options. */
   const cards = () =>
     kit.thread(chatThreadId).asks.map(({ status, payload }) => ({ status, ...(payload.kind === "user_question" ? { question: payload.questions[0]?.prompt, options: payload.questions[0]?.options?.map(({ label, description }) => [label, description ?? null]) } : {}) }));
@@ -309,7 +309,7 @@ test("a question asked in the work turn reading the user's message speaks for it
   await kit.idle(workThreadId, "I asked you which time suits.");
   await settled();
 
-  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1)?.messages.map(({ text }) => text), [], "neither its last words nor the no-reply notice");
+  assert.deepEqual(kit.desks.turns(chatThreadId).at(-1)?.messages.map(({ text }) => asShown(text)), [], "neither its last words nor the no-reply notice");
   assert.equal(cards()[0]?.status, "pending");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();

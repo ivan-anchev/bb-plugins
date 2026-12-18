@@ -245,7 +245,8 @@
 }
 .rmi-earlier-update {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "time body action";
   gap: 0 12px;
   font-size: 13px;
   line-height: 20px;
@@ -254,14 +255,21 @@
   margin-top: 8px;
 }
 .rmi-earlier-time {
+  grid-area: time;
   font-size: 12px;
   color: var(--subtle-foreground);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .rmi-earlier-body {
+  grid-area: body;
   min-width: 0;
   color: var(--muted-foreground);
+}
+/* why negative margins: the 26px button sits on the update's first 20px line, its icon level with the time. */
+.rmi-earlier-action {
+  grid-area: action;
+  margin: -3px -6px -3px 0;
 }
 
 .rmi-notes-open {
@@ -326,7 +334,10 @@
     padding-left: 14px;
   }
   .rmi-earlier-update {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "time action"
+      "body body";
   }
 }
 

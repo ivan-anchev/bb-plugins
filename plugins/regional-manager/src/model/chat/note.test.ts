@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { echoes, fallbackNote, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
+import { echoes, fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
 
 // A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
@@ -54,7 +54,7 @@ test("parsedWritten names every problem at once, a line each", () => {
 });
 
 const markdownCases: [string, Written, string][] = [
-  ["a summary alone is the message, with no directive", note("All green."), "All green."],
+  ["a summary alone leads, its directive naming the note and drawing nothing", note("All green."), `All green.\n\n::rm-notes{ids="${ID}" only="summary"}`],
   ["details add the directive under the summary", note("All green.", { details: "## Why\nBecause." }), `All green.\n\n::rm-notes{ids="${ID}"}`],
   ["a visual adds it too", note("All green.", { visual: "![a](/tmp/a.png)" }), `All green.\n\n::rm-notes{ids="${ID}"}`],
 ];
@@ -62,6 +62,15 @@ const markdownCases: [string, Written, string][] = [
 for (const [label, written, markdown] of markdownCases) {
   test(`messageMarkdown: ${label}`, () => assert.equal(messageMarkdown(ID, written), markdown));
 }
+
+test("a message's notes read back from its Markdown: one note's, a batch's, and none from a line of the plugin's own", () => {
+  const other = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b11");
+  assert.deepEqual(idsInMessage(messageMarkdown(ID, note("All green."))), [ID]);
+  assert.deepEqual(idsInMessage(messageMarkdown(ID, note("All green.", { details: "More." }))), [ID]);
+  assert.deepEqual(idsInMessage(`BBP-9 needs you; BBP-12 merged.\n\n::rm-notes{ids="${ID},${other}"}`), [ID, other]);
+  assert.deepEqual(idsInMessage("My work turn ended without a reply. The work thread has what it did."), []);
+  assert.deepEqual(idsInMessage(`Quoting \`::rm-notes{ids="${ID}"}\` inline names nothing.`), []);
+});
 
 test("the directive's ids read back as the note's id, and nothing that isn't one", () => {
   assert.deepEqual(idsOfDirective(ID), [ID]);
