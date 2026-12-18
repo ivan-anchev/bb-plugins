@@ -154,3 +154,15 @@ for (const [line, echoed] of [
     assert.equal(echoes(line, "BBP-9 gave up; it needs your call."), echoed);
   });
 }
+
+// why symbols count: they change what a line says, though punctuation doesn't.
+for (const [line, summary, echoed] of [
+  ["C++ builds passed", "C builds passed", false],
+  ["Latency < 5 ms", "Latency > 5 ms", false],
+  ["CI: green.", "ci green", true],
+] as const) {
+  test(`"${line}" ${echoed ? "echoes" : "doesn't echo"} "${summary}"`, () => {
+    assert.equal(echoes(line, summary), echoed);
+  });
+}
+

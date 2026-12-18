@@ -2,6 +2,7 @@
 // then one card with a row per subject, in the order the plugin gives them. A row is the subject's
 // chip, its latest summary on one line, its time and "· 1 earlier"; opened, the summary whole, its
 // picture and details, then Earlier: each update it replaced, dated, with its own Details row.
+import "../board/issue/row/row-box.css";
 import { experimental_Icon as Icon, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { ChatNotes } from "../../contract.ts";
 import { span } from "../../model/chat/news/batch.ts";
@@ -37,21 +38,27 @@ export function NewsBatch({ rows, ...context }: { rows: BatchRows } & Context) {
   );
 }
 
-/** One subject's row; opened, its latest update whole, then Earlier. */
+/**
+ * One subject's row, Activity Sidebar's row (board/issue/row/row-box.css): its button is the summary,
+ * and presses for the whole row; the subject's chip sits beside it, its issue link its own press.
+ * Opened, its latest update whole, then Earlier.
+ */
 function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } & Context) {
   const fold = useFold();
   const { work, message } = context;
   return (
     <div className="rmi-notes-details">
-      <button ref={fold.row} type="button" className="rmi-news-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
-        <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
+      <div className="rmi-rowbox rmi-news-rowbox">
+        <Icon name="ChevronDown" className="rmi-news-chevron" aria-hidden />
         {about !== null && <SubjectChip coordinatorId={context.coordinatorId} about={about} />}
-        <span className="rmi-news-line">{visibleText(latest.summary)}</span>
-        <span className="rmi-notes-meta">
+        <button ref={fold.row} type="button" className="rmi-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
+          <span className="rmi-news-line">{visibleText(latest.summary)}</span>
+        </button>
+        <span className="rmi-notes-meta rmi-news-when">
           {shortTime(latest.at)}
           {earlier.length > 0 && ` · ${earlier.length} earlier`}
         </span>
-      </button>
+      </div>
       <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>
         <div className="rmi-notes-open">
           <WorkMarkdown content={latest.summary} work={work} message={message} />

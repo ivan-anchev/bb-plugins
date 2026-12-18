@@ -148,6 +148,23 @@ test("news while a news message is unread is refused without a line, listing eac
   assert.match(kept, new RegExp(`\\n- ${merged}, ${sentAt}, sent: ${merged} merged\\.\\n- ${ci}, [0-9T:-]+Z, waiting: ${ci}'s CI is green\\.$`));
 });
 
+test("a refusal lists every unread update, the ones a later update on the same issue replaced included, each with its time", async () => {
+  const { kit, workThreadId, wake, filed } = await chatting();
+  const ci = await filed("CI");
+  const at = (minutes: number) => `${new Date(kit.clock.now + minutes * MINUTE).toISOString().slice(0, 16)}Z`;
+  const [sentAt, runningAt, greenAt] = [at(10), at(20), at(30)];
+  await wake(10, { summary: "The previous build is archived.", about: "release archive" });
+  await wake(10, { summary: "CI is running.", about: ci, unreadSummary: "CI is running." });
+  await wake(10, { summary: "CI is green.", about: ci, unreadSummary: "CI is green." });
+  kit.clock.now += 10 * MINUTE;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+
+  const refused = await kit.call("crew_reply", { summary: "The guide is ready." }, workThreadId);
+
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), new RegExp(`\\n- release archive, ${sentAt}, sent: The previous build is archived\\.\\n- ${ci}, ${greenAt}, waiting: CI is green\\.\\n  - earlier, ${runningAt}: CI is running\\.$`));
+});
+
 test("about names an issue whatever its case, one row for both; one not on the board is refused, naming it", async () => {
   const { kit, workThreadId, wake, read, opened, waiting, filed } = await chatting();
   const ci = await filed("CI");

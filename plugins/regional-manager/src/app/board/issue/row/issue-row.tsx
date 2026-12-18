@@ -6,6 +6,7 @@
 // issue's tab beside the Board, or focuses it (`onOpen`). Its pull request and its Jira ticket sit
 // outside the row's button, each its own link, and so does a parent's count of its sub-issues, which
 // folds them (pills.tsx): Tab goes row, count, Jira, pull request. A sub-issue's row away from its parent names the parent ahead of its id.
+import "./row-box.css";
 import "./issue-row.css";
 import type { HTMLAttributes, ReactNode, Ref } from "react";
 import type { IssueRow as Row } from "../../../../contract.ts";

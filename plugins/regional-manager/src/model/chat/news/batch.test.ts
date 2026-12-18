@@ -44,10 +44,12 @@ const ROWS: { label: string; notes: [News, ...News[]]; rows: Row[]; lead: string
   { label: "one note leads with its own summary", notes: [a], rows: [{ latest: a, earlier: [] }], lead: "Update 1." },
   { label: "two subjects: newest first, led by the newest's line", notes: [a, b], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
   { label: "the order they come in doesn't count", notes: [b, a], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
-  { label: "a now row comes first, and its line leads", notes: [a, c, b], rows: [{ latest: c, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 3." },
+  { label: "a now row comes first, and the newest line leads, written after it", notes: [a, c, b], rows: [{ latest: c, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
+  { label: "a now note that waited with no line comes first; the later note's line leads", notes: [note(11, "now", 15, issue("BBP-9"), null), b], rows: [{ latest: note(11, "now", 15, issue("BBP-9"), null), earlier: [] }, { latest: b, earlier: [] }], lead: "Line over all, as of 2." },
   { label: "a later update on a subject replaces the earlier in its row", notes: [a, b, e], rows: [{ latest: e, earlier: [a] }, { latest: b, earlier: [] }], lead: "Line over all, as of 5." },
   { label: "words fold with case set aside", notes: [f, g, b], rows: [{ latest: g, earlier: [f] }, { latest: b, earlier: [] }], lead: "Line over all, as of 7." },
   { label: "notes about nothing are rows of their own, never replaced", notes: [h, d, a], rows: [{ latest: d, earlier: [] }, { latest: a, earlier: [] }, { latest: h, earlier: [] }], lead: "Line over all, as of 4." },
+  { label: "the newest line leads though an older now row is first", notes: [d, e], rows: [{ latest: d, earlier: [] }, { latest: e, earlier: [] }], lead: "Line over all, as of 5." },
   { label: "a row with a now update first, even when a later update replaced it", notes: [c, note(9, "news", 40, issue("BBP-9")), b], rows: [{ latest: note(9, "news", 40, issue("BBP-9")), earlier: [c] }, { latest: b, earlier: [] }], lead: "Line over all, as of 9." },
 ];
 
@@ -67,9 +69,9 @@ for (const row of ROWS) {
   });
 }
 
-test("a first row whose note wrote no line leads its batch with its own summary", () => {
-  const unlined = note(10, "now", 30, null, null);
-  assert.equal(composed([a, unlined]).markdown.split("\n\n")[0], "Update 10.");
+test("a batch none of whose notes wrote a line leads with its first row's summary", () => {
+  const [one, two] = [note(12, "news", 10, null, null), note(13, "now", 5, null, null)];
+  assert.equal(composed([one, two]).markdown.split("\n\n")[0], "Update 13.");
 });
 
 test("a lone note leads with its summary, though it wrote a line", () => {
@@ -90,7 +92,8 @@ const UNREAD: { label: string; sent: News[]; waiting: News[]; list: string[] }[]
     list: [
       "- BBP-12, 1970-01-01T00:10Z, sent: Update 1.",
       "- BBP-14, 1970-01-01T00:20Z, sent: Update 2.",
-      "- the RELEASE, 1970-01-01T00:22Z (1 earlier), waiting: Update 7.",
+      "- the RELEASE, 1970-01-01T00:22Z, waiting: Update 7.",
+      "  - earlier, 1970-01-01T00:12Z: Update 6.",
       "- BBP-9, 1970-01-01T00:45Z, waiting, now: Update 11.",
     ],
   },

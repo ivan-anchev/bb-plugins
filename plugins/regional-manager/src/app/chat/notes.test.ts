@@ -34,7 +34,7 @@ const issueRow = (raw: string, fields: Partial<IssueRow>): IssueRow => ({ id: is
 function mount(answer: () => ChatNotes | null | Promise<ChatNotes | null>, clipboard: () => Promise<boolean> = async () => true) {
   const props = { attributes: { ids: ID }, source: `::rm-notes{ids="${ID}"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
   const read = (): Board => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: board.issues });
-  return renderSlot(notesDirective, props, { experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read }, experimental_copyToClipboard: clipboard });
+  return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read }, experimental_copyToClipboard: clipboard });
 }
 
 /** The details open, with a local link bb's Markdown would draw for `href` in them. why added here: the test's Markdown draws text, and bb's draws a local link as a file:// anchor (BBP-262). */
@@ -46,7 +46,16 @@ async function withLink(href: string) {
   return { view, link };
 }
 
-const drawn = (view: ReturnType<typeof mount>) => view.queryAllByTestId("bb-markdown").map((element) => element.textContent);
+/** What bb's Markdown draws of the manager's words, a subject's issue link aside. */
+const drawn = (view: ReturnType<typeof mount>) =>
+  view
+    .queryAllByTestId("bb-markdown")
+    .filter((element) => element.closest(".rmi-subject") === null)
+    .map((element) => element.textContent);
+/** An issue's chat link, as the manager writes it and bb's Markdown draws it, so the chat-links overlay gives it its glyph, card and press. */
+const LINK = (id: string) => `[${id}](/plugins/regional-manager/regional-managers/issue/${MANAGER}/${id})`;
+/** A batch row's box: its chevron, chip, button and time. */
+const boxOf = (button: HTMLElement | undefined) => button?.closest(".rmi-rowbox") ?? assert.fail("no row box");
 
 test("a note with details shows a closed row, Details · its reading time, and nothing of the details until it opens; it opens in place and folds again", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: null } }));
@@ -184,7 +193,7 @@ test("one piece of news shows what it is about and its time above its details; a
   board.issues = [issueRow("BBP-14", { status: "in-progress" })];
   const news = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: { at: TODAY_1410, about: BBP_14 } } }));
   await news.findByRole("button", { name: /Details/ });
-  await waitFor(() => assert.equal(news.container.querySelector(".rmi-notes-facts")?.textContent, `BBP-14· In progress·${shown(TODAY_1410)}`));
+  await waitFor(() => assert.equal(news.container.querySelector(".rmi-notes-facts")?.textContent, `${LINK("BBP-14")}· In progress·${shown(TODAY_1410)}`));
   cleanup();
 
   const answer = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: null } }));
@@ -209,8 +218,10 @@ test("a batch counts its updates, earlier ones included, then shows a closed row
 
   const [first, second] = await view.findAllByRole("button", { name: /BBP-1[45]/ });
   assert.equal(view.container.querySelector(".rmi-notes-facts")?.textContent, `3 updates · ${shown(TODAY_1410)} to ${shown(TODAY_1538)}`);
-  assert.equal(first?.textContent, `the releaseBBP-15 handed off its report.${shown(TODAY_1538)}`, "the subject's words, the summary's words with no Markdown, and its time");
-  await waitFor(() => assert.equal(second?.textContent, `BBP-14· In progressBBP-14's CI is green.${shown(TODAY_1414)} · 1 earlier`));
+  assert.equal(first?.textContent, "BBP-15 handed off its report.", "the button is the summary's words, no Markdown");
+  assert.equal(boxOf(first).textContent, `the releaseBBP-15 handed off its report.${shown(TODAY_1538)}`, "the subject's words, the summary and its time");
+  await waitFor(() => assert.equal(boxOf(second).textContent, `${LINK("BBP-14")}· In progressBBP-14's CI is green.${shown(TODAY_1414)} · 1 earlier`));
+  assert.equal(second?.querySelector(".rmi-subject"), null, "the issue's link is beside the row's button, never inside it");
   assert.deepEqual([first?.getAttribute("aria-expanded"), second?.getAttribute("aria-expanded")], ["false", "false"]);
   assert.deepEqual(drawn(view), []);
 
@@ -240,25 +251,37 @@ test("an opened row shows its latest update whole, then Earlier: each replaced u
 test("an issue's chip shows its status as the board reads now, and changes as the board does, with no new message", async () => {
   board.issues = [issueRow("BBP-14", { status: "in-progress" })];
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "BBP-14's CI is green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));
-  const chip = async () => (await view.findByRole("button", { name: /CI is green/ })).querySelector(".rmi-subject")?.textContent;
-  await waitFor(async () => assert.equal(await chip(), "BBP-14· In progress"));
+  const chip = async () => boxOf(await view.findByRole("button", { name: /CI is green/ })).querySelector(".rmi-subject-status")?.textContent;
+  await waitFor(async () => assert.equal(await chip(), "· In progress"));
   const chatReads = view.rpcCalls.filter(({ method }) => method === "chatNotes").length;
 
   board.issues = [issueRow("BBP-14", { status: "done" })];
   await view.behavior.experimental_invalidateRpc([boardTag(MANAGER)]);
 
-  await waitFor(async () => assert.equal(await chip(), "BBP-14· Done"));
+  await waitFor(async () => assert.equal(await chip(), "· Done"));
   board.issues = [issueRow("BBP-14", { status: "done", needsYou: "Your call on the merge" })];
   await view.behavior.experimental_invalidateRpc([boardTag(MANAGER)]);
-  await waitFor(async () => assert.equal(await chip(), "BBP-14· Needs you"));
+  await waitFor(async () => assert.equal(await chip(), "· Needs you"));
   assert.equal(view.rpcCalls.filter(({ method }) => method === "chatNotes").length, chatReads, "the message isn't read again");
 });
 
-test("an issue its board has none of shows its id alone", async () => {
+test("pressing a row's issue link leaves the row folded: the link is its own press, beside the row's button", async () => {
+  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "Green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));
+  const row = await view.findByRole("button", { name: /Green/ });
+  const link = boxOf(row).querySelector(".rmi-subject-link") ?? assert.fail("no link");
+
+  fireEvent.click(link);
+
+  assert.equal(row.getAttribute("aria-expanded"), "false");
+  fireEvent.click(row);
+  assert.equal(row.getAttribute("aria-expanded"), "true");
+});
+
+test("an issue its board has none of shows its link alone", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "Green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));
   const row = await view.findByRole("button", { name: /Green/ });
   await waitFor(() => assert.equal(view.rpcCalls.filter(({ method }) => method === "board").length, 1));
-  assert.equal(row.querySelector(".rmi-subject")?.textContent, "BBP-14");
+  assert.equal(boxOf(row).querySelector(".rmi-subject")?.textContent, LINK("BBP-14"));
 });
 
 test("a batch spanning days shows the date of a time that isn't today's", async () => {

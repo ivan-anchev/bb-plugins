@@ -1,42 +1,22 @@
-/* An issue's row (issue-row.tsx), Activity Sidebar's one-line row from its app.css: the 30 slot, the
+/* An issue's row (issue-row.tsx), Activity Sidebar's one-line row from its app.css (row-box.css): the 30 slot, the
    mono id in the column the board's ids share, the fading title, the pills and pull request, the
    flat wash; under Needs you, the ask on a second line. Then a parent's sub-issues
    (sub-issue-tree.tsx) and the pills (pills.tsx). Every colour is a bb theme token, never a literal,
    and every class carries the `rmi-` prefix, since bb does not scope a plugin's stylesheet. */
 
 /* --- The row: its button spans the words, its pills and pull request sit beside them ------------ */
+/* The box, its wash, press and focus ring, and the button's reset are the shared row (row-box.css). */
 .rmi-rowbox {
-  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  border-radius: 8px;
-}
-@media (hover: hover) {
-  .rmi-rowbox:hover {
-    background: var(--state-hover);
-  }
-}
-.rmi-rowbox:has(> .rmi-row:active) {
-  background: var(--state-active);
-}
-.rmi-rowbox:has(> .rmi-row:focus-visible) {
-  box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 .rmi-row {
-  all: unset;
-  box-sizing: border-box;
   grid-column: 1;
   grid-row: 1;
   display: grid;
   grid-template-columns: 30px auto minmax(0, 1fr);
   grid-template-rows: 30px;
   align-items: center;
-  min-width: 0;
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 18px;
-  cursor: pointer;
-  user-select: none;
 }
 .rmi-rowbox[data-asks] .rmi-row {
   grid-template-rows: 30px 18px;

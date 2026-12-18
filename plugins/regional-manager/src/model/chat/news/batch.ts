@@ -3,8 +3,8 @@
 //
 // How a batch reads, top to bottom:
 //   1. A first paragraph: one note's own summary; for several, the manager's line over all of them,
-//      the unreadSummary of the first row's note, which it had to write (delivery.ts lineNeeded).
-//      bb's push and Activity Sidebar's line read this paragraph.
+//      the newest unreadSummary among them (delivery.ts lineNeeded says when one is written), else
+//      the first row's summary. bb's push and Activity Sidebar's line read this paragraph.
 //   2. One `::rm-notes{ids="…"}` line, which the directive draws as a line of facts (`3 updates ·
 //      14:10 to 15:38`, or one note's time), then one row per subject: its latest update, and the
 //      ones it replaced under Earlier. One note keeps the look of a reply: its picture and its Details row.
@@ -28,9 +28,8 @@ export function composed(notes: readonly [News, ...News[]]): Batch {
   const oldest = notes.reduce((first, note) => (note.at < first.at ? note : first));
   const [first, ...rest] = rows(notes);
   const ids = [first, ...rest].flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id));
-  // why the first row's note: rows put what needs the user first, and its note, written last, carries the line over the rest.
-  const lead = first.latest;
-  return { key: `news-${oldest.id}`, markdown: `${notes.length === 1 ? lead.summary : (lead.unreadSummary ?? lead.summary)}\n\n::${NOTES_DIRECTIVE}{ids="${ids.join(",")}"}` };
+  const lead = notes.length === 1 ? first.latest.summary : (newestLine(notes) ?? first.latest.summary);
+  return { key: `news-${oldest.id}`, markdown: `${lead}\n\n::${NOTES_DIRECTIVE}{ids="${ids.join(",")}"}` };
 }
 
 /**
@@ -58,21 +57,30 @@ export function span(notes: readonly [{ at: number }, ...{ at: number }[]]): { c
 /**
  * What the manager is shown of its news the user hasn't read, so it writes its line from a list,
  * not from memory: a line per row, oldest first, the sent rows before the waiting ones, each with its
- * subject, its time, how many it replaced, whether it was sent or waits, and its summary as shown.
+ * subject, its time, whether it was sent or waits, and its summary as shown; under it, a line for
+ * each update it replaced, newest first, with its time and summary.
  */
 export function unreadList({ sent, waiting }: { sent: readonly News[]; waiting: readonly News[] }): string[] {
-  const listed = (how: "sent" | "waiting") => (row: Row) => {
-    const { latest, earlier } = row;
+  const listed = (how: "sent" | "waiting") => ({ latest, earlier }: Row) => {
     const subject = latest.about === null ? "" : `${subjectText(latest.about)}, `;
-    const replaced = earlier.length === 0 ? "" : ` (${earlier.length} earlier)`;
-    return `- ${subject}${clockOf(latest.at)}${replaced}, ${how}${latest.urgency === "now" ? ", now" : ""}: ${visibleText(latest.summary)}`;
+    return [`- ${subject}${clockOf(latest.at)}, ${how}${nowMark(latest)}: ${visibleText(latest.summary)}`, ...earlier.map((note) => `  - earlier, ${clockOf(note.at)}${nowMark(note)}: ${visibleText(note.summary)}`)];
   };
-  return [...oldestFirst(rows(sent)).map(listed("sent")), ...oldestFirst(rows(waiting)).map(listed("waiting"))];
+  return [...oldestFirst(rows(sent)).flatMap(listed("sent")), ...oldestFirst(rows(waiting)).flatMap(listed("waiting"))];
 }
 
 // ------------------------------------------------------------------ layer 2
 
 const newestFirst = (a: News, b: News): number => b.at - a.at;
+const nowMark = (note: News): string => (note.urgency === "now" ? ", now" : "");
+
+/**
+ * The newest line the manager wrote over the notes, null: none wrote one. why the newest, not the
+ * first row's: a now row comes first, but a note written after it saw it waiting, and its line covers it too.
+ */
+function newestLine(notes: readonly News[]): string | null {
+  const lined = notes.filter((note) => note.unreadSummary !== null).sort(newestFirst);
+  return lined[0]?.unreadSummary ?? null;
+}
 const rank = ({ latest, earlier }: Row): number => ([latest, ...earlier].some(({ urgency }) => urgency === "now") ? 0 : 1);
 const oldestFirst = (list: readonly Row[]): Row[] => [...list].sort((a, b) => a.latest.at - b.latest.at);
 

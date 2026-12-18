@@ -50,18 +50,21 @@ export function parsedWritten(written: Written, summaryField: SummaryField = "su
 }
 
 /**
- * Whether a line over several notes is the note's own summary again: the same words once case,
- * Markdown, punctuation and spacing are set aside. why only the same: such a line names none of the
+ * Whether a line over several notes is the note's own summary again: the same words and symbols once
+ * case, Markdown, punctuation and spacing are set aside. why only the same: such a line names none of the
  * other notes it leads, though it is their push; a shorter line can name them all, and which words
  * name them is the manager's call, not the plugin's.
  */
 export const echoes = (line: string, summary: string): boolean => bareWords(line) === bareWords(summary);
 
-/** A text's words as a reader sees them, lower case, one space apart, with no marks or punctuation. */
+/**
+ * A text's words as a reader sees them, lower case, one space apart, with no Markdown or punctuation.
+ * why symbols stay: "C++" is not "C", and "< 5 ms" is not "> 5 ms".
+ */
 const bareWords = (markdown: string): string =>
   visibleText(markdown)
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[\p{P}\s]+/gu, " ")
     .trim();
 
 /** The line as written, or why it is refused: a line is held to the summary's rule, under its own field's name. */
