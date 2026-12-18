@@ -246,6 +246,9 @@ type SpawnBehaviour = { created: boolean; answer: "thread" | "lost" | "refused" 
  */
 type FakeProvider = { id: string; available: boolean; models: CatalogModel[] | null; selectedOnly?: CatalogModel[]; fallback?: CatalogModel[] };
 
+/** bb's cap on the event data one read answers (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52). */
+const READ_CAP = 8 * 1024 * 1024;
+
 /** The reasoning levels bb knows, lowest first (reasoningLevelValues, bb 0.52). */
 const LEVEL_ORDER = ["none", "low", "medium", "high", "xhigh", "ultracode", "max", "ultra"];
 
@@ -1204,6 +1207,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
           const requests = (turnRequests.get(threadId) ?? []).filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           const answer = upTo(order === "desc" ? requests.reverse() : requests);
           if (turnEvents.tooLarge?.threadId === threadId && answer.length > turnEvents.tooLarge.limit) throw bbHttpError(413, "event_data_too_large", "Event data too large");
+          // As bb does (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52), an answer whose events' data passes 8 MiB is refused: a request carries a whole message.
+          if (answer.reduce((bytes, { data }) => bytes + new TextEncoder().encode(JSON.stringify(data)).length, 0) > READ_CAP) throw bbHttpError(413, "event_data_too_large", "Event response exceeds the 8 MiB limit");
           return answer.map(({ seq, data }) => ({ seq, scope: { kind: "thread" as const }, data, createdAt: thread.activityAt }));
         }
         // As bb does, a request's settling: the desk accepted it, or bb refused it at the door, in the thread's one sequence.

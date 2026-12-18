@@ -5,13 +5,14 @@
 //
 // why forward from the floor, in small pages: a request is read only when it may be the user's
 // and unaccounted, so a long-lived manager's log costs no more than a fresh one, and no answer
-// nears bb's 8 MiB cap (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52). why requests are told by
+// nears bb's 8 MiB cap (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52); the relay passes on no
+// message bb couldn't read back alone (ensureReadable). why requests are told by
 // their origin, not by being latest: the request the chat waits on may not be recorded yet, or a
 // later one may already be (bb records a queued message's request only as it sends it).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { queuedMessageIdSchema, type ChatState, type Fallback, type TurnEnd, type WorkNow, type WorkThread } from "../../model/chat/chat-turn.ts";
-import { promptInputsSchema } from "../../model/chat/prompt-input.ts";
+import { promptInputsSchema, type PromptInputs } from "../../model/chat/prompt-input.ts";
 import { latestTurnSeq, type TurnsBb } from "../agents/threads.ts";
 
 type Threads = BbPluginApi["sdk"]["threads"];
@@ -35,8 +36,10 @@ export type WorkBb = WorkEventsBb & {
 
 /** How many events one read of the work thread asks for. */
 const PAGE = 10;
-/** How far back a read of the chat's own requests for bb's notice looks: bb's largest page. A chat holds only the user's messages. */
-const CHAT_PAGE = 100;
+/** bb's cap on the event data one read answers (THREAD_EVENT_RESPONSE_DATA_BYTE_LIMIT, bb 0.52). */
+const READ_CAP = 8 * 1024 * 1024;
+/** Room under the cap for what bb records around a message in its request (ids, origin, target, model): well under a kilobyte (bb 0.52). */
+const REQUEST_FIELDS = 64 * 1024;
 
 /** A failure's reason when bb gives none. */
 const NO_REASON = "My work turn failed.";
@@ -80,6 +83,16 @@ async function usersRequests(bb: WorkEventsBb, workThreadId: string, { floor, re
     if (page.length < PAGE || last === undefined) return read;
     after = last.seq;
   }
+}
+
+/**
+ * Refuses the user's message `input` when bb couldn't read it back as a request of its own. why: the
+ * chat follows the work thread by reading the requests there, and one past bb's cap fails every such
+ * read, holding the chat's turn and its news for good.
+ */
+export function ensureReadable(input: PromptInputs): void {
+  const bytes = new TextEncoder().encode(JSON.stringify(input)).length;
+  if (bytes > READ_CAP - REQUEST_FIELDS) throw new Error(`your message is ${(bytes / 1024 / 1024).toFixed(1)} MiB, and bb reads one back only under 8 MiB. Send it in parts, or attach it as a file.`);
 }
 
 /** Whether a request of the user's after the chat's floor is unended: the running work turn reads their message. */
@@ -271,12 +284,14 @@ type Request = z.infer<typeof requestSchema>;
 /**
  * A turn's request, down to what the chat reads: its id, the request a retry re-submits, the
  * plugin that sent it (a message the relay forwarded is the plugin's and shown; a wake is never
- * shown), and its parts, each kept whole for a retry to send again.
+ * shown), the kind of system message bb marks its own notice with, and its parts, each kept whole
+ * for a retry to send again.
  */
 const requestSchema = z.object({
   requestId: z.string(),
   retryOfRequestId: z.string().optional(),
   originPluginId: z.string().optional(),
+  systemMessageKind: z.string().optional(),
   input: z.array(z.looseObject({ type: z.string(), visibility: z.string().optional() })),
 });
 const shows = (request: Request): boolean => request.input.some((part) => part.type !== "text" || part.visibility !== "agent-only");
@@ -303,10 +318,7 @@ const agentMessageSchema = z.object({ parentToolCallId: z.string().optional(), i
  */
 export async function isBbNotice(bb: WorkEventsBb, chatThreadId: string, input: readonly { type: string; text?: string }[], clientRequestId: string): Promise<boolean> {
   if (input[0]?.type !== "text" || input[0].text?.startsWith(BB_NOTICE) !== true) return false;
-  const events = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], order: "desc", limit: String(CHAT_PAGE) });
-  return events.some(({ data }) => noticeSchema.safeParse(data).data?.requestId === clientRequestId);
+  return (await requestBack(bb, chatThreadId, clientRequestId, null))?.systemMessageKind !== undefined;
 }
 /** How bb's notices to a thread start (parent-system-messages, bb 0.52). */
 const BB_NOTICE = "[bb system]";
-/** A request bb sent as its own notice: one with the kind of system message it is. */
-const noticeSchema = z.object({ requestId: z.string(), systemMessageKind: z.string() });
