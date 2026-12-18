@@ -47,7 +47,7 @@ test("who starts a turn: a one-thread manager's wakes are the plugin's requests;
   assert.equal(byOf("one-thread", [request("agent", null), request("user", PLUGIN, "agent-only"), request("user", null)]), "user", "the user over a wake over an agent");
 });
 
-test("a crew_reply ends posted, sent, kept or refused, by its result's words; a refusal says why", () => {
+test("a crew_reply ends posted, sent, kept or refused, by its result's words, at its item's time; a refusal says why", () => {
   const [turn] = turnsOf(
     logOf(T0, [
       started,
@@ -62,37 +62,40 @@ test("a crew_reply ends posted, sent, kept or refused, by its result's words; a 
     ]),
     "work",
   );
+  const at = (n: number) => T0 + n * 1_000;
   assert.deepEqual(turn?.replies, [
-    { now: false, outcome: "posted" },
-    { now: true, outcome: "sent" },
-    { now: false, outcome: "kept" },
-    { now: false, outcome: "refused", why: "length" },
-    { now: false, outcome: "refused", why: "length" },
-    { now: false, outcome: "refused", why: "line" },
-    { now: false, outcome: "refused", why: "line" },
-    { now: false, outcome: "refused", why: "other" },
+    { at: at(1), now: false, outcome: "posted" },
+    { at: at(2), now: true, outcome: "sent" },
+    { at: at(3), now: false, outcome: "kept" },
+    { at: at(4), now: false, outcome: "refused", why: "length" },
+    { at: at(5), now: false, outcome: "refused", why: "length" },
+    { at: at(6), now: false, outcome: "refused", why: "line" },
+    { at: at(7), now: false, outcome: "refused", why: "line" },
+    { at: at(8), now: false, outcome: "refused", why: "other" },
   ]);
 });
 
 const SUMMARY = "[BBP-12](/plugins/regional-manager/x/BBP-12) merged; 0.57.0 is out.";
 const SUMMARY_SHOWN = "BBP-12 merged; 0.57.0 is out.";
 const DETAILS = "A long story. ".repeat(200);
+const ALWAYS = { from: 0, until: Number.POSITIVE_INFINITY };
+const notes = (...n: number[]) => `::rm-notes{ids="${n.map((id) => `reply-00000000-0000-4000-8000-${String(id).padStart(12, "0")}`).join(",")}"}`;
+const news = (newestAt: number, updates = 1): Shown => ({ kind: "news", batch: { updates, rows: updates, replacedShown: 0 }, newestAt });
 
 test("a chat message is read at a glance by its first paragraph as shown: not its rows, anything folded under it, or a link's address", () => {
   const chat = turnsOf(
     logOf(T0, [
       request("user", PLUGIN),
       started,
-      said(`${SUMMARY}\n\n::rm-notes{ids="reply-00000000-0000-4000-8000-000000000001"}\n\n<details><summary>More</summary>\n\n${DETAILS}\n\n</details>`),
+      said(`${SUMMARY}\n\n${notes(1)}\n\n<details><summary>More</summary>\n\n${DETAILS}\n\n</details>`),
       started,
-      said(`BBP-9 needs your call; BBP-12 is out.\n\n::rm-notes{ids="reply-00000000-0000-4000-8000-000000000002,reply-00000000-0000-4000-8000-000000000003"}`),
+      said(`BBP-9 needs your call; BBP-12 is out.\n\n${notes(2, 3)}`),
     ]),
     "chat",
   );
-  const shown = (text: string): Shown => (text.includes("000000000002") ? { kind: "news", batch: { updates: 2, rows: 2, replacedShown: 0 } } : { kind: "answer" });
-  const activity = chatActivity(chat, [], ({ text }) => shown(text));
+  const shown = (text: string): Shown => (text.includes("000000000002") ? news(T0, 2) : { kind: "note" });
   assert.deepEqual(
-    activity.messages.map(({ prompted, glance }) => ({ prompted, glance })),
+    chatActivity(chat, [], ({ text }) => shown(text), ALWAYS).messages.map(({ prompted, glance }) => ({ prompted, glance })),
     [
       { prompted: true, glance: SUMMARY_SHOWN.length },
       { prompted: false, glance: "BBP-9 needs your call; BBP-12 is out.".length },
@@ -100,15 +103,68 @@ test("a chat message is read at a glance by its first paragraph as shown: not it
   );
 });
 
-test("a one-thread manager's turn is one message, read whole as written, and a nested agent's words are not the manager's", () => {
-  const turns = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, said(SUMMARY), nested("A subagent's report."), said(DETAILS)]), "one-thread");
-  const [message] = oneThreadActivity(turns).messages;
-  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, batch: null });
+test("a question the manager asks on a wake is unprompted, though its context is a note of its own, and the wake that asked it spoke", () => {
+  const chat = turnsOf(logOf(T0, [started, said(`Which retry policy should webhooks use?\n\n${notes(4)}`)]), "chat");
+  const work = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, { type: "item/completed", data: { item: { type: "toolCall", id: "q", tool: "crew_ask_user", status: "completed", arguments: {}, result: "Asked." } } }]), "work");
+  const activity = chatActivity(chat, work, () => ({ kind: "note" }), ALWAYS);
+  assert.deepEqual(
+    { messages: activity.messages.map(({ prompted, push }) => ({ prompted, push })), wakes: activity.wakes.map(({ spoke }) => spoke) },
+    { messages: [{ prompted: false, push: true }], wakes: [true] },
+  );
 });
 
-test("a chat's noise: news per active hour, pushes only for news sent at once, quiet wakes, and refusals no accepted call followed", () => {
-  const news = (n: number): Step => said(`Update ${n}.\n\n::rm-notes{ids="reply-00000000-0000-4000-8000-00000000000${n}"}`);
-  const chat = turnsOf(joined(logOf(T0, [started, news(1)]), logOf(T0 + HOUR, [started, news(2), started, news(3)])), "chat");
+test("pushes are estimated at each posted message: news sent as written, a now message and the plugin's own line are pushes; news that waited for the user is not; unread news leaves now messages aside", () => {
+  const chat = turnsOf(
+    joined(
+      logOf(T0, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(5)}`)]),
+      logOf(T0 + 60_000, [started, said(`Sent as written.\n\n${notes(6)}`)]),
+      logOf(T0 + 120_000, [started, said(`Needs you now.\n\n${notes(7)}`)]),
+      logOf(T0 + 180_000, [started, said(`Waited for a read.\n\n${notes(8)}`)]),
+      logOf(T0 + 240_000, [started, said("I have a question for you on BBP-4: cap images?")]),
+    ),
+    "chat",
+  );
+  const work = turnsOf(logOf(T0 + 121_000, [request("user", PLUGIN, "agent-only"), started, replied("completed", "Sent to the user's chat.", true)]), "work");
+  const shown = ({ at, text }: { at: number; text: string }): Shown => {
+    if (text.startsWith("Answer.")) return { kind: "note" };
+    if (text.startsWith("Waited")) return news(T0 + 100_000);
+    return text.startsWith("I have") ? { kind: "other" } : news(at);
+  };
+  const activity = chatActivity(chat, work, shown, ALWAYS);
+  assert.deepEqual(
+    activity.messages.map(({ prompted, now, push }) => ({ prompted, now, push })),
+    [
+      { prompted: true, now: false, push: false },
+      { prompted: false, now: false, push: true },
+      { prompted: false, now: true, push: true },
+      { prompted: false, now: false, push: false },
+      { prompted: false, now: false, push: true },
+    ],
+  );
+  assert.equal(noiseOf(activity).unreadNews, 3, "every unread message but the now one");
+});
+
+test("a message counts in the hour its turn started, so an answer landing after the hour turns adds no hour", () => {
+  const chat = turnsOf(logOf(T0 + HOUR - 2_000, [request("user", PLUGIN), started, said(`Done.\n\n${notes(9)}`)]), "chat");
+  const noise = noiseOf(chatActivity(chat, [], () => ({ kind: "note" }), ALWAYS));
+  assert.deepEqual({ hours: noise.activeHours, glancePerHour: noise.glancePerHour }, { hours: 1, glancePerHour: { median: 5, p90: 5, max: 5 } });
+});
+
+test("only the work turns while the chat served the manager count: a one-thread manager's earlier history is no chat's", () => {
+  const work = turnsOf(joined(logOf(T0, [request("user", null), started]), logOf(T0 + 9 * HOUR, [request("user", PLUGIN, "agent-only"), started])), "work");
+  const noise = noiseOf(chatActivity([], work, () => ({ kind: "note" }), { from: T0 + 9 * HOUR - 1_000, until: Number.POSITIVE_INFINITY }));
+  assert.deepEqual({ hours: noise.activeHours, wakes: noise.wakes.count }, { hours: 1, wakes: 1 });
+});
+
+test("a one-thread manager's turn is one message, read whole as written, and a push; a nested agent's words are not the manager's", () => {
+  const turns = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, said(SUMMARY), nested("A subagent's report."), said(DETAILS)]), "one-thread");
+  const [message] = oneThreadActivity(turns).messages;
+  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, now: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, batch: null, push: true });
+});
+
+test("a chat's noise: news per active hour, quiet wakes, and refusals no accepted call followed", () => {
+  const newsMessage = (n: number): Step => said(`Update ${n}.\n\n${notes(n)}`);
+  const chat = turnsOf(joined(logOf(T0, [started, newsMessage(1)]), logOf(T0 + HOUR, [started, newsMessage(2), started, newsMessage(3)])), "chat");
   const work = turnsOf(
     joined(
       logOf(T0, [request("user", PLUGIN, "agent-only"), started, replied("failed", "it has no unreadSummary."), replied("completed", "Sent to the user's chat.")]),
@@ -117,16 +173,15 @@ test("a chat's noise: news per active hour, pushes only for news sent at once, q
     ),
     "work",
   );
-  const noise = noiseOf(chatActivity(chat, work, () => ({ kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 } })));
+  const noise = noiseOf(chatActivity(chat, work, ({ at }) => news(at), ALWAYS));
   assert.deepEqual(
-    { hours: noise.activeHours, perHour: noise.unprompted.perHour, pushes: noise.pushes.count, wakes: noise.wakes, calls: noise.calls, unreadMax: noise.unreadMax },
+    { hours: noise.activeHours, perHour: noise.unprompted.perHour, pushes: noise.pushes.count, wakes: noise.wakes, calls: noise.calls },
     {
       hours: 2,
       perHour: { median: 1.5, p90: 2, max: 2 },
-      pushes: 1,
+      pushes: 3,
       wakes: { count: 3, spoke: 2 },
       calls: { count: 4, refusedLength: 1, refusedLine: 1, refusedOther: 0, unrecovered: 1, nowKept: 1 },
-      unreadMax: 3,
     },
   );
 });

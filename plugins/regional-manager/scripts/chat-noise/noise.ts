@@ -15,12 +15,13 @@ export type Noise = {
   wakes: { count: number; spoke: number };
   unprompted: { count: number; perHour: Spread; glance: Spread; within180: number; within280: number };
   answers: { count: number; glance: Spread };
+  /** Estimated: a chat's log holds no reads (activity.ts chatActivity). */
   pushes: { count: number; perHour: Spread };
   /** Characters the user reads at a glance in an active hour, every message counted. */
   glancePerHour: Spread;
   narratedTurns: number;
-  /** The most unprompted messages unread at once, when the user reads only as they write. */
-  unreadMax: number;
+  /** The most news messages unread at once, now messages and answers aside, when the user reads only as they write. */
+  unreadNews: number;
   /** Batches of more than one update. */
   batches: { count: number; updates: number; rows: number; updatesPerBatch: Spread; rowsPerBatch: Spread; replacedShown: number };
   calls: { count: number; refusedLength: number; refusedLine: number; refusedOther: number; unrecovered: number; nowKept: number };
@@ -30,6 +31,7 @@ export function noiseOf(activity: Activity): Noise {
   const hours = activeHours(activity);
   const unprompted = activity.messages.filter(({ prompted }) => !prompted);
   const answers = activity.messages.filter(({ prompted }) => prompted);
+  const pushes = activity.messages.filter(({ push }) => push);
   return {
     kind: activity.kind,
     activeHours: hours.length,
@@ -43,10 +45,10 @@ export function noiseOf(activity: Activity): Noise {
       within280: unprompted.filter(({ glance }) => glance <= 280).length,
     },
     answers: { count: answers.length, glance: spread(answers.map(({ glance }) => glance)) },
-    pushes: { count: activity.pushes.length, perHour: perHour(hours, activity.pushes.map((at) => ({ at, weight: 1 }))) },
+    pushes: { count: pushes.length, perHour: perHour(hours, pushes.map(({ at }) => ({ at, weight: 1 }))) },
     glancePerHour: perHour(hours, activity.messages.map(({ at, glance }) => ({ at, weight: glance }))),
     narratedTurns: activity.narratedTurns,
-    unreadMax: unreadMax(activity),
+    unreadNews: unreadNews(activity),
     batches: batchesOf(activity.messages),
     calls: callsOf(activity.calls),
   };
@@ -66,7 +68,7 @@ function spread(values: readonly number[]): Spread {
 const HOUR = 3_600_000;
 const hourOf = (at: number): number => Math.floor(at / HOUR);
 
-/** The hours, of UTC, with at least one turn. */
+/** The hours, of UTC, with at least one turn: every measure per hour counts what each turn showed in the hour it started. */
 const activeHours = ({ turns }: Activity): number[] => [...new Set(turns.map(({ at }) => hourOf(at)))];
 
 /** The spread over active hours of what fell in each, an hour with none counted as 0. */
@@ -76,10 +78,10 @@ function perHour(hours: readonly number[], weighted: readonly { at: number; weig
   return spread([...sums.values()]);
 }
 
-/** The most unprompted messages unread at once, when the user reads only as they write: each user's turn reads all. */
-function unreadMax({ turns, messages }: Activity): number {
+/** The most news messages unread at once, now messages and answers aside (the design's target), when the user reads only as they write: each user's turn reads all. */
+function unreadNews({ turns, messages }: Activity): number {
   const reads = turns.filter(({ by }) => by === "user").map(({ at }) => ({ at, unread: false }));
-  const posts = messages.filter(({ prompted }) => !prompted).map(({ at }) => ({ at, unread: true }));
+  const posts = messages.filter(({ prompted, now }) => !prompted && !now).map(({ at }) => ({ at, unread: true }));
   let unread = 0;
   let most = 0;
   for (const event of [...reads, ...posts].sort((a, b) => a.at - b.at)) {

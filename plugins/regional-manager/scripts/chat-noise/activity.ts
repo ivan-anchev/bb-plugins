@@ -8,11 +8,16 @@ import type { By, Reply, Said, Turn } from "./turns.ts";
 /** A batch of news as its message draws it: its updates, its rows (one per subject, each dated), and how many rows show as current an update a later one on their subject replaced. */
 export type Batch = { updates: number; rows: number; replacedShown: number };
 
-/** What a chat message is, as the plugin reads it back: an answer to the user, news (a batch, or one update), or not the plugin's notes at all. */
-export type Shown = { kind: "answer" } | { kind: "news"; batch: Batch } | { kind: "other" };
+/** What a chat message is, as the plugin reads it back: one note (an answer, or a question's context), news (a batch, or one update, with when its newest was written), or not the plugin's notes at all. */
+export type Shown = { kind: "note" } | { kind: "news"; batch: Batch; newestAt: number } | { kind: "other" };
 
-/** A message the user gets: when, whether it answers them, what they read of it at a glance (characters), and the batch it carries. */
-export type Message = { at: number; prompted: boolean; glance: number; batch: Batch | null };
+/**
+ * A message the user gets: the start of the turn that showed it, whether it answers them, whether it
+ * carries something they must act on (now), what they read of it at a glance (characters), the batch
+ * it carries, and whether it is a push. why the turn's start: an answer that lands after the hour
+ * turns is still its turn's, so every measure counts the same active hours.
+ */
+export type Message = { at: number; prompted: boolean; now: boolean; glance: number; batch: Batch | null; push: boolean };
 
 export type Activity = {
   kind: "one-thread" | "chat";
@@ -23,8 +28,6 @@ export type Activity = {
   messages: readonly Message[];
   /** Each wake, and whether the user got anything from it. */
   wakes: readonly { at: number; spoke: boolean }[];
-  /** When each push went: a message that reached the user while they were away. */
-  pushes: readonly number[];
   /** Turns that showed more than one message. */
   narratedTurns: number;
   /** Every crew_reply call, by the turn that made it. */
@@ -37,14 +40,13 @@ export type Activity = {
  */
 export function oneThreadActivity(turns: readonly Turn[]): Activity {
   const spoken = turns.filter(({ messages }) => messages.length > 0);
-  const messages = spoken.map(({ at, by, messages: said }) => ({ at, prompted: by === "user", glance: said.map(({ text }) => text).join("\n\n").length, batch: null }));
+  const messages = spoken.map(({ at, by, messages: said }) => ({ at, prompted: by === "user", now: false, glance: said.map(({ text }) => text).join("\n\n").length, batch: null, push: by !== "user" }));
   return {
     kind: "one-thread",
     turns,
     started: startedBy(turns),
     messages,
     wakes: turns.filter(({ by }) => by === "wake").map(({ at, messages: said }) => ({ at, spoke: said.length > 0 })),
-    pushes: messages.filter(({ prompted }) => !prompted).map(({ at }) => at),
     narratedTurns: turns.filter(({ messages: said }) => said.length > 1).length,
     calls: [],
   };
@@ -52,19 +54,28 @@ export function oneThreadActivity(turns: readonly Turn[]): Activity {
 
 /**
  * A manager with a chat: the chat's messages, read at a glance by their first paragraph, and its
- * work thread's wakes and crew_reply calls. A wake spoke when a call of its was accepted; a push is
- * news sent at once, outside the user's turn. `shown` reads a message back as the plugin draws it.
+ * work thread's wakes and crew_reply calls. A message answers the user only in their own turn; any
+ * other, news or a question the manager asks, is unprompted. A wake spoke when a crew_reply of its
+ * was accepted or it asked a question. `shown` reads a message back as the plugin draws it.
+ *
+ * A push is estimated, not observed: bb pushes a message the user hasn't read by the time it lands,
+ * and the log holds no reads. Every unprompted message counts, but news that waited and went out
+ * as the user read or wrote (its newest update written well before it posted): they were there.
+ * One sent while they had the chat open counts too, so this is the most it could be.
+ *
+ * Only the work turns `served` holds count: the time this chat served the manager. why: a manager
+ * that turned its chat on keeps its own thread's history as the work thread, and that was no chat's.
  */
-export function chatActivity(chat: readonly Turn[], work: readonly Turn[], shown: (message: Said) => Shown): Activity {
-  const messages = chat.flatMap(({ by, messages: said }) => said.map((message) => messageOf(message, by, shown(message))));
-  const wakeTurns = work.filter(({ by }) => by !== "user");
+export function chatActivity(chat: readonly Turn[], allWork: readonly Turn[], shown: (message: Said) => Shown, served: { from: number; until: number }): Activity {
+  const work = allWork.filter(({ at }) => at >= served.from && at <= served.until);
+  const nowSent = work.flatMap(({ replies }) => replies.filter(({ now, outcome }) => now && outcome === "sent").map(({ at }) => at));
+  const messages = chat.flatMap((turn) => turn.messages.map((said) => chatMessageOf(turn, said, shown(said), nowSent)));
   return {
     kind: "chat",
     turns: [...chat, ...work],
     started: startedBy(work),
     messages,
-    wakes: work.filter(({ by }) => by === "wake").map(({ at, replies }) => ({ at, spoke: replies.some(isAccepted) })),
-    pushes: wakeTurns.flatMap(({ at, replies }) => replies.filter(({ outcome }) => outcome === "sent").map(() => at)),
+    wakes: work.filter(({ by }) => by === "wake").map(({ at, replies, asked }) => ({ at, spoke: replies.some(isAccepted) || asked > 0 })),
     narratedTurns: chat.filter(({ messages: said }) => said.length > 1).length,
     calls: work.flatMap(({ seq, replies }) => replies.map((reply) => ({ turn: seq, reply }))),
   };
@@ -89,8 +100,24 @@ const startedBy = (turns: readonly Turn[]): Record<By, number> => ({
 /** A leaf directive on a line of its own, as `::rm-notes{ids="…"}`. */
 const DIRECTIVE_LINE = /^::[a-z][a-z-]*\{[^\n]*\}[ \t]*$/gmu;
 
-/** A chat message, prompted when the plugin reads it as an answer, or, for a line of the plugin's own, when the user's turn showed it. */
-function messageOf({ at, text }: Said, by: By, read: Shown): Message {
-  const prompted = read.kind === "answer" || (read.kind === "other" && by === "user");
-  return { at, prompted, glance: firstParagraph(text).length, batch: read.kind === "news" ? read.batch : null };
+/**
+ * A chat message: prompted when the user's own turn showed it and it isn't news; now when a now
+ * crew_reply sent it (the call ends just after its post); a push unless prompted or released by the user.
+ */
+function chatMessageOf(turn: Turn, { at, text }: Said, read: Shown, nowSent: readonly number[]): Message {
+  const prompted = turn.by === "user" && read.kind !== "news";
+  const released = read.kind === "news" && at - read.newestAt > SENT_AS_WRITTEN;
+  return {
+    at: turn.at,
+    prompted,
+    now: nowSent.some((sent) => sent >= at && sent - at <= CALL_ENDS_WITHIN),
+    glance: firstParagraph(text).length,
+    batch: read.kind === "news" ? read.batch : null,
+    push: !prompted && !released,
+  };
 }
+
+/** How soon after its newest update news that went out at once posts: the relay posts it in the call that wrote it. */
+const SENT_AS_WRITTEN = 2_000;
+/** How soon after a message posts the crew_reply call that posted it ends. */
+const CALL_ENDS_WITHIN = 5_000;
