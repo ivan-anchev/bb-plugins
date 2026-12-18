@@ -192,8 +192,10 @@ export function fakeDesks(hooks: TurnHooks) {
     if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
-    if (by === "user" && turn !== null) turn.user.push(...text);
-    else if (by === "user") thread.waiting.push({ request: clientRequestId, text, accepted: false });
+    // why a plugin's message too: bb shows what of a spawn's message isn't agent-only as the user's, as a manager's goal opens its chat.
+    const shown = by === "user" || (by === "plugin" && text.length > 0);
+    if (shown && turn !== null) turn.user.push(...text);
+    else if (shown) thread.waiting.push({ request: clientRequestId, text, accepted: false });
     const options = { ...thread.picked, permissionMode: "auto", approvalReviewer: "automatic", permissionEscalation: "deny", permissionScope: "workspace" } as const;
     if (!thread.attached) {
       const construction = { threadId, options, dynamicTools: [], instructionMode: "append" as const };

@@ -18,8 +18,10 @@ test("server.ts registers both: the menu reads the default against a codex manag
   const { kit } = await coordinating();
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
-  const { threadId } = contract.startCoordinator.output.parse(await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Migrate the webhook service") }));
-  kit.thread(threadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
+  await loaded.callRpc("startCoordinator", { coordinatorId, request: newThreadRequest("Migrate the webhook service") });
+  const { coordinators } = contract.coordinators.output.parse(await loaded.callRpc("coordinators", {}));
+  const { workThreadId } = coordinators.find(({ id }) => id === coordinatorId) ?? assert.fail("not started");
+  kit.thread(workThreadId).usage = { usedTokens: 61_250, modelContextWindow: CODEX_WINDOW };
 
   assert.deepEqual(await loaded.callRpc("settings", { coordinatorId }), { compactAt: null, modelContextWindow: CODEX_WINDOW, showEmptyStatuses: false });
 

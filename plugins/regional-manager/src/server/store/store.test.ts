@@ -793,16 +793,16 @@ for (const [write, table] of [
     const { db, store } = freshStore();
     const restore = failWrites(db, write, table);
 
-    assert.throws(() => store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000), /forced failure/);
+    assert.throws(() => store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000), /forced failure/);
     assert.equal(chatRoles(db), 0);
     assert.equal(countOf(db, "SELECT COUNT(*) AS n FROM coordinators WHERE chat_ticket IS NOT NULL"), 0);
 
     restore();
-    const { ticket, threadId } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_100);
+    const { ticket, threadId } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_100);
     assert.equal(threadId, null);
-    assert.deepEqual(store.ensureChatTicket(MANAGER, "rm-chat-claude-code", 2_200), { ticket, threadId: null }, "a second call keeps the first ticket, and its desk");
+    assert.deepEqual(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-claude-code", from: "switch" }, 2_200), { ticket, threadId: null, from: "switch" }, "a second call keeps the first ticket, and its desk");
     assert.equal(chatRoles(db), 1);
-    assert.deepEqual(store.roleFor("thr_x", ticket), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+    assert.deepEqual(store.roleFor("thr_x", ticket), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" });
     assert.deepEqual(store.unannounced(MANAGER), [], "an unbound chat is none the manager is told of");
   });
 }
@@ -813,7 +813,7 @@ for (const [write, table] of [
 ] as const) {
   test(`AC1, as amended: a chat binding whose ${write} on ${table} fails leaves the chat unbound and the manager untold; the same bind then takes, with its update, once`, () => {
     const { db, store } = freshStore();
-    const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+    const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
     const restore = failWrites(db, write, table);
 
     assert.throws(() => store.bindTicket(ticket, "thr_chat", 2_100), /forced failure/);
@@ -821,20 +821,41 @@ for (const [write, table] of [
     assert.deepEqual(store.unannounced(MANAGER), []);
 
     restore();
-    assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_200), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+    assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_200), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" });
     assert.equal(store.bindTicket(ticket, "thr_chat", 2_300), null, "a second bind changes nothing");
     assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
     assert.deepEqual(store.unannounced(MANAGER).map(({ event, at }) => [event, at]), [[{ kind: "chat-switched", on: true }, 2_200]]);
   });
 }
 
+test("a chat the manager's start gave it binds with no update for it: it has the chat's rules from its first session", () => {
+  const { store } = freshStore();
+  const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "start" }, 2_000);
+
+  assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_100), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "start" });
+
+  assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
+  assert.deepEqual(store.chatOf(MANAGER), { ticket, threadId: "thr_chat", from: "start" });
+  assert.deepEqual(store.unannounced(MANAGER), []);
+});
+
+test("a chat role kept before chats had an origin reads as the switch's, and binds with its update", () => {
+  const { db, store } = freshStore();
+  const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
+  db.prepare("UPDATE roles SET role = json_remove(role, '$.from') WHERE ticket = ?").run(ticket);
+
+  assert.equal(store.chatOf(MANAGER)?.from, "switch");
+  assert.deepEqual(store.bindTicket(ticket, "thr_chat", 2_100), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" });
+  assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "chat-switched", on: true }]);
+});
+
 test("a manager's chat binds through its ticket: the thread the user opens is then the chat, its work thread stays its own, and the chat reads with its desk", () => {
   const { store } = freshStore();
-  const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
   assert.equal(store.chat(MANAGER), null, "not bound yet");
   assert.equal(store.coordinator(MANAGER)?.threadId, "thr_manager_1");
 
-  assert.deepEqual(store.bindTicket(ticket, "thr_chat", 1_000), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" });
+  assert.deepEqual(store.bindTicket(ticket, "thr_chat", 1_000), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" });
   assert.deepEqual(store.chat(MANAGER), { coordinatorId: MANAGER, threadId: "thr_chat", workThreadId: "thr_manager_1", deskId: "rm-chat-codex" });
   assert.deepEqual([store.coordinator(MANAGER)?.threadId, store.coordinator(MANAGER)?.workThreadId], ["thr_chat", "thr_manager_1"]);
   assert.deepEqual(store.coordinator(OTHER_MANAGER)?.threadId, "thr_manager_2", "another manager is untouched");
@@ -842,7 +863,7 @@ test("a manager's chat binds through its ticket: the thread the user opens is th
 
 test("turning a manager's chat off drops its ticket and tells it, together: a failed write leaves its chat as it was, and the same drop then succeeds", () => {
   const { db, store } = freshStore();
-  const { ticket } = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  const { ticket } = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
   store.bindTicket(ticket, "thr_chat", 2_100);
   const told = () => store.unannounced(MANAGER).map(({ event, at }) => [event, at]);
 
@@ -855,7 +876,7 @@ test("turning a manager's chat off drops its ticket and tells it, together: a fa
   store.dropChat(MANAGER, 3_000);
   assert.deepEqual([store.chatOf(MANAGER), store.chat(MANAGER), store.coordinator(MANAGER)?.threadId], [null, null, "thr_manager_1"]);
   assert.deepEqual(told(), [[{ kind: "chat-switched", on: true }, 2_100], [{ kind: "chat-switched", on: false }, 3_000]]);
-  assert.deepEqual(store.roleOfThread("thr_chat"), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex" }, "the old chat still resolves to its manager");
+  assert.deepEqual(store.roleOfThread("thr_chat"), { kind: "chat", coordinatorId: MANAGER, deskId: "rm-chat-codex", from: "switch" }, "the old chat still resolves to its manager");
 
   store.dropChat(MANAGER, 4_000);
   assert.equal(told().length, 2, "a second drop tells nothing");
@@ -863,14 +884,14 @@ test("turning a manager's chat off drops its ticket and tells it, together: a fa
 
 test("a chat ticket dropped before its chat bound tells the manager nothing, as it was never told of the chat; every chat bound is listed, oldest first", () => {
   const { store } = freshStore();
-  const first = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  const first = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
   store.bindTicket(first.ticket, "thr_chat_1", 2_100);
   store.dropChat(MANAGER, 2_200);
-  store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_300);
+  store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_300);
   store.dropChat(MANAGER, 2_400);
 
   assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "chat-switched", on: true }, { kind: "chat-switched", on: false }]);
-  const third = store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_500);
+  const third = store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_500);
   store.bindTicket(third.ticket, "thr_chat_3", 2_600);
   assert.deepEqual(store.chatThreadsOf(MANAGER), ["thr_chat_1", "thr_chat_3"]);
   assert.deepEqual(store.chatThreadsOf(OTHER_MANAGER), []);
@@ -878,7 +899,7 @@ test("a chat ticket dropped before its chat bound tells the manager nothing, as 
 
 test("a chat's refusal is kept until it is cleared or the chat is turned off; one that doesn't read as a refusal reads as none", () => {
   const { db, store } = freshStore();
-  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
+  store.bindTicket(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000).ticket, "thr_chat", 2_100);
   const refused = { reason: "Model sonnet is not available" };
   assert.equal(store.chatRefusal(MANAGER), null);
 
@@ -906,7 +927,7 @@ function replied(store: Store, chat: Chat, n: number, workTurnSeq: number, ancho
 
 test("a work turn records one reply: a second reply in it is refused, one in the next turn is taken, and removing the manager removes them", () => {
   const { db, store } = freshStore();
-  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
+  store.bindTicket(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000).ticket, "thr_chat", 1_000);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
 
   assert.equal(replied(store, chat, 1, 10, 11).recorded, true);
@@ -922,7 +943,7 @@ test("a work turn records one reply: a second reply in it is refused, one in the
 
 test("a reply's anchor is searched for until settled: found, or its turn ended showing none, which is final", () => {
   const { store } = freshStore();
-  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 1_000);
+  store.bindTicket(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000).ticket, "thr_chat", 1_000);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
   replied(store, chat, 1, 10, 9);
   const wake = replied(store, chat, 2, 20, null).id;

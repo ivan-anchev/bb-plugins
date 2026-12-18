@@ -171,7 +171,7 @@ export default function plugin(host: BbPluginApi): void {
   );
   bb.rpc.register(privateContract, {
     primaryHost: async () => ({ hostId: (await bb.sdk.system.config()).primaryHostId }),
-    ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }),
+    ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }),
     ...chats.handlers,
     ...questionHandlers(chatQuestions),
     ...boardHandlers({ store, board, inbox, answer }),

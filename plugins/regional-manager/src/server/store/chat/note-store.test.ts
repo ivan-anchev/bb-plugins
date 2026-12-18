@@ -163,7 +163,7 @@ test("a post whose show throws, or whose stamp fails after it, leaves its news w
 
 test("turning the chat off keeps every note: its news was posted just before; a failed close keeps the chat and writes no update, and the retry closes it", () => {
   const { db, store } = freshStore();
-  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
+  store.bindTicket(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000).ticket, "thr_chat", 2_100);
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
   const sent = newsOf(1, "news", 3_000);
   store.recordNote({ ...posted(sent, 10), chat, files: [] });
@@ -185,7 +185,7 @@ test("turning the chat off keeps every note: its news was posted just before; a 
 
 test("a chat ticket no thread bound is taken back with its role; a failed delete keeps both, and the retry takes them; a bound one stays", () => {
   const { db, store } = freshStore();
-  store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+  store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 2_000);
 
   const allow = failWrites(db, "DELETE", "roles");
   assert.throws(() => store.discardUnboundChat(MANAGER), /forced failure/);
@@ -196,7 +196,7 @@ test("a chat ticket no thread bound is taken back with its role; a failed delete
   assert.equal(store.chatOf(MANAGER), null);
   assert.equal(z.number().parse(db.prepare("SELECT COUNT(*) FROM roles WHERE json_extract(role, '$.kind') = 'chat'").pluck().get()), 0);
 
-  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 3_000).ticket, "thr_chat", 3_100);
+  store.bindTicket(store.ensureChatTicket(MANAGER, { deskId: "rm-chat-codex", from: "switch" }, 3_000).ticket, "thr_chat", 3_100);
   store.discardUnboundChat(MANAGER);
   assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
 });

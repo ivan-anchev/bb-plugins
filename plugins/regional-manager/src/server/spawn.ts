@@ -6,9 +6,9 @@ import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { typedText, type ComposerRequest, type Coordinator } from "../contract.ts";
 import type { Execution } from "../model/agent/execution.ts";
+import type { PromptInputs } from "../model/chat/prompt-input.ts";
 import { issueKeyOf } from "../model/issue/key/issue-key.ts";
 import { ticketMetadataSchema, type CheckerRole, type CoordinatorId, type Role } from "../model/role.ts";
-import { DISPLAY_NAME } from "../name.ts";
 import type { MemoryRoot } from "./memory/memory-files.ts";
 import type { Store } from "./store/store.ts";
 
@@ -41,6 +41,9 @@ type ChildRequest = {
   prompt: string;
 };
 
+/** What a manager's chat is spawned with, beyond its ticket: its project, its title, its desk, the model and level its picker starts on, and its first message. */
+type ChatRequest = { projectId: string; title: string; deskId: string; model: string; reasoningLevel: string; input: PromptInputs };
+
 /** What a verifier or a reviewer is spawned for: one check of an issue. */
 export type CheckerRequest = ChildRequest & { role: CheckerRole };
 
@@ -48,8 +51,6 @@ export type CheckerRequest = ChildRequest & { role: CheckerRole };
 // the user answers. The regional manager starts with auto for the same reason, and so do a
 // verifier, which runs the agent's tests, and a reviewer, which runs what CREW.md names.
 const CHILD_PERMISSION_MODE = "auto";
-/** A chat's first message: the plugin's, shown to nobody; the relay answers it with the chat's first words (chat/relay.ts). */
-const CHAT_OPENING = `[${DISPLAY_NAME}] This chat now presents its regional manager.`;
 /** How many of the plugin's top-level threads one list asks bb for. */
 const THREADS_PER_PAGE = 100;
 
@@ -119,14 +120,15 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
   return {
     /**
      * Starts a regional manager not started yet from bb's composer on its page, on what the composer
-     * shows, under the ticket it was created with, titled with its name; the request's text is its
+     * shows, under the ticket it was created with, titled with its name, and `visibility` as its chat
+     * leaves it: hidden behind one, or visible as the thread the user reads; the request's text is its
      * first message and its GOAL.md. Its project, the issue key taken from the project's name
      * (issue-key.ts), and its seeded memory exist before the spawn, so its first session and first
      * tool call find them. A thread an earlier start spawned but never bound is
      * bound and answered with instead, its GOAL.md left as that start wrote it. Returns its thread;
      * rejects as bb's project read or spawn does. Callers run one start of a regional manager at a time (manager-rpc.ts).
      */
-    async coordinator(id: CoordinatorId, { ticket, name }: { ticket: string; name: string }, request: ComposerRequest): Promise<string> {
+    async coordinator(id: CoordinatorId, { ticket, name }: { ticket: string; name: string }, request: ComposerRequest, visibility: "hidden" | "visible"): Promise<string> {
       const earlier = await unboundTopLevelThread(ticket);
       if (earlier !== null) {
         bind(ticket, earlier);
@@ -135,32 +137,24 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
       const project = await bb.sdk.projects.get({ projectId: request.projectId });
       store.startsOn(id, request.projectId, issueKeyOf(project.name));
       memory.of(id).seed(typedText(request));
-      return spawnWith(ticket, { ...request, title: name });
+      return spawnWith(ticket, { ...request, title: name, visibility });
     },
 
     /**
      * Spawns the regional manager's chat under its chat ticket, on its desk, titled `title`, on the
      * model and reasoning level of its work thread: a top-level thread the user opens, whose first
-     * message is the plugin's own and shown to nobody, which the relay answers with the chat's first
-     * words. A chat an earlier call spawned but never bound is bound and answered with instead.
-     * Returns its thread; rejects as bb's spawn does.
+     * message is `input`, which the relay answers and never passes on (chat/relay.ts): the goal the
+     * user started the manager with, or the plugin's own line, shown to nobody. A chat an earlier call
+     * spawned but never bound is bound and answered with instead. Returns its thread; rejects as bb's
+     * spawn does.
      */
-    async chat(ticket: string, { coordinator, title, deskId, model, reasoningLevel }: { coordinator: Coordinator; title: string; deskId: string; model: string; reasoningLevel: string }): Promise<string> {
+    async chat(ticket: string, { projectId, title, deskId, model, reasoningLevel, input }: ChatRequest): Promise<string> {
       const earlier = await unboundTopLevelThread(ticket);
       if (earlier !== null) {
         bind(ticket, earlier);
         return earlier;
       }
-      return spawnWith(ticket, {
-        projectId: coordinator.projectId,
-        title,
-        providerId: deskId,
-        model,
-        reasoningLevel,
-        permissionMode: "auto",
-        environment: { type: "project-default" },
-        input: [{ type: "text", text: CHAT_OPENING, visibility: "agent-only", mentions: [] }],
-      });
+      return spawnWith(ticket, { projectId, title, providerId: deskId, model, reasoningLevel, permissionMode: "auto", environment: { type: "project-default" }, input: [...input] });
     },
 
     /** Binds a thread the plugin spawned to the ticket in its metadata, before bb's spawn answer does: a chat's first turn can come first. */

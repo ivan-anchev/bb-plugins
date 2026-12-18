@@ -16,7 +16,11 @@
 // and says so: the user sends the message again. Stop takes back what is still queued and stops only
 // a work turn reading the user's message. A question's card holds the chat's turn open until it
 // settles. Every operation on one manager's chat runs through one serial path, and reads the chat
-// only once it holds it.
+// only once it holds it. A chat's first message is its spawn's, never passed on: the goal its
+// manager started on, which the work thread read at its own spawn, holds the chat's first turn open
+// until the work turn that read it ends; the plugin's own line, for a chat the switch gave, is
+// answered with the chat's first words. A crew_reply that comes before its chat can show it waits a
+// while for the chat to open, so the manager's first reply can't be lost or reported as posted early.
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
@@ -34,7 +38,8 @@ import type { Chat } from "../store/chat/chat-store.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
 import { createNews, type NewsBb, type Seen, type Unread } from "./reply/news.ts";
-import { continueOf, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
+import { continueOf, firstRequest, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
+import { settlesWithin } from "../settles-within.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type Input = TurnStart["input"];
@@ -69,12 +74,14 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
   bind(threadId: string): Promise<void>;
   now(): number;
   /** Aborts as the plugin is disposed: what the relay remembers goes with it. */
   signal: AbortSignal;
+  /** How long a crew_reply waits for its chat to open before it is refused as not open; tests shorten it. */
+  openingWaitMs?: number;
 };
 
 /**
@@ -111,12 +118,22 @@ const NEVER_REACHED = "Your message never reached me, so Continue sent nothing t
 const LOOK_FIRST = "Check my work thread: if your message isn't there or queued, send it again.";
 /** Continue's answer when the relay holds nothing of the failed turn, as after a reload or a restart. */
 const FORGOTTEN = `I can't tell what this Continue is for any more, so I sent nothing to my work thread. ${LOOK_FIRST}`;
+/** The answer to a chat's first message of a session new to the relay when bb won't let it read whether it is the chat's own first. */
+const firstUnread = (why: string): string => `I couldn't tell whether this is my chat's opening message, so I passed nothing on to my work thread: ${why}. If it's a new message of yours, send it again.`;
 /** Continue's answer when bb won't let the relay read what it is. */
 const continueUnread = (why: string): string => `I couldn't tell what this Continue is for, so I sent nothing to my work thread: ${why}. ${LOOK_FIRST}`;
+/**
+ * How long a crew_reply waits for its chat to open. why this long: past a chat whose spawn bb
+ * refused and the tick that spawns it again, a minute apart, the manager is better told to try again;
+ * the chat's first turn wakes it at once, and this is only the backstop.
+ */
+const OPENING_WAIT_MS = 30_000;
+/** Where a chat's first turn starts reading its work thread: its first request, the goal, and every one after. */
+const WHOLE_LOG = 0;
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
-export function createRelay({ bb, store, bind, now, signal }: Deps) {
+export function createRelay({ bb, store, bind, now, signal, openingWaitMs = OPENING_WAIT_MS }: Deps) {
   /** Each desk's host, by desk id: a chat is answered through the desk it runs on. */
   const hosts = new Map<string, Host>();
   /** Each chat's state, by its thread; a quiet chat has none, but for a refusal the store kept. */
@@ -125,10 +142,17 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   const unsettled = new Set<string>();
   /** Chats whose last turn the relay closed as failed since it started: Continue goes on from what it holds of them, and from nothing else. */
   const closedFailed = new Set<string>();
+  /** Chats bb has started or resumed a desk session for since the relay started: each can show what the relay emits. */
+  const sessions = new Set<string>();
+  /** crew_reply calls waiting for their manager's chat to open, by manager: each is called once the chat's first turn is shown. */
+  const waitingToOpen = new Map<CoordinatorId, Set<() => void>>();
   signal.addEventListener("abort", () => {
     chats.clear();
     unsettled.clear();
     closedFailed.clear();
+    sessions.clear();
+    for (const waiting of waitingToOpen.values()) waiting.forEach((wake) => wake());
+    waitingToOpen.clear();
   });
   const inTurn = serialBy<CoordinatorId>();
   const anchors = replyAnchors(bb, store);
@@ -242,6 +266,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
   /** Forgets all the relay holds of the chat in `threadId`. */
   function forget(threadId: string): void {
     chats.delete(threadId);
+    sessions.delete(threadId);
     unsettled.delete(threadId);
     closedFailed.delete(threadId);
   }
@@ -275,6 +300,11 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       const chat = store.chat(id);
       // why a chat of the manager's that isn't its chat: the user turned the chat off, or off and on again, which closed it.
       if (chat?.threadId !== threadId) return ownTurn(deskId, threadId, [accepted], CLOSED);
+      // why only for a chat whose session is new to the relay: bb resumes every other one first (threadResume), and its first message is the turn that started its session.
+      const opening = sessions.has(threadId) ? false : await isFirst(threadId, clientRequestId).catch((error: unknown) => firstUnread(messageOf(error)));
+      sessions.add(threadId);
+      if (typeof opening === "string") return ownTurn(deskId, threadId, [accepted], opening);
+      if (opening) return opened(chat, input, accepted);
       // why bb's own notices go no further: the one a chat gets is that the plugin moved an agent under it (chat/lifecycle/chats.ts).
       // why only accepted into an open turn: bb steers it into the turn reading the user's message, which must stay open until that turn ends.
       if (await isBbNotice(bb, threadId, input, clientRequestId)) return emit(deskId, threadId, isOpen(chat) ? [accepted] : [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
@@ -283,16 +313,61 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         apply(chat, { kind: "asked" });
         return forward(chat, pick, "message", () => sendAnew(chat, input));
       }
-      // why the plugin's own text is either: the chat's spawn message, or bb's Continue of a failed turn.
+      // why the plugin's own text after the chat's first message is bb's Continue of a failed turn, or nothing anyone reads, closed as it came.
       // why a read bb refuses is said, not thrown: bb ends the Continue's turn only on what the desk says.
       const retry = await continueOf(bb, threadId, clientRequestId).catch((error: unknown) => continueUnread(messageOf(error)));
       if (typeof retry === "string") return ownTurn(deskId, threadId, [accepted], retry);
-      if (retry === null) return ownTurn(deskId, threadId, [accepted], OPENED);
+      if (retry === null) return emit(deskId, threadId, [accepted, { kind: "turn.open" }, { kind: "turn.boundary", status: "completed" }]);
       const declined = declinedContinue(chat);
       if (declined !== null) return ownTurn(deskId, threadId, [accepted], declined);
       emit(deskId, threadId, [accepted]);
       await forward(chat, pick, "continue", () => continued(chat, () => originalOf(bb, threadId, retry)));
     });
+  }
+
+  /**
+   * The chat's first message, its spawn's, which nothing passes on; then whoever waits for the chat
+   * to open is woken. The goal the manager's start opened it with: the work thread read it at its
+   * own spawn, its first request, so the chat's turn reads the work thread from there, held open
+   * until the work turn that read the goal ends, or closed at once, with that turn's words, when it
+   * already has. The plugin's own line, for a chat the switch gave: answered with the chat's first words.
+   */
+  async function opened(chat: Chat, input: Input, accepted: Delta): Promise<void> {
+    if (isPluginOnly(input)) ownTurn(chat.deskId, chat.threadId, [accepted], OPENED);
+    else {
+      emit(chat.deskId, chat.threadId, [accepted]);
+      apply(chat, { kind: "forwarded", delivery: { kind: "sent", after: WHOLE_LOG } });
+      await settle(chat, null);
+    }
+    for (const wake of waitingToOpen.get(chat.coordinatorId) ?? []) wake();
+    waitingToOpen.delete(chat.coordinatorId);
+  }
+
+  /** Whether the chat's request `clientRequestId` is its first, its spawn's. */
+  const isFirst = async (threadId: string, clientRequestId: string): Promise<boolean> => (await firstRequest(bb, threadId))?.requestId === clientRequestId;
+
+  /** Whether the chat can show what the relay emits: bb started or resumed its desk session, or it has a turn on record. why both: a session bb started is the relay's to know, and bb restores none from its memory. */
+  const canShow = async (chat: Chat): Promise<boolean> => sessions.has(chat.threadId) || (await latestTurnSeq(bb, chat.threadId)) !== null;
+
+  /**
+   * Waits, up to the opening wait, until the manager's chat can show a message: it has a chat, its
+   * start's or the switch's, that bb hasn't opened yet. Returns at once for a manager with no chat,
+   * or with one open; as the chat's first turn is shown; or as the plugin is disposed or `cancelled`.
+   */
+  async function untilOpen(id: CoordinatorId, cancelled: AbortSignal): Promise<void> {
+    let wake = (): void => {};
+    const woken = new Promise<void>((resolve) => (wake = resolve));
+    const waiting = waitingToOpen.get(id) ?? new Set();
+    waitingToOpen.set(id, waiting.add(wake));
+    cancelled.addEventListener("abort", wake, { once: true });
+    try {
+      const chat = store.chat(id);
+      if (cancelled.aborted || store.chatOf(id) === null || (chat !== null && (await canShow(chat)))) return;
+      await settlesWithin(woken, openingWaitMs);
+    } finally {
+      waiting.delete(wake);
+      cancelled.removeEventListener("abort", wake);
+    }
   }
 
   /**
@@ -472,12 +547,13 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
    * ended unread, and its words come before this answer; a read that fails fails the call, which the
    * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
-  function reply(id: CoordinatorId, written: Written, { now: urgent, about, unreadSummary, files }: { now: boolean; about: Subject | null; unreadSummary: string | null; files: readonly CopiedFile[] }): Promise<Said> {
+  async function reply(id: CoordinatorId, written: Written, { now: urgent, about, unreadSummary, files, signal: cancelled }: { now: boolean; about: Subject | null; unreadSummary: string | null; files: readonly CopiedFile[]; signal: AbortSignal }): Promise<Said> {
+    await untilOpen(id, cancelled);
     return withChat(
       id,
       async (chat): Promise<Said> => {
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
-        if ((await latestTurnSeq(bb, chat.threadId)) === null) return { kind: "not-open" };
+        if (!(await canShow(chat))) return { kind: "not-open" };
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered, readsUsers } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq, stateOf(chat).retried);
@@ -500,7 +576,8 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
         const sent = sendDue(chat, view).some(({ id: sentId }) => sentId === note.id);
         return { kind: sent ? "sent" : "kept", unread: news.unread(chat, seen) };
       },
-      { kind: "no-chat" },
+      // why not open: a chat ticket with no thread bound yet, as from a start whose chat spawn failed, is a chat the next tick spawns.
+      store.chatOf(id) === null ? { kind: "no-chat" } : { kind: "not-open" },
     );
   }
 
@@ -538,7 +615,7 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
       id,
       async (chat) => {
         // why: bb drops what a desk emits into a thread that has no provider session, which a chat gets with its first turn.
-        if ((await latestTurnSeq(bb, chat.threadId)) === null) return "set-aside";
+        if (!(await canShow(chat))) return "set-aside";
         const note = context === null ? null : noteOf(chat, context);
         if (note !== null) store.insertNotes([note]);
         apply(chat, { kind: "card-shown" });
@@ -687,7 +764,10 @@ export function createRelay({ bb, store, bind, now, signal }: Deps) {
      * from the store (bound from its ticket, if bb's answer to its spawn never bound it). Nothing of
      * the relay's memory carries over but a refusal, which the store keeps for Continue.
      */
-    resumed: async (threadId: string): Promise<void> => void (await managerOfChat(threadId)),
+    resumed: async (threadId: string): Promise<void> => {
+      sessions.add(threadId);
+      await managerOfChat(threadId);
+    },
     /** bb restarted or reloaded the desk: it ends these chats' open turns as interrupted, and the relay forgets them, then restores each chat from the store. */
     async recovered(threadIds: readonly string[]): Promise<void> {
       threadIds.forEach((threadId) => chats.delete(threadId));

@@ -1,23 +1,27 @@
-// A manager's two threads, and its crew, kept together. The Chat switch records what the user wants
-// (a chat ticket, or none), and one converge brings bb to match it, the chat leading: on, the chat is
+// A manager's two threads, and its crew, kept together. A manager started on a provider with a desk
+// starts in a chat, its work thread hidden behind it; the Chat switch records what the user wants of
+// any manager after (a chat ticket, or none); and one converge brings bb to match it, the chat leading: on, the chat is
 // spawned, the work thread hidden behind it, the agents nested under the chat, the work thread
 // archived exactly when the chat is, and deleted once the chat is; off, the work thread is visible
 // again with its agents under it, and every chat it had is archived. bb links neither thread to the
 // other (a lifecycle owner can't be set on a thread that exists), so the converge is the link. It is
 // derived from what the store and bb hold each time, every step skipped when bb shows it done, so it
 // runs on every tick and on each archive, unarchive and delete of a manager's thread, and a run that
-// stopped halfway is finished by the next.
+// stopped halfway is finished by the next, a start's included.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { Coordinator, coordinatorContract } from "../../../contract.ts";
+import type { ComposerRequest, Coordinator, coordinatorContract } from "../../../contract.ts";
 import type { Execution } from "../../../model/agent/execution.ts";
 import { backingOf, deskIdOf, noChatOn, type ChatProvider } from "../../../model/chat/desks.ts";
-import type { CoordinatorId } from "../../../model/role.ts";
+import type { PromptInputs } from "../../../model/chat/prompt-input.ts";
+import type { ChatOrigin, CoordinatorId } from "../../../model/role.ts";
 import { threadsById } from "../../agents/threads.ts";
 import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-execution.ts";
 import { serialBy } from "../../manager/in-turn.ts";
+import { DISPLAY_NAME } from "../../../name.ts";
 import type { Spawner } from "../../spawn.ts";
 import type { Relay } from "../relay.ts";
+import { firstRequest, type RequestsBb } from "../work-events.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
 
@@ -27,7 +31,7 @@ type Listed = Pick<Thread, "id" | "providerId" | "visibility" | "parentThreadId"
 type ThreadRef = { thread: { id: string } };
 
 /** The parts of bb the converge uses, down to the fields it reads. */
-type ChatsBb = ThreadExecutionBb & {
+type ChatsBb = ThreadExecutionBb & RequestsBb & {
   log: { warn(message: string): void };
   events: { on(event: "thread.archived" | "thread.unarchived" | "thread.deleted", handler: (payload: ThreadRef) => void): void };
   sdk: {
@@ -46,7 +50,7 @@ type ChatsBb = ThreadExecutionBb & {
 type Deps = {
   bb: ChatsBb;
   store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chat" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "discardUnboundChat" | "dropChat">;
-  spawner: Pick<Spawner, "chat">;
+  spawner: Pick<Spawner, "coordinator" | "chat">;
   relay: Pick<Relay, "closeChat">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
@@ -70,8 +74,37 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     if (coordinator === null) return;
     const wanted = store.chatOf(id);
     if (wanted === null) return toOneThread(coordinator);
-    const chat = wanted.threadId ?? (await spawnChat(coordinator, wanted.ticket));
+    const chat = wanted.threadId ?? (await spawnChat(coordinator, wanted));
     await toPair(coordinator, chat);
+  }
+
+  // ---- the start ---------------------------------------------------------------------------------
+  /**
+   * Starts a manager not started yet, as its goal arrives from its page, in its serial path, so no
+   * converge spawns its chat meanwhile. On a provider with a desk: its work thread hidden, the goal
+   * its first message, then its chat, spawned with the same message, so the conversation opens with
+   * the user's words, which the relay answers and never passes on (chat/relay.ts). Returns the chat.
+   * A start that stopped halfway leaves the chat's ticket unbound, and the next converge spawns the
+   * chat; one run again finds each thread an earlier run spawned. On any other provider: one
+   * visible thread, as before chats, and no chat ticket left from a run on another provider.
+   */
+  const start = (id: CoordinatorId, notStarted: { ticket: string; name: string }, request: ComposerRequest): Promise<string> =>
+    inTurn(id, async () => {
+      const backing = backingOf(request.providerId);
+      if (backing === null) {
+        store.discardUnboundChat(id);
+        return spawner.coordinator(id, notStarted, request, "visible");
+      }
+      const deskId = deskIdOf(backing);
+      const { ticket } = store.ensureChatTicket(id, { deskId, from: "start" }, now());
+      await spawner.coordinator(id, notStarted, request, "hidden");
+      return spawner.chat(ticket, { projectId: request.projectId, title: notStarted.name, deskId, model: request.model, reasoningLevel: request.reasoningLevel, input: request.input });
+    });
+
+  /** A started manager's threads converged, as a start sent again finds it: the thread the user opens it in. why converge: a start that stopped before its chat spawned spawns it now. */
+  async function opened(id: CoordinatorId): Promise<string> {
+    await converge(id);
+    return startedManager(id).threadId;
   }
 
   // ---- on: the pair ------------------------------------------------------------------------------
@@ -165,11 +198,22 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     }
   }
 
-  /** Spawns the chat under its ticket, titled as the manager, on its work thread's model; refused for a provider with no desk. */
-  async function spawnChat(coordinator: Coordinator, ticket: string): Promise<string> {
+  /**
+   * Spawns the chat under its ticket, titled as the manager, on its work thread's model; refused for
+   * a provider with no desk. Its first message: for a chat the manager's start gave it, the goal the
+   * work thread started on, as the start would have; for one the switch gave it, the plugin's own line.
+   */
+  async function spawnChat(coordinator: Coordinator, { ticket, from }: { ticket: string; from: ChatOrigin }): Promise<string> {
     const { execution, backing } = await backedExecution(coordinator);
-    const { title } = await bb.sdk.threads.get({ threadId: coordinator.workThreadId });
-    return spawner.chat(ticket, { coordinator, title: title ?? "Regional manager", deskId: deskIdOf(backing), model: execution.model, reasoningLevel: execution.reasoningLevel });
+    const [{ title }, input] = await Promise.all([bb.sdk.threads.get({ threadId: coordinator.workThreadId }), from === "start" ? goalOf(coordinator) : OPENING]);
+    return spawner.chat(ticket, { projectId: coordinator.projectId, title: title ?? "Regional manager", deskId: deskIdOf(backing), model: execution.model, reasoningLevel: execution.reasoningLevel, input });
+  }
+
+  /** The goal the manager started on: its work thread's first message, as bb recorded it. */
+  async function goalOf({ id, workThreadId }: Coordinator): Promise<PromptInputs> {
+    const goal = (await firstRequest(bb, workThreadId))?.input ?? null;
+    if (goal === null) throw new Error(`bb shows no first message in ${workThreadId}, the work thread of ${id}, that reads as one to open its chat with.`);
+    return goal;
   }
 
   /** What the manager's work thread runs on, and the provider its chat runs in front of; refused for a provider with no desk. */
@@ -202,7 +246,7 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
       }
       if (store.chatOf(id) !== null) return;
       const { backing } = await backedExecution(coordinator);
-      store.ensureChatTicket(id, deskIdOf(backing), now());
+      store.ensureChatTicket(id, { deskId: deskIdOf(backing), from: "switch" }, now());
     });
 
   /**
@@ -267,6 +311,8 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
 
   return {
     handlers,
+    start,
+    opened,
     deleteChats,
     /** The tick's pass: every manager converged, each failure logged for the next tick. */
     async reconcile(): Promise<void> {
@@ -274,6 +320,9 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     },
   };
 }
+
+/** The first message of a chat the switch gave a manager: the plugin's, shown to nobody; the relay answers it with the chat's first words (chat/relay.ts). */
+const OPENING: PromptInputs = [{ type: "text", text: `[${DISPLAY_NAME}] This chat now presents its regional manager.`, visibility: "agent-only", mentions: [] }];
 
 /** Why the chat can't close while bb holds `count` messages in it still to send. */
 const stillToSend = (count: number): string =>

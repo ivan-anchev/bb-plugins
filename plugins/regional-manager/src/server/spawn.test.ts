@@ -63,9 +63,10 @@ test("a lost start's thread past bb's first page of the plugin's threads still a
   kit.spawns.answer = "lost";
   const coordinatorId = await kit.createManager("Webhooks");
   await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), /socket hang up/);
+  kit.spawns.answer = "thread";
 
-  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_101" });
-  assert.equal(kit.spawned(), 101);
+  assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Migrate the webhook service") }), { threadId: "thr_102" });
+  assert.deepEqual([kit.store.coordinator(coordinatorId)?.workThreadId, kit.spawned()], ["thr_101", 102], "the lost thread is its work thread, and only its chat is new");
 });
 
 test("the spawn answer binds a thread whose thread.created never came", async () => {
@@ -105,7 +106,7 @@ test("a regional manager is spawned titled with its name, its goal its first mes
 
   const thread = kit.thread(threadId);
   const { pluginMetadata: _, ...spawned } = thread.spawnedWith;
-  assert.deepEqual(spawned, { ...request, title: "Webhooks" });
+  assert.deepEqual(spawned, { ...request, title: "Webhooks", visibility: "visible" });
   assert.deepEqual([thread.providerId, thread.execution?.model, thread.execution?.permissionMode], ["claude-code", "opus", "accept-edits"]);
   assert.notEqual(thread.providerId, BB_DEFAULT.providerId);
 });

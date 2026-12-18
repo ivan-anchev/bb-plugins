@@ -461,10 +461,13 @@ type Storage = Pick<PluginStorage, "database" | "migrate">;
 /**
  * `storage`: the plugin's database, as bb keeps it across reloads; a test may give one an earlier
  * version of the plugin used. `turnWaitMs`: how long a tool call waits for its issue's turn (null:
- * the plugin's own bound); a test shortens it to see a call refused.
+ * the plugin's own bound); a test shortens it to see a call refused. `chatOpeningWaitMs`, likewise:
+ * how long crew_reply waits for its chat to open.
  */
-export function harness(spawns: SpawnBehaviour = { created: true, answer: "thread" }, stops: StopBehaviour = "idle", storage: Storage = memoryStorage().storage, turnWaitMs: number | null = null) {
+export function harness(spawns: SpawnBehaviour = { created: true, answer: "thread" }, stops: StopBehaviour = "idle", storage: Storage = memoryStorage().storage, turnWaitMs: number | null = null, chatOpeningWaitMs: number | null = null) {
   const behaviour = { ...spawns };
+  /** Set `refused` to have bb refuse each spawn on the plugin's desks before it makes a thread, as for a provider it has no bridge for. */
+  const deskSpawns = { refused: false };
   /**
    * The providers bb lists, in its order; a test may replace them. `inEnvironment`: what bb lists
    * instead in an environment it names, as a machine with other providers or models; every other
@@ -973,6 +976,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
 
   /** A thread on one of the plugin's desks: idle, in no environment, until its desk opens a turn; bb submits its first message to the desk as it makes it. */
   async function spawnDesk(id: string, deskId: string, args: SpawnArgs): Promise<{ id: string }> {
+    if (deskSpawns.refused) throw bbHttpError(400, "invalid_request", `Unknown provider: ${deskId}`);
     const refused = desks.refusal(deskId, args.reasoningLevel);
     if (refused !== null) throw bbHttpError(400, "invalid_request", refused);
     const { execution } = runsOn(args, null);
@@ -1057,6 +1061,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         latestAttentionAt: clock.now,
       };
       fakeThreads.set(id, thread);
+      // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
+      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnTexts(args) });
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
       else if (reused === null) provision(thread);
       if (thread.status !== "error") startTurn(thread);
@@ -1489,7 +1495,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
     written.tell((id) => viewWatch.changed(id));
-    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal });
+    const relay = createRelay({ bb, store, bind: spawner.bindByMetadata, now: () => clock.now, signal: instance.signal, ...(chatOpeningWaitMs === null ? {} : { openingWaitMs: chatOpeningWaitMs }) });
     const answer = answerer({ store, inbox, views });
     const chatQuestions = createChatQuestions({ bb, store, relay, answer });
     const turns = heldWhileTaken(turnWaitMs === null ? issueTurns(instance.signal) : issueTurns(instance.signal, turnWaitMs));
@@ -1516,7 +1522,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, spawner, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1578,6 +1584,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** How bb answers the next spawns; a test may change it between them. */
     spawns: behaviour,
+    /** Whether bb refuses the next spawns on the plugin's desks; a test may change it between them. */
+    deskSpawns,
     /** How bb answers the next sends; a test may change it between them. */
     sends,
     /** What happens as bb answers a model lookup; a test may set it. */
@@ -1627,13 +1635,18 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     /**
      * The panel creates a regional manager named `name` and sends `goal` (its name, unless given) from
      * bb's composer on its page, as `request` (newThreadRequest's, unless given), which starts it; with
-     * `verify` false, its done handoffs go unverified.
+     * `verify` false, its done handoffs go unverified. `inChat`: it starts as the start does now, in a
+     * chat on a provider with a desk, and `threadId` is the thread the user opens; else in one visible
+     * thread, as every manager started before this release did.
      */
-    async startManager(name: string, { goal = name, verify = true, request = newThreadRequest(goal) }: { goal?: string; verify?: boolean; request?: ComposerRequest } = {}): Promise<{ coordinatorId: CoordinatorId; threadId: string }> {
+    async startManager(name: string, { goal = name, verify = true, request = newThreadRequest(goal), inChat = false }: { goal?: string; verify?: boolean; request?: ComposerRequest; inChat?: boolean } = {}): Promise<{ coordinatorId: CoordinatorId; threadId: string }> {
       const coordinatorId = await this.createManager(name);
       if (!verify) verifyOff(storage, coordinatorId);
-      const { threadId } = await plugin.rpc.startCoordinator({ coordinatorId, request });
-      return { coordinatorId, threadId };
+      if (inChat) return { coordinatorId, threadId: (await plugin.rpc.startCoordinator({ coordinatorId, request })).threadId };
+      // why the spawn, not the start: a manager started before chats came with the start (0.56) runs in one visible thread, as most tests need it.
+      const notStarted = openedStore.startOf(coordinatorId);
+      if (notStarted?.kind !== "not-started") assert.fail(`${coordinatorId} is started already`);
+      return { coordinatorId, threadId: await plugin.spawner.coordinator(coordinatorId, notStarted, request, "visible") };
     },
     /** The upgrade of the regional managers 0.3.0 created, as server.ts runs it as the plugin loads and from each tick. */
     upgrade030: () => plugin.upgrade030(),
@@ -2006,6 +2019,12 @@ export function newThreadRequest(goal: string): ComposerRequest {
     environment: { type: "host", workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } },
     input: [{ type: "text", text: goal, mentions: [] }],
   };
+}
+
+/** A spawn's message as bb records it in the thread's first request: its text parts. */
+function spawnTexts(args: SpawnArgs): TurnRequest["input"] {
+  if (args.input === undefined) return [{ type: "text", text: args.prompt }];
+  return args.input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
 }
 
 /** A tool result's text, whichever form it took. */

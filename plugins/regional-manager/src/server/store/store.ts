@@ -219,15 +219,16 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
      * Gives the ticket's role to the thread, and returns that role. Idempotent: a ticket binds once,
      * so a second call, or a call naming another thread, changes nothing and returns null. An ended
      * agent's ticket never binds (see bindRole). A verifier's check, or a reviewer's review, starts
-     * running in the thread as it binds, unless its check was superseded meanwhile; a chat's manager
-     * is told it has one, at `at`.
+     * running in the thread as it binds, unless its check was superseded meanwhile; the manager of a
+     * chat the switch gave it is told it has one, at `at`. why not one its start gave it: it has had
+     * the chat's rules since its first session (roles.ts).
      */
     bindTicket(ticket: string, threadId: string, at: number): Role | null {
       return db().transaction(() => {
         const role = bindRole(db, ticket, threadId);
         if (role?.kind === "verifier") startCheck(db, role.checkId, threadId);
         if (role?.kind === "reviewer") startReview(db, role.checkId, threadId);
-        if (role?.kind === "chat") inbox.insertEvent(role.coordinatorId, { kind: "chat-switched", on: true }, at);
+        if (role?.kind === "chat" && role.from === "switch") inbox.insertEvent(role.coordinatorId, { kind: "chat-switched", on: true }, at);
         return role;
       })();
     },

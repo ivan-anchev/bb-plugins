@@ -34,11 +34,21 @@ board](#the-board)).
    Medium (a model that lists only Low, or Low picked by hand) is refused under
    the composer: pick a model that supports Medium or higher. Every picker works as in any new thread: project, environment,
    base branch, model and reasoning, permission mode, attachments.
-6. Type the goal and send it. That starts the regional manager: its thread,
-   titled with its name, on exactly what the composer shows, with the goal as
-   its first message, which the plugin also writes to `GOAL.md` exactly as
-   you typed it. The thread opens. Sending again, or twice at once, starts no
-   second thread.
+6. Type the goal and send it. That starts the regional manager on exactly
+   what the composer shows, with the goal as its first message, which the
+   plugin also writes to `GOAL.md` exactly as you typed it. On Claude Code or
+   Codex it starts in a chat (see [A manager's chat](#a-managers-chat)),
+   titled with its name, which opens in the main panel: your goal is your
+   first message there, Working shows while the manager reads it, then its
+   first reply arrives. The thread it runs in, its work thread, starts on the
+   goal hidden behind the chat; the goal reaches it once. On any other
+   provider it starts in one thread, titled with its name, which opens.
+   Sending again, or twice at once, starts no second manager, thread or chat,
+   and opens the one it started. If bb refuses the chat after the work thread
+   started, the start says so; the plugin spawns the chat on its next minute's
+   tick, with your goal as its first message, and sending the goal again
+   spawns it at once. Either way the manager's first reply waits for the chat
+   and is posted there.
 
 Until its goal is sent, a regional manager has no thread: nothing wakes or
 polls it, it has no memory files yet, and bb's sidebar doesn't list it. Its
@@ -60,8 +70,8 @@ The panel lists the regional managers not started yet under **Not started**,
 then every other one bb still lists under its project, newest first. A row is
 the manager's avatar, its name and, below them, its description, and nothing
 else. It opens the manager's page, with the composer for its goal, until it
-starts, and its thread after; an old link to a started manager's page opens
-its thread too. An archived or deleted thread drops its manager off the list.
+starts, and its chat after (its thread, for one with no chat); an old link to
+a started manager's page opens it there too. An archived or deleted thread drops its manager off the list.
 
 ## Profile
 
@@ -1638,17 +1648,20 @@ Every other method is the plugin's own app's, and may change without notice.
 
 ## A manager's chat
 
-Experimental. A started manager on Claude Code or Codex gets a chat from the
-**Chat** switch in its profile editor: press its avatar and name above the
-composer, and the switch sits under Save and Cancel. No manager changes until
-you turn it on. The chat is a thread of its own on one of the plugin's desk
-providers, "Claude Code · manager chat" and "Codex · manager chat", which run
-no model; the manager's own thread, with its history, becomes its work thread,
-hidden from bb's sidebar and Activity Sidebar, and runs as before.
+Experimental. A manager started on Claude Code or Codex starts in a chat, its
+**Chat** switch on, and has the chat's rules from its first session. Any
+other started manager on those providers, as every manager started before
+chats came with the start, gets a chat from the **Chat** switch in its profile
+editor: press its avatar and name above the composer, and the switch sits
+under Save and Cancel. Such a manager doesn't change until you turn it on. The
+chat is a thread of its own on one of the plugin's desk providers, "Claude
+Code · manager chat" and "Codex · manager chat", which run no model; the
+manager's own thread, with its history, is its work thread, hidden from bb's
+sidebar and Activity Sidebar, and runs as before.
 
 - **On** opens the chat in the main panel. Its first message is the
   manager's one line saying it talks there now and its history is in its work
-  thread. The manager's agents move under the chat and keep running, and the
+  thread (a manager started in a chat opens with your goal instead). The manager's agents move under the chat and keep running, and the
   manager is woken with the rules it reaches you by from then on: only
   `crew_reply` and its question cards.
 - **Off** opens the manager's own thread again, back in the sidebar with its

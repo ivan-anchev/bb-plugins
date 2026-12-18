@@ -3,7 +3,7 @@
 import type { PluginAgentConfiguration, PluginAgentConfigurationContext, PluginAgents } from "@get-bb/plugin-sdk";
 import { ATTACHMENT_LIMITS } from "../model/attachment.ts";
 import { CHAT_RULES, THREAD_RULES } from "../model/chat/chat-rules.ts";
-import { ticketMetadataSchema, type Role } from "../model/role.ts";
+import { ticketMetadataSchema, type CoordinatorId, type Role } from "../model/role.ts";
 import { ANCHOR_RULE, FOLLOW_UP_RULE, MAX_FINDING_TITLE, MISSED_RULE } from "../model/verdict/review.ts";
 import { MAX_FAILED_VERDICTS, ordinal } from "../model/verdict/rounds/cap.ts";
 import { UNCHECKABLE_RULE } from "../model/verdict/verdict.ts";
@@ -27,11 +27,17 @@ const GUIDE_SKILL = "crew-board";
 
 type RolesBb = { agents: Pick<PluginAgents, "configure"> };
 
-export function registerRoles(bb: RolesBb, store: Pick<Store, "roleFor" | "chat">): void {
+export function registerRoles(bb: RolesBb, store: Pick<Store, "roleFor" | "chat" | "chatOf">): void {
+  /**
+   * Whether the manager reaches the user through its chat: one its start gave it, from its first
+   * session, as the chat spawns just after it; one the switch gave it, once bound. why read on every
+   * configure: a chat binding changes it, and bb configures each new session afresh. why bound for
+   * the switch's: until then the user reads the manager's own thread.
+   */
+  const hasChat = (id: CoordinatorId): boolean => store.chat(id) !== null || store.chatOf(id)?.from === "start";
   bb.agents.configure((ctx) => {
     const role = store.roleFor(ctx.thread.id, ticketOf(ctx));
-    // why read on every configure: a chat binding changes it, and bb configures each new session afresh. why bound: until then the user reads the manager's own thread.
-    return role === null ? { tools: [], skills: [GUIDE_SKILL] } : configurationFor(role, role.kind === "coordinator" && store.chat(role.coordinatorId) !== null);
+    return role === null ? { tools: [], skills: [GUIDE_SKILL] } : configurationFor(role, role.kind === "coordinator" && hasChat(role.coordinatorId));
   });
 }
 

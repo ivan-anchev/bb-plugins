@@ -1,13 +1,13 @@
 // A regional manager's record, as the panel changes it: created with its profile and no thread,
-// started by the goal sent from its page, its profile edited before and after, and deleted while it
-// has no thread. Once it has a thread, its name is that thread's title, which bb keeps, and the store
+// started by the goal sent from its page (in a chat, on a provider with a desk: chat/lifecycle/chats.ts),
+// its profile edited before and after, and deleted while it has no thread. Once it has a thread, its name is that thread's title, which bb keeps, and the store
 // keeps the rest (profile.ts).
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract } from "../../contract.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import type { Spawner } from "../spawn.ts";
+import type { Chats } from "../chat/lifecycle/chats.ts";
 import { serialBy } from "./in-turn.ts";
 import type { Store } from "../store/store.ts";
 
@@ -17,15 +17,15 @@ type ManagerBb = { sdk: { threads: { update(args: Pick<Parameters<BbPluginApi["s
 type Deps = {
   bb: ManagerBb;
   store: Pick<Store, "insertCoordinator" | "startOf" | "coordinator" | "setProfile" | "rename" | "removeCoordinator">;
-  spawner: Pick<Spawner, "coordinator">;
+  chats: Pick<Chats, "start" | "opened">;
   /** The list reads every record; a create, an edit or a delete makes it stale. A start's bind refreshes it (server.ts). */
   onChange(): void;
 };
 
 type ManagerMethods = Pick<typeof coordinatorContract, "createCoordinator" | "startCoordinator" | "setProfile" | "deleteCoordinator">;
 
-export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginRpcHandlers<ManagerMethods> {
-  // why one operation per regional manager at a time: a double submit of its goal then finds it started and spawns no second thread,
+export function managerHandlers({ bb, store, chats, onChange }: Deps): PluginRpcHandlers<ManagerMethods> {
+  // why one operation per regional manager at a time: a double submit of its goal then finds it started and spawns no second thread or chat,
   // and two saves, from two tabs, never land half each, the title of one beside the description of the other.
   const inTurn = serialBy<CoordinatorId>();
 
@@ -51,12 +51,13 @@ export function managerHandlers({ bb, store, spawner, onChange }: Deps): PluginR
     },
 
     // why refused below Medium: no manager runs on Low, and the composer gives a model that lists no High its closest level, which can be Low.
+    // why a started one answers with the thread it opens in: a goal sent twice, or again after a start that stopped before its chat spawned, opens the chat.
     startCoordinator: ({ coordinatorId, request }) =>
       inTurn(coordinatorId, async () => {
         const start = startOf(coordinatorId);
-        if (start.kind === "started") return { threadId: start.threadId };
+        if (start.kind === "started") return { threadId: await chats.opened(coordinatorId) };
         if (!isManagerLevel(request.reasoningLevel)) throw new Refusal({ code: "invalid", message: belowMedium(request.reasoningLevel) });
-        return { threadId: await spawner.coordinator(coordinatorId, start, request) };
+        return { threadId: await chats.start(coordinatorId, start, request) };
       }),
 
     // why the titles first: a refused rename then writes nothing of the profile. why both threads: the chat is the one the user sees, and the work thread opens beside it.

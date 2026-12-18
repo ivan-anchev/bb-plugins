@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Refused } from "../../../model/chat/chat-turn.ts";
-import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
+import { chatOriginSchema, coordinatorIdSchema, type ChatOrigin, type CoordinatorId } from "../../../model/role.ts";
 import { insertEvent } from "../inbox/inbox-store.ts";
 import { insertTicket } from "../issue/agents-store.ts";
 import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
@@ -14,11 +14,18 @@ import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
 /** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
 
+/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), and how the chat came to be. */
+type ChatTicket = { ticket: string; threadId: string | null; from: ChatOrigin };
+
 export function chatStore(db: Db) {
-  /** The manager's chat ticket, and the thread it bound (null: none yet); null: the manager has no chat. */
-  function chatOf(id: CoordinatorId): { ticket: string; threadId: string | null } | null {
-    const row = db().prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?").get(id);
-    return row === undefined ? null : ticketRowSchema.parse(row);
+  /** The manager's chat ticket, the thread it bound (null: none yet), and how the chat came to be; null: the manager has no chat. */
+  function chatOf(id: CoordinatorId): ChatTicket | null {
+    const row = db()
+      .prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, coalesce(json_extract(r.role, '$.from'), 'switch') AS origin FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?")
+      .get(id);
+    if (row === undefined) return null;
+    const { origin, ...ticket } = ticketRowSchema.parse(row);
+    return { ...ticket, from: origin };
   }
 
   return {
@@ -37,19 +44,19 @@ export function chatStore(db: Db) {
     },
 
     /**
-     * The manager's chat ticket, and the thread it bound (null: none yet): minted with its chat role
-     * on `deskId` and set on its row when it has none. Together or not at all; a manager that has one
-     * keeps it, and nothing is written. The manager hears of its chat only once the chat binds
-     * (store.ts bindTicket): until then it has none.
+     * The manager's chat ticket: minted with its chat role on `deskId`, come `from` the manager's
+     * start or the switch, and set on its row when it has none. Together or not at all; a manager
+     * that has one keeps it, and nothing is written. A manager the switch gives a chat hears of it
+     * only once the chat binds (store.ts bindTicket): until then it has none.
      */
-    ensureChatTicket(id: CoordinatorId, deskId: string, at: number): { ticket: string; threadId: string | null } {
+    ensureChatTicket(id: CoordinatorId, { deskId, from }: { deskId: string; from: ChatOrigin }, at: number): ChatTicket {
       return db().transaction(() => {
         const existing = chatOf(id);
         if (existing !== null) return existing;
         const ticket = randomUUID();
-        insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId }, at);
+        insertTicket(db, ticket, { kind: "chat", coordinatorId: id, deskId, from }, at);
         db().prepare("UPDATE coordinators SET chat_ticket = ? WHERE id = ?").run(ticket, id);
-        return { ticket, threadId: null };
+        return { ticket, threadId: null, from };
       })();
     },
 
@@ -119,6 +126,6 @@ export function chatStore(db: Db) {
 
 const chatSchema = z.object({ coordinatorId: coordinatorIdSchema, threadId: z.string().min(1), workThreadId: z.string().min(1), deskId: z.string().min(1) });
 const threadRowSchema = z.object({ threadId: z.string().min(1) });
-const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable() });
+const ticketRowSchema = z.object({ ticket: z.string(), threadId: z.string().nullable(), origin: chatOriginSchema });
 const refusedSchema = z.object({ reason: z.string() }) satisfies z.ZodType<Refused>;
 

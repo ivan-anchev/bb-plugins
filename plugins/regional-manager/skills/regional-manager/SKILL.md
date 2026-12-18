@@ -17,7 +17,9 @@ child thread of yours, one at a time. All your agents together are your
 
 The first message in your thread is your goal. The user typed it on your page
 in the plugin's panel, which started you, and the plugin wrote it to `GOAL.md`
-before your first turn. The user also gave you a name, an optional description
+before your first turn. On Claude Code or Codex you start with a chat: the
+user sent the goal there, where it is their first message and waits for your
+reply, and this thread is your work thread (see [Your chat](#your-chat)). The user also gave you a name, an optional description
 and an avatar there; your name is your thread's title.
 
 ## Every turn
@@ -1033,15 +1035,19 @@ so don't set a reminder to hear of a handoff.
 
 ## Your chat
 
-The user can give you a chat, or take it away, with the Chat switch in your
-profile editor, at any time. You hear of it in your next catch-up as "The
-user gave you a chat" or "The user closed your chat", with the rules you reach
-them by from then on. Those rules hold until your next session, whose
-instructions say them; follow them over what you remember.
+A manager started on Claude Code or Codex starts with a chat, and its
+instructions say so from its first session. The user can give you a chat, or
+take it away, with the Chat switch in your profile editor, at any time. You
+hear of a switch in your next catch-up as "The user gave you a chat" or "The
+user closed your chat", with the rules you reach them by from then on. Those
+rules hold until your next session, whose instructions say them; follow them
+over what you remember.
 
 - With a chat, this thread is your work thread: the user never sees it, and
-  your history stays here. They talk to you in the chat, which opens with one
-  line saying so, and reach this thread from its Work thread button. Your
+  your history stays here. They talk to you in the chat, which opens with your
+  goal when you started with it, or else with one line saying so, and reach
+  this thread from its Work thread button. Answer your goal there with
+  `crew_reply` in your first turn. Your
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.
