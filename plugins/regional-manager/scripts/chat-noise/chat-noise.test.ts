@@ -78,9 +78,11 @@ test("a crew_reply ends posted, sent, kept or refused, by its result's words, at
 const SUMMARY = "[BBP-12](/plugins/regional-manager/x/BBP-12) merged; 0.57.0 is out.";
 const SUMMARY_SHOWN = "BBP-12 merged; 0.57.0 is out.";
 const DETAILS = "A long story. ".repeat(200);
-const ALWAYS = { from: 0, until: Number.POSITIVE_INFINITY };
+const ALWAYS = 0;
 const notes = (...n: number[]) => `::rm-notes{ids="${n.map((id) => `reply-00000000-0000-4000-8000-${String(id).padStart(12, "0")}`).join(",")}"}`;
-const news = (newestAt: number, updates = 1): Shown => ({ kind: "news", batch: { updates, rows: updates, replacedShown: 0 }, newestAt });
+const news = (newestAt: number, updates = 1, kinds = { now: false, pointer: false }): Shown => ({ kind: "news", batch: { updates, rows: updates, replacedShown: 0 }, newestAt, ...kinds });
+const NOW = { now: true, pointer: false };
+const POINTER = { now: true, pointer: true };
 
 test("a chat message is read at a glance by its first paragraph as shown: not its rows, anything folded under it, or a link's address", () => {
   const chat = turnsOf(
@@ -113,7 +115,7 @@ test("a question the manager asks on a wake is unprompted, though its context is
   );
 });
 
-test("pushes are estimated at each posted message: news sent as written, a now message and the plugin's own line are pushes; news that waited for the user is not; unread news leaves now messages aside", () => {
+test("pushes are estimated at each posted message: news sent as written, a now message and a question's pointer are pushes; news that waited for the user is not; unread news leaves now messages aside", () => {
   const chat = turnsOf(
     joined(
       logOf(T0, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(5)}`)]),
@@ -124,24 +126,24 @@ test("pushes are estimated at each posted message: news sent as written, a now m
     ),
     "chat",
   );
-  const work = turnsOf(logOf(T0 + 121_000, [request("user", PLUGIN, "agent-only"), started, replied("completed", "Sent to the user's chat.", true)]), "work");
   const shown = ({ at, text }: { at: number; text: string }): Shown => {
     if (text.startsWith("Answer.")) return { kind: "note" };
     if (text.startsWith("Waited")) return news(T0 + 100_000);
-    return text.startsWith("I have") ? { kind: "other" } : news(at);
+    if (text.startsWith("Needs you")) return news(at, 1, NOW);
+    return text.startsWith("I have") ? news(T0 + 239_000, 1, POINTER) : news(at);
   };
-  const activity = chatActivity(chat, work, shown, ALWAYS);
+  const activity = chatActivity(chat, [], shown, ALWAYS);
   assert.deepEqual(
-    activity.messages.map(({ prompted, now, push }) => ({ prompted, now, push })),
+    activity.messages.map(({ prompted, now, pointer, push }) => ({ prompted, now, pointer, push })),
     [
-      { prompted: true, now: false, push: false },
-      { prompted: false, now: false, push: true },
-      { prompted: false, now: true, push: true },
-      { prompted: false, now: false, push: false },
-      { prompted: false, now: false, push: true },
+      { prompted: true, now: false, pointer: false, push: false },
+      { prompted: false, now: false, pointer: false, push: true },
+      { prompted: false, now: true, pointer: false, push: true },
+      { prompted: false, now: false, pointer: false, push: false },
+      { prompted: false, now: true, pointer: true, push: true },
     ],
   );
-  assert.equal(noiseOf(activity).unreadNews, 3, "every unread message but the now one");
+  assert.equal(noiseOf(activity).unreadNews, 2, "every unread message but the now ones");
 });
 
 test("a message counts in the hour its turn started, so an answer landing after the hour turns adds no hour", () => {
@@ -152,14 +154,14 @@ test("a message counts in the hour its turn started, so an answer landing after 
 
 test("only the work turns while the chat served the manager count: a one-thread manager's earlier history is no chat's", () => {
   const work = turnsOf(joined(logOf(T0, [request("user", null), started]), logOf(T0 + 9 * HOUR, [request("user", PLUGIN, "agent-only"), started])), "work");
-  const noise = noiseOf(chatActivity([], work, () => ({ kind: "note" }), { from: T0 + 9 * HOUR - 1_000, until: Number.POSITIVE_INFINITY }));
+  const noise = noiseOf(chatActivity([], work, () => ({ kind: "note" }), T0 + 9 * HOUR - 1_000));
   assert.deepEqual({ hours: noise.activeHours, wakes: noise.wakes.count }, { hours: 1, wakes: 1 });
 });
 
 test("a one-thread manager's turn is one message, read whole as written, and a push; a nested agent's words are not the manager's", () => {
   const turns = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, said(SUMMARY), nested("A subagent's report."), said(DETAILS)]), "one-thread");
   const [message] = oneThreadActivity(turns).messages;
-  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, now: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, batch: null, push: true });
+  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, now: false, pointer: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, batch: null, push: true });
 });
 
 test("a chat's noise: news per active hour, quiet wakes, and refusals no accepted call followed", () => {
@@ -192,4 +194,25 @@ test("a row shows an update as current only when a later one in that row replace
   assert.equal(replacedIn([pointer, issueNews]), 0);
   const stale = { about: null, latest: { at: T0 }, earlier: [{ at: T0 + 1_000 }] };
   assert.equal(replacedIn([stale]), 1);
+});
+
+test("one unread news message and a question on an issue leave one unread news message: the question's pointer is now, a push, and never waits", () => {
+  const chat = turnsOf(
+    joined(
+      logOf(T0, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(20)}`)]),
+      logOf(T0 + 60_000, [started, said(`WEB-1's design note is ready.\n\n${notes(21)}`)]),
+      logOf(T0 + 120_000, [started, said(`I have a question for you on [WEB-1](/x/WEB-1): Retry with backoff or a fixed interval?\n\n${notes(22)}`)]),
+    ),
+    "chat",
+  );
+  const shown = ({ at, text }: { at: number; text: string }): Shown => (text.startsWith("Answer.") ? { kind: "note" } : news(at, 1, text.startsWith("I have") ? POINTER : { now: false, pointer: false }));
+  const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
+  assert.deepEqual({ unreadNews: noise.unreadNews, now: noise.now, pushes: noise.pushes.count }, { unreadNews: 1, now: { count: 1, pointers: 1 }, pushes: 2 });
+});
+
+test("a work log cut at a moment counts no crew_reply that completed after it", () => {
+  const events = logOf(T0, [request("user", PLUGIN, "agent-only"), started, replied("completed", "Sent to the user's chat."), replied("failed", "summary shows 200 characters; the chat shows at most 180.")]);
+  const cut = T0 + 2_000;
+  assert.deepEqual(turnsOf(events, "work", cut)[0]?.replies.map(({ outcome }) => outcome), ["sent"]);
+  assert.equal(noiseOf(chatActivity([], turnsOf(events, "work", cut), () => ({ kind: "note" }), ALWAYS)).calls.count, 1);
 });

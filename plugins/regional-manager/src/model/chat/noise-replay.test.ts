@@ -30,21 +30,27 @@ const TIMELINE = z.array(momentSchema).parse(JSON.parse(readFileSync(new URL("./
 
 /** One message the chat would have posted, and why it went: at once (a push), or as the user wrote (on open). */
 type Posted = { at: number; notes: readonly News[]; how: "push" | "on-open" };
+/** What the chat shows for one of the user's messages, in order: their answer, then any news its close lets out. */
+type UserTurn = { at: number; label: z.infer<typeof momentSchema>["label"]; shows: ("answer" | "news")[] };
 
 /** The timeline through the chat: answers post in the user's turn; news waits while unread; now never waits. */
-function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: Posted[]; answers: number; nowWaited: number } {
+function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: Posted[]; userTurns: UserTurn[]; nowWaited: number } {
   const posted: Posted[] = [];
   let waiting: News[] = [];
   let read = true;
-  let answers = 0;
+  const userTurns: UserTurn[] = [];
   let nowWaited = 0;
   for (const [n, { at, by, label, about }] of timeline.entries()) {
     if (by === "user") {
       // why: nothing goes into a turn reading the user's message; its answer goes alone, and what waits follows as it closes.
       assert.deepEqual(due(waiting, { turn: "reading" }), [], "news never goes into the user's turn");
-      if (label === "answer") answers += 1;
+      const shows: UserTurn["shows"] = label === "answer" ? ["answer"] : [];
       const sent = due(waiting, { turn: "closing" });
-      if (sent.length > 0) posted.push({ at, notes: sent, how: "on-open" });
+      if (sent.length > 0) {
+        posted.push({ at, notes: sent, how: "on-open" });
+        shows.push("news");
+      }
+      userTurns.push({ at, label, shows });
       waiting = waiting.filter((note) => !sent.includes(note));
       read = true;
     } else if (label === "now" || label === "news") {
@@ -57,7 +63,7 @@ function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: 
       waiting = [...waiting, note].filter((kept) => !sent.includes(kept));
     }
   }
-  return { posted, answers, nowWaited };
+  return { posted, userTurns, nowWaited };
 }
 
 const newsOf = (n: number, at: number, urgency: "now" | "news", about: string | null): Extract<News, { asks: null }> => ({
@@ -73,7 +79,7 @@ const newsOf = (n: number, at: number, urgency: "now" | "news", about: string | 
   asks: null,
 });
 
-const { posted, answers, nowWaited } = replayed(TIMELINE);
+const { posted, userTurns, nowWaited } = replayed(TIMELINE);
 const batches = posted.filter(({ notes }) => notes.length > 1);
 const rank = (sorted: readonly number[], p: number): number | undefined => sorted[Math.round(p * (sorted.length - 1))];
 
@@ -97,7 +103,13 @@ test("no now note and no answer waits", () => {
     nows.map(() => true),
     "each now note goes out, with a push, as it is written",
   );
-  assert.equal(answers, 130, "each answer posts in the user's own turn");
+  const answered = userTurns.filter(({ label }) => label === "answer");
+  assert.equal(answered.length, 130);
+  assert.deepEqual(
+    answered.filter(({ shows }) => shows[0] !== "answer" || shows.filter((what) => what === "answer").length !== 1).map(({ at }) => at),
+    [],
+    "each answer posts first in its user's own turn, alone, before any news that turn lets out",
+  );
 });
 
 test("19 batches hold 64 updates, which fold into 51 rows: median 2 a batch, p90 4, max 6", () => {

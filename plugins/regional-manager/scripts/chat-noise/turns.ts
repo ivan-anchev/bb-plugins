@@ -23,11 +23,11 @@ export type Said = { at: number; text: string };
 
 export type Turn = { seq: number; at: number; by: By; messages: Said[]; replies: Reply[]; asked: number };
 
-/** The turns of a thread's events, oldest first, from the first turn on. */
-export function turnsOf(events: readonly Event[], role: Role): Turn[] {
+/** The turns of a thread's events, oldest first, from the first turn on, as the log stood at `until`: nothing logged later counts. */
+export function turnsOf(events: readonly Event[], role: Role, until = Number.POSITIVE_INFINITY): Turn[] {
   const turns: Turn[] = [];
   let requests: Request[] = [];
-  for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
+  for (const event of [...events].filter(({ createdAt }) => createdAt <= until).sort((a, b) => a.seq - b.seq)) {
     const turn = turns.at(-1);
     if (event.type === "client/turn/requested") requests.push(requestSchema.parse(event.data));
     else if (event.type === "turn/started") {

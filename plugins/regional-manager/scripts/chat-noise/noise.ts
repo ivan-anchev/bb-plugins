@@ -17,6 +17,8 @@ export type Noise = {
   answers: { count: number; glance: Spread };
   /** Estimated: a chat's log holds no reads (activity.ts chatActivity). */
   pushes: { count: number; perHour: Spread };
+  /** Messages carrying something the user must act on, and how many of them point to a question on an issue. */
+  now: { count: number; pointers: number };
   /** Characters the user reads at a glance in an active hour, every message counted. */
   glancePerHour: Spread;
   narratedTurns: number;
@@ -46,6 +48,7 @@ export function noiseOf(activity: Activity): Noise {
     },
     answers: { count: answers.length, glance: spread(answers.map(({ glance }) => glance)) },
     pushes: { count: pushes.length, perHour: perHour(hours, pushes.map(({ at }) => ({ at, weight: 1 }))) },
+    now: { count: activity.messages.filter(({ now }) => now).length, pointers: activity.messages.filter(({ pointer }) => pointer).length },
     glancePerHour: perHour(hours, activity.messages.map(({ at, glance }) => ({ at, weight: glance }))),
     narratedTurns: activity.narratedTurns,
     unreadNews: unreadNews(activity),
