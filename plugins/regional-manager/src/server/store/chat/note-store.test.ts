@@ -183,6 +183,24 @@ test("turning the chat off keeps every note: its news was posted just before; a 
   assert.deepEqual(store.notes([sent.id]), [sent], "what was posted stays readable");
 });
 
+test("a chat ticket no thread bound is taken back with its role; a failed delete keeps both, and the retry takes them; a bound one stays", () => {
+  const { db, store } = freshStore();
+  store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000);
+
+  const allow = failWrites(db, "DELETE", "roles");
+  assert.throws(() => store.discardUnboundChat(MANAGER), /forced failure/);
+  assert.notEqual(store.chatOf(MANAGER), null, "the ticket stays with its role");
+
+  allow();
+  store.discardUnboundChat(MANAGER);
+  assert.equal(store.chatOf(MANAGER), null);
+  assert.equal(z.number().parse(db.prepare("SELECT COUNT(*) FROM roles WHERE json_extract(role, '$.kind') = 'chat'").pluck().get()), 0);
+
+  store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 3_000).ticket, "thr_chat", 3_100);
+  store.discardUnboundChat(MANAGER);
+  assert.equal(store.chat(MANAGER)?.threadId, "thr_chat");
+});
+
 test("news kept before subjects reads back about none; a note that is half answer, half news can't be kept", () => {
   const { db, storage } = memoryStorage();
   const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));

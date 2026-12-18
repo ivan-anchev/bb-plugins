@@ -54,6 +54,20 @@ export function chatStore(db: Db) {
     },
 
     /**
+     * Takes back the manager's chat ticket while no thread has bound it, as when bb refused to spawn
+     * the chat: the manager has no chat, as before the switch. Together or not at all; a ticket a
+     * thread bound, or none, is left as it is.
+     */
+    discardUnboundChat(id: CoordinatorId): void {
+      db().transaction(() => {
+        const unbound = chatOf(id);
+        if (unbound === null || unbound.threadId !== null) return;
+        db().prepare("UPDATE coordinators SET chat_ticket = NULL WHERE id = ?").run(id);
+        db().prepare("DELETE FROM roles WHERE ticket = ?").run(unbound.ticket);
+      })();
+    },
+
+    /**
      * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
      * was told it had one), its chat-switched update says so, at `at`, and its refusal goes.
      * Together or not at all; a manager with no chat is left as it is. Its chat roles stay, so an old

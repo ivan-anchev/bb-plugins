@@ -11,6 +11,7 @@ import type { Profile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { openStore } from "../../server/store/store.ts";
 import { freshStore, MANAGER } from "../../server/store/test-store.ts";
+import { coordinating } from "../../server/test-harness.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
 // The context row of a regional manager's thread names it: its icon and its name, never its
@@ -232,4 +233,28 @@ test("a switch that moves the manager to its chat opens the chat, though its edi
 
   await waitFor(() => assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: "thr_chat" }]));
   await waitFor(() => assert.equal(view.queryByRole("switch"), null, "the editor is the chat's now"));
+});
+
+test("a switch on refused as bb can't spawn the chat says why, and once bb recovers a tick leaves the manager in its own thread, the switch off", async () => {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  kit.spawns.answer = "refused";
+  const rpc = {
+    // As server.ts answers the read.
+    coordinators: () => ({ coordinators: kit.store.coordinators(), notStarted: kit.store.notStarted() }),
+    setChat: (input: unknown) => kit.rpc.setChat(contract.setChat.input.parse(input)),
+  };
+  const view = renderSlot({ component: ContextRow }, { threadId: workThreadId }, { experimental_rpcContract: contract, rpc, sidebarThreads: { status: "ready", threads: [sidebarThread(workThreadId, "Webhooks")], projects: [PROJECT] } });
+  fireEvent.click(await view.findByRole("button", { name: "Webhooks, edit profile" }));
+  await act(async () => fireEvent.click(await view.findByRole("switch", { name: "Chat" })));
+
+  assert.match((await view.findByRole("alert")).textContent ?? "", /^Could not turn the chat on: .*Invalid environment/);
+
+  kit.spawns.answer = "thread";
+  await kit.tick();
+  await act(async () => view.experimental_invalidateRpc([COORDINATORS_TAG]));
+  assert.equal(view.getByRole("switch", { name: "Chat" }).getAttribute("aria-checked"), "false");
+  assert.equal(kit.store.chatOf(coordinatorId), null);
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, workThreadId);
+  assert.equal(kit.thread(workThreadId).visibility, "visible");
+  assert.deepEqual(view.navigateCalls, []);
 });

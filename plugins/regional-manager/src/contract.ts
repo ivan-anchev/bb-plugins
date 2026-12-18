@@ -280,7 +280,7 @@ export const privateContract = defineRpcContract({
    * under it, named as the chat was, and every chat it had archived once the chat's waiting news is
    * posted there; refused while bb holds a message in the chat still to send. On again, a new chat.
    * Idempotent either way. Returns the thread the user opens it in now, also when aligning the
-   * threads failed after the switch moved that thread: the tick finishes it.
+   * threads failed after the switch moved that thread: each tick retries it until bb accepts it.
    */
   setChat: {
     input: z.object({ coordinatorId: coordinatorIdSchema, on: z.boolean() }),

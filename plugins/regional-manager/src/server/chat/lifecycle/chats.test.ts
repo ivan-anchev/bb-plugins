@@ -284,12 +284,21 @@ test("turning the chat off while the manager is archived is refused before anyth
   assert.equal(kit.thread(agentThreadId).parentThreadId, workThreadId);
 });
 
-test("a switch on whose chat can't spawn is refused, and the manager stays in its own thread", async () => {
+test("a switch on whose chat can't spawn is refused and leaves the manager as it was, so a tick after bb recovers spawns no chat", async () => {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  const spawned = kit.spawned();
   kit.spawns.answer = "refused";
 
   await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: true }), /Invalid environment/);
+  assert.equal(kit.store.chatOf(coordinatorId), null, "no chat ticket left");
+
+  kit.spawns.answer = "thread";
+  await kit.tick();
+  assert.equal(kit.spawned(), spawned, "no chat spawned behind the user's back");
   assert.equal(kit.store.coordinator(coordinatorId)?.threadId, workThreadId);
+  assert.equal(kit.thread(workThreadId).visibility, "visible");
+  assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: true }), { threadId: kit.store.coordinator(coordinatorId)?.threadId }, "and a second try opens the chat");
+  assert.notEqual(kit.store.coordinator(coordinatorId)?.threadId, workThreadId);
 });
 
 test("turning the chat off while a message waits to send in it is refused, and changes nothing; once none waits, it turns off", async () => {

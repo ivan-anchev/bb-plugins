@@ -1660,8 +1660,9 @@ hidden from bb's sidebar and Activity Sidebar, and runs as before.
   waits to send, since the closed chat would never pass it on: send it or
   delete it, then turn the chat off.
 - A switch that opened the chat but couldn't finish moving the agents or
-  hiding the work thread still opens the chat, and the next tick, within a
-  minute, finishes the rest.
+  hiding the work thread still opens the chat, and the plugin retries the
+  rest each minute until bb accepts it. A switch on whose chat bb refuses to
+  start says why beside the switch and leaves the manager as it was.
 - The switch shows what the plugin reads now, not what it showed when the
   editor opened. A change bb refuses is said beside it, and the switch reads
   the manager again to show where it stands. On a provider with no desk (Pi,

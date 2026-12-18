@@ -45,7 +45,7 @@ type ChatsBb = ThreadExecutionBb & {
 
 type Deps = {
   bb: ChatsBb;
-  store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chat" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "dropChat">;
+  store: Pick<Store, "coordinator" | "coordinators" | "roleOfThread" | "agents" | "chat" | "chatOf" | "chatThreadsOf" | "ensureChatTicket" | "discardUnboundChat" | "dropChat">;
   spawner: Pick<Spawner, "chat">;
   relay: Pick<Relay, "closeChat">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
@@ -62,15 +62,17 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
   const inTurn = serialBy<CoordinatorId>();
 
   /** Brings the manager's threads to what its chat ticket says, in its serial path; nothing for a manager that is gone. */
-  const converge = (id: CoordinatorId): Promise<void> =>
-    inTurn(id, async () => {
-      const coordinator = store.coordinator(id);
-      if (coordinator === null) return;
-      const wanted = store.chatOf(id);
-      if (wanted === null) return toOneThread(coordinator);
-      const chat = wanted.threadId ?? (await spawnChat(coordinator, wanted.ticket));
-      await toPair(coordinator, chat);
-    });
+  const converge = (id: CoordinatorId): Promise<void> => inTurn(id, () => align(id));
+
+  /** Brings the manager's threads to what its chat ticket says; nothing for a manager that is gone. Run in its serial path. */
+  async function align(id: CoordinatorId): Promise<void> {
+    const coordinator = store.coordinator(id);
+    if (coordinator === null) return;
+    const wanted = store.chatOf(id);
+    if (wanted === null) return toOneThread(coordinator);
+    const chat = wanted.threadId ?? (await spawnChat(coordinator, wanted.ticket));
+    await toPair(coordinator, chat);
+  }
 
   // ---- on: the pair ------------------------------------------------------------------------------
   /** The chat leading: deleted takes the work thread with it; else the work thread hidden, the agents under the chat, archived as the chat is. */
@@ -249,11 +251,15 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
       const opened = startedManager(coordinatorId).threadId;
       await record(coordinatorId, on);
       if (!on) onSwitchedOff(coordinatorId);
-      await converge(coordinatorId).catch((error: unknown) => {
-        // why only then: the switch editor the user pressed lives in the thread they open the manager in, and shows the failure there; once the switch moved that thread, the user goes to the new one and the tick finishes the rest.
-        if (startedManager(coordinatorId).threadId === opened) throw error;
-        warned(coordinatorId)(error);
-      });
+      await inTurn(coordinatorId, () =>
+        align(coordinatorId).catch((error: unknown) => {
+          // why not thrown once the switch moved the thread the user opens the manager in: they go to the new one, and the tick retries the rest.
+          if (startedManager(coordinatorId).threadId !== opened) return warned(coordinatorId)(error);
+          // why: a switch on refused before its chat bound leaves the manager as it was; a ticket left would have a tick spawn the chat later, with nobody there to see it.
+          if (on) store.discardUnboundChat(coordinatorId);
+          throw error;
+        }),
+      );
       onChange();
       return { threadId: startedManager(coordinatorId).threadId };
     },
