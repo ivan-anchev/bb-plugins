@@ -38,7 +38,8 @@ const f = note(6, "news", 12, words("The release"));
 const g = note(7, "news", 22, words("the RELEASE"));
 const h = note(8, "news", 5);
 
-type Row = { latest: News; earlier: readonly News[] };
+/** A row as rows gives it. */
+type Row = ReturnType<typeof rows>[number];
 const ROWS: { label: string; notes: [News, ...News[]]; rows: Row[]; lead: string }[] = [
   { label: "one note leads with its own summary", notes: [a], rows: [{ latest: a, earlier: [] }], lead: "Update 1." },
   { label: "two subjects: newest first, led by the newest's line", notes: [a, b], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
