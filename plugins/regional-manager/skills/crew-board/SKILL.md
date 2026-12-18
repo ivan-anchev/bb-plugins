@@ -1,6 +1,6 @@
 ---
 name: crew-board
-description: Explain the Regional Manager plugin (bb-plugin-regional-manager). Its panel starts long-lived regional managers that keep markdown memory, plan the work as build or research issues, start an agent on each, set reminders and ask the user on a board; all of one manager's agents are its crew. An agent ends with a handoff; a build issue's done one is reviewed, then verified, unless switched off, and a first failed verdict goes back to the agent; a research issue's report is saved to memory. gh or glab watches PRs, MRs and CI. The Board lists issues by status. Use when the user asks how to create, start, rename or delete a manager or start an agent, what an issue's kind, status or a verdict means, how verification or CI checks work, what an agent or verifier runs on, why PR or MR status is unavailable, why an agent got findings or an issue returned to Todo, why the thread woke or the board warns of edits, how reminders, decisions or issue links in chat work, where memory lives, or which thread has which tools.
+description: Explain the Regional Manager plugin (bb-plugin-regional-manager). Its panel starts long-lived regional managers that keep markdown memory, plan the work as build or research issues, start an agent on each, set reminders and ask the user; all of one manager's agents are its crew. An agent ends with a handoff; a build issue's done one is reviewed, then verified, unless switched off, and a first failed verdict goes back to the agent; a research report is saved to memory. gh or glab watches PRs, MRs and CI. The Board lists issues by status. Use when the user asks how to create, start, rename or delete a manager or start an agent, what an issue's kind, status or a verdict means, how verification or CI checks work, what an agent or verifier runs on, why PR or MR status is unavailable, why an agent got findings or an issue returned to Todo, why the thread woke or the board warns of edits, how reminders, decisions, issue links or a manager's Chat switch work, where memory lives, or which thread has which tools.
 ---
 
 # Regional managers
@@ -1638,13 +1638,31 @@ Every other method is the plugin's own app's, and may change without notice.
 
 ## A manager's chat
 
-Experimental, and not switchable from the app yet: a started manager on
-Claude Code or Codex can be given a chat through the plugin's private
-`setChat` RPC (`{ "coordinatorId": "…", "on": true }`, or `false` to turn it
-off). The chat is a thread of
-its own on one of the plugin's desk providers, "Claude Code · manager chat"
-and "Codex · manager chat", which run no model; the manager's own thread
-becomes its work thread, hidden from the sidebar, and runs as before.
+Experimental. A started manager on Claude Code or Codex gets a chat from the
+**Chat** switch in its profile editor: press its avatar and name above the
+composer, and the switch sits under Save and Cancel. No manager changes until
+you turn it on. The chat is a thread of its own on one of the plugin's desk
+providers, "Claude Code · manager chat" and "Codex · manager chat", which run
+no model; the manager's own thread, with its history, becomes its work thread,
+hidden from bb's sidebar and Activity Sidebar, and runs as before.
+
+- **On** opens the chat in the main panel. Its first message is the
+  manager's one line saying it talks there now and its history is in its work
+  thread. The manager's agents move under the chat and keep running, and the
+  manager is woken with the rules it reaches you by from then on: only
+  `crew_reply` and its question cards.
+- **Off** opens the manager's own thread again, back in the sidebar with its
+  agents under it. News still waiting in the chat is posted there first, as
+  one message led by the manager's line; if it can't be posted, the switch
+  stays on and says why, and turning it off again tries again. The chat is
+  then archived.
+- The switch shows what the plugin reads now, not what it showed when the
+  editor opened. A change bb refuses is said beside it, and the switch reads
+  the manager again to show where it stands. On a provider with no desk (Pi,
+  say) it is disabled, saying why. An archived manager's chat can't be turned
+  off until you unarchive it.
+- Scripts can call the plugin's private `setChat` RPC
+  (`{ "coordinatorId": "…", "on": true }`, or `false`) to the same effect.
 
 - Everything that opened the manager opens its chat. A **Work thread** button
   above the chat's composer opens the work thread in a split on the right.
@@ -1717,8 +1735,7 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   closes, after its answer, also when you send while news waits. bb counts the chat read once
   you open it or move in it: sitting idle in front of an open chat counts as
   unread, so a message landing then pushes, and later news waits until you
-  move. Turning the chat off drops news still waiting; the manager's calls
-  stay in its work thread.
+  move. Turning the chat off posts news still waiting first (see Off above).
 - Each message is the manager's own note. Its summary is the message: one
   paragraph of at most 180 characters as you read them (a link counts by its
   words), which is also the whole of bb's push and Activity Sidebar's line for
@@ -1780,9 +1797,10 @@ becomes its work thread, hidden from the sidebar, and runs as before.
   `[bb message from thread:…]` line kept. bb's own notice that a thread moved
   under the chat goes no further.
 - Off: the work thread is visible again with its agents under it, every chat
-  the manager had is archived, and the manager is told, with the rules it
-  writes by until its next session. On again gives a new chat; a message typed
-  in an old one is answered with one line saying it's closed.
+  the manager had is archived once its waiting news is posted, and the manager
+  is told, with the rules it writes by until its next session. On again gives
+  a new chat; a message typed in an old one is answered with one line saying
+  it's closed.
 
 ## What it needs
 
