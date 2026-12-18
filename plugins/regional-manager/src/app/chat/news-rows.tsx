@@ -1,0 +1,92 @@
+// A batch of news under the manager's line: a quiet line of facts, "3 updates · 14:10 to 15:38",
+// then one card with a row per subject, in the order the plugin gives them. A row is the subject's
+// chip, its latest summary on one line, its time and "· 1 earlier"; opened, the summary whole, its
+// picture and details, then Earlier: each update it replaced, dated, with its own Details row.
+import { experimental_Icon as Icon, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
+import type { ChatNotes } from "../../contract.ts";
+import { span } from "../../model/chat/news/batch.ts";
+import { visibleText } from "../../model/chat/note.ts";
+import type { CoordinatorId } from "../../model/role.ts";
+import { Unfold } from "../ui/motion/unfold.tsx";
+import { shortTime } from "../ui/time.ts";
+import { CopyDetails, Details } from "./details.tsx";
+import { SubjectChip } from "./subject-chip.tsx";
+import { useFold, WorkMarkdown } from "./work-markdown.tsx";
+
+type Work = ChatNotes["work"];
+type BatchRows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
+type Row = BatchRows[number];
+type Update = Row["latest"];
+/** The chat message the directive is in, as bb hands it. */
+type InMessage = PluginMessageDirectiveProps["message"];
+/** Where a batch's words are drawn from: its manager's board, its work thread, and the message it is in. */
+type Context = { coordinatorId: CoordinatorId; work: Work; message: InMessage };
+
+export function NewsBatch({ rows, ...context }: { rows: BatchRows } & Context) {
+  return (
+    <>
+      <p className="rmi-notes-facts">{factsOf(rows)}</p>
+      <ul className="rmi-news-rows">
+        {rows.map((row) => (
+          <li key={row.latest.id}>
+            <NewsRow row={row} {...context} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** One subject's row; opened, its latest update whole, then Earlier. */
+function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } & Context) {
+  const fold = useFold();
+  const { work, message } = context;
+  return (
+    <div className="rmi-notes-details">
+      <button ref={fold.row} type="button" className="rmi-news-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
+        <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
+        {about !== null && <SubjectChip coordinatorId={context.coordinatorId} about={about} />}
+        <span className="rmi-news-line">{visibleText(latest.summary)}</span>
+        <span className="rmi-notes-meta">
+          {shortTime(latest.at)}
+          {earlier.length > 0 && ` · ${earlier.length} earlier`}
+        </span>
+      </button>
+      <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>
+        <div className="rmi-notes-open">
+          <WorkMarkdown content={latest.summary} work={work} message={message} />
+          {latest.visual !== null && <WorkMarkdown content={latest.visual} work={work} message={message} />}
+          {latest.details !== null && <WorkMarkdown content={latest.details} work={work} message={message} />}
+          {earlier.length > 0 && <Earlier updates={earlier} work={work} message={message} />}
+          {latest.details !== null && <CopyDetails details={latest.details} />}
+        </div>
+      </Unfold>
+    </div>
+  );
+}
+
+/** The updates a row's latest replaced, newest first: each its time, its summary, and its own Details row. */
+function Earlier({ updates, work, message }: { updates: readonly Update[]; work: Work; message: InMessage }) {
+  return (
+    <section className="rmi-earlier" aria-label="Earlier">
+      <h4 className="rmi-earlier-title">Earlier</h4>
+      {updates.map((update) => (
+        <div key={update.id} className="rmi-earlier-update">
+          <span className="rmi-earlier-time">{shortTime(update.at)}</span>
+          <div className="rmi-earlier-body">
+            <WorkMarkdown content={update.summary} work={work} message={message} />
+            {(update.visual !== null || update.details !== null) && <Details visual={update.visual} details={update.details} work={work} message={message} />}
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ layer 2
+
+/** A batch's facts, "3 updates · 14:10 to 15:38": how many updates, earlier ones included, and when the oldest and newest were written. */
+function factsOf([first, ...rest]: BatchRows): string {
+  const { count, from, to } = span([first.latest, ...first.earlier, ...rest.flatMap(({ latest, earlier }) => [latest, ...earlier])]);
+  return `${count} updates · ${shortTime(from)} to ${shortTime(to)}`;
+}

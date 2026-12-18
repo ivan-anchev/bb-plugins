@@ -399,6 +399,17 @@ export const MIGRATIONS: readonly string[] = [
   // The manager's line over all the news a note goes out with (model/chat/note.ts): it leads that
   // message and is its push. Null: the note goes out alone, or is an answer.
   `ALTER TABLE chat_notes ADD COLUMN unread_summary TEXT`,
+  // What a note of news is `about` (model/chat/news/subject.ts): an issue's id, or the manager's few
+  // words; null: none, and always for an answer. why rebuilt: a note is a sum, an answer or news, and
+  // SQLite adds a CHECK only with the table; nothing refers to chat_notes.
+  `CREATE TABLE chat_notes_sum (id TEXT PRIMARY KEY, coordinator_id TEXT NOT NULL REFERENCES coordinators (id), summary TEXT NOT NULL, visual TEXT, details TEXT,
+     urgency TEXT NOT NULL CHECK (urgency IN ('answer', 'news', 'now')), at INTEGER, posted_at INTEGER, unread_summary TEXT, about TEXT,
+     CHECK ((urgency = 'answer') = (at IS NULL)),
+     CHECK (urgency <> 'answer' OR (posted_at IS NULL AND unread_summary IS NULL AND about IS NULL)))`,
+  `INSERT INTO chat_notes_sum (id, coordinator_id, summary, visual, details, urgency, at, posted_at, unread_summary)
+     SELECT id, coordinator_id, summary, visual, details, urgency, at, posted_at, unread_summary FROM chat_notes`,
+  `DROP TABLE chat_notes`,
+  `ALTER TABLE chat_notes_sum RENAME TO chat_notes`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

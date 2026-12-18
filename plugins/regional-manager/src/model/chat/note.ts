@@ -10,6 +10,7 @@ import { z } from "zod";
 import { countedLength, inlinedReferences, parsedMarkdown } from "../markdown.ts";
 import { clipped, firstSentenceEnd } from "../one-line.ts";
 import type { CoordinatorId } from "../role.ts";
+import type { Subject } from "./news/subject.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
@@ -30,10 +31,12 @@ export type Written = { summary: string; visual: string | null; details: string 
  * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
  * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
  * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
- * must act, or something failed. Its `unreadSummary` is the manager's one line over all the news it
- * goes out with, which leads that message and is its push (news/batch.ts); null when it goes out alone.
+ * must act, or something failed. It is `about` a subject, which folds it into one row with the
+ * news on that subject it goes out with (null: a row of its own). Its `unreadSummary` is the
+ * manager's one line over the news that goes out together with it, which leads that message and is
+ * its push (news/batch.ts); null when the manager needn't write one (news/delivery.ts lineNeeded).
  */
-export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; unreadSummary: string | null });
+export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & ({ urgency: "answer" } | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null });
 /** A note of news, sent or waiting. */
 export type News = Extract<Note, { urgency: "news" | "now" }>;
 
@@ -47,11 +50,12 @@ export function parsedWritten(written: Written, summaryField: SummaryField = "su
 }
 
 /**
- * Whether a line over several notes only says what the note's own summary says: the same words
- * once case, Markdown, punctuation and spacing are set aside, or fewer of them. why: such a line
- * names none of the other notes it leads, though it is their push.
+ * Whether a line over several notes is the note's own summary again: the same words once case,
+ * Markdown, punctuation and spacing are set aside. why only the same: such a line names none of the
+ * other notes it leads, though it is their push; a shorter line can name them all, and which words
+ * name them is the manager's call, not the plugin's.
  */
-export const echoes = (line: string, summary: string): boolean => bareWords(summary).includes(bareWords(line));
+export const echoes = (line: string, summary: string): boolean => bareWords(line) === bareWords(summary);
 
 /** A text's words as a reader sees them, lower case, one space apart, with no marks or punctuation. */
 const bareWords = (markdown: string): string =>

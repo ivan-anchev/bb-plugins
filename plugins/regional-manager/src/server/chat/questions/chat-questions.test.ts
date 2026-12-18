@@ -35,7 +35,7 @@ async function chatting() {
   /** What the chat's last message's Details row opens to. */
   const opened = async () => {
     const read = await kit.rpc.chatNotes({ ids: await idsShown(turns) });
-    return read?.message.kind === "note" ? [read.message.note] : read?.message.rows;
+    return read?.message.kind === "note" ? [read.message.note] : read?.message.rows.map(({ latest }) => latest);
   };
   return { kit, coordinatorId, workThreadId, chatThreadId, ask, turns, cards, outcome, opened };
 }

@@ -7,6 +7,7 @@
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
 import { noteIdSchema, type News, type Note, type NoteId } from "../../../model/chat/note.ts";
+import { parsedSubject, subjectText, type Subject } from "../../../model/chat/news/subject.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertFiles } from "../attachments-store.ts";
 import type { Db } from "../rows.ts";
@@ -95,16 +96,25 @@ export function noteStore(db: Db) {
 }
 
 function insertNote(db: Db, note: Note): void {
-  const { id, coordinatorId, summary, visual, details, urgency } = note;
+  const { id, coordinatorId, summary, visual, details } = note;
+  const news = note.urgency === "answer" ? { at: null, unreadSummary: null, about: null } : { at: note.at, unreadSummary: note.unreadSummary, about: note.about === null ? null : subjectText(note.about) };
   db()
-    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, coordinatorId, summary, visual, details, urgency, note.urgency === "answer" ? null : note.at, note.urgency === "answer" ? null : note.unreadSummary);
+    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about);
 }
 
-const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary";
+const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary, about";
+
+/** A subject as kept: written as the manager's tool took it, so it reads back as it was. */
+const subjectSchema = z.string().transform((about, context): Subject => {
+  const subject = parsedSubject(about);
+  if (!("refused" in subject)) return subject;
+  context.addIssue({ code: "custom", message: subject.refused });
+  return z.NEVER;
+});
 
 const writtenSchema = { id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() };
-const newsRowSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable() });
+const newsRowSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable(), about: subjectSchema.nullable() });
 const noteRowSchema = z.union([z.object({ ...writtenSchema, urgency: z.literal("answer") }), newsRowSchema]) satisfies z.ZodType<Note>;
 
 const newsRows = (rows: readonly unknown[]): News[] => rows.map((row) => newsRowSchema.parse(row));

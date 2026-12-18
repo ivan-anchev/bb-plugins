@@ -144,8 +144,11 @@ for (const [label, written, expected] of refusedReplies) {
 for (const [line, echoed] of [
   ["BBP-9 gave up; it needs your call.", true],
   ["**bbp-9** gave up — it needs your call", true],
-  ["[BBP-9](/plugins/regional-manager/regional-managers/issue/x/BBP-9) gave up", true],
+  ["[BBP-9](/plugins/regional-manager/regional-managers/issue/x/BBP-9) gave up; it needs your call", true],
   ["BBP-9 gave up; BBP-14's CI is green.", false],
+  // why its own case: a shorter line that is the summary's opening words can still name every update (BBP-294).
+  ["BBP-9 gave up", false],
+  ["BBP-9", false],
 ] as const) {
   test(`a line ${echoed ? "echoes" : "doesn't echo"} its note's summary: ${line}`, () => {
     assert.equal(echoes(line, "BBP-9 gave up; it needs your call."), echoed);

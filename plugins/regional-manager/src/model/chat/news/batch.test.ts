@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { z } from "zod";
 import { idsOfDirective, noteIdSchema, type News } from "../note.ts";
+import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
-import { composed, rows, span } from "./batch.ts";
+import { composed, rows, span, unreadList } from "./batch.ts";
+import type { Subject } from "./subject.ts";
 
-// A batch reads as one message: one note leads with its own summary; several with the newest now
-// note's line over all of them, or with the newest note's summary when none is now. Under it one
-// directive line names every note in row order, now notes first, then newest first. It is keyed by
-// its oldest note, so a retry names the same item.
+// A batch reads as one message: one note leads with its own summary; several with the line of the
+// first row's note, the manager's over all of them. Under it one directive line names every note,
+// row by row. Rows fold the notes by subject, case set aside: rows with a now update first, then
+// newest first; in a row, the latest update, and the ones it replaced, newest first. A note about
+// nothing is a row of its own. It is keyed by its oldest note, so a retry names the same item.
 
-const note = (n: number, urgency: News["urgency"], minute: number, unreadSummary: string | null = `Line over all, as of ${n}.`): News => ({
+const issue = (id: string): Subject => ({ kind: "issue", issueId: issueIdSchema.parse(id) });
+const words = (text: string): Subject => ({ kind: "words", words: text });
+
+const note = (n: number, urgency: News["urgency"], minute: number, about: Subject | null = null, unreadSummary: string | null = `Line over all, as of ${n}.`): News => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
   coordinatorId: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"),
   summary: `Update ${n}.`,
@@ -17,41 +25,100 @@ const note = (n: number, urgency: News["urgency"], minute: number, unreadSummary
   details: null,
   urgency,
   at: minute * 60_000,
+  about,
   unreadSummary,
 });
 
-const a = note(1, "news", 10);
-const b = note(2, "news", 20);
-const c = note(3, "now", 15);
+const a = note(1, "news", 10, issue("BBP-12"));
+const b = note(2, "news", 20, issue("BBP-14"));
+const c = note(3, "now", 15, issue("BBP-9"));
 const d = note(4, "now", 25);
+const e = note(5, "news", 30, issue("BBP-12"));
+const f = note(6, "news", 12, words("The release"));
+const g = note(7, "news", 22, words("the RELEASE"));
+const h = note(8, "news", 5);
 
-const ROWS: { notes: [News, ...News[]]; rows: News[]; lead: string }[] = [
-  { notes: [a], rows: [a], lead: "Update 1." },
-  { notes: [a, b], rows: [b, a], lead: "Update 2." },
-  { notes: [b, a], rows: [b, a], lead: "Update 2." },
-  { notes: [a, c, b], rows: [c, b, a], lead: "Line over all, as of 3." },
-  { notes: [a, c, b, d], rows: [d, c, b, a], lead: "Line over all, as of 4." },
+type Row = { latest: News; earlier: readonly News[] };
+const ROWS: { label: string; notes: [News, ...News[]]; rows: Row[]; lead: string }[] = [
+  { label: "one note leads with its own summary", notes: [a], rows: [{ latest: a, earlier: [] }], lead: "Update 1." },
+  { label: "two subjects: newest first, led by the newest's line", notes: [a, b], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
+  { label: "the order they come in doesn't count", notes: [b, a], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 2." },
+  { label: "a now row comes first, and its line leads", notes: [a, c, b], rows: [{ latest: c, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Line over all, as of 3." },
+  { label: "a later update on a subject replaces the earlier in its row", notes: [a, b, e], rows: [{ latest: e, earlier: [a] }, { latest: b, earlier: [] }], lead: "Line over all, as of 5." },
+  { label: "words fold with case set aside", notes: [f, g, b], rows: [{ latest: g, earlier: [f] }, { latest: b, earlier: [] }], lead: "Line over all, as of 7." },
+  { label: "notes about nothing are rows of their own, never replaced", notes: [h, d, a], rows: [{ latest: d, earlier: [] }, { latest: a, earlier: [] }, { latest: h, earlier: [] }], lead: "Line over all, as of 4." },
+  { label: "a row with a now update first, even when a later update replaced it", notes: [c, note(9, "news", 40, issue("BBP-9")), b], rows: [{ latest: note(9, "news", 40, issue("BBP-9")), earlier: [c] }, { latest: b, earlier: [] }], lead: "Line over all, as of 9." },
 ];
 
 for (const row of ROWS) {
-  const names = (notes: News[]) => notes.map(({ summary }) => summary).join(", ");
-  test(`${names(row.notes)} as rows: ${names(row.rows)}; the message leads with ${row.lead}`, () => {
+  test(`rows and lead: ${row.label}`, () => {
     assert.deepEqual(rows(row.notes), row.rows);
     const { key, markdown } = composed(row.notes);
     const [lead, directive, ...more] = markdown.split("\n\n");
     assert.equal(lead, row.lead);
-    assert.deepEqual(idsOfDirective(/^::rm-notes\{ids="([^"]+)"\}$/.exec(directive ?? "")?.[1]), row.rows.map(({ id }) => id));
+    assert.deepEqual(
+      idsOfDirective(/^::rm-notes\{ids="([^"]+)"\}$/.exec(directive ?? "")?.[1]),
+      row.rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id)),
+    );
     assert.deepEqual(more, []);
-    assert.equal(key, `news-${a.id}`, "keyed by the oldest note");
+    const oldest = row.notes.reduce((first, next) => (next.at < first.at ? next : first));
+    assert.equal(key, `news-${oldest.id}`, "keyed by the oldest note");
   });
 }
 
-test("a now note that wrote no line leads its batch with its own summary", () => {
-  const unlined = note(5, "now", 30, null);
-  assert.equal(composed([a, unlined]).markdown.split("\n\n")[0], "Update 5.");
+test("a first row whose note wrote no line leads its batch with its own summary", () => {
+  const unlined = note(10, "now", 30, null, null);
+  assert.equal(composed([a, unlined]).markdown.split("\n\n")[0], "Update 10.");
+});
+
+test("a lone note leads with its summary, though it wrote a line", () => {
+  assert.equal(composed([b]).markdown.split("\n\n")[0], "Update 2.");
 });
 
 test("a batch's facts count its notes and span the oldest to the newest", () => {
   assert.deepEqual(span([b, a, c]), { count: 3, from: a.at, to: b.at });
   assert.deepEqual(span([c]), { count: 1, from: c.at, to: c.at });
+});
+
+const UNREAD: { label: string; sent: News[]; waiting: News[]; list: string[] }[] = [
+  { label: "nothing unread lists nothing", sent: [], waiting: [], list: [] },
+  {
+    label: "sent rows first, then waiting ones, each oldest first, a subject's updates on one line",
+    sent: [b, a],
+    waiting: [g, f, note(11, "now", 45, issue("BBP-9"), null)],
+    list: [
+      "- BBP-12, 1970-01-01T00:10Z, sent: Update 1.",
+      "- BBP-14, 1970-01-01T00:20Z, sent: Update 2.",
+      "- the RELEASE, 1970-01-01T00:22Z (1 earlier), waiting: Update 7.",
+      "- BBP-9, 1970-01-01T00:45Z, waiting, now: Update 11.",
+    ],
+  },
+  { label: "a note about nothing names no subject, and shows its words, not its Markdown", sent: [{ ...h, summary: "**[BBP-3](/x)** merged." }], waiting: [], list: ["- 1970-01-01T00:05Z, sent: BBP-3 merged."] },
+];
+
+for (const { label, sent, waiting, list } of UNREAD) {
+  test(`unreadList: ${label}`, () => assert.deepEqual(unreadList({ sent, waiting }), list));
+}
+
+// The recorded batches of the user's own manager, thr_yy5n7jt7zj, to sequence 38,582: each batch of
+// more than one update the chat-noise design's replay (design/a/measure/batches.py) found, with each
+// update's time, whether it was now, and the issue its first line names, its subject. No text.
+const recordedSchema = z.array(z.array(z.object({ at: z.number(), urgency: z.enum(["news", "now"]), about: issueIdSchema.nullable() })).min(2));
+const RECORDED = recordedSchema.parse(JSON.parse(readFileSync(new URL("./fixtures/recorded-batches.json", import.meta.url), "utf8")));
+
+test("the recorded batches replay through rows: 64 updates fold into 51 rows, median 2 a batch, p90 4, max 6", () => {
+  let n = 0;
+  const counts = RECORDED.map((batch) => rows(batch.map(({ at, urgency, about }) => ({ ...note((n += 1), urgency, 0, about === null ? null : issue(about)), at })))).map((folded) => folded.length);
+  const sorted = [...counts].sort((x, y) => x - y);
+  const quantile = (p: number) => sorted[Math.round(p * (sorted.length - 1))];
+
+  assert.equal(
+    RECORDED.reduce((sum, batch) => sum + batch.length, 0),
+    64,
+  );
+  assert.equal(
+    counts.reduce((sum, count) => sum + count, 0),
+    51,
+  );
+  assert.deepEqual([quantile(0.5), quantile(0.9), sorted.at(-1)], [2, 4, 6]);
 });
