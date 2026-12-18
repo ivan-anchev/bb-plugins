@@ -18,6 +18,7 @@ import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-
 import { serialBy } from "../../manager/in-turn.ts";
 import type { Spawner } from "../../spawn.ts";
 import type { Relay } from "../relay.ts";
+import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
 
 type Thread = Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["get"]>>;
@@ -33,7 +34,8 @@ type ChatsBb = ThreadExecutionBb & {
     threads: {
       list(args: { threadIds: string[]; includeHidden: true; limit: number }): Promise<Listed[]>;
       get(args: { threadId: string }): Promise<Pick<Thread, "title">>;
-      update(args: { threadId: string; visibility: "hidden" | "visible" } | { threadId: string; parentThreadId: string }): Promise<unknown>;
+      update(args: { threadId: string; visibility: "hidden" | "visible" } | { threadId: string; parentThreadId: string } | { threadId: string; title: string }): Promise<unknown>;
+      queuedMessages: { list(args: { threadId: string }): Promise<readonly { id: string }[]> };
       archive(args: { threadId: string }): Promise<unknown>;
       unarchive(args: { threadId: string }): Promise<unknown>;
       delete(args: { threadId: string; childThreadsConfirmed: true }): Promise<unknown>;
@@ -186,14 +188,14 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
 
   /**
    * Records the switch, in the manager's serial path: on, a chat ticket on the desk of its
-   * provider; off, none, with the update that tells it, once the chat's waiting news is posted
-   * there, refused while the manager is archived.
+   * provider; off, none, with the update that tells it, once the chat is ready to close and its
+   * waiting news is posted there.
    */
   const record = (id: CoordinatorId, on: boolean): Promise<void> =>
     inTurn(id, async () => {
       const coordinator = startedManager(id);
       if (!on) {
-        await refuseArchivedChat(id);
+        await readyToClose(id);
         return relay.closeChat(id, () => store.dropChat(id, now()));
       }
       if (store.chatOf(id) !== null) return;
@@ -202,15 +204,26 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     });
 
   /**
-   * Refuses turning the chat off while bb lists the chat archived. why: the archive took the agents
-   * with it, and bb refuses an archived parent, so none could move back under the work thread; the
-   * chat the switch closes would keep them, and deleting it would delete them.
+   * Readies the manager's chat to close: refused while bb lists it archived, or while bb holds a
+   * message in it still to send; then its name, which a rename in bb's sidebar may have changed,
+   * carried to the work thread, which names the manager once the chat closes. Nothing for a
+   * manager with no chat bound.
    */
-  async function refuseArchivedChat(id: CoordinatorId): Promise<void> {
+  async function readyToClose(id: CoordinatorId): Promise<void> {
     const chat = store.chat(id);
     if (chat === null) return;
-    const listed = (await threadsById(bb, [chat.threadId])).get(chat.threadId);
-    if (listed !== undefined && listed.archivedAt !== null) throw new Refusal({ code: "conflict", message: "This manager is archived. Unarchive it in bb first, then turn its chat off." });
+    const [listed, queued] = await Promise.all([threadsById(bb, [chat.threadId]), bb.sdk.threads.queuedMessages.list({ threadId: chat.threadId })]);
+    // why: the archive took the agents with it, and bb refuses an archived parent, so none could move back under the work thread; the chat the switch closes would keep them, and deleting it would delete them.
+    if (listed.get(chat.threadId)?.archivedAt != null) throw new Refusal({ code: "conflict", message: "This manager is archived. Unarchive it in bb first, then turn its chat off." });
+    // why: bb would send them to the closed chat, which the manager no longer reads.
+    if (queued.length > 0) throw new Refusal({ code: "conflict", message: stillToSend(queued.length) });
+    await carryName(chat);
+  }
+
+  /** Names the work thread as the chat is named now, when the two differ. */
+  async function carryName({ threadId, workThreadId }: Chat): Promise<void> {
+    const [{ title }, work] = await Promise.all([bb.sdk.threads.get({ threadId }), bb.sdk.threads.get({ threadId: workThreadId })]);
+    if (title !== null && title !== work.title) await bb.sdk.threads.update({ threadId: workThreadId, title });
   }
 
   /** The manager whose chat or work thread the thread is; null for any other thread. */
@@ -233,9 +246,14 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
 
   const handlers: PluginRpcHandlers<Pick<typeof coordinatorContract, "setChat">> = {
     setChat: async ({ coordinatorId, on }) => {
+      const opened = startedManager(coordinatorId).threadId;
       await record(coordinatorId, on);
       if (!on) onSwitchedOff(coordinatorId);
-      await converge(coordinatorId);
+      await converge(coordinatorId).catch((error: unknown) => {
+        // why only then: the switch editor the user pressed lives in the thread they open the manager in, and shows the failure there; once the switch moved that thread, the user goes to the new one and the tick finishes the rest.
+        if (startedManager(coordinatorId).threadId === opened) throw error;
+        warned(coordinatorId)(error);
+      });
       onChange();
       return { threadId: startedManager(coordinatorId).threadId };
     },
@@ -250,6 +268,10 @@ export function createChats({ bb, store, spawner, relay, onChange, onSwitchedOff
     },
   };
 }
+
+/** Why the chat can't close while bb holds `count` messages in it still to send. */
+const stillToSend = (count: number): string =>
+  `${count === 1 ? "A message" : `${count} messages`} in this chat ${count === 1 ? "is" : "are"} still waiting to send, queued or scheduled, and would reach nobody once the chat closes. Send ${count === 1 ? "it" : "them"} now or delete ${count === 1 ? "it" : "them"}, then turn the chat off.`;
 
 /** Whether bb lists the thread, and not as deleted. */
 const isListed = (thread: Listed | undefined): thread is Listed => thread !== undefined && thread.deletedAt === null;

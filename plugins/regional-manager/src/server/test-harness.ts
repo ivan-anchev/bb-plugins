@@ -1694,6 +1694,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       archive: (threadId: string): Promise<void> => archiveTree(threadId),
       unarchive: (threadId: string): Promise<void> => threads.unarchive({ threadId }),
       delete: (threadId: string): Promise<void> => deleteTree(threadId, true),
+      /** The user renames the thread from bb's sidebar. */
+      rename: (threadId: string, title: string): void => void (fakeThread(threadId).title = title),
     },
     /** The time the next tick runs at; a test may move it on. */
     clock,

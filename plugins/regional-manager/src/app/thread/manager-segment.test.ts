@@ -189,3 +189,47 @@ test("an edit left open outlives the row, as when bb redraws it", async () => {
   assert.ok(description instanceof HTMLTextAreaElement);
   assert.equal(description.value, "Half typed");
 });
+
+// ---- the Chat switch, in the editor as bb mounts it in the manager's thread ----------------------
+
+/**
+ * The row of the manager's own thread thr_1, open on its editor, over a plugin whose setChat runs
+ * `setChat`: on success the manager's thread is its chat thr_chat from then on, and bb invalidates
+ * the managers' read, as the server's switch does before it answers.
+ */
+async function switching(setChat: () => void) {
+  let coordinator: Coordinator = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "bear", hue: "green", expression: "neutral" } };
+  const invalidated: { view: ReturnType<typeof renderSlot> | null } = { view: null };
+  const rpc = {
+    coordinators: () => ({ coordinators: [coordinator], notStarted: [] }),
+    setChat: async () => {
+      setChat();
+      coordinator = { ...coordinator, threadId: "thr_chat" };
+      await invalidated.view?.experimental_invalidateRpc([COORDINATORS_TAG]);
+      return { threadId: "thr_chat" };
+    },
+  };
+  const threads = [sidebarThread("thr_1", "Webhooks"), { ...sidebarThread("thr_chat", "Webhooks"), providerId: "rm-chat-claude-code" }];
+  const view = renderSlot({ component: ContextRow }, { threadId: "thr_1" }, { experimental_rpcContract: contract, rpc, sidebarThreads: { status: "ready", threads, projects: [PROJECT] } });
+  invalidated.view = view;
+  fireEvent.click(await view.findByRole("button", { name: "Webhooks, edit profile" }));
+  await act(async () => fireEvent.click(await view.findByRole("switch", { name: "Chat" })));
+  return view;
+}
+
+test("a switch bb refuses says why in the manager's thread, where its editor stays open", async () => {
+  const view = await switching(() => {
+    throw new Error("A manager on pi can't have a chat yet: chats run in front of Claude Code and Codex managers.");
+  });
+
+  assert.equal((await view.findByRole("alert")).textContent, "Could not turn the chat on: A manager on pi can't have a chat yet: chats run in front of Claude Code and Codex managers.");
+  assert.equal(view.getByRole("switch", { name: "Chat" }).getAttribute("aria-checked"), "false");
+  assert.deepEqual(view.navigateCalls, []);
+});
+
+test("a switch that moves the manager to its chat opens the chat, though its editor leaves the thread it was pressed in", async () => {
+  const view = await switching(() => {});
+
+  await waitFor(() => assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: "thr_chat" }]));
+  await waitFor(() => assert.equal(view.queryByRole("switch"), null, "the editor is the chat's now"));
+});

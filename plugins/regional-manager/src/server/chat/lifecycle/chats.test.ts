@@ -184,16 +184,16 @@ test("off then on gives a new chat; a message typed in the old one is answered w
   assert.equal(kit.thread(chatThreadId).archivedAt, null, "the old chat stays where the user put it");
 });
 
-test("a converge that fails halfway is finished by the next tick, which repeats no step bb shows done", async () => {
+test("a converge that fails halfway, once the chat opened, still answers with the chat, and the next tick finishes it, repeating no step bb shows done", async () => {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const { agentThreadId: first } = await startedAgent(kit, workThreadId);
   const { agentThreadId: second } = await startedAgent(kit, workThreadId, { title: "Second" });
   // why the second update: the first hides the work thread, and the second, the first agent's move, fails.
   kit.threadUpdates.failNext.push(null, bbHttpError(503, "host_unavailable", "bb is restarting"));
 
-  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: true }), /bb is restarting/);
-  const chatThreadId = kit.store.coordinator(coordinatorId)?.threadId ?? assert.fail("no chat");
-  assert.notEqual(chatThreadId, workThreadId, "the chat spawned before the failure");
+  const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, chatThreadId, "the switch answers with the chat, which spawned before the failure: the user opens it");
+  assert.notEqual(chatThreadId, workThreadId);
   assert.deepEqual(kit.threadUpdates.made, [{ threadId: workThreadId, visibility: "hidden" }]);
 
   await kit.tick();
@@ -282,4 +282,40 @@ test("turning the chat off while the manager is archived is refused before anyth
   await kit.sidebar.unarchive(agentThreadId);
   assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: false }), { threadId: workThreadId });
   assert.equal(kit.thread(agentThreadId).parentThreadId, workThreadId);
+});
+
+test("a switch on whose chat can't spawn is refused, and the manager stays in its own thread", async () => {
+  const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
+  kit.spawns.answer = "refused";
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: true }), /Invalid environment/);
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, workThreadId);
+});
+
+test("turning the chat off while a message waits to send in it is refused, and changes nothing; once none waits, it turns off", async () => {
+  const { kit, workThreadId, coordinatorId, chatThreadId } = await paired();
+  kit.userQueues(chatThreadId, "Remind me about the backoff question.");
+
+  await assert.rejects(async () => kit.rpc.setChat({ coordinatorId, on: false }), {
+    code: "conflict",
+    message: "A message in this chat is still waiting to send, queued or scheduled, and would reach nobody once the chat closes. Send it now or delete it, then turn the chat off.",
+  });
+  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, chatThreadId);
+  assert.deepEqual(states(kit, workThreadId, chatThreadId), [
+    { visibility: "hidden", parentThreadId: null, archived: false, deleted: false },
+    { visibility: "visible", parentThreadId: null, archived: false, deleted: false },
+  ]);
+
+  const [queued] = kit.queued(chatThreadId);
+  await kit.userDeletes(queued ?? assert.fail("nothing queued"));
+  assert.deepEqual(await kit.rpc.setChat({ coordinatorId, on: false }), { threadId: workThreadId });
+});
+
+test("a rename of the chat in bb's sidebar names the manager's own thread once the chat is off", async () => {
+  const { kit, workThreadId, coordinatorId, chatThreadId } = await paired();
+  kit.sidebar.rename(chatThreadId, "Webhooks QA");
+
+  await kit.rpc.setChat({ coordinatorId, on: false });
+
+  assert.equal(kit.thread(workThreadId).title, "Webhooks QA");
 });
