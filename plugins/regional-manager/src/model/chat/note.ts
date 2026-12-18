@@ -3,7 +3,6 @@
 // push and the sidebar's line. Its visual is one picture shown open under it. Its details are
 // everything else, as long and as rich as bb's chat draws, folded until the user opens them.
 // Pure: checking what the manager wrote, and the Markdown the chat shows for it.
-import { randomUUID } from "node:crypto";
 import type { Nodes, Root, RootContent } from "mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
 import { toString } from "mdast-util-to-string";
@@ -25,8 +24,11 @@ export const MAX_DETAILS = 20_000;
 export const noteIdSchema = z.string().regex(/^reply-[0-9a-f-]{36}$/u).brand("NoteId");
 export type NoteId = z.infer<typeof noteIdSchema>;
 
-/** A new note's id, minted by the plugin as it makes the note: bb gives a tool call no id of its own. */
-export const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${randomUUID()}`);
+/**
+ * A new note's id, minted by the plugin as it makes the note: bb gives a tool call no id of its own.
+ * why the global crypto: the app imports this module too, and a browser bundle has no node:crypto.
+ */
+export const newNoteId = (): NoteId => noteIdSchema.parse(`reply-${crypto.randomUUID()}`);
 
 /** What the manager wrote: its summary, and its picture and details (null: none). */
 export type Written = { summary: string; visual: string | null; details: string | null };
