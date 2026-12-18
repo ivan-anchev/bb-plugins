@@ -63,7 +63,7 @@ type DeskThread = {
 };
 
 /** A desk thread's request as bb records it before it calls the desk: its id, the request a retry re-submits, and the message. */
-type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type DeskRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: null; systemMessageKind?: string; input: Input };
 
 /** What the fake bb does as a desk thread's turn opens or ends, or a request reaches it, to keep the thread's status, turns and events. */
 type TurnHooks = {
@@ -206,9 +206,8 @@ export function fakeDesks(hooks: TurnHooks) {
     const picked = retryOf === null ? thread.picked : ranOn(thread, retryOf);
     thread.ranOn.set(clientRequestId, picked);
     const delivered = [...input, ...mentionContext(input)];
-    const texts = delivered.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
-    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: texts });
+    hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: structuredClone(delivered) });
     if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));

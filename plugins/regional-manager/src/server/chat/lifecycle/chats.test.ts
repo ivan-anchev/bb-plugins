@@ -556,6 +556,29 @@ test("a goal that mentions a plugin item makes GOAL.md the goal as typed, withou
   assert.equal(readFileSync(join(kit.memory.of(coordinatorId).dir, "GOAL.md"), "utf8"), typed);
 });
 
+test("Continue after a refused start passes the goal on whole, its mention and image included, and GOAL.md is still its visible text", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  const typed = "Review @Ticket before the move";
+  const goal = [
+    { type: "text" as const, text: typed, mentions: [{ start: 7, end: 14, resource: { kind: "plugin" as const, label: "Ticket", itemId: "tkt_1", pluginId: "tickets" } }] },
+    { type: "image" as const, url: "https://example.com/cron.png" },
+  ];
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(typed), input: goal } });
+  kit.spawns.answer = "refused";
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  kit.spawns.answer = "thread";
+
+  await kit.desks.retry(chatThreadId);
+  await settled();
+
+  const [text, image, context] = kit.thread(workOf(kit, coordinatorId)).spawnedWith.input ?? [];
+  assert.deepEqual([text, image, context?.type === "text" && context.visibility], [...goal, "agent-only"], "the goal whole, then bb's context for its mention");
+  assert.equal(readFileSync(join(kit.memory.of(coordinatorId).dir, "GOAL.md"), "utf8"), typed);
+});
+
 test("bb's notice that a thread moved under a chat whose goal is scheduled starts nothing; the goal, as it fires, starts the work thread, and is its first message and its GOAL.md", async () => {
   const { kit, coordinatorId, chatThreadId, sendScheduled } = await startedInChat({ sendAt: 5_000_000 });
 

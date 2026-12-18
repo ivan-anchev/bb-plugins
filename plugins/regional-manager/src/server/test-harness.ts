@@ -63,6 +63,7 @@ import { attachmentHandlers } from "./attachments/open-attachment.ts";
 import { notesHandlers } from "./chat/reply/notes-rpc.ts";
 import type { ToolsBb } from "./tools/tool-kit.ts";
 import { createChats } from "./chat/lifecycle/chats.ts";
+import type { PromptInputs } from "../model/chat/prompt-input.ts";
 import { registerDesks } from "./chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./chat/questions/chat-questions.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
@@ -113,7 +114,7 @@ type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
 type ThreadUpdate = { threadId: string; title?: string | null; visibility?: "visible" | "hidden"; parentThreadId?: string | null; model?: string | null; reasoningLevel?: string | null };
 /** A turn's request as bb records it (client/turn/requested), with the fields the plugin reads: its id, the request a retry re-submits, who sent it, and the message. */
-type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: { type: "text"; text: string; visibility?: "agent-only" }[] };
+type TurnRequest = { requestId: string; retryOfRequestId?: string; initiator: string; senderThreadId: string | null; originPluginId?: string; systemMessageKind?: string; input: PromptInputs };
 /** A thread as bb's events carry it: the thread as it is now, which the generic thread event reads the status of. */
 type ThreadNow = ThreadRef & Pick<HolderThread, "status">;
 type InteractionPayload = PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"];
@@ -674,7 +675,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * thread shows nobody, as the plugin's wakes are.
    */
   function requestTurn(threadId: string, text: string, senderThreadId: string | null, by: "user" | "plugin" = "user", agentOnly = false): number {
-    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, ...(agentOnly ? { visibility: "agent-only" } : {}) }] });
+    return recordRequest(threadId, { requestId: `creq_${sequence + 1}`, initiator: senderThreadId === null ? "user" : "agent", senderThreadId, ...(by === "plugin" ? { originPluginId: PLUGIN_ID } : {}), input: [{ type: "text", text, mentions: [], ...(agentOnly ? { visibility: "agent-only" as const } : {}) }] });
   }
   /** Records the request, and returns its seq. */
   const recordRequest = (threadId: string, data: TurnRequest): number => {
@@ -686,7 +687,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    * itself, that asks the provider to continue, naming the request the chain started from.
    */
   function retryTurn(threadId: string, original: string): void {
-    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", visibility: "agent-only" }] });
+    recordRequest(threadId, { requestId: `creq_${sequence + 1}`, retryOfRequestId: original, initiator: "system", senderThreadId: null, input: [{ type: "text", text: "Please continue.", mentions: [], visibility: "agent-only" }] });
   }
   /** The request a retry of the thread's failed turn re-submits: the one its chain started from, as bb names it. */
   function originalOfFailed(threadId: string): string {
@@ -1067,7 +1068,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
       else if (reused === null) provision(thread);
       // As bb does (measured live, bb 0.52), the spawn's message is the thread's first request, the plugin's, before anything else.
-      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnTexts(args) });
+      recordRequest(id, { requestId: `creq_${sequence + 1}`, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, input: spawnInput(args) });
       if (thread.status !== "error") startTurn(thread);
       if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
       if (behaviour.answer === "lost") throw new Error("socket hang up");
@@ -2023,10 +2024,10 @@ export function newThreadRequest(goal: string): ComposerRequest {
   };
 }
 
-/** A spawn's message as bb records it in the thread's first request: its text parts. */
-function spawnTexts(args: SpawnArgs): TurnRequest["input"] {
-  if (args.input === undefined) return [{ type: "text", text: args.prompt }];
-  return args.input.flatMap((part) => (part.type === "text" ? [{ type: "text" as const, text: part.text, ...(part.visibility === "agent-only" ? { visibility: "agent-only" as const } : {}) }] : []));
+/** A spawn's message as bb records it in the thread's first request: every part, a copy. */
+function spawnInput(args: SpawnArgs): TurnRequest["input"] {
+  if (args.input === undefined) return [{ type: "text", text: args.prompt, mentions: [] }];
+  return structuredClone(args.input);
 }
 
 /** A tool result's text, whichever form it took. */
