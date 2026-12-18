@@ -91,7 +91,7 @@ export function fakeDesks(hooks: TurnHooks) {
   const threads = new Map<string, DeskThread>();
   /** Everything bb dropped or refused, as its reportProblem logs it. */
   const problems: string[] = [];
-  /** Set `holding` to keep each new desk thread's first turn from its desk, so the thread has no session, until the test calls its release in `held`. */
+  /** Set `holding` to keep each new desk thread's first turn, sent at once, from its desk, so the thread has no session, until the test calls its release in `held`. */
   const firstTurns: { holding: boolean; held: (() => Promise<void>)[] } = { holding: false, held: [] };
   let requests = 0;
   /** Each card whose request the desk still waits on, by its interaction's id. */
@@ -187,6 +187,10 @@ export function fakeDesks(hooks: TurnHooks) {
     }
   }
 
+  /** bb made a desk thread, with no session yet. */
+  const made = (threadId: string, deskId: string, picked: Picked): void =>
+    void threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), reused: [], accepted: new Set(), lastRequest: null, ranOn: new Map(), picked });
+
   /** Every session call bb made to a desk, in order: a thread started once, and resumed by a bridge that hasn't attached it since it registered. */
   const sessions: { call: "threadStart" | "threadResume"; threadId: string }[] = [];
 
@@ -246,15 +250,20 @@ export function fakeDesks(hooks: TurnHooks) {
       reasoningLevel === undefined || levels.get(deskId)?.includes(reasoningLevel) === true ? null : `Reasoning level ${reasoningLevel} is not supported by ${deskId}`,
     /** Whether the provider is one of the plugin's desks. */
     isDesk: (providerId: string): boolean => bridges.has(providerId),
-    /**
-     * bb made the desk thread on `picked` with its spawn's first message, which it submits as the
-     * thread's first turn; `scheduled`, at the time it was scheduled for, which a test reaches by
-     * releasing it from `firstTurns.held` (measured live, bb 0.52).
-     */
-    async spawned(threadId: string, deskId: string, picked: Picked, input: Input, { scheduled }: { scheduled: boolean } = { scheduled: false }): Promise<void> {
-      threads.set(threadId, { deskId, session: false, attached: false, turns: [], waiting: [], openItem: null, keys: new Set(), reused: [], accepted: new Set(), lastRequest: null, ranOn: new Map(), picked });
-      if (firstTurns.holding || scheduled) firstTurns.held.push(() => submit(threadId, input, "plugin"));
+    /** bb made the desk thread on `picked` with its spawn's first message, which it submits as the thread's first turn. */
+    async spawned(threadId: string, deskId: string, picked: Picked, input: Input): Promise<void> {
+      made(threadId, deskId, picked);
+      if (firstTurns.holding) firstTurns.held.push(() => submit(threadId, input, "plugin"));
       else await submit(threadId, input, "plugin");
+    },
+    /**
+     * bb made the desk thread on `picked` with its spawn's first message scheduled for later, held in
+     * its queue (measured live, bb 0.52): returns what submits it as the thread's first turn, as bb
+     * sends the row then.
+     */
+    scheduled(threadId: string, deskId: string, picked: Picked, input: Input): () => Promise<void> {
+      made(threadId, deskId, picked);
+      return () => submit(threadId, input, "plugin");
     },
     /** The user sends a message in the chat. */
     send: (threadId: string, input: Input): Promise<void> => submit(threadId, input, "user"),

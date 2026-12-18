@@ -354,9 +354,9 @@ async function startedInChat({ sendAt }: { sendAt?: number } = {}) {
   const coordinatorId = await kit.createManager("Webhooks");
   const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), ...(sendAt === undefined ? {} : { sendAt }) } });
   await settled();
-  /** bb sends the chat's scheduled goal: as its time comes, or Send now. */
+  /** bb sends the chat's scheduled goal from its queue: as its time comes, or Send now. */
   const sendScheduled = async () => {
-    await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+    for (const row of kit.queued(chatThreadId)) await kit.dispatch(row);
     await settled();
   };
   return { kit, coordinatorId, chatThreadId, sendScheduled };
@@ -386,8 +386,9 @@ test("a goal scheduled for later waits in the chat alone: the manager is listed 
 });
 
 test("a scheduled goal deleted from the chat's queue never reaches a work thread", async () => {
-  const { kit, coordinatorId } = await startedInChat({ sendAt: 5_000_000 });
-  kit.desks.firstTurns.held.splice(0);
+  const { kit, coordinatorId, chatThreadId } = await startedInChat({ sendAt: 5_000_000 });
+  const [row] = kit.queued(chatThreadId);
+  await kit.userDeletes(row ?? assert.fail("the goal isn't queued in the chat"));
 
   await kit.tick();
   await kit.tick();

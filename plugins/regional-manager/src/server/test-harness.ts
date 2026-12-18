@@ -661,7 +661,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const handlersOf = <E extends FakeEventName>(event: E): Handlers[E] => (handlers[event] ??= []);
   const fakeThreads = new Map<string, FakeThread>();
   /** bb's queued messages, every thread's, oldest first; `retryOf`: the request a queued retry re-submits (bb's retry payload). */
-  const queue: (QueuedMessage & { threadId: string; text: string; retryOf?: string })[] = [];
+  /** bb's queued messages; `send`, how a desk thread takes a row as bb sends it. */
+  const queue: (QueuedMessage & { threadId: string; text: string; retryOf?: string; send?: () => Promise<void> })[] = [];
   /**
    * Each thread's turns as bb records them requested (client/turn/requested), oldest first: who
    * asked (the thread that sent it, null: none), and the message. As bb does, each is numbered in
@@ -703,6 +704,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    */
   async function dispatchQueued(entry: (typeof queue)[number], silently = false, steer = false): Promise<void> {
     queue.splice(queue.indexOf(entry), 1);
+    if (entry.send !== undefined) {
+      await entry.send();
+      delivered.push({ threadId: entry.threadId, text: entry.text });
+      if (!silently) await emit("message.dispatched", { entry: { id: entry.id, threadId: entry.threadId } });
+      return;
+    }
     if (entry.retryOf !== undefined) retryTurn(entry.threadId, entry.retryOf);
     else requestTurn(entry.threadId, entry.text, entry.senderThreadId, entry.originPluginId === PLUGIN_ID ? "plugin" : "user", entry.content.every((part) => part.type === "text" && part.visibility === "agent-only"));
     if (steer && fakeThread(entry.threadId).status !== "active") throw new Error(`Only a running turn takes a steer, and ${entry.threadId} is ${fakeThread(entry.threadId).status}`);
@@ -727,9 +734,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
    */
   function scheduleSpawnMessage(thread: FakeThread, args: SpawnArgs): void {
     if (thread.status !== "error") thread.status = "idle";
-    const content = spawnInput(args);
+    queueScheduled(thread.id, spawnInput(args), null);
+  }
+  /** A spawn's message scheduled for later, as a row in the thread's queue; `send`: how a desk thread takes it as bb sends it (null: as any other thread does). */
+  function queueScheduled(threadId: string, content: PromptInputs, send: (() => Promise<void>) | null): void {
     const text = content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-    queue.push({ id: `qm_${++queued}`, state: "scheduled", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content, threadId: thread.id, text });
+    queue.push({ id: `qm_${++queued}`, state: "scheduled", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content, threadId, text, ...(send === null ? {} : { send }) });
   }
   /** Every message that reached a thread and started its turn: sent at once, or dispatched from the queue. */
   const delivered: { threadId: string; text: string }[] = [];
@@ -1026,7 +1036,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       lastReadAt: null,
       latestAttentionAt: clock.now,
     });
-    await desks.spawned(id, deskId, { model: execution.model, reasoningLevel: execution.reasoningLevel }, args.input ?? [{ type: "text", text: args.prompt, mentions: [] }], { scheduled: args.sendAt !== undefined });
+    const picked = { model: execution.model, reasoningLevel: execution.reasoningLevel };
+    if (args.sendAt === undefined) await desks.spawned(id, deskId, picked, spawnInput(args));
+    else queueScheduled(id, spawnInput(args), desks.scheduled(id, deskId, picked, spawnInput(args)));
     if (behaviour.created) await emit("thread.created", { thread: { id, originPluginId: PLUGIN_ID } });
     if (behaviour.answer === "lost") throw new Error("socket hang up");
     return { id };
