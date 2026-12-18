@@ -4,6 +4,7 @@
 // a spawn answer that never arrives still leaves the thread its role.
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import { z } from "zod";
 import { typedText, type ComposerRequest, type Coordinator } from "../contract.ts";
 import type { Execution } from "../model/agent/execution.ts";
 import type { PromptInputs } from "../model/chat/prompt-input.ts";
@@ -211,3 +212,9 @@ function ticketIn(metadata: unknown): string | null {
   const parsed = ticketMetadataSchema.safeParse(metadata);
   return parsed.success ? parsed.data.ticket : null;
 }
+
+/** bb's answer refusing a call, with its status: nothing was made (BbHttpError, bb's SDK). A transport failure has none. */
+const bbRefusalSchema = z.object({ status: z.number() });
+
+/** Whether bb answered a spawn no, so it made no thread; false for a failure with no answer, as a lost one, after which bb may have made it. */
+export const spawnRefused = (error: unknown): boolean => bbRefusalSchema.safeParse(error).success;

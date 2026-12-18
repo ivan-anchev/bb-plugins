@@ -21,7 +21,7 @@ import { threadsById } from "../../agents/threads.ts";
 import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-execution.ts";
 import { serialBy } from "../../manager/in-turn.ts";
 import { DISPLAY_NAME } from "../../../name.ts";
-import type { Spawner } from "../../spawn.ts";
+import { spawnRefused, type Spawner } from "../../spawn.ts";
 import type { Relay } from "../relay.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
@@ -51,9 +51,9 @@ type ChatsBb = ThreadExecutionBb & {
 
 type Deps = {
   bb: ChatsBb;
-  store: Pick<Store, "coordinator" | "coordinators" | "startOf" | "roleOfThread" | "agents" | "chat" | "chatOf" | "speaksInChat" | "chatThreadsOf" | "startsInChat" | "ensureChatTicket" | "discardUnboundChat" | "dropChat" | "listed" | "removeCoordinator">;
+  store: Pick<Store, "coordinator" | "startOf" | "roleOfThread" | "agents" | "chat" | "chatOf" | "speaksInChat" | "chatThreadsOf" | "startsInChat" | "ensureChatTicket" | "discardUnboundChat" | "dropChat" | "listed" | "removeCoordinator">;
   spawner: Pick<Spawner, "coordinator" | "chat">;
-  relay: Pick<Relay, "closeChat">;
+  relay: Pick<Relay, "closeChat" | "serially">;
   /** The managers' list changed: the thread the user opens a manager in is another now. */
   onChange(): void;
   /** A manager was removed with everything it owns, as its chat was deleted before it had a work thread. */
@@ -108,7 +108,7 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
         return await spawner.chat(ticket, { projectId: request.projectId, title: notStarted.name, deskId, model: request.model, reasoningLevel: request.reasoningLevel, input, ...(sendAt === undefined ? {} : { sendAt }) });
       } catch (error) {
         // why only when bb answered no: an answer lost on the way may follow a chat bb made, which a start sent again finds under the ticket.
-        if (bbRefusalSchema.safeParse(error).success) store.discardUnboundChat(id);
+        if (spawnRefused(error)) store.discardUnboundChat(id);
         throw error;
       }
     });
@@ -124,13 +124,21 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
   /**
    * Removes a manager started in a chat, which has no work thread yet, once bb says its chat is
    * gone: the user deleted the manager the only way they see it, as deleting a running manager's
-   * threads removes it (agents.ts remove). Nothing for any other manager.
+   * threads removes it (agents.ts remove). Nothing for any other manager. why in the relay's serial
+   * path: the chat's first message starts the work thread there, and a removal decided as it starts
+   * would leave it running with no manager; one that bound meanwhile is converged as a pair, which
+   * deletes it with the chat.
    */
   async function removeIfChatGone(id: CoordinatorId): Promise<void> {
-    const chatThreadId = store.chatOf(id)?.threadId ?? null;
-    if (chatThreadId === null || store.startOf(id)?.kind !== "started" || !(await isGone(chatThreadId))) return;
-    store.removeCoordinator(id);
-    onRemoved(id);
+    const outcome = await relay.serially(id, async (): Promise<"removed" | "kept" | "work-started"> => {
+      if (store.coordinator(id) !== null) return "work-started";
+      const chatThreadId = store.chatOf(id)?.threadId ?? null;
+      if (chatThreadId === null || store.startOf(id)?.kind !== "started" || !(await isGone(chatThreadId))) return "kept";
+      store.removeCoordinator(id);
+      return "removed";
+    });
+    if (outcome === "removed") onRemoved(id);
+    if (outcome === "work-started") await align(id);
   }
 
   // ---- on: the pair ------------------------------------------------------------------------------
@@ -343,9 +351,6 @@ const OPENING: PromptInputs = [{ type: "text", text: `[${DISPLAY_NAME}] This cha
 /** Why the chat can't close while bb holds `count` messages in it still to send. */
 const stillToSend = (count: number): string =>
   `${count === 1 ? "A message" : `${count} messages`} in this chat ${count === 1 ? "is" : "are"} still waiting to send, queued or scheduled, and would reach nobody once the chat closes. Send ${count === 1 ? "it" : "them"} now or delete ${count === 1 ? "it" : "them"}, then turn the chat off.`;
-
-/** bb's answer refusing a call, with its status: nothing was made (BbHttpError, bb's SDK). A transport failure has none. */
-const bbRefusalSchema = z.object({ status: z.number() });
 
 /** Whether bb lists the thread, and not as deleted. */
 const isListed = (thread: Listed | undefined): thread is Listed => thread !== undefined && thread.deletedAt === null;

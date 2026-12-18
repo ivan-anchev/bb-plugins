@@ -603,8 +603,15 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /**
    * Set `failure` to make every read of one thread by id reject with it, as when bb can't answer; `failNext`, for each of the next reads to fail with its error in turn (null: that one answers);
    * `byThread`, for every read of that thread to reject with its error. `made` counts the reads.
+   * Set `read` to run as bb reads one, before it answers: the answer, as the thread is once it settles, waits for it.
    */
-  const threadReads: { failure: Error | null; failNext: (Error | null)[]; byThread: Map<string, Error>; made: number } = { failure: null, failNext: [], byThread: new Map(), made: 0 };
+  const threadReads: { failure: Error | null; failNext: (Error | null)[]; byThread: Map<string, Error>; read: ((threadId: string) => Promise<void>) | null; made: number } = {
+    failure: null,
+    failNext: [],
+    byThread: new Map(),
+    read: null,
+    made: 0,
+  };
   /** Set `queued` to have bb queue each retry of a failed turn, as it does behind a plugin's wait, instead of sending it at once. */
   const retryDeliveries: { queued: boolean } = { queued: false };
   /** Every retry of a failed turn the plugin asked bb for, in order: the thread, and the turn request it named. */
@@ -1303,6 +1310,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     // As bb does, an archived thread is still read by id, and a deleted one is not found.
     async get({ threadId }: { threadId: string }) {
       threadReads.made += 1;
+      if (threadReads.read !== null) await threadReads.read(threadId);
       if (threadReads.failure !== null) throw threadReads.failure;
       const failing = threadReads.failNext.shift() ?? threadReads.byThread.get(threadId);
       if (failing != null) throw failing;

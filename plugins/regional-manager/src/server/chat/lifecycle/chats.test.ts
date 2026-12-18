@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { memoryFileSchema } from "../../../model/memory-file.ts";
+import { createChats } from "./chats.ts";
 import { bbHttpError, coordinating, harness, newThreadRequest, settled, startedAgent, textOf } from "../../test-harness.ts";
 
 // A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
@@ -17,6 +18,11 @@ async function paired() {
   const chatThreadId = await kit.chatOn(coordinatorId);
   return { kit, workThreadId, coordinatorId, agentThreadId, chatThreadId };
 }
+
+// Checked as the tests compile: a caller implementing the lifecycle's store owes it no manager list but listed(), which reconciliation reads.
+type LifecycleStore = Parameters<typeof createChats>[0]["store"];
+const owesNoCoordinators: "coordinators" extends keyof LifecycleStore ? never : true = true;
+void owesNoCoordinators;
 
 const states = (kit: Awaited<ReturnType<typeof paired>>["kit"], ...threadIds: string[]) =>
   threadIds.map((id) => {
@@ -475,6 +481,48 @@ async function refusedStart() {
   return { kit, coordinatorId, chatThreadId };
 }
 
+test("a work thread whose spawn answer bb lost, but whose thread.created bound it, reads the goal: the chat's turn goes on, Working, and the goal reaches it once", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
+  kit.spawns.answer = "lost";
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  kit.spawns.answer = "thread";
+
+  const workThreadId = workOf(kit, coordinatorId);
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [], end: null }], "Working, with no word of a failure");
+  assert.match(textOf(await kit.call("crew_reply", { summary: "On it." }, workThreadId)), /^Posted in the user's chat\./);
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: ["On it."], end: COMPLETED }]);
+  assert.deepEqual([kit.spawned(), kit.sent().filter((sent) => sent.threadId === workThreadId)], [2, []], "the goal, once: as the work thread's first message");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a work thread whose spawn answer and thread.created bb both lost: the chat says it couldn't confirm the start, never to send again, and Continue finds the thread bb made", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
+  kit.spawns.answer = "lost";
+  kit.spawns.created = false;
+  await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+  await settled();
+  kit.spawns.answer = "thread";
+  kit.spawns.created = true;
+
+  const why = "I couldn't confirm that my work thread started to read your message: socket hang up. Press Continue to check, and start it if it didn't.";
+  assert.deepEqual(shown(kit, chatThreadId), [{ by: "user", user: [GOAL], messages: [why], end: { status: "failed", error: why } }]);
+  await kit.desks.retry(chatThreadId);
+  await settled();
+
+  assert.deepEqual([workOf(kit, coordinatorId), kit.spawned()], ["thr_2", 2], "the thread bb made, bound; none spawned again");
+  assert.deepEqual(kit.sent().filter((sent) => sent.threadId === "thr_2"), [], "the goal, once: as its first message");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
 const GOAL_FILE = memoryFileSchema.parse("GOAL.md");
 
 for (const how of ["Continue", "the user's next message"] as const) {
@@ -546,6 +594,56 @@ for (const how of ["bb's delete event", "the tick, its event missed"] as const) 
     await assert.rejects(async () => kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) }), { code: "not_found" });
   });
 }
+
+test("a chat deleted as it passes its goal on never leaves a work thread running: the manager goes, with every thread it had", async () => {
+  const kit = harness();
+  kit.desks.firstTurns.holding = true;
+  const coordinatorId = await kit.createManager("Webhooks");
+  const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
+  // why a hook on the read: the tick's removal reads the chat while the chat passes its goal on, and the user deletes it meanwhile.
+  kit.threadReads.read = async (threadId) => {
+    if (threadId !== chatThreadId) return;
+    kit.threadReads.read = null;
+    await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
+    await settled();
+    kit.thread(chatThreadId).deletedAt = 5_000;
+  };
+
+  await kit.tick();
+  await settled();
+  await kit.tick();
+  await settled();
+
+  const spawned = Array.from({ length: kit.spawned() }, (_, at) => `thr_${at + 1}`);
+  assert.deepEqual(spawned.filter((threadId) => kit.thread(threadId).deletedAt === null), [], "no thread of the manager's is left");
+  assert.deepEqual([kit.store.listed(), kit.store.startOf(coordinatorId)], [[], null]);
+});
+
+test("a chat deleted after a refused start is forgotten by the relay at the next tick, its session included", async () => {
+  const { kit, chatThreadId } = await refusedStart();
+  // why a spy on Set: the relay's sessions show nowhere but its memory, which a deleted chat must not keep.
+  const holding = new Set<Set<unknown>>();
+  const add = Set.prototype.add;
+  Set.prototype.add = function (this: Set<unknown>, value: unknown) {
+    // why only the relay's own adds: a set the tick builds to walk them (new Set) calls add too, and goes with the tick.
+    if (value === chatThreadId && /chat\/relay\.ts/.test(new Error().stack?.split("\n")[2] ?? "")) add.call(holding, this);
+    return add.call(this, value);
+  };
+  try {
+    kit.spawns.answer = "refused";
+    await kit.desks.send(chatThreadId, [{ type: "text", text: "Still there?", mentions: [] }]);
+    await settled();
+    assert.ok([...holding].some((held) => held.has(chatThreadId)), "the relay holds the chat's session");
+
+    await kit.sidebar.delete(chatThreadId);
+    await settled();
+    await kit.tick();
+
+    assert.deepEqual([...holding].filter((held) => held.has(chatThreadId)), []);
+  } finally {
+    Set.prototype.add = add;
+  }
+});
 
 test("a start whose chat answer bb lost, sent again on Codex, opens its chat on Codex's desk: the ticket left for the lost chat on Claude Code's desk is replaced", async () => {
   const kit = harness();
