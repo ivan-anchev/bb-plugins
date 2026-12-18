@@ -2,8 +2,8 @@
 // then one card with a row per subject, in the order the plugin gives them. A row is the subject's
 // chip, its latest summary on one line, its time and "· 1 earlier"; opened, the summary whole, its
 // picture and details, then Earlier: each update it replaced, dated, with its own Details row. Each
-// update the work thread can show the turn of has Show in work thread: at the opened row's foot,
-// beside Copy, and beside each earlier update's time.
+// update the work thread can show the turn of has Show in work thread: at the foot of the opened
+// row's latest update, beside Copy, and beside each earlier update's time.
 import "../board/issue/row/row-box.css";
 import { experimental_Icon as Icon, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { ChatNotes } from "../../contract.ts";
@@ -69,13 +69,14 @@ function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } &
           <WorkMarkdown content={latest.summary} work={work} message={message} />
           {latest.visual !== null && <WorkMarkdown content={latest.visual} work={work} message={message} />}
           {latest.details !== null && <WorkMarkdown content={latest.details} work={work} message={message} />}
-          {earlier.length > 0 && <Earlier updates={earlier} work={work} message={message} />}
+          {/* why above Earlier: the foot's buttons act on the latest update, and under Earlier they would read as the last earlier one's. */}
           {(latest.opensAt !== undefined || latest.details !== null) && (
             <div className="rmi-notes-foot">
               {latest.opensAt !== undefined && <ShowInWork workThreadId={work.threadId} opensAt={latest.opensAt} />}
               {latest.details !== null && <CopyDetails details={latest.details} />}
             </div>
           )}
+          {earlier.length > 0 && <Earlier updates={earlier} work={work} message={message} />}
         </div>
       </Unfold>
     </div>
