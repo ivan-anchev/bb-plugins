@@ -3,8 +3,9 @@
 // message's first paragraph. One note's first paragraph is its summary: under it, when it is news,
 // what it is about and its time, then its picture shown open, then its details folded under one
 // quiet row (details.tsx). A batch of news leads with the manager's line over it: under it, its facts
-// and a row per subject (news-rows.tsx). Every word but the plugin's facts and labels is the
-// manager's, drawn as work-markdown.tsx draws it.
+// and a row per subject (news-rows.tsx). An answer carrying news shows both: its picture and Details
+// row, then the news' facts and rows, one update too. Every word but the plugin's facts and labels is
+// the manager's, drawn as work-markdown.tsx draws it.
 import "./notes.css";
 import { experimental_useRpcQuery, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type ChatNotes } from "../../contract.ts";
@@ -20,7 +21,7 @@ import { WorkMarkdown } from "./work-markdown.tsx";
 export const notesDirective = { id: NOTES_DIRECTIVE, component: MessageNotes };
 
 type Work = ChatNotes["work"];
-type OneMessage = Extract<ChatNotes["message"], { kind: "note" }>;
+type OneMessage = Pick<Extract<ChatNotes["message"], { kind: "note" }>, "note" | "news">;
 /** The chat message the directive is in, as bb hands it. */
 type InMessage = PluginMessageDirectiveProps["message"];
 
@@ -36,15 +37,30 @@ function ReadNotes({ ids, message }: { ids: string | undefined; message: InMessa
   // why nothing: the manager is gone, and its notes with it.
   if (read.data === null) return null;
   const { coordinatorId, work, message: shown } = read.data;
-  return (
-    <div className="rmi-notes">
-      {shown.kind === "note" ? <OneNote shown={shown} coordinatorId={coordinatorId} work={work} message={message} /> : <NewsBatch rows={shown.rows} coordinatorId={coordinatorId} work={work} message={message} />}
-    </div>
-  );
+  return <div className="rmi-notes">{bodyOf(shown, { coordinatorId, work, message })}</div>;
+}
+
+/** What the directive draws of a message's notes: one note, a batch of news, or an answer's note over the news it carries. */
+function bodyOf(shown: ChatNotes["message"], context: { coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
+  switch (shown.kind) {
+    case "note":
+      return <OneNote note={shown.note} news={shown.news} {...context} />;
+    case "batch":
+      return <NewsBatch rows={shown.rows} {...context} />;
+    case "answer":
+      return (
+        <>
+          <OneNote note={shown.note} news={null} {...context} />
+          <NewsBatch rows={shown.rows} {...context} />
+        </>
+      );
+    default:
+      return shown satisfies never;
+  }
 }
 
 /** A note under its summary: when it is news, what it is about and when it was written; its picture shown open; then its details, folded. */
-function OneNote({ shown: { note, news }, coordinatorId, work, message }: { shown: OneMessage; coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
+function OneNote({ note, news, coordinatorId, work, message }: OneMessage & { coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
   return (
     <>
       {news !== null && (

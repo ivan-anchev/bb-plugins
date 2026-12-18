@@ -64,8 +64,9 @@ function headingOf(events: readonly Event[]): string {
 }
 
 /**
- * A chat message as the plugin draws it, from its chatNotes RPC: one note that isn't news, news with
- * its rows, or none of its notes; and, from its kept notes, whether any is now or points to a question.
+ * A chat message as the plugin draws it, from its chatNotes RPC: one note that isn't news, an answer
+ * with the news it carries, news with its rows, or none of its notes; and, from its kept notes,
+ * whether any is now or points to a question.
  */
 function shownOf({ text }: Said): Shown {
   const ids = idsInMessage(text);
@@ -76,7 +77,8 @@ function shownOf({ text }: Said): Shown {
   const kinds = { now: kept.some(({ urgency }) => urgency === "now"), pointer: kept.some(({ decisionId }) => decisionId !== null) };
   if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at, ...kinds };
   const updates = message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
-  return { kind: "news", batch: { updates: updates.length, rows: message.rows.length, replacedShown: replacedIn(message.rows) }, newestAt: Math.max(...updates.map(({ at }) => at)), ...kinds };
+  const batch = { updates: updates.length, rows: message.rows.length, replacedShown: replacedIn(message.rows) };
+  return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...updates.map(({ at }) => at)), ...kinds };
 }
 
 /**

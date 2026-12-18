@@ -110,6 +110,22 @@ test("a message of three rows from three wakes opens at its first row's turn; ea
   assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: green }, "the first row's turn");
 });
 
+test("an answer carrying the news that waited opens at the user's message its turn read; each row under it, at the wake that wrote it", async () => {
+  const { kit, workThreadId, messages, opensAt, send, wake } = await chatting();
+  await wake(10, { summary: "BBP-12 merged." }, "Told the user it merged.");
+  const released = await wake(10, { summary: "0.57.0 is out.", about: "the release", unreadSummary: "0.57.0 is out." }, "Release noted.");
+  const asked = await send("Is BBP-15 next?");
+  await kit.call("crew_reply", { summary: "Yes, once BBP-14 merges." }, workThreadId);
+  await kit.idle(workThreadId, "Replied.");
+  await settled();
+
+  const answer = messages().at(-1) ?? assert.fail("no answer");
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(answer.text) });
+  const rows = read?.message.kind === "answer" ? read.message.rows : assert.fail("not an answer carrying news");
+  assert.deepEqual(rows.map(({ latest }) => [latest.summary, latest.opensAt]), [["0.57.0 is out.", released]]);
+  assert.deepEqual(await opensAt(answer.seq), { workThreadId, messageSeq: asked }, "the answer's turn, not its first row's");
+});
+
 test("no message opens a work thread from a thread that is no manager's chat with one: its work thread, another thread, or a chat whose first message hasn't started its work thread", async () => {
   const { kit, workThreadId, messages, send } = await chatting();
   await send("Status?");

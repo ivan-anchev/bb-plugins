@@ -22,7 +22,12 @@ export function reportLines(heading: string, noise: Noise): string[] {
     row("Rows / batch of 2 or more", batches.rowsPerBatch, ""),
     "",
     `Unprompted messages: ${unprompted.count}, ${unprompted.within180} within 180 characters at a glance, ${unprompted.within280} within 280. Answers: ${answers.count}. Pushes: ${pushes.count}${noise.kind === "chat" ? PUSH_ESTIMATE : ""}.`,
-    ...(noise.kind === "chat" ? [`Now messages: ${noise.now.count}, ${noise.now.pointers} of them pointing to a question on an issue; each is unprompted, never waits and counts as a push.`] : []),
+    ...(noise.kind === "chat"
+      ? [
+          `Updates that rode under answers: ${answers.carried}, in ${answers.carrying} of the ${answers.count} answers; each counts as part of its answer, not as an unprompted message.`,
+          `Now messages: ${noise.now.count}, ${noise.now.pointers} of them pointing to a question on an issue; each is unprompted and counts as a push.`,
+        ]
+      : []),
     `Wakes: ${wakes.count}, ${wakes.spoke} spoke (${percent(wakes.spoke, wakes.count)}), ${quiet} quiet (${percent(quiet, wakes.count)}).`,
     `Turns that showed more than one message: ${noise.narratedTurns}.`,
     `Most news messages unread at once, now messages and answers aside, read only as the user writes: ${noise.unreadNews}. ${met(noise.unreadNews <= 1, "at most 1")}`,

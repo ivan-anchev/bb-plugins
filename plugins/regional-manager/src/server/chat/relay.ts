@@ -1,7 +1,8 @@
 // The relay between a manager's chat and its work thread. It forwards what the user sends, holds the
 // chat's turn open (bb's Working and Stop) while the manager reads it, posts the manager's crew_reply
-// that answers it, sends a wake's crew_reply as news when it is due (reply/news.ts: as the user reads
-// the chat, as a turn closes, on the tick), and, as each work turn that read one of the user's messages ends, posts that
+// that answers it, carrying the news that waits under the answer that ends the user's turn, sends a
+// wake's crew_reply as news when it is due (reply/news.ts: as the user reads the chat, as a turn
+// closes, on the tick), and, as each work turn that read one of the user's messages ends, posts that
 // turn's last words when the manager said nothing for it, closing the chat's turn once nothing of
 // the user's waits or is read (model/chat/chat-turn.ts decides; this file talks to bb). That
 // fallback is a note (model/chat/note.ts): the lead sentence of the words, the rest folded; or, when
@@ -23,10 +24,10 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
+import { answersLast, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { echoes, fallbackNote, messageMarkdown, newNoteId, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
-import type { Batch } from "../../model/chat/news/batch.ts";
+import { answerCarrying, type Batch } from "../../model/chat/news/batch.ts";
 import { lineNeeded, type ChatView } from "../../model/chat/news/delivery.ts";
 import type { Subject } from "../../model/chat/news/subject.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
@@ -80,7 +81,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "repliedIn" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "managersWithNewsWaiting">;
   /** The manager's issues as viewed now: a question at an issue's cap lapses as its issue closes, and its pointer with it. */
   views: Pick<CurrentViews, "whileCurrent">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
@@ -205,7 +206,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
       ...(next.failure === null ? [] : [{ kind: "turn.open" } as const, ...said(newKey(), failed(next.failure)), { kind: "turn.boundary", status: "completed" } as const]),
     ];
     if (deltas.length > 0) emit(chat.deskId, chat.threadId, deltas);
-    // why with the close: the user was just here, and a reply or a question carries the waiting news out with it.
+    // why with the close: the user was just here, and a question, a fallback, or an answer that carried none of it, carries the waiting news out with it.
     if (next.close !== null && !state.open) sendClosing(chat);
   }
 
@@ -237,7 +238,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
 
   /**
    * The chat as delivery reads it now, and what bb says the user has read. why a message on its way
-   * counts as a turn reading it: the user just sent it, and the news goes as its turn closes.
+   * counts as a turn reading it: the user just sent it, and the news goes under its answer, or as its turn closes.
    */
   async function chatNow(chat: Chat): Promise<{ view: ChatView; seen: Seen; caps: CapsJudged }> {
     const [seen, arriving, caps] = await Promise.all([news.seen(chat), messageArriving(bb, chat.threadId), capsJudged(chat)]);
@@ -621,7 +622,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
         const spoke: ChatEvent = { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] };
         // why bb's state before the note is kept: a read that fails fails the call, and the manager's retry must not find the turn already replied.
         const { view, seen, caps } = await chatNow(chat);
-        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, () => news.unread(chat, seen, caps));
+        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, caps, () => news.unread(chat, seen, caps));
         if (store.repliedIn(chat.workThreadId, workTurnSeq)) return { kind: "already-said" };
         const unread = news.unread(chat, seen, caps);
         const unlined = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), about, unreadSummary: null });
@@ -639,10 +640,17 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     );
   }
 
-  /** Posts the manager's answer into the user's open turn, recorded as its work turn's reply; with the news the user hasn't read, which goes as that turn closes. */
-  function answered(chat: Chat, note: Note, turn: { workTurnSeq: number; anchorSeq: number | null; files: readonly CopiedFile[] }, spoke: ChatEvent, unread: () => Unread): Said {
-    if (!store.recordNote({ note, chat, ...turn, at: now() })) return { kind: "already-said" };
-    emit(chat.deskId, chat.threadId, saidNote(note));
+  /**
+   * Posts the manager's answer into the user's open turn, recorded as its work turn's reply; with the
+   * news the user hasn't read. An answer that is the last the turn waits on carries the news waiting
+   * under it, in its one message (news/delivery.ts underAnswer); else that news goes as the turn
+   * closes. why recorded, stamped and shown in one transaction: a show that throws leaves the reply
+   * unrecorded and the news waiting, so the manager's retry posts both.
+   */
+  function answered(chat: Chat, note: Note, turn: { workTurnSeq: number; anchorSeq: number | null; files: readonly CopiedFile[] }, spoke: ChatEvent, caps: CapsJudged, unread: () => Unread): Said {
+    const carried = news.underAnswer(chat, answersLast(stateOf(chat)), caps);
+    const message = saidCarrying(note, carried);
+    if (!store.recordAnswer({ note, chat, ...turn, at: now() }, carried, () => emit(chat.deskId, chat.threadId, message))) return { kind: "already-said" };
     apply(chat, spoke);
     return { kind: "posted", unread: unread() };
   }
@@ -925,6 +933,12 @@ const said = (key: { providerItemId: string }, text: string): Delta[] => [
 
 /** A note as one chat message, keyed by its id: its summary, and the Details row's directive when it has more (note.ts messageMarkdown). */
 const saidNote = (note: Note): Delta[] => said({ providerItemId: note.id }, messageMarkdown(note.id, note));
+
+/** An answer as one chat message, keyed by its id, carrying `news` under it as rows (news/batch.ts answerCarrying); with none, as saidNote. */
+function saidCarrying(answer: Note, news: readonly News[]): Delta[] {
+  const [first, ...rest] = news;
+  return first === undefined ? saidNote(answer) : said({ providerItemId: answer.id }, answerCarrying(answer, [first, ...rest]));
+}
 
 const boundary = (close: Close): Delta =>
   close.kind === "failed" ? { kind: "turn.boundary", status: "failed", error: { message: close.message } } : { kind: "turn.boundary", status: close.kind };

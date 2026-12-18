@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatActivity, oneThreadActivity, replacedIn, type Shown } from "./activity.ts";
 import { noiseOf } from "./noise.ts";
+import { reportLines } from "./report.ts";
 import { turnsOf, type Event, type Role } from "./turns.ts";
 
 // The measure reads logs the way bb writes them: a turn's requests come before its turn/started, and
@@ -103,6 +104,19 @@ test("a chat message is read at a glance by its first paragraph as shown: not it
       { prompted: false, glance: "BBP-9 needs your call; BBP-12 is out.".length },
     ],
   );
+});
+
+test("an answer carrying the news that waited counts as an answer, read at a glance by its own summary, and the report counts what rode under it, as rows of a batch", () => {
+  const chat = turnsOf(logOf(T0, [request("user", PLUGIN), started, said(`Yes, once BBP-14 merges.\n\n${notes(1, 2, 3)}`)]), "chat");
+  const carried = { updates: 2, rows: 2, replacedShown: 0 };
+  const noise = noiseOf(chatActivity(chat, [], () => ({ kind: "answer", carried }), ALWAYS));
+  assert.deepEqual(
+    { unprompted: noise.unprompted.count, answers: noise.answers, pushes: noise.pushes.count, batches: [noise.batches.count, noise.batches.updates] },
+    { unprompted: 0, answers: { count: 1, glance: { median: 24, p90: 24, max: 24 }, carrying: 1, carried: 2 }, pushes: 0, batches: [1, 2] },
+  );
+  const lines = reportLines("heading", noise);
+  assert.ok(lines.includes("Updates that rode under answers: 2, in 1 of the 1 answers; each counts as part of its answer, not as an unprompted message."));
+  assert.deepEqual(lines.filter((line) => line.includes("never waits")), [], "a pointer waits for a turn the user's message holds, so no line says it never waits");
 });
 
 test("a question the manager asks on a wake is unprompted, though its context is a note of its own, and the wake that asked it spoke", () => {

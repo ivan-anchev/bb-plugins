@@ -5,7 +5,8 @@
 // the user, and anything marked now, never waits. So someone away has at most one unread news
 // message, and one push, from a manager, and someone reading the chat sees news as it comes: bb
 // counts it read as it lands, so the next one is due at once. A now note carries everything that
-// waits out with it, in one message and one push.
+// waits out with it, in one message and one push. An answer that ends the user's turn carries the
+// news that waits under it, as rows, so asking while news waits brings one message, not two.
 import type { News } from "../note.ts";
 
 /**
@@ -13,7 +14,7 @@ import type { News } from "../note.ts";
  * has read everything in it (bb's lastReadAt >= latestAttentionAt, and no news posted since).
  */
 export type ChatView =
-  /** A work turn reads the user's message: news goes as that turn closes. */
+  /** A work turn reads the user's message: news goes under its answer (underAnswer), or as that turn closes. */
   | { turn: "reading" }
   /** A question's card holds the turn open, waiting on the user's answer. */
   | { turn: "card" }
@@ -38,6 +39,17 @@ export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
     default:
       return chat satisfies never;
   }
+}
+
+/**
+ * The waiting news an answer to the user's message carries under it, as rows: all of it, when the
+ * answer is the `last` the user's turn waits on and none of it is now; else none, and it goes as
+ * that turn closes (due, closing), led by what is now. why not with a now note or a pointer among
+ * it: each keeps a message of its own, which leads with it and pushes (BBP-305). why only the last
+ * answer: a turn that waits on another of the user's messages closes on that one's answer.
+ */
+export function underAnswer(waiting: readonly News[], last: boolean): readonly News[] {
+  return last && !waiting.some(isNow) ? waiting : [];
 }
 
 /**

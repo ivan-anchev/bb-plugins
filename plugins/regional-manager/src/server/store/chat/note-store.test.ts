@@ -206,6 +206,25 @@ test("a post whose show throws, or whose stamp fails after it, leaves its news w
   assert.deepEqual(store.waitingNotes(MANAGER), []);
 });
 
+test("an answer carrying waiting news records its reply, stamps the news and shows it at once; a failed stamp or a show that throws leaves the reply unrecorded and the news waiting, and the retry posts both", () => {
+  const { db, store } = freshStore();
+  const [first, second, answer] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), noteOf(3, null)];
+  store.recordNote({ ...posted(first, 10), files: [] });
+  store.recordNote({ ...posted(second, 12), files: [] });
+  const shown: string[] = [];
+
+  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${second.id}'`);
+  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => shown.push("answer")), /forced failure/);
+  allow();
+  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => assert.fail("bb is gone")), /bb is gone/);
+  assert.deepEqual([shown, store.waitingNotes(MANAGER), store.repliedIn(CHAT.workThreadId, 14), store.notes([answer.id])], [[], [first, second], false, []], "nothing kept, nothing shown");
+
+  assert.equal(store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => shown.push("answer")), true);
+  assert.deepEqual([shown, store.waitingNotes(MANAGER), store.repliedIn(CHAT.workThreadId, 14), store.newsSentSince(MANAGER, 3_999)], [["answer"], [], true, [first, second]]);
+  assert.equal(store.recordAnswer({ ...posted(noteOf(4, null), 14), at: 4_100 }, [], () => shown.push("again")), false, "the turn has its reply");
+  assert.deepEqual(shown, ["answer"]);
+});
+
 test("turning the chat off keeps every note: its news was posted just before; a failed close keeps the chat and writes no update, and the retry closes it", () => {
   const { db, store } = freshStore();
   store.bindTicket(store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
