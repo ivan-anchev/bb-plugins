@@ -104,6 +104,8 @@ export function fakeDesks(hooks: TurnHooks) {
   let requests = 0;
   /** Each card whose request the desk still waits on, by its interaction's id. */
   const waiting = new Map<string, Waiting>();
+  /** Set by failNextEmit: why bb throws at the next emit into the thread, before it draws any of it, by thread. */
+  const failing = new Map<string, string>();
 
   /** bb rejects every card the desk still waits on in the thread (or the desk), marking each `status` (null: left pending, as a card whose turn ended is). */
   function rejectCards(which: (card: Waiting) => boolean, why: string, status: "interrupted" | null): void {
@@ -128,6 +130,8 @@ export function fakeDesks(hooks: TurnHooks) {
   function hostOf(deskId: string): Host {
     return {
       emit(threadId, deltas) {
+        const why = failing.get(threadId);
+        if (failing.delete(threadId)) throw new Error(why);
         const thread = threads.get(threadId);
         if (thread?.deskId !== deskId || !thread.session) return void problems.push(`dropped ${deltas.length} delta(s) for ${threadId}: no provider session`);
         for (const delta of deltas) apply(threadId, thread, delta);
@@ -354,6 +358,10 @@ export function fakeDesks(hooks: TurnHooks) {
       await bridges.get(thread.deskId)?.recoverThreads?.({ threads: [{ threadId, providerThreadId: threadId, clientRequestId: null }] });
       if (turn !== null) turn.end = { status: "interrupted", error: null };
       if (turn !== null) hooks.ended(threadId);
+    },
+    /** bb throws `why` at the desk's next emit into the thread, before it draws any of it, as a host gone mid-call does. */
+    failNextEmit(threadId: string, why: string): void {
+      failing.set(threadId, why);
     },
     /** Every session call bb made to a desk, in order: a copy. */
     sessions: () => sessions.map((call) => ({ ...call })),

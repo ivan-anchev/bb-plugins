@@ -252,6 +252,36 @@ test("a batch counts its updates, earlier ones included, then shows a closed row
   assert.equal(view.queryByRole("region", { name: "Earlier" }), null, "a row that replaced nothing has no Earlier");
 });
 
+test("an answer carrying news shows its Details row, then the news' facts and a row per subject, in that order; one carried update shows as a row too", async () => {
+  board.issues = [issueRow("BBP-14", { status: "in-progress" })];
+  const rowsOf = (view: ReturnType<typeof mount>) => [...view.container.querySelectorAll(".rmi-news-line")].map((line) => line.textContent);
+  const view = mount(() => ({
+    coordinatorId: MANAGER,
+    work: WORK,
+    message: {
+      kind: "answer",
+      note: { id: ID, visual: null, details: DETAILS },
+      rows: [
+        { about: BBP_14, latest: update(ID_2, "BBP-14's CI is green.", TODAY_1538), earlier: [] },
+        { about: { kind: "words", words: "the release" }, latest: update(ID_3, "0.57.0 is out.", TODAY_1410), earlier: [] },
+      ],
+    },
+  }));
+
+  const details = await view.findByRole("button", { name: /Details/ });
+  const facts = view.container.querySelector(".rmi-notes-facts") ?? assert.fail("no facts");
+  assert.equal(details.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING, "the answer's Details, then the news");
+  assert.equal(facts.textContent, `2 updates · ${shown(TODAY_1410)} to ${shown(TODAY_1538)}`);
+  assert.deepEqual(rowsOf(view), ["BBP-14's CI is green.", "0.57.0 is out."]);
+  cleanup();
+
+  const one = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "answer", note: { id: ID, visual: null, details: null }, rows: [{ about: BBP_14, latest: update(ID_2, "BBP-14's CI is green.", TODAY_1538), earlier: [] }] } }));
+  await one.findByRole("button", { name: /BBP-14's CI/ });
+  assert.equal(one.queryByRole("button", { name: /Details/ }), null, "an answer with no details has no Details row");
+  assert.equal(one.container.querySelector(".rmi-notes-facts")?.textContent, `1 update · ${shown(TODAY_1538)}`);
+  assert.deepEqual(rowsOf(one), ["BBP-14's CI is green."]);
+});
+
 test("a row's button keeps its name, the summary's words, when it opens and its words hide", async () => {
   const summary = "**BBP-14's** CI is [green](https://ci.example/1).";
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, summary, TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } }));

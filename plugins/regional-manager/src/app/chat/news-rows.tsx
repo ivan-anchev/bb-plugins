@@ -19,7 +19,7 @@ import { SHOW_IN_WORK } from "../thread/show-in-work.ts";
 import { openWork, useWorkThreadOf, type WorkTarget } from "../thread/work-thread.ts";
 
 type Work = ChatNotes["work"];
-type BatchRows = Extract<ChatNotes["message"], { kind: "batch" }>["rows"];
+type BatchRows = Extract<ChatNotes["message"], { kind: "batch" | "answer" }>["rows"];
 type Row = BatchRows[number];
 type Update = Row["latest"];
 /** The chat message the directive is in, as bb hands it. */
@@ -140,8 +140,11 @@ function useTargetOf(chatThreadId: string): TargetOf {
   return (update) => (workThreadId === null || update.opensAt === undefined ? null : { workThreadId, messageSeq: update.opensAt });
 }
 
-/** A batch's facts, "3 updates · 14:10 to 15:38": how many updates, earlier ones included, and when the oldest and newest were written. */
+/**
+ * A batch's facts, "3 updates · 14:10 to 15:38": how many updates, earlier ones included, and when
+ * the oldest and newest were written; "1 update · 14:10" for the one an answer carries.
+ */
 function factsOf([first, ...rest]: BatchRows): string {
   const { count, from, to } = span([first.latest, ...first.earlier, ...rest.flatMap(({ latest, earlier }) => [latest, ...earlier])]);
-  return `${count} updates · ${shortTime(from)} to ${shortTime(to)}`;
+  return count === 1 ? `1 update · ${shortTime(from)}` : `${count} updates · ${shortTime(from)} to ${shortTime(to)}`;
 }

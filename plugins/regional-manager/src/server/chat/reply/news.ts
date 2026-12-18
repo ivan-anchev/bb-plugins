@@ -1,8 +1,9 @@
 // News: what a manager writes to its chat on a wake, sent when model/chat/news/delivery.ts says it
 // is due, several notes as one message (model/chat/news/batch.ts). The relay holds each chat's serial
-// path and its turn, and calls this inside that path: on a new note, as bb says the user read the
-// chat (experimental_thread.read), as a chat turn closes, and on the chats' tick, so a missed
-// event or a restart only delays news, never loses it. As the Chat switch goes off, all of it goes
+// path and its turn, and calls this inside that path: on a new note, as an answer ends the user's
+// turn, which carries what waits under it, as bb says the user read the chat
+// (experimental_thread.read), as a chat turn closes, and on the chats' tick, so a missed event or a
+// restart only delays news, never loses it. As the Chat switch goes off, all of it goes
 // out, due or not.
 //
 // A question on one of the manager's issues waits here too, as the line pointing to it
@@ -16,7 +17,7 @@
 // lands, so without it a burst of two notes would post two unread messages (graft 1).
 import { newNoteId, type News } from "../../../model/chat/note.ts";
 import { composed, type Batch } from "../../../model/chat/news/batch.ts";
-import { due, type ChatView } from "../../../model/chat/news/delivery.ts";
+import { due, underAnswer, type ChatView } from "../../../model/chat/news/delivery.ts";
 import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
@@ -73,6 +74,9 @@ export function createNews({ bb, store, now }: Deps) {
 
     /** Sends the chat's waiting news that is due in `view` as one message, shown with `show`; the notes sent. */
     send: (chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): readonly News[] => post(due(waiting(chat, caps), view), show),
+
+    /** The chat's waiting news an answer that is the `last` the user's turn waits on carries under it (delivery.ts underAnswer); the relay posts them as one message. */
+    underAnswer: (chat: Chat, last: boolean, caps: CapsJudged): readonly News[] => underAnswer(waiting(chat, caps), last),
 
     /** Sends all of the chat's waiting news as one message, shown with `show`, due or not, as the Chat switch goes off; the notes sent. */
     flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): readonly News[] => post(waiting(chat, caps), show),

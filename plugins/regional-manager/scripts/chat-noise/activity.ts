@@ -10,16 +10,16 @@ export type Batch = { updates: number; rows: number; replacedShown: number };
 
 /**
  * What a chat message is, as the plugin keeps its notes: one note that isn't news (an answer, or a
- * question's context), news (a batch, or one update, with when its newest was written, whether any
- * of it is now, and whether it points to a question on an issue, a now note the plugin writes), or
- * not the plugin's notes at all.
+ * question's context); an answer carrying the news that waited under it, as rows (`carried`); news
+ * (a batch, or one update, with when its newest was written, whether any of it is now, and whether
+ * it points to a question on an issue, a now note the plugin writes); or not the plugin's notes at all.
  */
-export type Shown = { kind: "note" } | { kind: "news"; batch: Batch; newestAt: number; now: boolean; pointer: boolean } | { kind: "other" };
+export type Shown = { kind: "note" } | { kind: "answer"; carried: Batch } | { kind: "news"; batch: Batch; newestAt: number; now: boolean; pointer: boolean } | { kind: "other" };
 
 /**
  * A message the user gets: the start of the turn that showed it, whether it answers them, whether it
  * carries something they must act on (now), what they read of it at a glance (characters), the batch
- * it carries, and whether it is a push. why the turn's start: an answer that lands after the hour
+ * it carries, its own news or the news an answer carries under it, and whether it is a push. why the turn's start: an answer that lands after the hour
  * turns is still its turn's, so every measure counts the same active hours.
  */
 export type Message = { at: number; prompted: boolean; now: boolean; pointer: boolean; glance: number; batch: Batch | null; push: boolean };
@@ -112,7 +112,10 @@ const startedBy = (turns: readonly Turn[]): Record<By, number> => ({
 /** A leaf directive on a line of its own, as `::rm-notes{ids="…"}`. */
 const DIRECTIVE_LINE = /^::[a-z][a-z-]*\{[^\n]*\}[ \t]*$/gmu;
 
-/** A chat message: prompted when the user's own turn showed it and it isn't news; a push unless prompted or released by the user. */
+/**
+ * A chat message: prompted when the user's own turn showed it and it isn't news, an answer carrying
+ * news included, as its first paragraph is the answer's; a push unless prompted or released by the user.
+ */
 function chatMessageOf(turn: Turn, { at, text }: Said, read: Shown): Message {
   const prompted = turn.by === "user" && read.kind !== "news";
   const released = read.kind === "news" && at - read.newestAt > SENT_AS_WRITTEN;
@@ -122,7 +125,7 @@ function chatMessageOf(turn: Turn, { at, text }: Said, read: Shown): Message {
     now: read.kind === "news" && read.now,
     pointer: read.kind === "news" && read.pointer,
     glance: firstParagraph(text).length,
-    batch: read.kind === "news" ? read.batch : null,
+    batch: read.kind === "news" ? read.batch : read.kind === "answer" ? read.carried : null,
     push: !prompted && !released,
   };
 }

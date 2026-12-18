@@ -890,7 +890,8 @@ ship, which approach to take), ask with `crew_ask_user`:
   also posts one line there pointing the user to it: "I have a question for
   you on" the issue's link, then the question's first sentence. It goes out at
   once, even while your news is unread, carrying any news still waiting with
-  it under it, or as the user's own turn in the chat closes; a question
+  it under it, or, after your answer, as the user's own turn in the chat
+  closes, as its own message; a question
   answered or withdrawn before then gets none, as does the plugin's question
   at a cap once its issue closed. It is the plugin's, so it never
   uses up your one `crew_reply` for the turn: don't repeat the question there.

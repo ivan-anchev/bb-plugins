@@ -32,17 +32,22 @@ export function noteStore(db: Db) {
      * any failed write leaves none of them, so a retry starts clean. Unless that work turn already
      * has a reply: then nothing is written. Whether it was. News is kept unposted: it waits.
      */
-    recordNote({ note, chat, workTurnSeq, anchorSeq, at, files }: Kept): boolean {
+    recordNote(kept: Kept): boolean {
+      return db().transaction(() => recorded(db, kept))();
+    },
+
+    /**
+     * Records the answer as its work turn's reply, as recordNote does, marks `carried`, the waiting
+     * news it goes out with, posted at its time, then shows it with `show`, in one transaction: a
+     * write that fails shows nothing, and a show that throws undoes every write, so either leaves the
+     * reply unrecorded and the news waiting, and the manager's retry posts both. Unless that work turn
+     * already has a reply: then nothing is written or shown. Whether it was.
+     */
+    recordAnswer(kept: Kept, carried: readonly News[], show: () => void): boolean {
       return db().transaction(() => {
-        const { changes } = db()
-          .prepare(
-            `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
-          )
-          .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq === null ? 0 : 1, at);
-        if (changes === 0) return false;
-        insertNote(db, note, { anchorSeq, postedAt: null });
-        insertFiles(db, note.coordinatorId, files);
+        if (!recorded(db, kept)) return false;
+        stampPosted(db, carried, kept.at);
+        show();
         return true;
       })();
     },
@@ -134,15 +139,34 @@ export function noteStore(db: Db) {
      */
     markPosted(notes: readonly News[], at: number, show: () => void): void {
       db().transaction(() => {
-        const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
-        for (const note of notes) {
-          if (note.asks === null) mark.run(at, note.id);
-          else insertNote(db, note, { anchorSeq: null, postedAt: at });
-        }
+        stampPosted(db, notes, at);
         show();
       })();
     },
   };
+}
+
+/** The note as its work turn's reply, unposted, with its images; false, and nothing written, when that turn has a reply already. */
+function recorded(db: Db, { note, chat, workTurnSeq, anchorSeq, at, files }: Kept): boolean {
+  const { changes } = db()
+    .prepare(
+      `INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_searched, at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (work_thread_id, work_turn_seq) DO NOTHING`,
+    )
+    .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq === null ? 0 : 1, at);
+  if (changes === 0) return false;
+  insertNote(db, note, { anchorSeq, postedAt: null });
+  insertFiles(db, note.coordinatorId, files);
+  return true;
+}
+
+/** Marks the notes posted at `at`, keeping each pointer among them as it is posted. */
+function stampPosted(db: Db, notes: readonly News[], at: number): void {
+  const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
+  for (const note of notes) {
+    if (note.asks === null) mark.run(at, note.id);
+    else insertNote(db, note, { anchorSeq: null, postedAt: at });
+  }
 }
 
 /** Keeps a note opening the work thread at `anchorSeq` (null: nowhere), unposted; a pointer, posted at `postedAt` (null: unposted). */

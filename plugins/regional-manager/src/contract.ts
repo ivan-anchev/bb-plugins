@@ -247,7 +247,8 @@ const newsRowSchema = z.object({ about: subjectSchema.nullable(), latest: update
  * name: its id and project, which bb's Markdown resolves inline-vis files from, and where its storage
  * is, which local paths and file links resolve against. One note is its picture and details, with,
  * when it is news, when it was written and what it is about (null: an answer, which shows neither);
- * several are a batch of news, one row per subject, rows with a now update first, then newest first.
+ * several are a batch of news, one row per subject, rows with a now update first, then newest first;
+ * an answer carrying news is the answer's picture and details, then the news' rows, one note or several.
  */
 const chatNotesSchema = z.object({
   coordinatorId: coordinatorIdSchema,
@@ -255,6 +256,7 @@ const chatNotesSchema = z.object({
   message: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("note"), note: shownNoteSchema, news: z.object({ at: z.number(), about: subjectSchema.nullable() }).nullable() }),
     z.object({ kind: z.literal("batch"), rows: z.tuple([newsRowSchema], newsRowSchema) }),
+    z.object({ kind: z.literal("answer"), note: shownNoteSchema, rows: z.tuple([newsRowSchema], newsRowSchema) }),
   ]),
 });
 export type ChatNotes = z.infer<typeof chatNotesSchema>;

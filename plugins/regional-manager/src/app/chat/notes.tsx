@@ -3,8 +3,9 @@
 // message's first paragraph. One note's first paragraph is its summary: under it, when it is news,
 // what it is about and its time, then its picture shown open, then its details folded under one
 // quiet row (details.tsx). A batch of news leads with the manager's line over it: under it, its facts
-// and a row per subject (news-rows.tsx). Every word but the plugin's facts and labels is the
-// manager's, drawn as work-markdown.tsx draws it.
+// and a row per subject (news-rows.tsx). An answer carrying news shows both: its picture and Details
+// row, then the news' facts and rows, one update too. Every word but the plugin's facts and labels is
+// the manager's, drawn as work-markdown.tsx draws it.
 import "./notes.css";
 import { experimental_useRpcQuery, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type ChatNotes } from "../../contract.ts";
@@ -20,7 +21,7 @@ import { WorkMarkdown } from "./work-markdown.tsx";
 export const notesDirective = { id: NOTES_DIRECTIVE, component: MessageNotes };
 
 type Work = ChatNotes["work"];
-type OneMessage = Extract<ChatNotes["message"], { kind: "note" }>;
+type OneMessage = Pick<Extract<ChatNotes["message"], { kind: "note" }>, "note" | "news">;
 /** The chat message the directive is in, as bb hands it. */
 type InMessage = PluginMessageDirectiveProps["message"];
 
@@ -38,13 +39,14 @@ function ReadNotes({ ids, message }: { ids: string | undefined; message: InMessa
   const { coordinatorId, work, message: shown } = read.data;
   return (
     <div className="rmi-notes">
-      {shown.kind === "note" ? <OneNote shown={shown} coordinatorId={coordinatorId} work={work} message={message} /> : <NewsBatch rows={shown.rows} coordinatorId={coordinatorId} work={work} message={message} />}
+      {shown.kind !== "batch" && <OneNote note={shown.note} news={shown.kind === "note" ? shown.news : null} coordinatorId={coordinatorId} work={work} message={message} />}
+      {shown.kind !== "note" && <NewsBatch rows={shown.rows} coordinatorId={coordinatorId} work={work} message={message} />}
     </div>
   );
 }
 
 /** A note under its summary: when it is news, what it is about and when it was written; its picture shown open; then its details, folded. */
-function OneNote({ shown: { note, news }, coordinatorId, work, message }: { shown: OneMessage; coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
+function OneNote({ note, news, coordinatorId, work, message }: OneMessage & { coordinatorId: CoordinatorId; work: Work; message: InMessage }) {
   return (
     <>
       {news !== null && (

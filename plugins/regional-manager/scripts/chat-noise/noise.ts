@@ -14,7 +14,8 @@ export type Noise = {
   turns: Record<By, number>;
   wakes: { count: number; spoke: number };
   unprompted: { count: number; perHour: Spread; glance: Spread; within180: number; within280: number };
-  answers: { count: number; glance: Spread };
+  /** Messages answering the user; how many of them carried the news that waited under them, and how many updates rode there. */
+  answers: { count: number; glance: Spread; carrying: number; carried: number };
   /** Estimated: a chat's log holds no reads (activity.ts chatActivity). */
   pushes: { count: number; perHour: Spread };
   /** Messages carrying something the user must act on, and how many of them point to a question on an issue. */
@@ -46,7 +47,7 @@ export function noiseOf(activity: Activity): Noise {
       within180: unprompted.filter(({ glance }) => glance <= 180).length,
       within280: unprompted.filter(({ glance }) => glance <= 280).length,
     },
-    answers: { count: answers.length, glance: spread(answers.map(({ glance }) => glance)) },
+    answers: { count: answers.length, glance: spread(answers.map(({ glance }) => glance)), ...carriedBy(answers) },
     pushes: { count: pushes.length, perHour: perHour(hours, pushes.map(({ at }) => ({ at, weight: 1 }))) },
     now: { count: activity.messages.filter(({ now }) => now).length, pointers: activity.messages.filter(({ pointer }) => pointer).length },
     glancePerHour: perHour(hours, activity.messages.map(({ at, glance }) => ({ at, weight: glance }))),
@@ -92,6 +93,12 @@ function unreadNews({ turns, messages }: Activity): number {
     most = Math.max(most, unread);
   }
   return most;
+}
+
+/** How many answers carried news under them, and how many updates rode there. */
+function carriedBy(answers: readonly Message[]): Pick<Noise["answers"], "carrying" | "carried"> {
+  const carrying = answers.flatMap(({ batch }) => (batch === null ? [] : [batch.updates]));
+  return { carrying: carrying.length, carried: carrying.reduce((sum, updates) => sum + updates, 0) };
 }
 
 function batchesOf(messages: readonly Message[]): Noise["batches"] {
