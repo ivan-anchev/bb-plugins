@@ -148,3 +148,36 @@ test("the plugin's pointer to a question on an issue opens the work thread unanc
   );
   assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: null }, "the message leads with the pointer, so it opens unanchored");
 });
+
+test("wakes that showed nothing in their own turns open nothing of an earlier turn: their batch's message and every row open the work thread unanchored", async () => {
+  const { kit, workThreadId, messages, opensAt } = await chatting();
+  const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
+  const [ci, docs] = [await filed("CI"), await filed("Docs")];
+  /** A wake that writes `note` and ends with no words, as the chat's rules ask of news. */
+  const quiet = async (note: { summary: string; about: string; unreadSummary?: string }) => {
+    kit.clock.now += 10 * MINUTE;
+    await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+    assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^(Sent|Kept)/u);
+    await kit.idle(workThreadId, null);
+    await settled();
+  };
+  await quiet({ summary: `${ci} started.`, about: ci });
+  await quiet({ summary: `${docs} is ready.`, about: docs, unreadSummary: `${ci} started; ${docs} is ready.` });
+  await quiet({ summary: `${ci} passed.`, about: ci, unreadSummary: `${ci} passed; ${docs} is ready.` });
+  await kit.readChat(kit.store.coordinators()[0]?.threadId ?? "");
+  await settled();
+
+  const batch = messages().at(-1) ?? assert.fail("no batch sent");
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(batch.text) });
+  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("not a batch");
+  assert.deepEqual(
+    rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map((update) => [update.summary, "opensAt" in update])),
+    [
+      [`${ci} passed.`, false],
+      [`${docs} is ready.`, false],
+    ],
+    "the first wake went out alone, as the user had read the chat; the two after it waited as one batch",
+  );
+  assert.deepEqual(await opensAt(messages()[0]?.seq ?? 0), { workThreadId, messageSeq: null }, "the first wake's own message too");
+  assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: null });
+});

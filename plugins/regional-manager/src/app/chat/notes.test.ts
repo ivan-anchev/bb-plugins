@@ -4,7 +4,7 @@ import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createElement as h, Fragment } from "react";
-import { boardTag, coordinatorContract as contract, type Board, type ChatNotes, type Coordinator, type IssueRow } from "../../contract.ts";
+import { boardTag, coordinatorContract as contract, noteTag, type Board, type ChatNotes, type Coordinator, type IssueRow } from "../../contract.ts";
 import { noteIdSchema } from "../../model/chat/note.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
@@ -33,11 +33,17 @@ const VISUAL = "```mermaid\ngraph TD; a-->b\n```";
 const board: { issues: IssueRow[] } = { issues: [] };
 const issueRow = (raw: string, fields: Partial<IssueRow>): IssueRow => ({ id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, jira: null, ...fields });
 
-/** The directive as bb mounts it in a chat message naming the note, over an RPC answering `answer` for it, and the manager's board read. */
-function mount(answer: () => ChatNotes | null | Promise<ChatNotes | null>, clipboard: () => Promise<boolean> = async () => true) {
-  const props = { attributes: { ids: ID }, source: `::rm-notes{ids="${ID}"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
+/** The manager as the plugin lists it: its chat, the thread the message is in, before its work thread. */
+const CHAT_ROW: Coordinator = { ...MANAGER_ROW, threadId: "thr_chat", workThreadId: "thr_work" };
+
+/**
+ * The directive as bb mounts it in a chat message of thr_chat naming the notes `ids`, over an RPC
+ * answering `answer` for them, the manager's board read, and the managers' list (by default with thr_chat its chat).
+ */
+function mount(answer: () => ChatNotes | null | Promise<ChatNotes | null>, clipboard: () => Promise<boolean> = async () => true, managers: Coordinator[] = [CHAT_ROW], ids: readonly string[] = [ID]) {
+  const props = { attributes: { ids: ids.join(",") }, source: `::rm-notes{ids="${ids.join(",")}"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
   const read = (): Board => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: board.issues });
-  return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read }, experimental_copyToClipboard: clipboard });
+  return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read, coordinators: () => ({ coordinators: managers, notStarted: [] }) }, experimental_copyToClipboard: clipboard });
 }
 
 /** The details open, with a local link bb's Markdown would draw for `href` in them. why added here: the test's Markdown draws text, and bb's draws a local link as a file:// anchor (BBP-262). */
@@ -382,4 +388,36 @@ test("a note's line that names a summary alone draws nothing, and reads nothing"
   const view = renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: () => null } });
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual([view.container.textContent, view.rpcCalls.length], ["", 0]);
+});
+
+test("a row whose turn is found while it shows offers Show in work thread once the plugin says its note changed, still open", async () => {
+  const anchored = { current: false };
+  const view = mount(() => ({
+    coordinatorId: MANAGER,
+    work: WORK,
+    message: { kind: "batch", rows: [{ about: BBP_14, latest: { ...update(ID_2, "BBP-14's CI is green.", TODAY_1414), ...(anchored.current ? { opensAt: 54 } : {}) }, earlier: [{ ...update(ID_3, "BBP-14's CI is running.", TODAY_1410), opensAt: 39 }] }] },
+  }), async () => true, [CHAT_ROW], [ID_3, ID_2]);
+  fireEvent.click(await view.findByRole("button", { name: /CI is green/, expanded: false }));
+  assert.equal(view.getAllByRole("button", { name: "Show in work thread" }).length, 1, "the earlier update's alone, before its turn ends");
+
+  anchored.current = true;
+  await view.behavior.experimental_invalidateRpc([noteTag(ID_2)]);
+
+  await waitFor(() => assert.equal(view.getAllByRole("button", { name: "Show in work thread" }).length, 2));
+  assert.equal(view.getByRole("button", { name: /CI is green/ }).getAttribute("aria-expanded"), "true", "the row stays open");
+  fireEvent.click(view.getAllByRole("button", { name: "Show in work thread" })[0] ?? assert.fail("no action"));
+  assert.deepEqual(view.navigateCalls, [{ method: "toThread", threadId: "thr_work", options: { split: true, messageSeq: 54 } }]);
+});
+
+test("in a chat that is no longer the manager's, switched off and archived, no row offers Show in work thread", async () => {
+  const view = mount(
+    () => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: { ...update(ID_2, "BBP-14's CI is green.", TODAY_1414), opensAt: 54 }, earlier: [{ ...update(ID_3, "BBP-14's CI is running.", TODAY_1410), opensAt: 39 }] }] } }),
+    async () => true,
+    [{ ...CHAT_ROW, threadId: "thr_work" }],
+  );
+  fireEvent.click(await view.findByRole("button", { name: /CI is green/, expanded: false }));
+  await waitFor(() => assert.ok(view.rpcCalls.some(({ method }) => method === "coordinators")));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  assert.equal(view.queryByRole("button", { name: "Show in work thread" }), null);
 });

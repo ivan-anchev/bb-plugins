@@ -64,7 +64,7 @@ test("with the chat read, a wake's news goes out at once as a message of its own
 });
 
 test("with the user away, one news message stays unread and three updates on two subjects wait, opening no turn; reading the chat sends them as one message: the newest line, then a row per subject, the later update first with the earlier under it", async () => {
-  const { kit, workThreadId, turns, wake, read, opened, waiting, filed } = await chatting();
+  const { kit, turns, wake, read, opened, waiting, filed } = await chatting();
   const [merged, ci, handoff] = [await filed("Merge"), await filed("CI"), await filed("Handoff")];
   const start = kit.clock.now;
 
@@ -81,13 +81,12 @@ test("with the user away, one news message stays unread and three updates on two
   assert.equal(lead(turns()[1]?.messages[0]), `${ci}'s CI is green again; ${handoff} handed off.`, "led by the newest note's line");
   const [green, running, handedOff] = idsIn(turns()[1]?.messages[0] ?? "");
   const issue = (id: string) => ({ kind: "issue", issueId: id });
-  // why each opens there: a wake's request is shown nobody, and these wakes said nothing, so each opens at the last message shown before it, the manager's goal, recorded just before its first turn.
-  const opensAt = (kit.thread(workThreadId).turns[0] ?? 0) - 1;
+  // why no opensAt: a wake's request is shown nobody, and these wakes said nothing, so no update has a turn to open.
   assert.deepEqual(await opened(), {
     kind: "batch",
     rows: [
-      { about: issue(ci), latest: { id: green, summary: `${ci}'s CI is green.`, visual: null, details: null, at: start + 40 * MINUTE, opensAt }, earlier: [{ id: running, summary: `${ci}'s CI is running.`, visual: null, details: null, at: start + 20 * MINUTE, opensAt }] },
-      { about: issue(handoff), latest: { id: handedOff, summary: `${handoff} handed off.`, visual: null, details: null, at: start + 30 * MINUTE, opensAt }, earlier: [] },
+      { about: issue(ci), latest: { id: green, summary: `${ci}'s CI is green.`, visual: null, details: null, at: start + 40 * MINUTE }, earlier: [{ id: running, summary: `${ci}'s CI is running.`, visual: null, details: null, at: start + 20 * MINUTE }] },
+      { about: issue(handoff), latest: { id: handedOff, summary: `${handoff} handed off.`, visual: null, details: null, at: start + 30 * MINUTE }, earlier: [] },
     ],
   });
   assert.deepEqual(waiting(), []);

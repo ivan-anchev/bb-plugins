@@ -65,6 +65,9 @@ const memoryTags = ({ coordinatorId }: { coordinatorId: CoordinatorId }) => [mem
 /** Every read of one regional manager's board carries it; an issue filed or changed, an agent started or ended, or an agent's thread changing status, invalidates it. */
 export const boardTag = (id: CoordinatorId): string => `board:${id}`;
 
+/** Every read of a chat message's notes carries one per note; a reply's anchor found as its turn ends invalidates its note's (chat/reply-anchor.ts). */
+export const noteTag = (id: string): string => `note:${id}`;
+
 /** Every read of one regional manager's settings carries it; setting any of them invalidates it. */
 export const settingsTag = (id: CoordinatorId): string => `settings:${id}`;
 
@@ -407,6 +410,7 @@ export const privateContract = defineRpcContract({
   chatNotes: {
     input: z.object({ ids: z.array(noteIdSchema).min(1).max(500) }),
     output: chatNotesSchema.nullable(),
+    tags: ({ ids }) => ids.map(noteTag),
   },
   /**
    * Where Show in work thread opens on a message of a manager's chat: its work thread, at the work

@@ -644,7 +644,7 @@ test("each reply is recorded with the work turn it was written in, and the messa
   assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
 });
 
-test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends; one whose turn said nothing, on the last message shown before it", async () => {
+test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends, and its note's read is refreshed; one whose turn said nothing is left unanchored, never on an earlier turn's words", async () => {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   await kit.chatOn(coordinatorId);
@@ -657,13 +657,16 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
   await settled();
   const [lastWords] = kit.thread(workThreadId).messages.slice(-1);
   assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }]);
+  const [anchored] = storage.db.prepare("SELECT id FROM chat_replies").pluck().all();
+  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")), [`note:${String(anchored)}`], "its row re-reads, and offers the action");
 
   kit.clock.now += 1;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.call("crew_reply", { summary: "BBP-5 merged.", unreadSummary: "BBP-4 and BBP-5 merged." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: lastWords?.seq }], "the wake's turn said nothing, so it opens on the last words before it");
+  assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: null }], "the wake's turn showed nothing, so it opens the work thread at its end");
+  assert.equal(kit.invalidated().filter((tag) => tag.startsWith("note:")).length, 1, "nothing to refresh for it");
 });
 
 test("Codex's own question form in a chat manager's work thread is submitted at once with the directions, which bb's Codex plugin passes to the manager", async () => {

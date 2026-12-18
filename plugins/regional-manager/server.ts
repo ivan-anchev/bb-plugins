@@ -1,7 +1,7 @@
 // Composition root. Owns no logic: opens the store and the memory folder, and wires each module
 // to bb, through the SDK and the store bound to this instance of the plugin (lifetime.ts).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, privateContract, publishedContract } from "./src/contract.ts";
+import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
@@ -100,7 +100,7 @@ export default function plugin(host: BbPluginApi): void {
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
-  const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, signal: instance.signal });
+  const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), signal: instance.signal });
   // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
   written.tell((id) => {
     viewWatch.changed(id);

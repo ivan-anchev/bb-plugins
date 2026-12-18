@@ -88,6 +88,8 @@ type Deps = {
   /** Spawns and binds the work thread of a manager started in a chat with `input`, its first message, on `pick` (spawn.ts work). */
   spawnWork(id: CoordinatorId, input: Input, pick: ModelPick): Promise<string>;
   now(): number;
+  /** The app's read of the note `id` is stale: its anchor, where Show in work thread opens, was just found (contract.ts noteTag). */
+  refreshNote(id: string): void;
   /** Aborts as the plugin is disposed: what the relay remembers goes with it. */
   signal: AbortSignal;
 };
@@ -137,7 +139,7 @@ const WHOLE_LOG = 0;
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
-export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: Deps) {
+export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNote, signal }: Deps) {
   /** Each desk's host, by desk id: a chat is answered through the desk it runs on. */
   const hosts = new Map<string, Host>();
   /** Each chat's state, by its thread; a quiet chat has none, but for a refusal the store kept. */
@@ -155,7 +157,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, signal }: 
     sessions.clear();
   });
   const inTurn = serialBy<CoordinatorId>();
-  const anchors = replyAnchors(bb, store);
+  const anchors = replyAnchors(bb, store, refreshNote);
   const news = createNews({ bb, store, now });
 
   // ---- what the chat shows ---------------------------------------------------------------------

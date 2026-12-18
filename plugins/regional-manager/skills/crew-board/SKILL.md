@@ -1699,11 +1699,13 @@ sidebar and Activity Sidebar, and runs as before.
 - **Show in work thread**, among bb's actions on each of the manager's
   messages in the chat, opens the work thread in that split at the work turn
   that wrote the message: a reply at your message its turn read, a wake's news
-  at its turn's last words. A message of news opens its first row's turn; each
+  at its turn's last words (a wake that wrote none opens the work thread at its
+  end). A message of news opens its first row's turn; each
   opened row, and each earlier update under it, has its own Show in work
   thread for its own turn. The plugin's own lines, such as the line pointing to
   a question on an issue, open the work thread at its end. A chat whose first
-  message hasn't started its work thread yet offers none.
+  message hasn't started its work thread yet offers none, and neither does a
+  chat the switch turned off, nor any of its rows.
 - What you send in the chat, images and files included, goes to the work
   thread as you wrote it. The chat shows Working until the work turn that read
   your message ends, and Stop stops that turn.
