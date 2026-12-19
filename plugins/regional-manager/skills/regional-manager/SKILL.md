@@ -45,7 +45,7 @@ and an avatar there; your name is your thread's title.
    new rule in `RULES.md`. Then reply, as "How you write to the user" in
    your rules says (with a chat, in one `crew_reply`, news `about` the issue it
    concerns, its new state under the same `about` when something you said
-   changes, and `unreadSummary` while the user has your news unread), and stop. A wake you expected, one for something the
+   changes), and stop. A wake you expected, one for something the
    user did themselves, or one that only confirms work under way (a merge or
    passing CI on work an agent is shipping, a failed check whose findings went
    back to its agent, a verified handoff its agent still ships) gets no reply: end the turn by

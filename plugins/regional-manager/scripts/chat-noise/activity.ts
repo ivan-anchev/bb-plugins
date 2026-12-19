@@ -11,8 +11,9 @@ export type Batch = { updates: number; rows: number; replacedShown: number };
 /**
  * What a chat message is, as the plugin keeps its notes: one note that isn't news (an answer, or a
  * question's context); an answer carrying the news that waited under it, as rows (`carried`); news
- * (a batch, or one update, with when its newest was written, whether any of it is now, and whether
- * it points to a question on an issue, a now note the plugin writes); or not the plugin's notes at all.
+ * (a batch, or one update, the rows that joined it later included, with when the newest it went out
+ * with was written, whether any of it is now, and whether it points to a question on an issue, a
+ * now note the plugin writes); or not the plugin's notes at all.
  */
 export type Shown = { kind: "note" } | { kind: "answer"; carried: Batch } | { kind: "news"; batch: Batch; newestAt: number; now: boolean; pointer: boolean } | { kind: "other" };
 
@@ -65,8 +66,9 @@ export function oneThreadActivity(turns: readonly Turn[]): Activity {
  *
  * A push is estimated, not observed: bb pushes a message the user hasn't read by the time it lands,
  * and the log holds no reads. Every unprompted message counts, but news that waited and went out
- * as the user read or wrote (its newest update written well before it posted): they were there.
- * One sent while they had the chat open counts too, so this is the most it could be.
+ * as the user's turn closed (the newest update it went out with written well before it posted):
+ * they were there. One sent while they had the chat open counts too, so this is the most it could
+ * be. A row that joined an unread message is no message of the log, and pushes nothing.
  *
  * Only the work turns that started once the chat was made (`servedFrom`) count. why: a manager that
  * turned its chat on keeps its own thread's history as the work thread, and that was no chat's.

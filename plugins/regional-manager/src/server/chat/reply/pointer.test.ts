@@ -48,7 +48,7 @@ async function chatting(options: { verify?: boolean } = {}) {
     return result;
   };
   /** A wake whose turn writes `note` with crew_reply, then ends. */
-  const wake = async (note: { summary: string; about?: string; now?: boolean; unreadSummary?: string }) => {
+  const wake = async (note: { summary: string; about?: string; now?: boolean }) => {
     kit.clock.now += MINUTE;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
     const said = textOf(await kit.call("crew_reply", note, workThreadId));
@@ -141,7 +141,7 @@ test("the plugin's own question at an issue's third failed verification gets a l
   assert.deepEqual(turns().slice(before).filter(({ messages }) => messages.some((text) => text.startsWith(OPENING))), [deskTurn(message(line, line))]);
 });
 
-test("a cap question asked while the user's message is answered leads the waiting news in one message as that turn closes, its row first", async () => {
+test("a cap question asked while the user's message is answered goes out as that turn closes, as a message of its own; the news before it had joined its own message", async () => {
   const { kit, workThreadId, coordinatorId, pointer, turns, message, wake, send } = await chatting({ verify: true });
   const { issue, agentThreadId } = await startedAgent(kit, workThreadId);
   await failsVerification(kit, coordinatorId, agentThreadId);
@@ -149,9 +149,9 @@ test("a cap question asked while the user's message is answered leads the waitin
   const fresh = threadIn(textOf(await kit.call("agent_start", { issue }, workThreadId)));
   await settled();
   const before = turns().length;
-  await wake({ summary: "Build OK.", unreadSummary: "Both updates." });
-  await wake({ summary: "Docs OK.", unreadSummary: "Both updates." });
-  await wake({ summary: "Tests OK.", unreadSummary: "Both updates." });
+  await wake({ summary: "Build OK." });
+  await wake({ summary: "Docs OK." });
+  await wake({ summary: "Tests OK." });
   await send("Check progress.");
   for (const queued of kit.queued(workThreadId)) await kit.dispatch(queued);
   await settled();
@@ -167,7 +167,7 @@ test("a cap question asked while the user's message is answered leads the waitin
   assert.deepEqual(turns().slice(before), [
     deskTurn(message("Build OK.", "Build OK.")),
     { by: "user", user: ["Check progress."], messages: ["I checked."], end: COMPLETED },
-    deskTurn(message(line, line, "Tests OK.", "Docs OK.")),
+    deskTurn(message(line, line)),
   ]);
   assert.deepEqual(kit.desks.problems(), []);
 });
@@ -210,26 +210,24 @@ test("with a news message unread and nothing waiting, a question's line goes out
   assert.equal(kit.isRead(chatThreadId), false, "still unread: bb pushes it");
 });
 
-test("with two news notes waiting, the line leads one message, its row first, then a row per subject; a later update about the same issue arrives as a new message and changes nothing sent", async () => {
+test("with news unread, a question's line goes out at once as a message of its own, led by its line; news after it joins it as rows, its row first; a now update posts its own", async () => {
   const { design, ci, pointer, turns, message, ask, wake, opened } = await chatting();
   const [release, running, atWork] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${design}'s agent is at work.`];
   await wake({ summary: release, about: "the release" });
-  await wake({ summary: running, about: ci, unreadSummary: running });
-  await wake({ summary: atWork, about: design, unreadSummary: `${ci}'s CI is running; ${design}'s agent is at work.` });
-  assert.equal(turns().length, 1, "two notes wait");
+  assert.match(await wake({ summary: running, about: ci }), /^Added/);
 
   await ask(design, "Cap images at 640px?");
+  assert.match(await wake({ summary: atWork, about: design }), /^Added/);
 
   const line = pointer(design, "Cap images at 640px?");
-  const sent = [deskTurn(message(release, release)), deskTurn(message(line, line, atWork, running))];
-  assert.deepEqual(turns(), sent, "led by the pointer's own line, not the manager's, its row first");
-  const shown = await opened(line, atWork, running);
+  const sent = [deskTurn(message(release, release)), deskTurn(message(line, line))];
+  assert.deepEqual(turns(), sent, "led by the pointer's own line");
+  const shown = await opened(line);
   assert.deepEqual(
     shown?.kind === "batch" ? shown.rows.map(({ about, latest }) => [about, latest.summary]) : shown,
     [
       [{ kind: "issue", issueId: design }, line],
       [{ kind: "issue", issueId: design }, atWork],
-      [{ kind: "issue", issueId: ci }, running],
     ],
   );
 
@@ -253,14 +251,14 @@ test("while the user's message is answered, a question's line waits, then goes o
   assert.deepEqual(turns(), [{ by: "user", user: ["How should images look?"], messages: [`I asked on ${design}.`], end: COMPLETED }, deskTurn(message(line, line))]);
 });
 
-test("with only a question's line waiting on the user's message, a wake's news needs no line over it, and goes out under the line as that turn closes", async () => {
+test("with a question's line waiting on the user's message, a wake's news waits too, and goes out under the line as that turn closes", async () => {
   const { kit, workThreadId, design, pointer, turns, message, send } = await chatting();
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await send("Status?");
   await kit.call("crew_ask_user", { question: "Cap images at 640px?", options: ["Yes", "No"], issue: design }, workThreadId);
   await settled();
 
-  assert.match(textOf(await kit.call("crew_reply", { summary: "Build passed." }, workThreadId)), /^Kept, not sent yet/, "taken with no unreadSummary: the line leads, so none would be read");
+  assert.match(textOf(await kit.call("crew_reply", { summary: "Build passed." }, workThreadId)), /^Kept, not sent yet/);
   await kit.idle(workThreadId, null);
   await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("the message waits behind the wake"));
   await settled();

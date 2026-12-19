@@ -2,8 +2,10 @@
 // recorded as the reply of the work turn it was written in, with what it says and the images it
 // shows; and each the plugin posts of the manager's words otherwise, a turn's fallback or a
 // question's context; so the chat's rows can read it back when the user opens one (the chatNotes
-// RPC), each with where the work thread opens on it, Show in work thread's target. News waits here, unposted, until it is due (chat/reply/news.ts); a chat switched off drops
-// what still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
+// RPC), each with where the work thread opens on it, Show in work thread's target. News waits here,
+// unposted, only while a turn holds it (chat/reply/news.ts), and once posted names the message it
+// is in, which one that joins an unread news message later shares; a chat switched off drops what
+// still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
 import type { Decision, DecisionId } from "../../../model/decision.ts";
@@ -46,20 +48,15 @@ export function noteStore(db: Db) {
     recordAnswer(kept: Kept, carried: readonly News[], show: () => void): boolean {
       return db().transaction(() => {
         if (!recorded(db, kept)) return false;
-        stampPosted(db, carried, kept.at);
+        stampPosted(db, carried, { at: kept.at, message: kept.note.id });
         show();
         return true;
       })();
     },
 
-    /** Whether the work turn at `workTurnSeq` of the work thread already has its one reply. */
-    repliedIn(workThreadId: string, workTurnSeq: number): boolean {
-      return db().prepare("SELECT 1 FROM chat_replies WHERE work_thread_id = ? AND work_turn_seq = ?").get(workThreadId, workTurnSeq) !== undefined;
-    },
-
     /** Keeps notes no reply row stands for, a turn's fallbacks or a question's context, each with its anchor, in one transaction: any failed write keeps none of them. Their images are kept already, with the question they came from, or are the work thread's own. */
     insertNotes(notes: readonly Anchored[]): void {
-      db().transaction(() => notes.forEach(({ note, anchorSeq }) => insertNote(db, note, { anchorSeq, postedAt: null })))();
+      db().transaction(() => notes.forEach(({ note, anchorSeq }) => insertNote(db, note, { anchorSeq, posted: null })))();
     },
 
     /** The work thread's replies whose anchor is still to search for, each with its work turn, oldest first. */
@@ -82,6 +79,11 @@ export function noteStore(db: Db) {
       })();
     },
 
+    /** The note the message holding note `id` is kept under, whose id its directive names: itself while it waits, or for an answer. */
+    messageOf(id: string): string {
+      return z.string().nullable().parse(db().prepare("SELECT message_id FROM chat_notes WHERE id = ?").pluck().get(id) ?? null) ?? id;
+    },
+
     /** Where the work thread opens on each of these notes that has an anchor, by its id. */
     anchorsOf(ids: readonly NoteId[]): ReadonlyMap<NoteId, number> {
       if (ids.length === 0) return new Map();
@@ -93,15 +95,36 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * The notes kept under these ids, in the order they were kept; an id that names none is left out.
-     * why that order: a batch's rows break a tie in time by it (news/batch.ts).
+     * The notes of the messages that name these ids, in the order they were kept: those kept under
+     * the ids, and the news that joined their message since it was posted (joinMessage); an id that
+     * names none is left out. why that order: a batch's rows break a tie in time by it (news/batch.ts).
      */
     notes(ids: readonly NoteId[]): Note[] {
       if (ids.length === 0) return [];
+      const named = ids.map(() => "?").join(", ");
       return db()
-        .prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`)
-        .all(...ids)
+        .prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE id IN (${named}) OR message_id IN (${named}) ORDER BY rowid`)
+        .all(...ids, ...ids)
         .map((row) => noteRowSchema.parse(row));
+    },
+
+    /**
+     * The news message of the manager's that names these ids: the note it is kept under, and when it
+     * was posted; null when they name an answer, nothing of the manager's, or news from before
+     * messages were kept (message_id null), which no note joins.
+     */
+    newsMessage(id: CoordinatorId, ids: readonly NoteId[]): { id: NoteId; postedAt: number } | null {
+      if (ids.length === 0) return null;
+      // why every id counted: an answer, or news from before, has no message_id, and makes the message no news message of one.
+      const row = db()
+        .prepare(
+          `SELECT message, postedAt FROM (
+             SELECT MIN(message_id) AS message, MIN(posted_at) AS postedAt, COUNT(*) AS named, COUNT(message_id) AS kept, COUNT(DISTINCT message_id) AS messages
+               FROM chat_notes WHERE coordinator_id = ? AND id IN (${ids.map(() => "?").join(", ")}))
+           WHERE named > 0 AND kept = named AND messages = 1`,
+        )
+        .get(id, ...ids);
+      return row === undefined ? null : z.object({ message: noteIdSchema, postedAt: z.number() }).transform(({ message, postedAt }) => ({ id: message, postedAt })).parse(row);
     },
 
     /** The manager's news that waits to be posted, oldest first. */
@@ -130,18 +153,27 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * Marks the notes posted at `at`, keeping each pointer among them (news/pointer.ts) as it is
-     * posted, then shows them with `show`, in one transaction: a write that fails shows nothing, and a
+     * Marks the notes posted at `at` in the message kept under `message`, keeping each pointer among
+     * them (news/pointer.ts) as it is posted, then shows them with `show`, in one transaction: a write that fails shows nothing, and a
      * show that throws undoes every write, so either leaves them waiting for the next delivery. why
      * the writes first: bb draws every show as a new message, even under a key it drew before, so a
      * show whose writes then failed would show twice. why a pointer is kept only now: until it goes
      * out, its question's open state is what says it is owed, so one settled first is never posted.
      */
-    markPosted(notes: readonly News[], at: number, show: () => void): void {
+    markPosted(notes: readonly News[], posted: Posted, show: () => void): void {
       db().transaction(() => {
-        stampPosted(db, notes, at);
+        stampPosted(db, notes, posted);
         show();
       })();
+    },
+
+    /**
+     * Marks the notes posted at `at` as rows of the news message kept under `message`, in one
+     * transaction: a write that fails marks none, so they wait for the next delivery, which joins or
+     * posts them whole. The manager's plain news only: a pointer is kept only as it leads a message.
+     */
+    joinMessage(notes: readonly News[], posted: Posted): void {
+      db().transaction(() => stampPosted(db, notes, posted))();
     },
   };
 }
@@ -155,33 +187,36 @@ function recorded(db: Db, { note, chat, workTurnSeq, anchorSeq, at, files }: Kep
     )
     .run(chat.coordinatorId, note.id, chat.threadId, chat.workThreadId, workTurnSeq, anchorSeq === null ? 0 : 1, at);
   if (changes === 0) return false;
-  insertNote(db, note, { anchorSeq, postedAt: null });
+  insertNote(db, note, { anchorSeq, posted: null });
   insertFiles(db, note.coordinatorId, files);
   return true;
 }
 
-/** Marks the notes posted at `at`, keeping each pointer among them as it is posted. */
-function stampPosted(db: Db, notes: readonly News[], at: number): void {
-  const mark = db().prepare("UPDATE chat_notes SET posted_at = ? WHERE id = ? AND posted_at IS NULL");
+/** When news went out, and the note its message is kept under. */
+type Posted = { at: number; message: NoteId };
+
+/** Marks the notes posted as `posted` says, keeping each pointer among them as it is posted. */
+function stampPosted(db: Db, notes: readonly News[], posted: Posted): void {
+  const mark = db().prepare("UPDATE chat_notes SET posted_at = ?, message_id = ? WHERE id = ? AND posted_at IS NULL");
   for (const note of notes) {
-    if (note.asks === null) mark.run(at, note.id);
-    else insertNote(db, note, { anchorSeq: null, postedAt: at });
+    if (note.asks === null) mark.run(posted.at, posted.message, note.id);
+    else insertNote(db, note, { anchorSeq: null, posted });
   }
 }
 
-/** Keeps a note opening the work thread at `anchorSeq` (null: nowhere), unposted; a pointer, posted at `postedAt` (null: unposted). */
-function insertNote(db: Db, note: Note, { anchorSeq, postedAt }: { anchorSeq: number | null; postedAt: number | null }): void {
+/** Keeps a note opening the work thread at `anchorSeq` (null: nowhere), unposted; a pointer, as `posted` says (null: unposted). */
+function insertNote(db: Db, note: Note, { anchorSeq, posted }: { anchorSeq: number | null; posted: Posted | null }): void {
   const { id, coordinatorId, summary, visual, details } = note;
   const news =
     note.urgency === "answer"
-      ? { at: null, unreadSummary: null, about: null, asks: null }
-      : { at: note.at, unreadSummary: note.unreadSummary, about: note.about === null ? null : subjectText(note.about), asks: note.asks === null ? null : decisionRowId(note.asks) };
+      ? { at: null, about: null, asks: null }
+      : { at: note.at, about: note.about === null ? null : subjectText(note.about), asks: note.asks === null ? null : decisionRowId(note.asks) };
   db()
-    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, unread_summary, about, decision_id, posted_at, anchor_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.unreadSummary, news.about, news.asks, postedAt, anchorSeq);
+    .prepare("INSERT INTO chat_notes (id, coordinator_id, summary, visual, details, urgency, at, about, decision_id, posted_at, message_id, anchor_seq) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(id, coordinatorId, summary, visual, details, note.urgency, news.at, news.about, news.asks, posted?.at ?? null, posted?.message ?? null, anchorSeq);
 }
 
-const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, unread_summary AS unreadSummary, about, decision_id AS asks";
+const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, about, decision_id AS asks";
 
 /** A subject as kept: written as the manager's tool took it, so it reads back as it was. */
 const subjectSchema = z.string().transform((about, context): Subject => {
@@ -192,12 +227,11 @@ const subjectSchema = z.string().transform((about, context): Subject => {
 });
 
 const writtenSchema = { id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() };
-const managersNewsSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), unreadSummary: z.string().nullable(), about: subjectSchema.nullable(), asks: z.null() });
+const managersNewsSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), about: subjectSchema.nullable(), asks: z.null() });
 const pointerSchema = z.object({
   ...writtenSchema,
   urgency: z.literal("now"),
   at: z.number(),
-  unreadSummary: z.null(),
   about: subjectSchema.transform((subject, context): IssueSubject => {
     if (subject.kind === "issue") return subject;
     context.addIssue({ code: "custom", message: "A pointer is about an issue." });

@@ -27,7 +27,7 @@ export type Noise = {
   unreadNews: number;
   /** Batches of more than one update. */
   batches: { count: number; updates: number; rows: number; updatesPerBatch: Spread; rowsPerBatch: Spread; replacedShown: number };
-  calls: { count: number; refusedLength: number; refusedLine: number; refusedOther: number; unrecovered: number; nowKept: number };
+  calls: { count: number; refusedLength: number; refusedOther: number; unrecovered: number; nowKept: number };
 };
 
 export function noiseOf(activity: Activity): Noise {
@@ -127,7 +127,6 @@ function callsOf(calls: Activity["calls"]): Noise["calls"] {
   return {
     count: calls.length,
     refusedLength: refused("length"),
-    refusedLine: refused("line"),
     refusedOther: refused("other"),
     unrecovered,
     nowKept: calls.filter(({ reply }) => reply.now && reply.outcome === "kept").length,

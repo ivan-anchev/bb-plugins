@@ -48,17 +48,16 @@ test("who starts a turn: a one-thread manager's wakes are the plugin's requests;
   assert.equal(byOf("one-thread", [request("agent", null), request("user", PLUGIN, "agent-only"), request("user", null)]), "user", "the user over a wake over an agent");
 });
 
-test("a crew_reply ends posted, sent, kept or refused, by its result's words, at its item's time; a refusal says why", () => {
+test("a crew_reply ends posted, sent, joined, kept or refused, by its result's words, at its item's time; a refusal says why", () => {
   const [turn] = turnsOf(
     logOf(T0, [
       started,
       replied("completed", "Posted in the user's chat. Write nothing more here."),
-      replied("completed", "Sent to the user's chat. Write nothing more here.", true),
-      replied("completed", "Kept, not sent yet: the user hasn't read your last news."),
+      replied("completed", "Sent to the user's chat as a new message. Write nothing more here.", true),
+      replied("completed", "Added to your unread message in the user's chat as a row: the user hasn't read that message yet."),
+      replied("completed", "Kept, not sent yet: the user is busy with a message or question in the chat."),
       replied("failed", "crew_reply is refused, and nothing was sent:\nsummary shows 214 characters; the chat shows at most 180."),
       replied("failed", "crew_reply is refused, and nothing was sent:\nsummary runs 2,412 characters as written; it takes at most 2,000."),
-      replied("failed", "crew_reply is refused, and nothing was sent: it has no unreadSummary. The user has news of yours unread."),
-      replied("failed", "crew_reply is refused, and nothing was sent: its unreadSummary is its summary again, so the push would name none."),
       replied("failed", "crew_reply is refused: you already replied this turn."),
     ]),
     "work",
@@ -67,12 +66,11 @@ test("a crew_reply ends posted, sent, kept or refused, by its result's words, at
   assert.deepEqual(turn?.replies, [
     { at: at(1), now: false, outcome: "posted" },
     { at: at(2), now: true, outcome: "sent" },
-    { at: at(3), now: false, outcome: "kept" },
-    { at: at(4), now: false, outcome: "refused", why: "length" },
+    { at: at(3), now: false, outcome: "joined" },
+    { at: at(4), now: false, outcome: "kept" },
     { at: at(5), now: false, outcome: "refused", why: "length" },
-    { at: at(6), now: false, outcome: "refused", why: "line" },
-    { at: at(7), now: false, outcome: "refused", why: "line" },
-    { at: at(8), now: false, outcome: "refused", why: "other" },
+    { at: at(6), now: false, outcome: "refused", why: "length" },
+    { at: at(7), now: false, outcome: "refused", why: "other" },
   ]);
 });
 
@@ -129,13 +127,13 @@ test("a question the manager asks on a wake is unprompted, though its context is
   );
 });
 
-test("pushes are estimated at each posted message: news sent as written, a now message and a question's pointer are pushes; news that waited for the user is not; unread news leaves now messages aside", () => {
+test("pushes are estimated at each posted message: news sent as written, a now message and a question's pointer are pushes; news that waited for the user's turn is not; unread news leaves now messages aside", () => {
   const chat = turnsOf(
     joined(
       logOf(T0, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(5)}`)]),
       logOf(T0 + 60_000, [started, said(`Sent as written.\n\n${notes(6)}`)]),
       logOf(T0 + 120_000, [started, said(`Needs you now.\n\n${notes(7)}`)]),
-      logOf(T0 + 180_000, [started, said(`Waited for a read.\n\n${notes(8)}`)]),
+      logOf(T0 + 180_000, [started, said(`Waited for the user's turn.\n\n${notes(8)}`)]),
       logOf(T0 + 240_000, [started, said("I have a question for you on BBP-4: cap images?")]),
     ),
     "chat",
@@ -183,8 +181,9 @@ test("a chat's noise: news per active hour, quiet wakes, and refusals no accepte
   const chat = turnsOf(joined(logOf(T0, [started, newsMessage(1)]), logOf(T0 + HOUR, [started, newsMessage(2), started, newsMessage(3)])), "chat");
   const work = turnsOf(
     joined(
-      logOf(T0, [request("user", PLUGIN, "agent-only"), started, replied("failed", "it has no unreadSummary."), replied("completed", "Sent to the user's chat.")]),
+      logOf(T0, [request("user", PLUGIN, "agent-only"), started, replied("failed", "crew_reply is refused: your chat hasn't opened yet."), replied("completed", "Sent to the user's chat as a new message.")]),
       logOf(T0 + HOUR, [request("user", PLUGIN, "agent-only"), started, replied("completed", "Kept, not sent yet", true), replied("failed", "summary shows 200 characters; the chat shows at most 180.")]),
+      logOf(T0 + HOUR + 30_000, [request("user", PLUGIN, "agent-only"), started, replied("completed", "Added to your unread message in the user's chat as a row.")]),
       logOf(T0 + HOUR + 60_000, [request("user", PLUGIN, "agent-only"), started]),
     ),
     "work",
@@ -196,8 +195,8 @@ test("a chat's noise: news per active hour, quiet wakes, and refusals no accepte
       hours: 2,
       perHour: { median: 1.5, p90: 2, max: 2 },
       pushes: 3,
-      wakes: { count: 3, spoke: 2 },
-      calls: { count: 4, refusedLength: 1, refusedLine: 1, refusedOther: 0, unrecovered: 1, nowKept: 1 },
+      wakes: { count: 4, spoke: 3 },
+      calls: { count: 5, refusedLength: 1, refusedOther: 1, unrecovered: 1, nowKept: 1 },
     },
   );
 });

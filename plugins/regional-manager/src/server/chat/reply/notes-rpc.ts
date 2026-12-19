@@ -1,8 +1,10 @@
 // The notes' reads. chatNotes: what a manager's chat message names of its notes, read as the plugin's
 // directive draws them: one note's Details row, a batch's rows, or an answer's Details row over the
 // rows of the news it carries, one per subject, each update with where Show in work thread opens on
-// it. workTurnOfMessage: where Show in work thread opens on a whole message, the turn that wrote its
-// answer, or its first row. Answered only for a started manager's notes, and only with what the app reads.
+// it, the news that joined a message after it was posted included (note-store.ts notes).
+// workTurnOfMessage: where Show in work thread opens on a whole message, the turn that wrote the note
+// its first paragraph is: an answer, or its first row as posted. Answered only for a started
+// manager's notes, and only with what the app reads.
 import type { PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { ChatNotes, Coordinator, coordinatorContract } from "../../../contract.ts";
 import { rows } from "../../../model/chat/news/batch.ts";
@@ -25,15 +27,15 @@ export function notesHandlers(bb: NotesBb, store: Pick<Store, "notes" | "anchors
       const message = manager === null ? null : messageOf(notes, manager);
       if (manager === null || message === null) return null;
       const { hostId, storageRootPath } = await bb.sdk.threads.storageLocation({ threadId: manager.workThreadId });
-      return { coordinatorId: manager.id, work: { threadId: manager.workThreadId, projectId: manager.projectId, hostId, storageRootPath }, message: shownOf(message, store.anchorsOf(ids)) };
+      return { coordinatorId: manager.id, work: { threadId: manager.workThreadId, projectId: manager.projectId, hostId, storageRootPath }, message: shownOf(message, store.anchorsOf(notes.map(({ id }) => id))) };
     },
 
     workTurnOfMessage: async ({ threadId, messageSeq }) => {
       const role = store.roleOfThread(threadId);
       const manager = role?.kind === "chat" ? store.coordinator(role.coordinatorId) : null;
       if (manager?.threadId !== threadId) return null;
-      const lead = leadOf(messageOf(store.notes(idsInMessage(await messageAt(bb, threadId, messageSeq))), manager));
-      return { workThreadId: manager.workThreadId, messageSeq: lead === null ? null : (store.anchorsOf([lead.id]).get(lead.id) ?? null) };
+      const lead = leadOf(idsInMessage(await messageAt(bb, threadId, messageSeq)), manager, store);
+      return { workThreadId: manager.workThreadId, messageSeq: lead === null ? null : (store.anchorsOf([lead]).get(lead) ?? null) };
     },
   };
 }
@@ -51,8 +53,15 @@ function messageOf(notes: readonly Note[], manager: Coordinator): Message | null
   return more.length === 0 ? { kind: "note", note: first } : { kind: "batch", rows: rows([first, ...more]) };
 }
 
-/** The note that leads a message, its answer or its first row, whose turn the message's Show in work thread opens; null: no message of notes. */
-const leadOf = (message: Message | null): Note | null => (message === null ? null : message.kind === "batch" ? message.rows[0].latest : message.note);
+/**
+ * The manager's note a message's first paragraph is, whose turn its Show in work thread opens: the
+ * first its directive names, an answer or the first row as posted; null: none of the manager's.
+ * why not the first row now: news that joined later sorts above it, but bb can't change the paragraph.
+ */
+function leadOf([first]: readonly NoteId[], manager: Coordinator, store: Pick<Store, "notes">): NoteId | null {
+  const lead = first === undefined ? undefined : store.notes([first]).find(({ id }) => id === first);
+  return lead?.coordinatorId === manager.id ? lead.id : null;
+}
 
 /** The message as the directive draws it: each update of a batch with where its own Show in work thread opens, when it has an anchor. */
 function shownOf(message: Message, anchors: ReadonlyMap<NoteId, number>): ChatNotes["message"] {

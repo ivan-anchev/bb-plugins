@@ -4,11 +4,12 @@
 // summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
 // none of its words: it checks them, refusing what won't show as written with what to move where,
 // copies in the images they show, and the relay posts it: an answer to the user's message at once,
-// and news from a wake when it is due (reply/news.ts), unless the manager marks it now. A refused
+// and news from a wake at once too (reply/news.ts), as a row of the chat's unread news message or a
+// message of its own, unless the user's turn holds it. A refused
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
 import { z } from "zod";
-import { MAX_DETAILS, MAX_SUMMARY, SUMMARY_AIM, parsedLine, parsedWritten, type Written } from "../../../model/chat/note.ts";
+import { MAX_DETAILS, MAX_SUMMARY, SUMMARY_AIM, parsedWritten, type Written } from "../../../model/chat/note.ts";
 import { unreadList } from "../../../model/chat/news/batch.ts";
 import { MAX_SUBJECT_WORDS, parsedSubject, type Subject } from "../../../model/chat/news/subject.ts";
 import type { Unread } from "./news.ts";
@@ -65,35 +66,29 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
       now: z
         .boolean()
         .optional()
-        .describe("News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once with a push, carrying any news that waits, unless a message of the user's waits on your answer: then it goes out as that answer closes. Other news waits until the user has read your last."),
-      unreadSummary: z
-        .string()
-        .trim()
-        .min(1, "unreadSummary is empty: leave it out, or write it.")
-        .optional()
-        .describe(`News only, needed while the user has news of yours unread: your one line over the updates that go out together, this one and the ones that wait: the result and its main caveat, the most urgent first, in about ${SUMMARY_AIM} characters; ${MAX_SUMMARY} as shown is the limit, not the aim. ${LINE_LEADS} Leave out updates already sent: the user sees them above it. Over updates that wait with this one, not your summary again: that is refused. A call that needs it is refused with the list to cover.`),
+        .describe(
+          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out as that answer closes. Other news goes out at once too: as a new row of your last message while the user hasn't read it, with no new push, else as a new message.",
+        ),
     }),
-    execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now, unreadSummary }, { threadId }) => {
+    execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };
       const note = parsedWritten(written);
       if ("refused" in note) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${note.refused}`);
       const subject = about === undefined ? null : subjectOnBoard(id, about);
       if (subject !== null && "refused" in subject) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${subject.refused}`);
-      const line = unreadSummary === undefined ? null : parsedLine(unreadSummary, "unreadSummary");
-      if (line !== null && typeof line !== "string") return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${line.refused}`);
       const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
       if ("refused" in images) return refused(id, written, `${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
       const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
-      const said = await relay.reply(id, kept, { now: now === true, about: subject, unreadSummary: line, files: images.files });
+      const said = await relay.reply(id, kept, { now: now === true, about: subject, files: images.files });
       switch (said.kind) {
         case "posted":
           return `Posted in the user's chat. ${DONE}${unreadOf(said.unread)}`;
         case "sent":
-          return `Sent to the user's chat. ${DONE}${unreadOf(said.unread)}`;
+          return `Sent to the user's chat as a new message. ${DONE}${unreadOf(said.unread)}`;
+        case "joined":
+          return `Added to your unread message in the user's chat as a row: the user hasn't read that message yet, so this shows under it at once, with no new message or push. ${DONE}${unreadOf(said.unread)}`;
         case "kept":
-          return `Kept, not sent yet: the user hasn't read your last news, or is busy with a message or question in the chat, so this waits and goes out with the rest as one message once they read the chat. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
-        case "needs-line":
-          return failed(`${REPLY} is refused, and nothing was sent: ${LINE_REFUSALS[said.why]} The user has news of yours unread, so this update goes out together with the updates that wait, or waits for their read itself. unreadSummary is your one line over the updates that go out together, this one and the waiting ones, most urgent first. ${LINE_LEADS} Call ${REPLY} again with the same note and an unreadSummary of at most ${MAX_SUMMARY} characters as shown, leaving out what was sent already.${unreadOf(said.unread)}`);
+          return `Kept, not sent yet: the user is busy with a message or question in the chat, so this goes out under your answer, or as that turn closes. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
@@ -122,19 +117,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 
 const DONE = "Write nothing more here, and finish only your bookkeeping.";
 
-/**
- * Which message an unreadSummary leads, as news/batch.ts composes it. why the manager writes one it
- * may not lead: it can't know which updates will join this one before they go out.
- */
-const LINE_LEADS = "It leads the message only when several updates go out together in a message of their own, with no question's pointer among them, and is then its push, the only words the user's phone shows. A lone update leads with its own summary, a pointer with its question, and your answer to the user's next message, when it carries them, with that answer's summary.";
-
-/** Why a note's line over the news it goes out with is refused. */
-const LINE_REFUSALS = {
-  missing: "it has no unreadSummary.",
-  echo: "its unreadSummary is its summary again, so the push would name none of the other updates it goes out with.",
-} as const;
-
-/** What the user hasn't read of the manager's news, a line per subject, so a later wake doesn't say it again and its line covers what waits; nothing when they have read it all. */
+/** What the user hasn't read of the manager's news, a line per subject, so a later wake doesn't say it again; nothing when they have read it all. */
 const unreadOf = (unread: Unread): string => {
   const lines = unreadList(unread);
   return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:\n${lines.join("\n")}`;

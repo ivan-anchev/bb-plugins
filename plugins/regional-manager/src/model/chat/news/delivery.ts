@@ -1,17 +1,18 @@
-// When a manager's waiting news goes out to its chat. Pure: the relay reads the facts, and
+// When a manager's news goes out to its chat, and where. Pure: the relay reads the facts, and
 // server/chat/reply/news.ts sends what this says is due.
 //
-// The rule in one line: news waits while the user has news from this manager unread; a reply to
-// the user, and anything marked now, never waits. So someone away has at most one unread news
-// message, and one push, from a manager, and someone reading the chat sees news as it comes: bb
-// counts it read as it lands, so the next one is due at once. A now note carries everything that
-// waits out with it, in one message and one push. An answer that ends the user's turn carries the
-// news that waits under it, as rows, so asking while news waits brings one message, not two.
-import type { News } from "../note.ts";
+// The rule in one line: news never waits for the user's read. With no turn held, it goes out at
+// once: as rows of the chat's last message when that is news the user hasn't read yet, which bb
+// can't edit but the plugin's directive draws from the store, so no new message and no push; else
+// as a message of its own. A now note, and a pointer to a question, always lead a message of their
+// own, carrying anything waiting with them. Only a turn held open waits: an answer that ends the
+// user's turn carries the news under it, as rows, so asking brings one message, not two; a turn a
+// question's card holds lets news out as it closes, unless any of it is now.
+import type { News, NoteId } from "../note.ts";
 
 /**
- * The chat as delivery reads it: what holds its turn, and, with nothing holding it, whether the user
- * has read everything in it (bb's lastReadAt >= latestAttentionAt, and no news posted since).
+ * The chat as delivery reads it: what holds its turn, and, with nothing holding it, the chat's last
+ * message when it is the manager's news the user hasn't read since it was posted (null: none such).
  */
 export type ChatView =
   /** A work turn reads the user's message: news goes under its answer (underAnswer), or as that turn closes. */
@@ -20,9 +21,9 @@ export type ChatView =
   | { turn: "card" }
   /** The turn that read the user's message, or held a card, is closing now: the user was just here. */
   | { turn: "closing" }
-  | { turn: "none"; read: boolean };
+  | { turn: "none"; unread: NoteId | null };
 
-/** The waiting notes that go out now, as one message; none: they keep waiting. */
+/** The waiting notes that go out now; none: a turn holds them. */
 export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
   switch (chat.turn) {
     // why not into the user's turn: a message there before its reply folds into bb's "Worked for" row, which keeps only the turn's last message open.
@@ -32,14 +33,21 @@ export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
     case "card":
       return waiting.some(isNow) ? waiting : [];
     case "closing":
-      return waiting;
-    // why everything with a now note: one message and one push that names all of it (d147 on BBP-256).
     case "none":
-      return chat.read || waiting.some(isNow) ? waiting : [];
+      return waiting;
     default:
       return chat satisfies never;
   }
 }
+
+/**
+ * The message `notes` join as rows: the chat's unread news message it ends on, when every one of
+ * them is the manager's plain news; null: they go out as a message of their own. why never a now
+ * note or a pointer: each leads a message of its own, which pushes (d147 on BBP-256). why never as a
+ * turn closes: the user was just here, and bb marked the chat read as they sent.
+ */
+export const joins = (notes: readonly News[], chat: ChatView): NoteId | null =>
+  chat.turn === "none" && chat.unread !== null && notes.length > 0 && !notes.some(isNow) ? chat.unread : null;
 
 /**
  * The waiting news an answer to the user's message carries under it, as rows: all of it, when the
@@ -50,20 +58,6 @@ export function due(waiting: readonly News[], chat: ChatView): readonly News[] {
  */
 export function underAnswer(waiting: readonly News[], last: boolean): readonly News[] {
   return last && !waiting.some(isNow) ? waiting : [];
-}
-
-/**
- * Whether a new note needs the manager's line over the news it goes out with (`unreadSummary`), and
- * why: it goes out now, or will wait, together with other waiting notes, and the line leads that
- * message ("batch"); or it waits alone while news the manager sent is unread ("unread"), when the
- * line covers it alone. null: it goes out alone, and leads with its own summary, so no line is read.
- * why never for a lone note going out: its own summary is its message's first paragraph. why the
- * manager's waiting notes alone: a pointer to a question (pointer.ts) leads its message with its own
- * line, so one waiting asks the manager for no line that would be read.
- */
-export function lineNeeded(note: News, { sent, waiting }: { sent: readonly News[]; waiting: readonly News[] }, chat: ChatView): "batch" | "unread" | null {
-  if (waiting.some(({ asks }) => asks === null)) return "batch";
-  return due([note], chat).length === 0 && sent.length > 0 ? "unread" : null;
 }
 
 const isNow = (note: News): boolean => note.urgency === "now";

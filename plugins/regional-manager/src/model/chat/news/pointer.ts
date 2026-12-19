@@ -25,7 +25,7 @@ export function pointerOf(pluginId: string, coordinatorId: Note["coordinatorId"]
   const opening = (issue: string): string => `I have a question for you on ${issue}: `;
   const room = MAX_SUMMARY - opening(asked.issueId).length;
   const summary = `${opening(issueLinkMarkdown(pluginId, { coordinatorId, issueId: asked.issueId }))}${literal(headline(asked.question, room))}`;
-  return { id, coordinatorId, summary, visual: null, details: null, urgency: "now", at: asked.askedAt, about: { kind: "issue", issueId: asked.issueId }, unreadSummary: null, asks: asked.id };
+  return { id, coordinatorId, summary, visual: null, details: null, urgency: "now", at: asked.askedAt, about: { kind: "issue", issueId: asked.issueId }, asks: asked.id };
 }
 
 /**

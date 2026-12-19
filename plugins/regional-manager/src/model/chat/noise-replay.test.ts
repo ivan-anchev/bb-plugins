@@ -5,23 +5,23 @@ import { z } from "zod";
 import { issueIdSchema } from "../issue/issue.ts";
 import { coordinatorIdSchema } from "../role.ts";
 import { rows } from "./news/batch.ts";
-import { due, underAnswer } from "./news/delivery.ts";
-import { noteIdSchema, type News } from "./note.ts";
+import { due, joins, underAnswer } from "./news/delivery.ts";
+import { noteIdSchema, type News, type NoteId } from "./note.ts";
 
 // The user's own manager, thr_yy5n7jt7zj, as if it had had its chat: its recorded timeline from
-// 2026-11-23 to sequence 38,582, replayed through the chat's delivery rule (due) and its rows. The
+// 2026-11-23 to sequence 38,582, replayed through the chat's delivery rule (due, joins) and its rows. The
 // fixture holds no words: each turn's time, who started it, a label and the issue its message is
 // about, written by `node scripts/chat-noise.ts thr_yy5n7jt7zj --since 2026-11-23 --to-seq 38582 --timeline`
 // (scripts/chat-noise/timeline.ts says how it labels). The reader is the most pessimistic one: the
 // user reads the chat only as they write to it.
 //
-// Expected, from the chat-noise design (package A's labels, rechecked by its judge), with news riding
-// under the answer that ends the user's turn (BBP-305): 148 unprompted messages become 84, 70 of
-// them pushes and 14 delivered as the user writes, and 19 more user turns carry 28 updates under
-// their answer instead of a message after it: per active hour, p90 2 and max 4, against the
-// design's p90 ≤ 2 and max ≤ 5. 19 batches, in a message of their own or under an answer, hold more
-// than one update, 64 updates in all, which fold into 51 rows (median 2 a batch, p90 4, max 6).
-// Nothing the user must act on, and no answer, ever waits.
+// Expected, from the chat-noise design (package A's labels, rechecked by its judge), with news never
+// waiting for a read (BBP-322): 148 unprompted updates make 70 messages, each a push, and the other
+// 78 join the unread news message the chat ends on as rows, with no message or push: per active
+// hour, p90 2 and max 4, against the design's p90 ≤ 2 and max ≤ 5. 38 messages end up holding more
+// than one update, 116 updates in all, which fold into 98 rows (median 2 a message, p90 4, max 7).
+// Nothing waits for the reader: the timeline holds no news written while the user's turn was open,
+// so none rides under an answer. Nothing the user must act on, and no answer, ever waits.
 
 const momentSchema = z.strictObject({
   at: z.number(),
@@ -32,20 +32,26 @@ const momentSchema = z.strictObject({
 const TIMELINE = z.array(momentSchema).parse(JSON.parse(readFileSync(new URL("./news/fixtures/recorded-timeline.json", import.meta.url), "utf8")));
 
 /**
- * News the chat would have posted, and how: a message at once (a push), or as the user wrote (on
- * open); or under the answer to what they wrote, in its message.
+ * News the chat would have posted, and how: a message at once (a push), or as the user's turn closed
+ * (on open); under the answer to what they wrote, in its message; or as rows of the unread news
+ * message the chat ended on (joined), which makes no message and no push.
  */
-type Posted = { at: number; notes: readonly News[]; how: "push" | "on-open" | "under-answer" };
+type Posted = { at: number; notes: readonly News[] } & ({ how: "push" | "on-open" | "under-answer" } | { how: "joined"; into: NoteId });
 /** What the chat shows for one of the user's messages, in order: their answer, carrying what waited, then any news its close lets out. */
 type UserTurn = { at: number; label: z.infer<typeof momentSchema>["label"]; shows: ("answer" | "news")[] };
 
-/** The timeline through the chat: answers post in the user's turn; news waits while unread; now never waits. */
-function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: Posted[]; userTurns: UserTurn[]; nowWaited: number } {
+/**
+ * The timeline through the chat: answers post in the user's turn; news goes out at once, joining the
+ * unread news message the chat ends on, or as a message of its own; now never waits. `unread`: that
+ * message, by the note it is kept under; null: the chat ends on none, or the user has read it.
+ */
+function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: Posted[]; userTurns: UserTurn[]; nowWaited: number; held: number } {
   const posted: Posted[] = [];
   let waiting: News[] = [];
-  let read = true;
+  let unread: NoteId | null = null;
   const userTurns: UserTurn[] = [];
   let nowWaited = 0;
+  let held = 0;
   for (const [n, { at, by, label, about }] of timeline.entries()) {
     if (by === "user") {
       // why: nothing goes into a turn reading the user's message on its own; its answer carries what waits, else what waits follows as it closes.
@@ -53,26 +59,35 @@ function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: 
       const shows: UserTurn["shows"] = label === "answer" ? ["answer"] : [];
       const carried = label === "answer" ? underAnswer(waiting, true) : [];
       const sent = carried.length > 0 ? carried : due(waiting, { turn: "closing" });
+      // why the chat then ends unread only on news its close lets out: bb marked it read as the user sent, and an answer is no news message.
+      unread = null;
       if (carried.length > 0) posted.push({ at, notes: carried, how: "under-answer" });
       else if (sent.length > 0) {
         posted.push({ at, notes: sent, how: "on-open" });
         shows.push("news");
+        unread = keptUnder(sent);
       }
       userTurns.push({ at, label, shows });
       waiting = waiting.filter((note) => !sent.includes(note));
-      read = true;
     } else if (label === "now" || label === "news") {
       const note = newsOf(n, at, label, about);
-      const sent = due([...waiting, note], { turn: "none", read });
-      if (sent.length > 0) {
+      const view = { turn: "none", unread } as const;
+      const sent = due([...waiting, note], view);
+      const joined = joins(sent, view);
+      if (joined !== null) posted.push({ at, notes: sent, how: "joined", into: joined });
+      else if (sent.length > 0) {
         posted.push({ at, notes: sent, how: "push" });
-        read = false;
+        unread = keptUnder(sent);
       } else if (note.urgency === "now") nowWaited += 1;
       waiting = [...waiting, note].filter((kept) => !sent.includes(kept));
+      held += waiting.length;
     }
   }
-  return { posted, userTurns, nowWaited };
+  return { posted, userTurns, nowWaited, held };
 }
+
+/** The note a message of `notes` is kept under: its oldest. */
+const keptUnder = (notes: readonly News[]): NoteId | null => [...notes].sort((a, b) => a.at - b.at)[0]?.id ?? null;
 
 const newsOf = (n: number, at: number, urgency: "now" | "news", about: string | null): Extract<News, { asks: null }> => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
@@ -83,13 +98,20 @@ const newsOf = (n: number, at: number, urgency: "now" | "news", about: string | 
   urgency,
   at,
   about: about === null ? null : { kind: "issue", issueId: issueIdSchema.parse(about) },
-  unreadSummary: null,
   asks: null,
 });
 
-const { posted, userTurns, nowWaited } = replayed(TIMELINE);
-const messages = posted.filter(({ how }) => how !== "under-answer");
-const batches = posted.filter(({ notes }) => notes.length > 1);
+const { posted, userTurns, nowWaited, held } = replayed(TIMELINE);
+const messages = posted.filter(({ how }) => how === "push" || how === "on-open");
+const joined = posted.filter((each) => each.how === "joined");
+/** Each message's news as it reads in the end: an answer's, or a news message's with the rows that joined it. */
+const read = posted.flatMap((each) => {
+  if (each.how === "under-answer") return [each.notes];
+  if (each.how === "joined") return [];
+  const into = keptUnder(each.notes);
+  return [[...each.notes, ...joined.filter((rows) => rows.into === into).flatMap(({ notes }) => notes)]];
+});
+const batches = read.filter((notes) => notes.length > 1);
 const HOUR = 3_600_000;
 /** Unprompted messages in each active hour, of UTC with at least one turn, an hour with none counted as 0, fewest first: as scripts/chat-noise measures them. */
 const perHour = [...new Set(TIMELINE.map(({ at }) => Math.floor(at / HOUR)))].map((hour) => messages.filter(({ at }) => Math.floor(at / HOUR) === hour).length).sort((a, b) => a - b);
@@ -103,10 +125,11 @@ test("the fixture is the recorded timeline: 678 wakes, 113 of them spoke, and 14
   );
 });
 
-test("148 unprompted messages become 84: 70 pushes, 14 delivered as the user writes; 19 user turns carry 28 updates under their answer", () => {
-  assert.deepEqual([messages.length, messages.filter(({ how }) => how === "push").length, messages.filter(({ how }) => how === "on-open").length], [84, 70, 14]);
-  const carried = posted.filter(({ how }) => how === "under-answer");
-  assert.deepEqual([carried.length, carried.reduce((sum, { notes }) => sum + notes.length, 0)], [19, 28]);
+test("148 unprompted updates make 70 messages, each a push as it is written; the other 78 join the unread news message as rows, and none waits for the reader", () => {
+  assert.deepEqual([messages.length, messages.filter(({ how }) => how === "push").length, messages.filter(({ how }) => how === "on-open").length], [70, 70, 0]);
+  assert.deepEqual([joined.length, joined.reduce((sum, { notes }) => sum + notes.length, 0)], [78, 78]);
+  assert.equal(held, 0, "no note is left waiting after the wake that wrote it");
+  assert.deepEqual(posted.filter(({ how }) => how === "under-answer"), [], "no news was written while the user's turn was open");
 });
 
 test("unprompted messages per active hour meet the design's target, p90 ≤ 2 and max ≤ 5: over 101 active hours, p90 2 and max 4", () => {
@@ -132,11 +155,12 @@ test("no now note and no answer waits", () => {
   );
 });
 
-test("19 batches, in a message of their own or under an answer, hold 64 updates, which fold into 51 rows: median 2 a batch, p90 4, max 6", () => {
-  const counts = batches.map(({ notes }) => rows(notes).length).sort((a, b) => a - b);
+test("38 messages end up holding more than one update, 116 in all, which fold into 98 rows: median 2 a message, p90 4, max 7", () => {
+  const counts = batches.map((notes) => rows(notes).length).sort((a, b) => a - b);
   assert.deepEqual(
-    [batches.length, batches.reduce((sum, { notes }) => sum + notes.length, 0), counts.reduce((sum, count) => sum + count, 0)],
-    [19, 64, 51],
+    [batches.length, batches.reduce((sum, notes) => sum + notes.length, 0), counts.reduce((sum, count) => sum + count, 0)],
+    [38, 116, 98],
   );
-  assert.deepEqual([rank(counts, 0.5), rank(counts, 0.9), counts.at(-1)], [2, 4, 6]);
+  assert.deepEqual([rank(counts, 0.5), rank(counts, 0.9), counts.at(-1)], [2, 4, 7]);
 });
+

@@ -65,10 +65,12 @@ function headingOf(events: readonly Event[]): string {
 
 /**
  * A chat message as the plugin draws it, from its chatNotes RPC: one note that isn't news, an answer
- * with the news it carries, news with its rows, or none of its notes; and, from its kept notes,
- * whether any is now or points to a question.
+ * with the news it carries, news with its rows, those that joined it later included, or none of its
+ * notes; and, from its kept notes, whether any is now or points to a question. why the newest it
+ * went out with: a row that joined it later was written after it posted, and says nothing of how
+ * long its first updates waited.
  */
-function shownOf({ text }: Said): Shown {
+function shownOf({ at, text }: Said): Shown {
   const ids = idsInMessage(text);
   const read = ids.length === 0 ? null : coordinatorContract.chatNotes.output.parse(rpc("chatNotes", { ids }));
   if (read === null) return { kind: "other" };
@@ -78,7 +80,8 @@ function shownOf({ text }: Said): Shown {
   if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at, ...kinds };
   const updates = message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
   const batch = { updates: updates.length, rows: message.rows.length, replacedShown: replacedIn(message.rows) };
-  return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...updates.map(({ at }) => at)), ...kinds };
+  const postedWith = updates.filter((update) => update.at <= at);
+  return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...postedWith.map((update) => update.at)), ...kinds };
 }
 
 /**

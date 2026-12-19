@@ -118,7 +118,7 @@ test("a question bb's card can't show, five options, is refused before bb sees i
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []]);
 });
 
-test("a wake while the card waits runs at once: its news waits, and a now note carries it into the card's turn above the card, as one message led by the now note's line", async () => {
+test("a wake while the card waits runs at once: its news waits, and a now note carries it into the card's turn above the card, as one message led by the now note", async () => {
   const { kit, workThreadId, chatThreadId, ask, turns, cards } = await chatting();
   await kit.readChat(chatThreadId);
   await ask({ options: ["09:00", "17:00"] });
@@ -130,16 +130,16 @@ test("a wake while the card waits runs at once: its news waits, and a now note c
   await settled();
   assert.deepEqual(leads(turns()), [open([])], "the news waits for the card");
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice.", now: true, unreadSummary: "BBP-5's CI failed twice; BBP-4 merged." }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice.", now: true }, workThreadId)), /^Sent/);
   await kit.idle(workThreadId, null);
   await settled();
 
-  assert.deepEqual(leads(turns()), [open(["BBP-5's CI failed twice; BBP-4 merged."])], "one message in the turn the card holds open");
+  assert.deepEqual(leads(turns()), [open(["BBP-5's CI failed twice."])], "one message in the turn the card holds open");
   assert.equal(idsOfDirective(/ids="([^"]+)"/.exec(turns()[0]?.messages[0] ?? "")?.[1]).length, 2, "both notes, as rows");
   assert.equal(cards()[0]?.status, "pending");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
-  assert.deepEqual(leads(turns()), [ended(["BBP-5's CI failed twice; BBP-4 merged."])], "nothing waits as the card's turn closes");
+  assert.deepEqual(leads(turns()), [ended(["BBP-5's CI failed twice."])], "nothing waits as the card's turn closes");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
