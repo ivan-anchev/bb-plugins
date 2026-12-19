@@ -99,12 +99,14 @@ export const replacedIn = (rows: readonly { latest: { at: number }; earlier: rea
 
 /**
  * A message's rows as they stood when only the updates `posted` keeps had gone out: each row's
- * updates that had, the newest its latest, and no row left with none. why: rows join a message after
- * it is posted, and a report cut at a moment counts none that joined after it.
+ * updates that had, in the order the chatNotes read draws them, the first left its latest, and no
+ * row left with none. why: rows join a message after it is posted, and a report cut at a moment
+ * counts none that joined after it. why the drawn order, never re-sorted: replacedIn measures it,
+ * and a sort would hide a row that draws a stale update as current.
  */
 export function rowsAsOf<R extends { latest: { at: number }; earlier: readonly R["latest"][] }>(rows: readonly R[], posted: (update: R["latest"]) => boolean): R[] {
   return rows.flatMap((row) => {
-    const [latest, ...earlier] = [row.latest, ...row.earlier].filter(posted).sort((a, b) => b.at - a.at);
+    const [latest, ...earlier] = [row.latest, ...row.earlier].filter(posted);
     return latest === undefined ? [] : [{ ...row, latest, earlier }];
   });
 }

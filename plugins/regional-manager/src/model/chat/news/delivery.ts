@@ -3,29 +3,30 @@
 //
 // The rule in one line: news never waits for the user's read. Unless the user's message is being
 // read, it goes out at once: the manager's plain news as rows of the chat's last message when that is
-// plain news the user hasn't read yet, which bb can't edit but the plugin's directive draws from the
-// store, so no new message and no push; else as one message of its own. A now note, and a pointer to
-// a question, each always lead a message of their own, with nothing else in it. While a work turn
-// reads the user's message, news waits: the answer that ends the user's turn carries the plain news
-// under it, as rows, so asking brings one message, not two, and what is now follows as that turn closes.
+// the manager's news of any kind (plain, now, or a pointer) the user hasn't read yet, which bb can't
+// edit but the plugin's directive draws from the store, so no new message and no push; else as one
+// message of its own. A now note, and a pointer to a question, each always start a message of their
+// own. While a work turn reads the user's message, news waits, even under a card the manager asked
+// meanwhile: the answer that ends the user's turn carries the plain news under it, as rows, so asking
+// brings one message, not two, and what is now follows as that turn closes.
 import type { News, NoteId } from "../note.ts";
 
 /**
  * The chat as delivery reads it: what holds its turn, and, unless a work turn reads the user's
- * message, the chat's last message when it is the manager's plain news the user hasn't read since it
- * was posted (null: none such).
+ * message, the chat's last message when it is the manager's news, of any kind, the user hasn't read
+ * since it was posted (null: none such).
  */
 export type ChatView =
-  /** A work turn reads the user's message: news goes under its answer (underAnswer), or as that turn closes. */
+  /** A work turn reads the user's message, a card or none: news goes under its answer (underAnswer), or as that turn closes. */
   | { turn: "reading" }
-  /** A question's card holds the turn open, waiting on the user's answer: news goes out above it. */
+  /** A question's card holds the turn open, with nothing of the user's waiting on the manager: news goes out above it. */
   | { turn: "card"; unread: NoteId | null }
-  /** The turn that read the user's message, or held a card, is closing now: the user was just here. */
+  /** The user's part of the turn closes now, or a card's: the user was just here. */
   | { turn: "closing" }
   | { turn: "none"; unread: NoteId | null };
 
 /**
- * How the waiting news goes out now: the plain news that joins the unread message as rows (null:
+ * How the waiting news goes out now: the plain news that joins the unread news message as rows (null:
  * none joins), and the messages posted, each its notes, in order: the plain news that joins nothing,
  * then each now note and pointer alone. why the urgent ones last: each pushes, and the newest push is
  * the one the phone shows on top. None while a work turn reads the user's message.

@@ -210,18 +210,24 @@ test("with a news message unread and nothing waiting, a question's line goes out
   assert.equal(kit.isRead(chatThreadId), false, "still unread: bb pushes it");
 });
 
-test("with news unread, a question's line goes out at once as a message of its own, led by its line; news after it joins nothing of it and posts its own, as a now update does", async () => {
-  const { design, ci, pointer, turns, message, ask, wake } = await chatting();
+test("with news unread, a question's line goes out at once as a message of its own, led by its line; news after it joins it as a row, as it joins a now update's; the next now update starts its own", async () => {
+  const { design, ci, pointer, turns, message, ask, wake, opened } = await chatting();
   const [release, running, atWork] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${design}'s agent is at work.`];
   await wake({ summary: release, about: "the release" });
   assert.match(await wake({ summary: running, about: ci }), /^Added/);
 
   await ask(design, "Cap images at 640px?");
-  assert.match(await wake({ summary: atWork, about: design }), /^Sent/);
+  assert.match(await wake({ summary: atWork, about: design }), /^Added/);
   await wake({ summary: `${design} is capped at 640px.`, about: design, now: true });
 
   const line = pointer(design, "Cap images at 640px?");
-  assert.deepEqual(turns(), [deskTurn(message(release, release)), deskTurn(message(line, line)), deskTurn(message(atWork, atWork)), deskTurn(message(`${design} is capped at 640px.`, `${design} is capped at 640px.`))]);
+  assert.deepEqual(turns(), [deskTurn(message(release, release)), deskTurn(message(line, line)), deskTurn(message(`${design} is capped at 640px.`, `${design} is capped at 640px.`))]);
+  const rows = await opened(line);
+  assert.deepEqual(
+    rows?.kind === "batch" ? rows.rows.map(({ latest }) => latest.summary) : rows,
+    [line, atWork],
+    "the pointer's row first, then the news that joined it",
+  );
 });
 
 test("two questions' lines and a now note waiting on the user's message each go out alone as that turn closes, after the answer, which carries the plain news", async () => {

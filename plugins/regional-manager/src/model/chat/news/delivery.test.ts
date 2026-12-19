@@ -9,8 +9,8 @@ import { pointerOf } from "./pointer.ts";
 
 // How news goes out: never on its own while a work turn reads the user's message; otherwise at
 // once, read or not, a question's card or none. The manager's plain news joins the chat's unread
-// plain-news message as rows, or goes out as one message of its own; each now note and pointer goes
-// out alone, after it, never with anything else. Nothing joins as a turn closes.
+// news message, of any kind, as rows, or goes out as one message of its own; each now note and
+// pointer goes out alone, after it, never with anything else. Nothing joins as a turn closes.
 
 const note = (n: number, urgency: News["urgency"]): Extract<News, { asks: null }> => ({
   id: idOf(n),

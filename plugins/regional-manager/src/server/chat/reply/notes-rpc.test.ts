@@ -148,7 +148,7 @@ test("no message opens a work thread from a thread that is no manager's chat wit
   assert.equal(await later.rpc.workTurnOfMessage({ threadId: chatThreadId, messageSeq: 1 }), null);
 });
 
-test("the plugin's pointer to a question on an issue is a message of its own, which opens the work thread unanchored; news after it posts its own, at its own turn", async () => {
+test("the plugin's pointer to a question on an issue is a message of its own, which opens the work thread unanchored; news that joins it opens at its own turn", async () => {
   const { kit, workThreadId, messages, opensAt, wake } = await chatting();
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
   const [design, ci] = [await filed("Image width"), await filed("CI")];
@@ -157,11 +157,12 @@ test("the plugin's pointer to a question on an issue is a message of its own, wh
   await settled();
   const running = await wake(10, { summary: `${ci}'s release is out.`, about: ci }, "Release noted.");
 
-  const [pointer, news] = messages();
+  const [pointer, ...more] = messages();
   const read = await kit.rpc.chatNotes({ ids: idsInMessage(pointer?.text ?? "") });
-  assert.equal(read?.message.kind, "note", "the pointer alone: the news joined nothing of it");
+  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("the news joined no row of the pointer's message");
+  assert.deepEqual(more, [], "no message of its own for the news");
   assert.deepEqual(await opensAt(pointer?.seq ?? 0), { workThreadId, messageSeq: null }, "the plugin's line opens the work thread unanchored");
-  assert.deepEqual(await opensAt(news?.seq ?? 0), { workThreadId, messageSeq: running }, "the news, at its own turn");
+  assert.deepEqual(rows.map(({ latest }) => [latest.summary.startsWith("I have a question"), latest.opensAt ?? null]), [[true, null], [false, running]], "the news's row, at its own turn");
 });
 
 test("wakes that showed nothing in their own turns open nothing of an earlier turn: their batch's message and every row open the work thread unanchored", async () => {

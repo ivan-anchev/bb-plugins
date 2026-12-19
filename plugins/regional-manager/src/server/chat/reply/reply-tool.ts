@@ -67,7 +67,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .boolean()
         .optional()
         .describe(
-          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: as a new row of your last message while that is ordinary news the user hasn't read, with no new push, else as a new message.",
+          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: as a new row of your last message while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
         ),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {

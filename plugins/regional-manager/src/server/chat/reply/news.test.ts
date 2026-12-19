@@ -122,17 +122,24 @@ test("moving in a chat with unread news posts nothing; the next update after tha
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a now note posts a message of its own, with a push, though news is unread; news after it joins nothing of it, and posts its own", async () => {
+test("a now note starts a message of its own, with a push, though news is unread; plain news after it joins it as a row, with no push, its first line still the now note's; the next now note starts its own", async () => {
   const { turns, wake, opened, attention } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
   const before = attention();
 
   assert.match(await wake(10, { summary: "BBP-9 needs your call.", now: true }), SENT);
-  assert.ok(attention() > before, "its turn asks for the user's attention, so bb pushes it");
+  const pushed = attention();
+  assert.ok(pushed > before, "its turn asks for the user's attention, so bb pushes it");
   assert.equal((await opened())?.kind, "note", "the now note alone");
-  assert.match(await wake(10, { summary: "BBP-14's CI is green." }), SENT);
+  assert.match(await wake(10, { summary: "BBP-14's CI is green.", about: "CI" }), ADDED);
+  assert.equal(attention(), pushed, "a joined row asks for nothing");
+  assert.deepEqual(rowsOf(await opened()), [
+    ["BBP-9 needs your call.", []],
+    ["BBP-14's CI is green.", []],
+  ], "the now note's row first, then the joined one");
+  assert.match(await wake(10, { summary: "BBP-4 failed twice.", now: true }), SENT);
 
-  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-9 needs your call."], ["BBP-14's CI is green."]]);
+  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-9 needs your call."], ["BBP-4 failed twice."]]);
 });
 
 test("news after a message that isn't news, such as an answer, posts a new message though the user hasn't read the chat", async () => {
@@ -489,9 +496,9 @@ test("a user's turn that ends on the fallback, with no crew_reply, releases the 
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("an answer while a question's card holds the user's turn goes alone; the news kept meanwhile goes out above the card at the next delivery, not held for the card, and nothing is left as it settles", async () => {
+test("an answer while a question's card the manager asked holds the user's turn still carries the news kept meanwhile, in one message; nothing is left as the card settles", async () => {
   const chat = await twoWaiting();
-  const { kit, workThreadId, chatThreadId, waiting } = chat;
+  const { kit, workThreadId, chatThreadId, waiting, idOf } = chat;
   await dispatched(chat);
   await kit.call("crew_ask_user", { question: "Digest at 09:00 or 17:00?", options: ["09:00", "17:00"] }, workThreadId);
   await settled();
@@ -501,19 +508,66 @@ test("an answer while a question's card holds the user's turn goes alone; the ne
   await settled();
   await kit.tick();
   await settled();
+  const answer = `I asked when.\n\n::rm-notes{ids="${[idOf("I asked when."), idOf("BBP-14's CI is green."), idOf("0.57.0 is out.")].join(",")}"}`;
   assert.deepEqual(waiting(), []);
-  assert.deepEqual(
-    shownTurns(chat).slice(1).map(({ by, messages, ended }) => [by, messages.map(lead), ended]),
-    [["user", ["I asked when.", "0.57.0 is out."], false]],
-    "posted while the card still holds the turn",
-  );
+  assert.deepEqual(shownTurns(chat).slice(1), [{ by: "user", messages: [answer], ended: false }], "the news under the answer, while the card still holds the turn");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
 
+  assert.deepEqual(shownTurns(chat).slice(1), [{ by: "user", messages: [answer], ended: true }], "the card's turn closes with nothing more");
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("news kept while the user's message is read stays kept under the card the manager asked meanwhile; as that work turn ends with the question as its answer, it goes out above the card at once", async () => {
+  const chat = await twoWaiting();
+  const { kit, workThreadId, waiting } = chat;
+  await dispatched(chat);
+  await kit.call("crew_ask_user", { question: "Digest at 09:00 or 17:00?", options: ["09:00", "17:00"] }, workThreadId);
+  await settled();
+  await kit.tick();
+  await settled();
+  assert.deepEqual(waiting(), ["0.57.0 is out.", "BBP-14's CI is green."], "the user's message still waits on its answer");
+
+  await kit.idle(workThreadId, "I asked when.");
+  await settled();
+
+  assert.deepEqual(waiting(), []);
   assert.deepEqual(
     shownTurns(chat).slice(1).map(({ by, messages, ended }) => [by, messages.map(lead), ended]),
-    [["user", ["I asked when.", "0.57.0 is out."], true]],
-    "the news above the card in the turn it holds, which closes with nothing more",
+    [["user", ["0.57.0 is out."], false]],
+    "no fallback, as the question spoke for the turn; the news above the card, which still holds the turn",
+  );
+  assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("a closing delivery whose second message fails to post shows the first once and leaves the second waiting; the tick posts it once", async () => {
+  const chat = await chatting();
+  const { kit, db, workThreadId, waiting, idOf } = chat;
+  await chat.wake(10, { summary: "BBP-12 merged." });
+  await keptWhileAsked(chat, [
+    { summary: "BBP-9 failed twice.", now: true },
+    { summary: "BBP-4 needs your call.", now: true },
+  ]);
+  await dispatched(chat);
+  const restore = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${idOf("BBP-4 needs your call.")}'`);
+
+  await kit.call("crew_reply", { summary: "All green but BBP-9." }, workThreadId);
+  await kit.idle(workThreadId, null);
+  await settled();
+  assert.deepEqual(waiting(), ["BBP-4 needs your call."], "the first posted, the second waits");
+
+  restore();
+  await kit.tick();
+  await settled();
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(
+    shownTurns(chat).slice(1).map(({ by, messages }) => [by, messages.map(lead)]),
+    [
+      ["user", ["All green but BBP-9."]],
+      ["desk", ["BBP-9 failed twice."]],
+      ["desk", ["BBP-4 needs your call."]],
+    ],
+    "each once",
   );
   assert.deepEqual(kit.desks.problems(), []);
 });

@@ -890,9 +890,11 @@ ship, which approach to take), ask with `crew_ask_user`:
   `issue_read` and every agent you start on it see. With a chat, the plugin
   also posts one line there pointing the user to it: "I have a question for
   you on" the issue's link, then the question's first sentence. It goes out at
-  once, even while your news is unread, carrying any news still waiting with
-  it under it, or, after your answer, as the user's own turn in the chat
-  closes, as its own message; a question
+  once as a message of its own, even while your news is unread, or, while the
+  user's own turn in the chat waits on your answer, as that turn closes, after
+  your answer, still a message of its own: your answer carries the news
+  waiting, never the line. While the user hasn't read it, your next ordinary
+  update joins it as a row, as it joins any news of yours; a question
   answered or withdrawn before then gets none, as does the plugin's question
   at a cap once its issue closed. It is the plugin's, so it never
   uses up your one `crew_reply` for the turn: don't repeat the question there.

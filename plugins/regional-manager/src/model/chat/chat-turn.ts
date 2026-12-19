@@ -176,10 +176,22 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
 }
 
 /**
- * Whether an answer now is the last the open turn waits on: none of the user's messages waits in the
- * queue, and no card holds the turn, so the turn closes as its work turn ends (settled).
+ * Whether an answer now is the last of the user's messages the open turn waits on: none of theirs
+ * waits in the queue. why a card doesn't count: it holds the turn open for its own answer, not for
+ * the manager's, so the answer is still the user's last.
  */
-export const answersLast = (state: ChatState): boolean => state.queued.size === 0 && state.card === null;
+export const answersLast = (state: ChatState): boolean => state.queued.size === 0;
+
+/**
+ * What holds the chat's turn: the user's message, while any of theirs waits in the queue or is
+ * unaccounted for after the floor, even under a card the manager asked meanwhile; else a question's
+ * card; or nothing.
+ */
+export function holderOf(state: ChatState): "reading" | "card" | "none" {
+  if (!state.open) return "none";
+  const usersWaiting = state.floor !== null || [...state.queued.values()].some(({ kind }) => kind === "message");
+  return state.card === null || usersWaiting ? "reading" : "card";
+}
 
 /** What Stop takes back: the user's messages still queued; and whether a request of theirs after the floor may be unread, which Stop confirms with a read before it stops the work thread. A wake running ahead of them is left alone. */
 export function stopping(state: ChatState): { takeBack: readonly QueuedMessageId[]; stopWork: boolean } {

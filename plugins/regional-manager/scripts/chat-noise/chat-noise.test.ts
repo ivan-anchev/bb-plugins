@@ -267,3 +267,12 @@ test("a message's rows as of a moment count only the updates posted by then: a l
   assert.deepEqual(rowsAsOf(rows, ({ id }) => (postedAt[id] ?? Infinity) <= T0 + 1_000), [{ about: "CI", latest: update("running", T0), earlier: [] }]);
   assert.deepEqual(rowsAsOf(rows, () => true), rows, "every update posted: as drawn now");
 });
+
+test("a row the read draws with a stale update as its latest still counts as showing it, every update posted or some cut off", () => {
+  const update = (id: string, at: number) => ({ id, at });
+  const stale = { about: "CI", latest: update("running", T0), earlier: [update("green", T0 + 40_000), update("queued", T0 - 10_000)] };
+  const fine = { about: "release", latest: update("out", T0 + 25_000), earlier: [] };
+
+  assert.equal(replacedIn(rowsAsOf([stale, fine], () => true)), 1, "every update posted");
+  assert.equal(replacedIn(rowsAsOf([stale, fine], ({ id }) => id !== "queued")), 1, "one cut off");
+});

@@ -1674,8 +1674,9 @@ sidebar and Activity Sidebar, and runs as before.
   `crew_reply` and its question cards.
 - **Off** opens the manager's own thread again, back in the sidebar with its
   agents under it and named as the chat was, so a rename in bb's sidebar
-  stays. News still waiting in the chat is posted there first, as one
-  message; if it can't be posted, the switch stays on and
+  stays. News still waiting in the chat is posted there first: its ordinary
+  updates as one message, and each urgent update or question line as a
+  message of its own after it; if it can't be posted, the switch stays on and
   says why, and turning it off again tries again. The chat is then archived.
   Off is refused while a message you sent or scheduled in the chat still
   waits to send, since the closed chat would never pass it on: send it or
@@ -1747,8 +1748,9 @@ sidebar and Activity Sidebar, and runs as before.
   no push.
 - An answer to your message arrives at once, in that message's turn. News
   from a wake never waits for your read either. While the chat's last message
-  is the manager's ordinary news and you haven't read it since it came, a new
-  ordinary update joins that message as a row, live, within a couple of seconds and with no
+  is the manager's news of any kind (ordinary, `now`, or a question line) and
+  you haven't read it since it came, a new ordinary update joins that message
+  as a row, live, within a couple of seconds and with no
   reload: no new message and no new push, so the manager's row never shows
   Working for it. Otherwise it arrives at once as a message of its own, which
   pushes as any message does. A news message leads with its first update's
@@ -1765,16 +1767,19 @@ sidebar and Activity Sidebar, and runs as before.
   update it replaced, dated, with its own Details row. A note about nothing is
   a row of its own. News the manager marks `now`, because you must act or
   something failed that nobody is already fixing, and the line pointing to a
-  question on an issue, each always arrive as a message of their own with a
-  push, with nothing else in it, and no update joins them later. While the
-  manager is reading a message you sent, news waits and goes out as that
-  answer's turn closes. With a question card open, news shows above the card
-  at once. When you send while news waits, the manager's answer carries the
+  question on an issue, each always start a message of their own with a
+  push, with nothing else in it as it goes out; an ordinary update after one
+  joins it as a row while you haven't read it, and its first line stays the
+  `now` note's or the question's. While the manager is reading a message you
+  sent, news waits and goes out as that answer's turn closes, even when the
+  manager opens a question card meanwhile. With a card the manager asked
+  while no message of yours waits on it, news shows above the card at once.
+  When you send while news waits, the manager's answer carries the
   ordinary news that waited under it, in its one message: its summary and
   Details row, then the line of facts (`1 update · 14:10` for one) and a row
   per subject. A waiting `now` note or question line goes out alone as that
-  turn closes, after the answer, and a turn that ends without an answer, or
-  held a card, sends what waited as it closes: the ordinary news as one
+  turn closes, after the answer, and a turn that ends without an answer sends
+  what waited as it closes, above a card it left open: the ordinary news as one
   message led by its first update, then each `now` note and question line
   alone. bb counts the chat read once you open it or
   move in it: until then a new update joins the message in front of you, and

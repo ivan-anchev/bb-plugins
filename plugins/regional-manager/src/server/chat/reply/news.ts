@@ -11,8 +11,8 @@
 // views tell (rounds/cap.ts stillWaits): its pointer goes out only from a delivery that judged it
 // on them (`capsJudged`), and the relay takes back one that lapsed.
 //
-// The chat's unread news message is its last message, when that is the manager's plain news posted
-// after bb's lastReadAt for the chat. News that joins it changes no message bb holds: the store
+// The chat's unread news message is its last message, when that is the manager's news of any kind,
+// plain, now or a pointer, posted after bb's lastReadAt for the chat. News that joins it changes no message bb holds: the store
 // files it under that message, and the app's read of the message's notes is told it is stale, so
 // the open chat draws the new row at once, with no new message and no push.
 import { idsInMessage, newNoteId, type News, type NoteId } from "../../../model/chat/note.ts";
@@ -28,7 +28,7 @@ export type NewsBb = Pick<WorkEventsBb, "sdk"> & { pluginId: string; sdk: { thre
 
 type Deps = {
   bb: NewsBb;
-  store: Pick<Store, "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "plainNewsMessage">;
+  store: Pick<Store, "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "newsMessage">;
   now(): number;
   /** The app's read of the notes of the message kept under `id` is stale: news joined it (contract.ts noteTag). */
   refreshNote(id: NoteId): void;
@@ -89,7 +89,7 @@ export function createNews({ bb, store, now, refreshNote }: Deps) {
       const [{ lastReadAt }, last] = await Promise.all([bb.sdk.threads.get({ threadId: chat.threadId }), lastMessage(bb, chat.threadId)]);
       // why 0: bb has no read of a chat the user never opened.
       const readAt = lastReadAt ?? 0;
-      const message = last === null ? null : store.plainNewsMessage(chat.coordinatorId, idsInMessage(last));
+      const message = last === null ? null : store.newsMessage(chat.coordinatorId, idsInMessage(last));
       return { lastReadAt: readAt, unread: message !== null && message.postedAt > readAt ? message.id : null };
     },
 

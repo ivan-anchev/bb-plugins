@@ -16,11 +16,11 @@ import { noteIdSchema, type News, type NoteId } from "./note.ts";
 // user reads the chat only as they write to it.
 //
 // Expected, from the chat-noise design (package A's labels, rechecked by its judge), with news never
-// waiting for a read (BBP-322): 148 unprompted updates make 81 messages, each a push, 18 of them the
-// now notes, each alone, and the other 67 join the unread plain-news message the chat ends on as
-// rows, with no message or push: per active hour, p90 2 and max 4, against the design's p90 ≤ 2 and
-// max ≤ 5. 32 messages end up holding more than one update, 99 updates in all, which fold into 85
-// rows (median 2 a message, p90 4, max 7).
+// waiting for a read (BBP-322): 148 unprompted updates make 70 messages, each a push, 18 of them the
+// now notes, each starting its own, and the other 78 join the unread news message the chat ends on,
+// of any kind, as rows, with no message or push: per active hour, p90 2 and max 4, against the
+// design's p90 ≤ 2 and max ≤ 5. 38 messages end up holding more than one update, 116 updates in all,
+// which fold into 98 rows (median 2 a message, p90 4, max 7).
 // Nothing waits for the reader: the timeline holds no news written while the user's turn was open,
 // so none rides under an answer. Nothing the user must act on, and no answer, ever waits.
 
@@ -53,12 +53,12 @@ function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: 
   const userTurns: UserTurn[] = [];
   let nowWaited = 0;
   let held = 0;
-  /** Sends what `planned` says, at `at`, each posted message as `how`; the notes sent. The chat then ends on the last posted message, unread when it is plain news, or still on the one rows joined. */
+  /** Sends what `planned` says, at `at`, each posted message as `how`; the notes sent. The chat then ends on the last posted message, unread, news of any kind, or still on the one rows joined. */
   const send = (at: number, { joins, posts }: Delivery, how: "push" | "on-open"): News[] => {
     if (joins !== null) posted.push({ at, notes: joins.notes, how: "joined", into: joins.message });
     for (const notes of posts) posted.push({ at, notes, how });
     const last = posts.at(-1);
-    if (last !== undefined) unread = last.every(({ urgency }) => urgency === "news") ? keptUnder(last) : null;
+    if (last !== undefined) unread = keptUnder(last);
     return [...(joins?.notes ?? []), ...posts.flat()];
   };
   for (const [n, { at, by, label, about }] of timeline.entries()) {
@@ -124,10 +124,11 @@ test("the fixture is the recorded timeline: 678 wakes, 113 of them spoke, and 14
   );
 });
 
-test("148 unprompted updates make 81 messages, each a push as it is written, every now note alone; the other 67 join the unread plain-news message as rows, and none waits for the reader", () => {
-  assert.deepEqual([messages.length, messages.filter(({ how }) => how === "push").length, messages.filter(({ how }) => how === "on-open").length], [81, 81, 0]);
-  assert.deepEqual(messages.filter(({ notes }) => notes.some(({ urgency }) => urgency === "now")).map(({ notes }) => notes.length), TIMELINE.filter(({ label }) => label === "now").map(() => 1), "each now note in a message of its own, with nothing else");
-  assert.deepEqual([joined.length, joined.reduce((sum, { notes }) => sum + notes.length, 0)], [67, 67]);
+test("148 unprompted updates make 70 messages, each a push as it is written, every now note starting its own; the other 78 join the unread news message as rows, and none waits for the reader", () => {
+  assert.deepEqual([messages.length, messages.filter(({ how }) => how === "push").length, messages.filter(({ how }) => how === "on-open").length], [70, 70, 0]);
+  assert.deepEqual(messages.filter(({ notes }) => notes.some(({ urgency }) => urgency === "now")).map(({ notes }) => notes.length), TIMELINE.filter(({ label }) => label === "now").map(() => 1), "each now note posts a message of its own, with nothing else in it as it goes out");
+  assert.deepEqual([joined.length, joined.reduce((sum, { notes }) => sum + notes.length, 0)], [78, 78]);
+  assert.ok(joined.every(({ notes }) => notes.every(({ urgency }) => urgency === "news")), "only plain news joins");
   assert.equal(held, 0, "no note is left waiting after the wake that wrote it");
   assert.deepEqual(posted.filter(({ how }) => how === "under-answer"), [], "no news was written while the user's turn was open");
 });
@@ -155,11 +156,11 @@ test("no now note and no answer waits", () => {
   );
 });
 
-test("32 messages end up holding more than one update, 99 in all, which fold into 85 rows: median 2 a message, p90 4, max 7", () => {
+test("38 messages end up holding more than one update, 116 in all, which fold into 98 rows: median 2 a message, p90 4, max 7", () => {
   const counts = batches.map((notes) => rows(notes).length).sort((a, b) => a - b);
   assert.deepEqual(
     [batches.length, batches.reduce((sum, notes) => sum + notes.length, 0), counts.reduce((sum, count) => sum + count, 0)],
-    [32, 99, 85],
+    [38, 116, 98],
   );
   assert.deepEqual([rank(counts, 0.5), rank(counts, 0.9), counts.at(-1)], [2, 4, 7]);
 });

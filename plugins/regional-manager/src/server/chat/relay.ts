@@ -24,7 +24,7 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { answersLast, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
+import { answersLast, holderOf, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { fallbackNote, messageMarkdown, newNoteId, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
 import { answerCarrying, type Batch } from "../../model/chat/news/batch.ts";
@@ -81,7 +81,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "plainNewsMessage" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "newsMessage" | "managersWithNewsWaiting">;
   /** The manager's issues as viewed now: a question at an issue's cap lapses as its issue closes, and its pointer with it. */
   views: Pick<CurrentViews, "whileCurrent">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
@@ -192,6 +192,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
    */
   function show(chat: Chat, next: ChatStep, fallbacks: readonly (Note | null)[]): void {
     const { state } = next;
+    const held = turnOf(chat);
     keepRefusal(chat, state.refused);
     if (next.close?.kind === "failed") closedFailed.add(chat.threadId);
     else if (next.opened) closedFailed.delete(chat.threadId);
@@ -207,12 +208,13 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     ];
     if (deltas.length > 0) emit(chat.deskId, chat.threadId, deltas);
     // why with the close: the user was just here, and a question, a fallback, or an answer that carried none of it, carries the waiting news out with it.
-    if (next.close !== null && !state.open) sendClosing(chat);
+    // why also as a card is left holding the turn: the user's part of it closed, and its news goes out above the card.
+    if ((next.close !== null && !state.open) || (held === "reading" && holderOf(state) === "card")) sendClosing(chat);
   }
 
   /**
-   * Sends the waiting news as the chat's turn closes: the plain news as one message, each now note
-   * and pointer alone (delivery.ts). With a pointer to a cap question owed, the news waits for it to
+   * Sends the waiting news as the chat's turn closes, or the user's part of it as a card is left
+   * holding it, above the card: the plain news as one message, each now note and pointer alone (delivery.ts). With a pointer to a cap question owed, the news waits for it to
    * be judged on the issues' views first, in the manager's serial path right after this step, which
    * can't await them: so the pointer, if it still waits, goes out with the rest (CN06 3). A judgment
    * that changes kept overtaking sends the news without it; the pointer follows from the next delivery.
@@ -230,12 +232,8 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     leftForTick(chat.threadId, sending);
   }
 
-  /** What holds the chat's turn: a question's card, the user's message, or nothing. */
-  function turnOf(chat: Chat): "card" | "reading" | "none" {
-    const state = stateOf(chat);
-    if (state.card !== null) return "card";
-    return state.open ? "reading" : "none";
-  }
+  /** What holds the chat's turn: the user's message, a question's card, or nothing (chat-turn.ts holderOf). */
+  const turnOf = (chat: Chat): ReturnType<typeof holderOf> => holderOf(stateOf(chat));
 
   /**
    * The chat as delivery reads it now, and what bb says the user has read. why a message on its way
@@ -260,8 +258,8 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     return judged !== null;
   }
 
-  /** Sends the chat's due news: as rows of its unread news message, or as one message, into the open turn a card holds, else in a turn of its own. */
-  const sendDue = (chat: Chat, view: ChatView, caps: CapsJudged): Delivered => news.send(chat, view, caps, (batch) => showBatch(chat, batch, view.turn === "card"));
+  /** Sends the chat's due news: as rows of its unread news message, or as messages, into the turn open in the chat (a card holds it), else each in a turn of its own. */
+  const sendDue = (chat: Chat, view: ChatView, caps: CapsJudged): Delivered => news.send(chat, view, caps, (batch) => showBatch(chat, batch, isOpen(chat)));
 
   /** Shows news as one message: into the turn open in the chat, or in a turn of its own. */
   function showBatch(chat: Chat, { key, markdown }: Batch, intoOpenTurn: boolean): void {
@@ -285,7 +283,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   /** Sends all of the chat's waiting news; refused, with bb's reason, when the chat can't take it. */
   function postWaiting(chat: Chat, caps: CapsJudged): void {
     try {
-      news.flush(chat, caps, (batch) => showBatch(chat, batch, turnOf(chat) !== "none"));
+      news.flush(chat, caps, (batch) => showBatch(chat, batch, isOpen(chat)));
     } catch (error) {
       throw new Refusal({ code: "conflict", message: `The news waiting in its chat couldn't be posted there, so the chat stays on. Try again: ${messageOf(error)}` });
     }
