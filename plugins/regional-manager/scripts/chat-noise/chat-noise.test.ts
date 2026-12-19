@@ -239,7 +239,7 @@ test("a question's pointer that waited for the user's turn to close is a now mes
   };
   const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
   assert.deepEqual({ now: noise.now, pushes: noise.pushes.count }, { now: { count: 2, pointers: 1, pushes: 1 }, pushes: 1 });
-  assert.ok(reportLines("heading", noise).includes("Now messages: 2, 1 of them pointing to a question on an issue; each is unprompted, and 1 of them count as pushes by the estimate above."));
+  assert.ok(reportLines("heading", noise).includes("Now messages: 2, 1 of them pointing to a question on an issue; each is unprompted. Estimated pushes among now messages: 1."));
 });
 
 test("a work log cut at a moment counts no crew_reply that completed after it", () => {
