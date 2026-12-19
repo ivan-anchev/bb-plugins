@@ -2,20 +2,13 @@
 // the latest to end first, in subtle ink. Each is its provider's mark and its id, as Activity Sidebar
 // marks a thread, with Activity's working ring on one bb runs a turn of; pressing one opens its
 // thread. why no card on hover: nothing is hidden.
-import {
-  experimental_ProviderIcon as ProviderIcon,
-  experimental_useProviders as useProviders,
-  experimental_useSidebarThreads as useSidebarThreads,
-  useBbNavigate,
-  type PluginSidebarThread,
-} from "@get-bb/plugin-sdk/app";
+import { experimental_ProviderIcon as ProviderIcon, experimental_useSidebarThreads as useSidebarThreads, useBbNavigate, type PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { useRef } from "react";
 import type { IssueFeed } from "../../../../contract.ts";
 import { useRing } from "../../../ui/motion/ring.ts";
+import { useProviderOf, type Provider } from "../../../ui/provider/provider-of.ts";
 
 type Assignee = IssueFeed["agents"][number];
-/** A provider as ProviderIcon reads it, and its name (null: bb's directory doesn't list it, or not yet). */
-type Provider = { icon: { id: string }; name: string | null };
 
 export function Assignees({ agents }: { agents: readonly Assignee[] }) {
   const underWay = useUnderWayThreads();
@@ -90,15 +83,6 @@ function isUnderWay(status: PluginSidebarThread["status"]): boolean {
       status satisfies never;
       return false;
   }
-}
-
-/** A provider by its id, from bb's provider directory; its id alone while the directory doesn't list it, as Activity Sidebar's AgentMark does. */
-function useProviderOf(): (providerId: string) => Provider {
-  const { providers } = useProviders();
-  return (providerId) => {
-    const listed = providers.find(({ id }) => id === providerId);
-    return listed === undefined ? { icon: { id: providerId }, name: null } : { icon: listed, name: listed.displayName };
-  };
 }
 
 /** The holder first, then the agents that ended, the latest to end first. */

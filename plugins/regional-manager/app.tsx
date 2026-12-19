@@ -2,6 +2,7 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import { boardTab } from "./src/app/board/board-tab.tsx";
 import { issueTab } from "./src/app/board/issue-tab/issue-tab.tsx";
+import { deskIcons } from "./src/app/chat/desk/desk-icons.tsx";
 import { notesDirective } from "./src/app/chat/notes.tsx";
 import { issueLinks } from "./src/app/chat-links/issue-links.tsx";
 import { paneMarker } from "./src/app/chat-links/panes.tsx";
@@ -36,4 +37,6 @@ export default definePluginApp((app) => {
   app.slots.messageDirective(notesDirective);
   // Show in work thread, on each of the manager's messages in its chat (thread/show-in-work.ts).
   app.slots.messageAction(showInWorkAction);
+  // A manager's chat shows its backing provider's logo, as a thread on Claude Code or Codex does (chat/desk/desk-icons.tsx).
+  for (const deskIcon of deskIcons) app.slots.experimental_providerIcon(deskIcon);
 });

@@ -29,7 +29,7 @@ export function registerDesks(bb: DeskBb, relay: Relay, questions: Pick<ChatQues
     bb.providers.register({
       id: deskId,
       displayName: `${backing.name} · manager chat`,
-      icon: "MessageSquare",
+      // why no icon: the plugin's app draws a desk as its backing provider's logo (app/chat/desk/desk-icons.tsx).
       // why health declared, and listed only where installed: bb lists such a provider only once a probe through its host bridge says it is
       // installed, and a desk has none, so bb's new-thread picker never offers one while its chat's own picker still does (bb 0.52, measured live).
       maintenance: { health: true, usage: false, installation: false },
