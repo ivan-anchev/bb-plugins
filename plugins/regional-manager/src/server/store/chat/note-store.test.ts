@@ -221,7 +221,7 @@ test("an answer carrying waiting news records its reply, stamps the news and sho
 
   assert.equal(store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => shown.push("answer")), true);
   assert.deepEqual([shown, store.waitingNotes(MANAGER), store.newsSentSince(MANAGER, 3_999)], [["answer"], [], [first, second]]);
-  assert.equal(store.newsMessage(MANAGER, [answer.id, first.id, second.id]), null, "an answer's message is no news message for later news to join");
+  assert.equal(store.plainNewsMessage(MANAGER, [answer.id, first.id, second.id]), null, "an answer's message is no news message for later news to join");
   assert.equal(store.recordAnswer({ ...posted(noteOf(4, null), 14), at: 4_100 }, [], () => shown.push("again")), false, "the turn has its reply");
   assert.deepEqual(shown, ["answer"]);
 });
@@ -232,12 +232,12 @@ test("news joins a posted news message as rows: the message's ids read back its 
   for (const [note, seq] of [[first, 10], [second, 12], [joined, 14], [later, 16]] as const) store.recordNote({ ...posted(note, seq), files: [] });
   store.markPosted([second, first], { at: 4_000, message: first.id }, () => {});
 
-  assert.deepEqual(store.newsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 });
+  assert.deepEqual(store.plainNewsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 });
   store.joinMessage([joined], { at: 5_100, message: first.id });
 
   assert.deepEqual(store.notes([second.id, first.id]), [first, second, joined], "the joined note reads with the message");
   assert.deepEqual(store.notes([later.id]), [later], "another note reads alone");
-  assert.deepEqual(store.newsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 }, "still posted when it first went out");
+  assert.deepEqual(store.plainNewsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 }, "still posted when it first went out");
   assert.deepEqual([store.waitingNotes(MANAGER), store.newsSentSince(MANAGER, 5_000)], [[later], [joined]]);
 });
 
@@ -256,17 +256,18 @@ test("a join whose second write fails joins none and leaves both waiting; the re
   assert.deepEqual([store.waitingNotes(MANAGER), store.notes([lead.id])], [[], [lead, one, two]]);
 });
 
-test("no news message stands for ids that name nothing, news posted before messages were kept, or notes of two messages", () => {
+test("no message of plain news stands for ids that name nothing, news posted before messages were kept, notes of two messages, or a now note", () => {
   const { db, store } = freshStore();
-  const [old, a, b] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 3_200)];
-  for (const [note, seq] of [[old, 10], [a, 12], [b, 14]] as const) store.recordNote({ ...posted(note, seq), files: [] });
+  const [old, a, b, urgent] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 3_200), newsOf(4, "now", 3_300)];
+  for (const [note, seq] of [[old, 10], [a, 12], [b, 14], [urgent, 16]] as const) store.recordNote({ ...posted(note, seq), files: [] });
   db.prepare("UPDATE chat_notes SET posted_at = 3_050 WHERE id = ?").run(old.id);
   store.markPosted([a], { at: 3_150, message: a.id }, () => {});
   store.markPosted([b], { at: 3_250, message: b.id }, () => {});
+  store.markPosted([urgent], { at: 3_350, message: urgent.id }, () => {});
 
   assert.deepEqual(
-    [store.newsMessage(MANAGER, []), store.newsMessage(MANAGER, [old.id]), store.newsMessage(MANAGER, [a.id, b.id]), store.newsMessage(MANAGER, [b.id])],
-    [null, null, null, { id: b.id, postedAt: 3_250 }],
+    [store.plainNewsMessage(MANAGER, []), store.plainNewsMessage(MANAGER, [old.id]), store.plainNewsMessage(MANAGER, [a.id, b.id]), store.plainNewsMessage(MANAGER, [urgent.id]), store.plainNewsMessage(MANAGER, [b.id])],
+    [null, null, null, null, { id: b.id, postedAt: 3_250 }],
   );
 });
 

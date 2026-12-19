@@ -4,13 +4,13 @@ import { noteIdSchema, type News, type NoteId } from "../note.ts";
 import { decisionIdSchema } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
-import { due, joins, type ChatView } from "./delivery.ts";
+import { delivery, underAnswer, type ChatView, type Delivery } from "./delivery.ts";
 import { pointerOf } from "./pointer.ts";
 
-// When news goes out, and where: never into a turn reading the user's message; all of it into the
-// turn a question's card holds once any of it is now; everything as such a turn closes; and, with no
-// turn held, everything at once, read or not. It joins the chat's unread news message as rows only
-// with no turn held and no now note or pointer among it; else it is a message of its own.
+// How news goes out: never on its own while a work turn reads the user's message; otherwise at
+// once, read or not, a question's card or none. The manager's plain news joins the chat's unread
+// plain-news message as rows, or goes out as one message of its own; each now note and pointer goes
+// out alone, after it, never with anything else. Nothing joins as a turn closes.
 
 const note = (n: number, urgency: News["urgency"]): Extract<News, { asks: null }> => ({
   id: idOf(n),
@@ -34,29 +34,37 @@ const pointer4 = pointerOf("regional-manager", news1.coordinatorId, { id: decisi
 /** The chat's last message: unread news, kept under its oldest note. */
 const UNREAD = idOf(0);
 
-const ROWS: { view: ChatView; waiting: News[]; due: News[]; joins: NoteId | null }[] = [
-  { view: { turn: "none", unread: null }, waiting: [], due: [], joins: null },
-  { view: { turn: "none", unread: null }, waiting: [news1, news2], due: [news1, news2], joins: null },
-  { view: { turn: "none", unread: UNREAD }, waiting: [news1, news2], due: [news1, news2], joins: UNREAD },
-  { view: { turn: "none", unread: UNREAD }, waiting: [news1, news2, now3], due: [news1, news2, now3], joins: null },
-  { view: { turn: "none", unread: UNREAD }, waiting: [now3], due: [now3], joins: null },
-  { view: { turn: "none", unread: UNREAD }, waiting: [pointer4], due: [pointer4], joins: null },
-  { view: { turn: "reading" }, waiting: [news1, now3], due: [], joins: null },
-  { view: { turn: "card" }, waiting: [news1, news2], due: [], joins: null },
-  { view: { turn: "card" }, waiting: [news1, now3, news2], due: [news1, now3, news2], joins: null },
-  { view: { turn: "closing" }, waiting: [news1, now3], due: [news1, now3], joins: null },
-  { view: { turn: "closing" }, waiting: [news1], due: [news1], joins: null },
-  { view: { turn: "closing" }, waiting: [], due: [], joins: null },
+const none = (unread: NoteId | null): ChatView => ({ turn: "none", unread });
+const card = (unread: NoteId | null): ChatView => ({ turn: "card", unread });
+
+const ROWS: { view: ChatView; waiting: News[]; goes: Delivery }[] = [
+  { view: none(null), waiting: [], goes: { joins: null, posts: [] } },
+  { view: none(null), waiting: [news1, news2], goes: { joins: null, posts: [[news1, news2]] } },
+  { view: none(UNREAD), waiting: [news1, news2], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [] } },
+  { view: none(UNREAD), waiting: [news1, news2, now3], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [[now3]] } },
+  { view: none(null), waiting: [news1, now3, pointer4], goes: { joins: null, posts: [[news1], [now3], [pointer4]] } },
+  { view: none(UNREAD), waiting: [now3], goes: { joins: null, posts: [[now3]] } },
+  { view: none(UNREAD), waiting: [pointer4, now3], goes: { joins: null, posts: [[pointer4], [now3]] } },
+  { view: { turn: "reading" }, waiting: [news1, now3], goes: { joins: null, posts: [] } },
+  { view: card(null), waiting: [news1, news2], goes: { joins: null, posts: [[news1, news2]] } },
+  { view: card(UNREAD), waiting: [news1, now3], goes: { joins: { message: UNREAD, notes: [news1] }, posts: [[now3]] } },
+  { view: { turn: "closing" }, waiting: [news1, now3, news2], goes: { joins: null, posts: [[news1, news2], [now3]] } },
+  { view: { turn: "closing" }, waiting: [], goes: { joins: null, posts: [] } },
 ];
 
 for (const row of ROWS) {
-  const summaries = (notes: News[]) => notes.map(({ summary }) => summary).join(", ") || "nothing";
-  test(`${JSON.stringify(row.view)} with ${summaries(row.waiting)} waiting sends ${summaries(row.due)}${row.joins === null ? "" : " as rows of the unread message"}`, () => {
-    const sent = due(row.waiting, row.view);
-    assert.deepEqual([sent, joins(sent, row.view)], [row.due, row.joins]);
+  const summaries = (notes: readonly News[]) => notes.map(({ summary }) => summary).join(", ") || "nothing";
+  test(`${JSON.stringify(row.view)} with ${summaries(row.waiting)} waiting: ${row.goes.joins === null ? "" : `${summaries(row.goes.joins.notes)} join the unread message; `}${row.goes.posts.map((notes) => `[${summaries(notes)}]`).join(" ") || "no message"}`, () => {
+    assert.deepEqual(delivery(row.waiting, row.view), row.goes);
   });
 }
 
-test("nothing is held for the reader: with no turn held, every waiting note goes out whether the chat is read or not", () => {
-  for (const unread of [null, UNREAD]) assert.deepEqual(due([news1, news2, now3, pointer4], { turn: "none", unread }), [news1, news2, now3, pointer4]);
+test("nothing is held for the reader: unless the user's message is being read, every waiting note goes out, whether the chat is read or not", () => {
+  const sent = ({ joins, posts }: Delivery) => [...(joins?.notes ?? []), ...posts.flat()];
+  for (const view of [none(null), none(UNREAD), card(null), card(UNREAD), { turn: "closing" } as const]) assert.deepEqual(new Set(sent(delivery([news1, news2, now3, pointer4], view))), new Set([news1, news2, now3, pointer4]));
+});
+
+test("an answer that ends the user's turn carries the plain news under it, never a now note or a pointer; one that doesn't end it carries nothing", () => {
+  assert.deepEqual(underAnswer([news1, now3, news2, pointer4], true), [news1, news2]);
+  assert.deepEqual(underAnswer([news1, now3], false), []);
 });

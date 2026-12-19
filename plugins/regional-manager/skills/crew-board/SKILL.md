@@ -1747,8 +1747,8 @@ sidebar and Activity Sidebar, and runs as before.
   no push.
 - An answer to your message arrives at once, in that message's turn. News
   from a wake never waits for your read either. While the chat's last message
-  is the manager's news and you haven't read it since it came, a new update
-  joins that message as a row, live, within a couple of seconds and with no
+  is the manager's ordinary news and you haven't read it since it came, a new
+  ordinary update joins that message as a row, live, within a couple of seconds and with no
   reload: no new message and no new push, so the manager's row never shows
   Working for it. Otherwise it arrives at once as a message of its own, which
   pushes as any message does. A news message leads with its first update's
@@ -1765,16 +1765,18 @@ sidebar and Activity Sidebar, and runs as before.
   update it replaced, dated, with its own Details row. A note about nothing is
   a row of its own. News the manager marks `now`, because you must act or
   something failed that nobody is already fixing, and the line pointing to a
-  question on an issue, always arrive as a message of their own with a push.
-  While the manager is reading a message you sent, news waits and goes out as
-  that answer's turn closes. With a question card open, a `now` note shows
-  above the card at once, and other news waits for the card to settle. When
-  you send while news waits, the manager's answer carries what waited under
-  it, in its one message: its summary and Details row, then the line of facts
-  (`1 update · 14:10` for one) and a row per subject, and nothing follows it.
-  A waiting `now` note or question line keeps its own message, and a turn that
-  ends without an answer, or held a card, sends what waited as its own message
-  as it closes, after the answer. bb counts the chat read once you open it or
+  question on an issue, each always arrive as a message of their own with a
+  push, with nothing else in it, and no update joins them later. While the
+  manager is reading a message you sent, news waits and goes out as that
+  answer's turn closes. With a question card open, news shows above the card
+  at once. When you send while news waits, the manager's answer carries the
+  ordinary news that waited under it, in its one message: its summary and
+  Details row, then the line of facts (`1 update · 14:10` for one) and a row
+  per subject. A waiting `now` note or question line goes out alone as that
+  turn closes, after the answer, and a turn that ends without an answer, or
+  held a card, sends what waited as it closes: the ordinary news as one
+  message led by its first update, then each `now` note and question line
+  alone. bb counts the chat read once you open it or
   move in it: until then a new update joins the message in front of you, and
   after it the next update comes as a new message. Moving in the chat posts
   nothing. Turning the chat off posts news still waiting first (see Off above).

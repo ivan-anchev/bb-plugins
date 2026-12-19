@@ -3,7 +3,7 @@
 // rows of the news it carries, one per subject, each update with where Show in work thread opens on
 // it, the news that joined a message after it was posted included (note-store.ts notes).
 // workTurnOfMessage: where Show in work thread opens on a whole message, the turn that wrote the note
-// its first paragraph is: an answer, or its first row as posted. Answered only for a started
+// its first paragraph is: an answer, or its first update. Answered only for a started
 // manager's notes, and only with what the app reads.
 import type { PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { ChatNotes, Coordinator, coordinatorContract } from "../../../contract.ts";
@@ -55,8 +55,8 @@ function messageOf(notes: readonly Note[], manager: Coordinator): Message | null
 
 /**
  * The manager's note a message's first paragraph is, whose turn its Show in work thread opens: the
- * first its directive names, an answer or the first row as posted; null: none of the manager's.
- * why not the first row now: news that joined later sorts above it, but bb can't change the paragraph.
+ * first its directive names, an answer or a batch's first update; null: none of the manager's.
+ * why not the first row: rows sort newest first, and news that joined later sorts above it.
  */
 function leadOf([first]: readonly NoteId[], manager: Coordinator, store: Pick<Store, "notes">): NoteId | null {
   const lead = first === undefined ? undefined : store.notes([first]).find(({ id }) => id === first);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatActivity, oneThreadActivity, replacedIn, type Shown } from "./activity.ts";
+import { chatActivity, oneThreadActivity, replacedIn, rowsAsOf, type Shown } from "./activity.ts";
 import { noiseOf } from "./noise.ts";
 import { reportLines } from "./report.ts";
 import { turnsOf, type Event, type Role } from "./turns.ts";
@@ -55,7 +55,7 @@ test("a crew_reply ends posted, sent, joined, kept or refused, by its result's w
       replied("completed", "Posted in the user's chat. Write nothing more here."),
       replied("completed", "Sent to the user's chat as a new message. Write nothing more here.", true),
       replied("completed", "Added to your unread message in the user's chat as a row: the user hasn't read that message yet."),
-      replied("completed", "Kept, not sent yet: the user is busy with a message or question in the chat."),
+      replied("completed", "Kept, not sent yet: a message of the user's waits on your answer."),
       replied("failed", "crew_reply is refused, and nothing was sent:\nsummary shows 214 characters; the chat shows at most 180."),
       replied("failed", "crew_reply is refused, and nothing was sent:\nsummary runs 2,412 characters as written; it takes at most 2,000."),
       replied("failed", "crew_reply is refused: you already replied this turn."),
@@ -255,4 +255,15 @@ test("a work log cut at a moment counts no crew_reply that completed after it", 
   const cut = T0 + 2_000;
   assert.deepEqual(turnsOf(events, "work", cut)[0]?.replies.map(({ outcome }) => outcome), ["sent"]);
   assert.equal(noiseOf(chatActivity([], turnsOf(events, "work", cut), () => ({ kind: "note" }), ALWAYS)).calls.count, 1);
+});
+
+test("a message's rows as of a moment count only the updates posted by then: a later update that joined is left out, the one it replaced is the row's latest again, and a row of joined updates alone is dropped", () => {
+  const update = (id: string, at: number) => ({ id, at });
+  const rows = [
+    { about: "CI", latest: update("green", T0 + 40_000), earlier: [update("running", T0)] },
+    { about: "release", latest: update("out", T0 + 25_000), earlier: [] },
+  ];
+  const postedAt: Record<string, number> = { running: T0, green: T0 + 41_000, out: T0 + 26_000 };
+  assert.deepEqual(rowsAsOf(rows, ({ id }) => (postedAt[id] ?? Infinity) <= T0 + 1_000), [{ about: "CI", latest: update("running", T0), earlier: [] }]);
+  assert.deepEqual(rowsAsOf(rows, () => true), rows, "every update posted: as drawn now");
 });

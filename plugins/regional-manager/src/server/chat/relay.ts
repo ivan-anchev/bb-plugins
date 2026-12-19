@@ -81,7 +81,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "newsMessage" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "plainNewsMessage" | "managersWithNewsWaiting">;
   /** The manager's issues as viewed now: a question at an issue's cap lapses as its issue closes, and its pointer with it. */
   views: Pick<CurrentViews, "whileCurrent">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
@@ -211,11 +211,11 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   }
 
   /**
-   * Sends the waiting news as the chat's turn closes, as one message. With a pointer to a cap
-   * question owed, the news waits for it to be judged on the issues' views first, in the manager's
-   * serial path right after this step, which can't await them: so the pointer, if it still waits,
-   * leads the same message, as a now note does (CN06 3). A judgment that changes kept overtaking
-   * sends the news without it; the pointer follows from the next delivery.
+   * Sends the waiting news as the chat's turn closes: the plain news as one message, each now note
+   * and pointer alone (delivery.ts). With a pointer to a cap question owed, the news waits for it to
+   * be judged on the issues' views first, in the manager's serial path right after this step, which
+   * can't await them: so the pointer, if it still waits, goes out with the rest (CN06 3). A judgment
+   * that changes kept overtaking sends the news without it; the pointer follows from the next delivery.
    */
   function sendClosing(chat: Chat): void {
     if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, { turn: "closing" }, true);
@@ -223,8 +223,9 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
       const caps = await capsJudged(chat);
       // why the turn read again: a message the user sent meanwhile holds the news for its own close.
       if (store.chat(chat.coordinatorId)?.threadId !== chat.threadId) return;
+      // why no unread message for a card opened meanwhile: none was read from bb here, so its news posts above it.
       const turn = turnOf(chat);
-      sendDue(chat, turn === "none" ? { turn: "closing" } : { turn }, caps);
+      sendDue(chat, turn === "card" ? { turn, unread: null } : turn === "reading" ? { turn } : { turn: "closing" }, caps);
     });
     leftForTick(chat.threadId, sending);
   }
@@ -243,7 +244,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   async function chatNow(chat: Chat): Promise<{ view: ChatView; seen: Seen; caps: CapsJudged }> {
     const [seen, arriving, caps] = await Promise.all([news.seen(chat), messageArriving(bb, chat.threadId), capsJudged(chat)]);
     const turn = turnOf(chat) === "none" && arriving ? "reading" : turnOf(chat);
-    return { view: turn === "none" ? { turn, unread: seen.unread } : { turn }, seen, caps };
+    return { view: turn === "reading" ? { turn } : { turn, unread: seen.unread }, seen, caps };
   }
 
   /**
@@ -910,7 +911,10 @@ const noteOf = (chat: Chat, written: Written): Note => ({ id: newNoteId(), coord
 const newsOf = (chat: Chat, written: Written, news: Pick<ManagersNews, "urgency" | "at" | "about">): ManagersNews => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news, asks: null });
 
 /** How a delivery took `note`: joined to the unread news message, sent as a message of its own, or kept, as a turn holds it. */
-const howSent = ({ notes, joined }: Delivered, note: News): "sent" | "joined" | "kept" => (!notes.some(({ id }) => id === note.id) ? "kept" : joined ? "joined" : "sent");
+const howSent = ({ joined, posted }: Delivered, note: News): "sent" | "joined" | "kept" => {
+  if (joined.some(({ id }) => id === note.id)) return "joined";
+  return posted.some(({ id }) => id === note.id) ? "sent" : "kept";
+};
 
 /** News the manager wrote, not the plugin's pointer to a question. */
 type ManagersNews = Extract<News, { asks: null }>;

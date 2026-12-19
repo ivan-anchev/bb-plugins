@@ -257,7 +257,7 @@ test("a manager with a chat is told the user reads it only through crew_reply, w
   assert.match(summaryRule, /the result and its main caveat, in about 100 characters; 180 as shown is the limit, not the aim\./);
   assert.doesNotMatch(summaryRule, /\bsentences?\b/, "the aim is characters, not a sentence count");
   assert.match(rules, /Pass now: true only when the user must act, or something failed that nobody is already fixing:[^\n]*unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
-  assert.match(rules, /News from a wake goes out at once\. While the user hasn't read your last message and it is news, the update joins it as a new row, with no new message or push; otherwise it is a new message\./);
+  assert.match(rules, /News from a wake goes out at once\. While your last message is ordinary news the user hasn't read, an ordinary update joins it as a new row, with no new message or push; otherwise it is a new message\./);
   assert.doesNotMatch(rules, /one line over the updates that go out together/, "news never waits for a read, so no line over it is asked for");
   assert.match(rules, /is such a wake; so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);

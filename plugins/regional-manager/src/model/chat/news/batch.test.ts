@@ -8,11 +8,11 @@ import { composed, rows, span, unreadList } from "./batch.ts";
 import { pointerOf } from "./pointer.ts";
 import type { Subject } from "./subject.ts";
 
-// A batch reads as one message, led by its first row's summary: a now update's, else the newest's;
-// one note by its own. Under it one directive line names every note,
-// row by row. Rows fold the notes by subject, case set aside: rows with a now update first, then
-// newest first; in a row, the latest update, and the ones it replaced, newest first. A note about
-// nothing is a row of its own. It is keyed by its oldest note, so a retry names the same item.
+// A batch reads as one message, led by its first update's summary, the oldest, which bb can't edit
+// as rows join it later; one note by its own. Under it one directive line names every note, oldest
+// first. Rows fold the notes by subject, case set aside: rows with a now update first, then newest
+// first; in a row, the latest update, and the ones it replaced, newest first. A note about nothing
+// is a row of its own. It is kept under, and keyed by, its oldest note, so a retry names the same item.
 
 const issue = (id: string): Subject => ({ kind: "issue", issueId: issueIdSchema.parse(id) });
 const words = (text: string): Subject => ({ kind: "words", words: text });
@@ -40,16 +40,16 @@ const h = note(8, "news", 5);
 
 /** A row as rows gives it. */
 type Row = ReturnType<typeof rows>[number];
-const ROWS: { label: string; notes: [News, ...News[]]; rows: Row[]; lead: string }[] = [
-  { label: "one note leads with its own summary", notes: [a], rows: [{ latest: a, earlier: [] }], lead: "Update 1." },
-  { label: "two subjects: newest first, led by the newest", notes: [a, b], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Update 2." },
-  { label: "the order they come in doesn't count", notes: [b, a], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Update 2." },
-  { label: "a now row comes first, and leads", notes: [a, c, b], rows: [{ latest: c, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }], lead: "Update 3." },
-  { label: "a later update on a subject replaces the earlier in its row", notes: [a, b, e], rows: [{ latest: e, earlier: [a] }, { latest: b, earlier: [] }], lead: "Update 5." },
-  { label: "words fold with case set aside", notes: [f, g, b], rows: [{ latest: g, earlier: [f] }, { latest: b, earlier: [] }], lead: "Update 7." },
-  { label: "notes about nothing are rows of their own, never replaced", notes: [h, d, a], rows: [{ latest: d, earlier: [] }, { latest: a, earlier: [] }, { latest: h, earlier: [] }], lead: "Update 4." },
-  { label: "an older now row is first, and leads", notes: [d, e], rows: [{ latest: d, earlier: [] }, { latest: e, earlier: [] }], lead: "Update 4." },
-  { label: "a row with a now update first, even when a later update replaced it", notes: [c, note(9, "news", 40, issue("BBP-9")), b], rows: [{ latest: note(9, "news", 40, issue("BBP-9")), earlier: [c] }, { latest: b, earlier: [] }], lead: "Update 9." },
+const ROWS: { label: string; notes: [News, ...News[]]; rows: Row[]; oldestFirst: News[] }[] = [
+  { label: "one note leads with its own summary", notes: [a], rows: [{ latest: a, earlier: [] }], oldestFirst: [a] },
+  { label: "two subjects: rows newest first, led by the oldest", notes: [a, b], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], oldestFirst: [a, b] },
+  { label: "the order they come in doesn't count", notes: [b, a], rows: [{ latest: b, earlier: [] }, { latest: a, earlier: [] }], oldestFirst: [a, b] },
+  { label: "a now row comes first, and the oldest still leads", notes: [a, c, b], rows: [{ latest: c, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }], oldestFirst: [a, c, b] },
+  { label: "a later update on a subject replaces the earlier in its row, which still leads", notes: [a, b, e], rows: [{ latest: e, earlier: [a] }, { latest: b, earlier: [] }], oldestFirst: [a, b, e] },
+  { label: "words fold with case set aside", notes: [f, g, b], rows: [{ latest: g, earlier: [f] }, { latest: b, earlier: [] }], oldestFirst: [f, b, g] },
+  { label: "notes about nothing are rows of their own, never replaced", notes: [h, d, a], rows: [{ latest: d, earlier: [] }, { latest: a, earlier: [] }, { latest: h, earlier: [] }], oldestFirst: [h, a, d] },
+  { label: "an older now row is first, and leads", notes: [d, e], rows: [{ latest: d, earlier: [] }, { latest: e, earlier: [] }], oldestFirst: [d, e] },
+  { label: "a row with a now update first, even when a later update replaced it", notes: [c, note(9, "news", 40, issue("BBP-9")), b], rows: [{ latest: note(9, "news", 40, issue("BBP-9")), earlier: [c] }, { latest: b, earlier: [] }], oldestFirst: [c, b, note(9, "news", 40, issue("BBP-9"))] },
 ];
 
 for (const row of ROWS) {
@@ -57,16 +57,19 @@ for (const row of ROWS) {
     assert.deepEqual(rows(row.notes), row.rows);
     const { id, key, markdown } = composed(row.notes);
     const [lead, directive, ...more] = markdown.split("\n\n");
-    assert.equal(lead, row.lead);
-    assert.deepEqual(
-      idsOfDirective(/^::rm-notes\{ids="([^"]+)"\}$/.exec(directive ?? "")?.[1]),
-      row.rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id)),
-    );
+    const [oldest] = row.oldestFirst;
+    assert.equal(lead, oldest?.summary, "led by the first update, the oldest");
+    assert.deepEqual(idsOfDirective(/^::rm-notes\{ids="([^"]+)"\}$/.exec(directive ?? "")?.[1]), row.oldestFirst.map(({ id }) => id), "the lead's id first, the rest oldest first");
     assert.deepEqual(more, []);
-    const oldest = row.notes.reduce((first, next) => (next.at < first.at ? next : first));
-    assert.deepEqual([id, key], [oldest.id, `news-${oldest.id}`], "kept under, and keyed by, the oldest note");
+    assert.deepEqual([id, key], [oldest?.id, `news-${oldest?.id}`], "kept under, and keyed by, the oldest note");
   });
 }
+
+test("of two updates written at the same moment, the one kept first leads the message", () => {
+  const [kept1, kept2] = [note(16, "news", 50, issue("BBP-12")), note(17, "news", 50, issue("BBP-14"))];
+  assert.equal(composed([kept1, kept2]).markdown.split("\n\n")[0], "Update 16.");
+  assert.equal(composed([kept2, kept1]).markdown.split("\n\n")[0], "Update 17.");
+});
 
 test("of two updates on one subject written at the same moment, the one kept later is the latest; the other goes under Earlier", () => {
   const [kept1, kept2] = [note(14, "news", 50, issue("BBP-12")), note(15, "news", 50, issue("BBP-12"))];
@@ -100,22 +103,20 @@ for (const { label, sent, waiting, list } of UNREAD) {
   test(`unreadList: ${label}`, () => assert.deepEqual(unreadList({ sent, waiting }), list));
 }
 
-// A pointer to a question (pointer.ts) is a row of its own, first, in the order asked, and leads
-// its message with its own line.
+// A pointer to a question (pointer.ts) is a message of its own, led by its line, and among rows,
+// as of an answer's carried news, a row of its own, first, in the order asked.
 const asked = (n: number, minute: number, issueId: string, question: string) =>
   pointerOf("regional-manager", a.coordinatorId, { id: decisionIdSchema.parse(`d${n}`), issueId: issueIdSchema.parse(issueId), question, askedAt: minute * 60_000 }, noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`));
 
-test("a pointer leads its message with its own line, its row first; waiting news on its issue keeps a row of its own under it", () => {
+test("a pointer's message is led by its own line; among rows, its row comes first, and news on its issue keeps a row of its own under it", () => {
   const pointer = asked(1, 40, "BBP-12", "Cap images at 640px?");
-  const { markdown } = composed([a, b, pointer]);
-  assert.equal(markdown.split("\n\n")[0], pointer.summary, "not the newest update's");
+  assert.equal(composed([pointer]).markdown.split("\n\n")[0], pointer.summary);
   assert.deepEqual(rows([a, b, pointer]), [{ latest: pointer, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }]);
 });
 
-test("two pointers come first in the order asked, and the first leads", () => {
+test("two pointers' rows come first in the order asked", () => {
   const [first, second] = [asked(1, 40, "BBP-12", "Cap images?"), asked(2, 45, "BBP-14", "Drop Node 20?")];
   assert.deepEqual(rows([d, second, first]).map(({ latest }) => latest), [first, second, d]);
-  assert.equal(composed([second, first]).markdown.split("\n\n")[0], first.summary);
 });
 
 test("a pointer names the issue as its link and the question's first sentence as its words, only Markdown's inline markers escaped, within the summary's limit as shown", () => {

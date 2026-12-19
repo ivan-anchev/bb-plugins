@@ -97,6 +97,18 @@ export const isAccepted = ({ outcome }: Reply): boolean => outcome !== "refused"
 export const replacedIn = (rows: readonly { latest: { at: number }; earlier: readonly { at: number }[] }[]): number =>
   rows.filter(({ latest, earlier }) => earlier.some(({ at }) => at > latest.at)).length;
 
+/**
+ * A message's rows as they stood when only the updates `posted` keeps had gone out: each row's
+ * updates that had, the newest its latest, and no row left with none. why: rows join a message after
+ * it is posted, and a report cut at a moment counts none that joined after it.
+ */
+export function rowsAsOf<R extends { latest: { at: number }; earlier: readonly R["latest"][] }>(rows: readonly R[], posted: (update: R["latest"]) => boolean): R[] {
+  return rows.flatMap((row) => {
+    const [latest, ...earlier] = [row.latest, ...row.earlier].filter(posted).sort((a, b) => b.at - a.at);
+    return latest === undefined ? [] : [{ ...row, latest, earlier }];
+  });
+}
+
 // ------------------------------------------------------------------ layer 2
 
 /** What a reader takes in of a chat message at a glance: its first paragraph as shown, the directive that draws its rows and details left out, as bb's push reads it. */

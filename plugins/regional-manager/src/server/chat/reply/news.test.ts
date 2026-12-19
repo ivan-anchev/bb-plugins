@@ -122,20 +122,17 @@ test("moving in a chat with unread news posts nothing; the next update after tha
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a now note posts a message of its own, with a push, though news is unread; later news joins it", async () => {
+test("a now note posts a message of its own, with a push, though news is unread; news after it joins nothing of it, and posts its own", async () => {
   const { turns, wake, opened, attention } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
   const before = attention();
 
   assert.match(await wake(10, { summary: "BBP-9 needs your call.", now: true }), SENT);
   assert.ok(attention() > before, "its turn asks for the user's attention, so bb pushes it");
-  assert.match(await wake(10, { summary: "BBP-14's CI is green." }), ADDED);
+  assert.equal((await opened())?.kind, "note", "the now note alone");
+  assert.match(await wake(10, { summary: "BBP-14's CI is green." }), SENT);
 
-  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-9 needs your call."]]);
-  assert.deepEqual(rowsOf(await opened()), [
-    ["BBP-9 needs your call.", []],
-    ["BBP-14's CI is green.", []],
-  ]);
+  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-9 needs your call."], ["BBP-14's CI is green."]]);
 });
 
 test("news after a message that isn't news, such as an answer, posts a new message though the user hasn't read the chat", async () => {
@@ -264,7 +261,7 @@ async function keptWhileAsked(chat: Awaited<ReturnType<typeof chatting>>, notes:
   await settled();
   for (const [n, note] of notes.entries()) {
     if (n > 0) await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-    assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^Kept, not sent yet: the user is busy with a message or question in the chat/);
+    assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^Kept, not sent yet: a message of the user's waits on your answer, so this goes out under that answer, or as its turn closes\./);
     await kit.idle(workThreadId, null);
     await settled();
   }
@@ -295,14 +292,14 @@ const shownTurns = ({ kit, chatThreadId }: { kit: Awaited<ReturnType<typeof chat
 /** How many messages the chat shows after its first: the news waiting goes into the turn the user's message holds open. */
 const messagesOf = (chat: Parameters<typeof shownTurns>[0]): number => shownTurns(chat).flatMap(({ messages }) => messages).length;
 
-test("turning the chat off first posts its waiting news in the chat as one message, then closes the chat", async () => {
+test("turning the chat off first posts its waiting news in the chat as one message, led by its first update, then closes the chat", async () => {
   const chat = await twoWaiting();
   const { kit, coordinatorId, opened, waiting } = chat;
 
   await kit.rpc.setChat({ coordinatorId, on: false });
 
   assert.deepEqual(waiting(), []);
-  assert.deepEqual(shownTurns(chat).map(({ messages }) => messages.map(lead)).at(-1), ["BBP-14's CI is green."]);
+  assert.deepEqual(shownTurns(chat).map(({ messages }) => messages.map(lead)).at(-1), ["0.57.0 is out."]);
   assert.deepEqual(rowsOf(await opened()), [
     ["BBP-14's CI is green.", []],
     ["0.57.0 is out.", []],
@@ -447,7 +444,7 @@ test("with a second message of the user's queued, the first answer goes alone an
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a now note waiting on the user's message keeps its own message, with the news, as their turn closes; the answer goes alone", async () => {
+test("a now note waiting on the user's message keeps a message of its own as their turn closes; the answer carries the plain news", async () => {
   const chat = await chatting();
   const { kit, workThreadId, waiting } = chat;
   await chat.wake(10, { summary: "BBP-12 merged." });
@@ -462,21 +459,18 @@ test("a now note waiting on the user's message keeps its own message, with the n
   await settled();
 
   assert.deepEqual(
-    shownTurns(chat).slice(1).map(({ by, messages }) => [by, messages.map(lead)]),
+    shownTurns(chat).slice(1).map(({ by, messages }) => [by, messages]),
     [
-      ["user", ["All green but BBP-9."]],
-      ["desk", ["BBP-9 failed twice."]],
+      ["user", [`All green but BBP-9.\n\n::rm-notes{ids="${chat.idOf("All green but BBP-9.")},${chat.idOf("0.57.0 is out.")}"}`]],
+      ["desk", [`BBP-9 failed twice.\n\n::rm-notes{ids="${chat.idOf("BBP-9 failed twice.")}"}`]],
     ],
+    "the plain news under the answer, the now note alone after it",
   );
-  assert.deepEqual(rowsOf(await chat.opened()), [
-    ["BBP-9 failed twice.", []],
-    ["0.57.0 is out.", []],
-  ]);
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a user's turn that ends on the fallback, with no crew_reply, releases the waiting news as that turn closes, as its own message, led by its newest update", async () => {
+test("a user's turn that ends on the fallback, with no crew_reply, releases the waiting news as that turn closes, as its own message, led by its first update", async () => {
   const chat = await twoWaiting();
   const { kit, workThreadId, waiting } = chat;
   await dispatched(chat);
@@ -488,14 +482,14 @@ test("a user's turn that ends on the fallback, with no crew_reply, releases the 
     shownTurns(chat).slice(1).map(({ by, messages }) => [by, messages.map(lead)]),
     [
       ["user", ["Yes, once BBP-14 merges."]],
-      ["desk", ["BBP-14's CI is green."]],
+      ["desk", ["0.57.0 is out."]],
     ],
   );
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("an answer while a question's card holds the user's turn goes alone; the news goes once the card settles and the turn closes", async () => {
+test("an answer while a question's card holds the user's turn goes alone; the news kept meanwhile goes out above the card at the next delivery, not held for the card, and nothing is left as it settles", async () => {
   const chat = await twoWaiting();
   const { kit, workThreadId, chatThreadId, waiting } = chat;
   await dispatched(chat);
@@ -505,18 +499,22 @@ test("an answer while a question's card holds the user's turn goes alone; the ne
   await kit.call("crew_reply", { summary: "I asked when." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(waiting(), ["0.57.0 is out.", "BBP-14's CI is green."], "the card holds the turn, so the news waits");
+  await kit.tick();
+  await settled();
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(
+    shownTurns(chat).slice(1).map(({ by, messages, ended }) => [by, messages.map(lead), ended]),
+    [["user", ["I asked when.", "0.57.0 is out."], false]],
+    "posted while the card still holds the turn",
+  );
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
 
   assert.deepEqual(
-    shownTurns(chat).slice(1).map(({ by, messages }) => [by, messages.map(lead)]),
-    [
-      ["user", ["I asked when."]],
-      ["desk", ["BBP-14's CI is green."]],
-    ],
+    shownTurns(chat).slice(1).map(({ by, messages, ended }) => [by, messages.map(lead), ended]),
+    [["user", ["I asked when.", "0.57.0 is out."], true]],
+    "the news above the card in the turn it holds, which closes with nothing more",
   );
-  assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
 

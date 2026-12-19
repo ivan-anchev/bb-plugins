@@ -148,7 +148,7 @@ test("no message opens a work thread from a thread that is no manager's chat wit
   assert.equal(await later.rpc.workTurnOfMessage({ threadId: chatThreadId, messageSeq: 1 }), null);
 });
 
-test("the plugin's pointer to a question on an issue opens the work thread unanchored, and its row in a batch offers no turn of its own", async () => {
+test("the plugin's pointer to a question on an issue is a message of its own, which opens the work thread unanchored; news after it posts its own, at its own turn", async () => {
   const { kit, workThreadId, messages, opensAt, wake } = await chatting();
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
   const [design, ci] = [await filed("Image width"), await filed("CI")];
@@ -157,18 +157,11 @@ test("the plugin's pointer to a question on an issue opens the work thread unanc
   await settled();
   const running = await wake(10, { summary: `${ci}'s release is out.`, about: ci }, "Release noted.");
 
-  const batch = messages().at(-1) ?? assert.fail("no message sent");
-  const read = await kit.rpc.chatNotes({ ids: idsInMessage(batch.text) });
-  const rows = read?.message.kind === "batch" ? read.message.rows : assert.fail("not a batch");
-  assert.deepEqual(
-    rows.map(({ latest }) => ["opensAt" in latest, latest.opensAt]),
-    [
-      [false, undefined],
-      [true, running],
-    ],
-    "the pointer's row first, with no turn; the news that joined it, at its own",
-  );
-  assert.deepEqual(await opensAt(batch.seq), { workThreadId, messageSeq: null }, "the message leads with the pointer, so it opens unanchored");
+  const [pointer, news] = messages();
+  const read = await kit.rpc.chatNotes({ ids: idsInMessage(pointer?.text ?? "") });
+  assert.equal(read?.message.kind, "note", "the pointer alone: the news joined nothing of it");
+  assert.deepEqual(await opensAt(pointer?.seq ?? 0), { workThreadId, messageSeq: null }, "the plugin's line opens the work thread unanchored");
+  assert.deepEqual(await opensAt(news?.seq ?? 0), { workThreadId, messageSeq: running }, "the news, at its own turn");
 });
 
 test("wakes that showed nothing in their own turns open nothing of an earlier turn: their batch's message and every row open the work thread unanchored", async () => {

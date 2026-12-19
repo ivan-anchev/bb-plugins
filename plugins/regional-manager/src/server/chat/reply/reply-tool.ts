@@ -5,7 +5,7 @@
 // none of its words: it checks them, refusing what won't show as written with what to move where,
 // copies in the images they show, and the relay posts it: an answer to the user's message at once,
 // and news from a wake at once too (reply/news.ts), as a row of the chat's unread news message or a
-// message of its own, unless the user's turn holds it. A refused
+// message of its own, unless a message of the user's waits on the manager's answer. A refused
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
 import { z } from "zod";
@@ -67,7 +67,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .boolean()
         .optional()
         .describe(
-          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out as that answer closes. Other news goes out at once too: as a new row of your last message while the user hasn't read it, with no new push, else as a new message.",
+          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: as a new row of your last message while that is ordinary news the user hasn't read, with no new push, else as a new message.",
         ),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {
@@ -88,7 +88,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         case "joined":
           return `Added to your unread message in the user's chat as a row: the user hasn't read that message yet, so this shows under it at once, with no new message or push. ${DONE}${unreadOf(said.unread)}`;
         case "kept":
-          return `Kept, not sent yet: the user is busy with a message or question in the chat, so this goes out under your answer, or as that turn closes. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
+          return `Kept, not sent yet: a message of the user's waits on your answer, so this goes out under that answer, or as its turn closes. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":

@@ -109,17 +109,19 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * The news message of the manager's that names these ids: the note it is kept under, and when it
-     * was posted; null when they name an answer, nothing of the manager's, or news from before
-     * messages were kept (message_id null), which no note joins.
+     * The message of the manager's plain news that names these ids: the note it is kept under, and
+     * when it was posted; null when they name an answer, a now note or a pointer, which each keep a
+     * message of their own, nothing of the manager's, or news from before messages were kept
+     * (message_id null). Only such a message takes rows that join it.
      */
-    newsMessage(id: CoordinatorId, ids: readonly NoteId[]): { id: NoteId; postedAt: number } | null {
+    plainNewsMessage(id: CoordinatorId, ids: readonly NoteId[]): { id: NoteId; postedAt: number } | null {
       if (ids.length === 0) return null;
-      // why every id counted: an answer, or news from before, has no message_id, and makes the message no news message of one.
+      // why every id counted: an answer, or news from before, has no message_id, and makes it no message of plain news.
       const row = db()
         .prepare(
           `SELECT message, postedAt FROM (
-             SELECT MIN(message_id) AS message, MIN(posted_at) AS postedAt, COUNT(*) AS named, COUNT(message_id) AS kept, COUNT(DISTINCT message_id) AS messages
+             SELECT MIN(message_id) AS message, MIN(posted_at) AS postedAt, COUNT(*) AS named,
+                    COUNT(CASE WHEN urgency = 'news' THEN message_id END) AS kept, COUNT(DISTINCT message_id) AS messages
                FROM chat_notes WHERE coordinator_id = ? AND id IN (${ids.map(() => "?").join(", ")}))
            WHERE named > 0 AND kept = named AND messages = 1`,
         )

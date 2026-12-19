@@ -1,6 +1,6 @@
-// News: what a manager writes to its chat on a wake, sent when model/chat/news/delivery.ts says it
-// is due: as rows of the chat's unread news message, or several notes as one message of their own
-// (model/chat/news/batch.ts). The relay holds each chat's serial path and its turn, and calls this
+// News: what a manager writes to its chat on a wake, sent as model/chat/news/delivery.ts says: the
+// plain news as rows of the chat's unread news message, or as one message of its own
+// (model/chat/news/batch.ts), and each now note and pointer alone. The relay holds each chat's serial path and its turn, and calls this
 // inside that path: on a new note, as an answer ends the user's turn, which carries what waits under
 // it, as a chat turn closes, and on the chats' tick, so a missed event or a restart only delays
 // news, never loses it. As the Chat switch goes off, all of it goes out, due or not.
@@ -11,13 +11,13 @@
 // views tell (rounds/cap.ts stillWaits): its pointer goes out only from a delivery that judged it
 // on them (`capsJudged`), and the relay takes back one that lapsed.
 //
-// The chat's unread news message is its last message, when that is news of the manager's posted
+// The chat's unread news message is its last message, when that is the manager's plain news posted
 // after bb's lastReadAt for the chat. News that joins it changes no message bb holds: the store
 // files it under that message, and the app's read of the message's notes is told it is stale, so
 // the open chat draws the new row at once, with no new message and no push.
 import { idsInMessage, newNoteId, type News, type NoteId } from "../../../model/chat/note.ts";
 import { composed, type Batch } from "../../../model/chat/news/batch.ts";
-import { due, joins, underAnswer, type ChatView } from "../../../model/chat/news/delivery.ts";
+import { delivery, underAnswer, type ChatView, type Delivery } from "../../../model/chat/news/delivery.ts";
 import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
@@ -28,7 +28,7 @@ export type NewsBb = Pick<WorkEventsBb, "sdk"> & { pluginId: string; sdk: { thre
 
 type Deps = {
   bb: NewsBb;
-  store: Pick<Store, "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "newsMessage">;
+  store: Pick<Store, "waitingNotes" | "owedPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "plainNewsMessage">;
   now(): number;
   /** The app's read of the notes of the message kept under `id` is stale: news joined it (contract.ts noteTag). */
   refreshNote(id: NoteId): void;
@@ -43,27 +43,31 @@ export type Unread = { sent: readonly News[]; waiting: readonly News[] };
 /** The chat as the user left it: when they last read it, and the unread news message it ends on (null: none). */
 export type Seen = { lastReadAt: number; unread: NoteId | null };
 
-/** What a delivery sent: the notes, and whether they joined the chat's unread news message as rows, or posted as a message of their own. */
-export type Delivered = { notes: readonly News[]; joined: boolean };
+/** What a delivery sent: the notes that joined the chat's unread news message as rows, and those posted in messages of their own. */
+export type Delivered = { joined: readonly News[]; posted: readonly News[] };
 
 export function createNews({ bb, store, now, refreshNote }: Deps) {
   /**
-   * Sends `notes` as one message, shown with `show`; the notes sent. why stamped and shown in one
-   * transaction: a show that throws leaves them waiting, and a stamp that fails shows nothing.
+   * Sends what `planned` says: the rows that join first, as the chat ends on their message, then each
+   * message, shown with `show`; what went out. why each its own transaction: a message shown stays
+   * shown, so one that fails leaves only itself and those after it waiting, for the next delivery.
    */
-  function post(notes: readonly News[], show: (batch: Batch) => void): Delivered {
-    const [first, ...rest] = notes;
-    if (first === undefined) return { notes: [], joined: false };
-    const batch = composed([first, ...rest]);
+  function sent({ joins, posts }: Delivery, show: (batch: Batch) => void): Delivered {
+    if (joins !== null) join(joins.notes, joins.message);
+    for (const notes of posts) post(notes, show);
+    return { joined: joins?.notes ?? [], posted: posts.flat() };
+  }
+
+  /** Sends `notes` as one message, shown with `show`. why stamped and shown in one transaction: a show that throws leaves them waiting, and a stamp that fails shows nothing. */
+  function post(notes: readonly [News, ...News[]], show: (batch: Batch) => void): void {
+    const batch = composed(notes);
     store.markPosted(notes, { at: now(), message: batch.id }, () => show(batch));
-    return { notes, joined: false };
   }
 
   /** Files `notes` as rows of the message kept under `message`, then tells the app's read of it to draw them. */
-  function join(notes: readonly News[], message: NoteId): Delivered {
+  function join(notes: readonly News[], message: NoteId): void {
     store.joinMessage(notes, { at: now(), message });
     refreshNote(message);
-    return { notes, joined: true };
   }
 
   /**
@@ -85,22 +89,18 @@ export function createNews({ bb, store, now, refreshNote }: Deps) {
       const [{ lastReadAt }, last] = await Promise.all([bb.sdk.threads.get({ threadId: chat.threadId }), lastMessage(bb, chat.threadId)]);
       // why 0: bb has no read of a chat the user never opened.
       const readAt = lastReadAt ?? 0;
-      const message = last === null ? null : store.newsMessage(chat.coordinatorId, idsInMessage(last));
+      const message = last === null ? null : store.plainNewsMessage(chat.coordinatorId, idsInMessage(last));
       return { lastReadAt: readAt, unread: message !== null && message.postedAt > readAt ? message.id : null };
     },
 
-    /** Sends the chat's waiting news that is due in `view`: as rows of its unread news message, or as one message shown with `show`. */
-    send(chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): Delivered {
-      const notes = due(waiting(chat, caps), view);
-      const message = joins(notes, view);
-      return message === null ? post(notes, show) : join(notes, message);
-    },
+    /** Sends the chat's waiting news as `view` lets it out (delivery.ts): rows of its unread news message, and messages shown with `show`. */
+    send: (chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(delivery(waiting(chat, caps), view), show),
 
     /** The chat's waiting news an answer that is the `last` the user's turn waits on carries under it (delivery.ts underAnswer); the relay posts them as one message. */
     underAnswer: (chat: Chat, last: boolean, caps: CapsJudged): readonly News[] => underAnswer(waiting(chat, caps), last),
 
-    /** Sends all of the chat's waiting news as one message, shown with `show`, due or not, as the Chat switch goes off; the notes sent. */
-    flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): readonly News[] => post(waiting(chat, caps), show).notes,
+    /** Sends all of the chat's waiting news, shown with `show`, as a closing turn would, as the Chat switch goes off: the plain news as one message, each now note and pointer alone. */
+    flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(delivery(waiting(chat, caps), { turn: "closing" }), show),
 
     /** The manager's news the user hasn't read, each oldest first: sent since their last read, and waiting. */
     unread: (chat: Chat, { lastReadAt }: Seen, caps: CapsJudged): Unread => ({ sent: store.newsSentSince(chat.coordinatorId, lastReadAt), waiting: waiting(chat, caps) }),

@@ -2,15 +2,17 @@
 // (server/chat/reply/news.ts), and the plugin's rm-notes directive draws its rows (app/chat/notes.tsx).
 //
 // How a batch reads, top to bottom:
-//   1. A first paragraph: its first row's summary, a pointer to a question's own line when one is
-//      among them (pointer.ts), else a now update's, else the newest. bb's push and Activity
-//      Sidebar's line read this paragraph, and bb can't edit it, so it stays as posted.
-//   2. One `::rm-notes{ids="…"}` line, which the directive draws as a line of facts (`3 updates ·
-//      14:10 to 15:38`, or one note's time), then one row per subject: its latest update, and the
-//      ones it replaced under Earlier. One note keeps the look of a reply: its picture and its Details row.
-// News that joins the message later (delivery.ts joins) is no part of its Markdown: the directive
+//   1. A first paragraph: its first update's summary, the oldest, which the message is kept under. A
+//      now note and a pointer to a question (pointer.ts) each go out alone (delivery.ts), so they
+//      lead their own. bb's push and Activity Sidebar's line read this paragraph, and bb can't edit
+//      it, so it stays as posted, however many rows join.
+//   2. One `::rm-notes{ids="…"}` line naming its updates, the first paragraph's first, which the
+//      directive draws as a line of facts (`3 updates · 14:10 to 15:38`, or one note's time), then
+//      one row per subject: its latest update, and the ones it replaced under Earlier, newest first.
+//      One note keeps the look of a reply: its picture and its Details row.
+// News that joins the message later (delivery.ts) is no part of its Markdown: the directive
 // reads it from the store as it draws, so the message's rows and facts grow, and a lone note turns
-// into a batch, its first row repeating the first paragraph. News an answer carries goes in the
+// into a batch, its first update's row repeating the first paragraph, or under Earlier. News an answer carries goes in the
 // answer's own message instead (answerCarrying): under the answer's summary and Details row, the
 // same line of facts and a row per subject, one note too.
 //
@@ -26,14 +28,17 @@ export type Batch = { id: NoteId; key: string; markdown: string };
 type Row = { latest: News; earlier: readonly News[] };
 
 /**
- * The message `notes` go out as. why keyed by its oldest note: a retry after a crash between the
- * emit and the store's write names the same item, which bb maps back to the one it drew.
+ * The message `notes` go out as, led by the oldest, oldest first in its directive. why led by the
+ * oldest: rows that join later never change the paragraph, so a message reads from its first update
+ * on, as it grew. why keyed by it: a retry after a crash between the emit and the store's write names
+ * the same item, which bb maps back to the one it drew. why its id first: Show in work thread on the
+ * message opens the turn that wrote its first paragraph (notes-rpc.ts).
  */
 export function composed(notes: readonly [News, ...News[]]): Batch {
-  // why `notes` in the order they were kept: rows and the lead break a tie in time by it.
-  const oldest = notes.reduce((first, note) => (note.at < first.at ? note : first));
-  const [first, ...rest] = rows(notes);
-  return { id: oldest.id, key: `news-${oldest.id}`, markdown: `${first.latest.summary}\n\n::${NOTES_DIRECTIVE}{ids="${idsOf([first, ...rest]).join(",")}"}` };
+  // why `notes` in the order they were kept: of two written at the same moment, the one kept first is the older.
+  const lead = notes.reduce((oldest, note) => (note.at < oldest.at ? note : oldest));
+  const rest = notes.filter((note) => note !== lead).sort((a, b) => a.at - b.at);
+  return { id: lead.id, key: `news-${lead.id}`, markdown: `${lead.summary}\n\n::${NOTES_DIRECTIVE}{ids="${[lead, ...rest].map(({ id }) => id).join(",")}"}` };
 }
 
 /**
