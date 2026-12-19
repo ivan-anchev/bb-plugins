@@ -18,7 +18,7 @@ const ONE_PICTURE = /^visual is one picture and nothing else/;
 
 const cases: [string, Written, RegExp | null][] = [
   ["a summary of 180 visible characters", note("a".repeat(180)), null],
-  ["a summary of 181 visible characters names the count, the limit and the move", note("a".repeat(181)), /^summary shows 181 characters; the chat shows at most 180\. Aim for one sentence of about 100 characters: keep the result and its main caveat, and move the rest into details\.$/],
+  ["a summary of 181 visible characters names the count, the limit and the move", note("a".repeat(181)), /^summary shows 181 characters; the chat shows at most 180\. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details\.$/],
   ["a summary of 180 visible characters whose source is longer, by a link's address", note(`[BBP-14](${LINK}) ${"b".repeat(173)}`), null],
   ["bold, code and a link count by what shows", note(`**${"c".repeat(170)}** \`ok\` [x](https://example.com/${"d".repeat(400)})`), null],
   ["a list", note("- one\n- two"), ONE_PARAGRAPH],
@@ -92,12 +92,12 @@ for (const [label, details, expected] of minutes) {
 
 test("parsedWritten refuses a hard line break, and a summary over 2,000 characters as written, saying what to do", () => {
   assert.deepEqual(parsedWritten(note("Build passed.  \nDeploy pending.")), { refused: "summary breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details." });
-  assert.deepEqual(parsedWritten(note("a".repeat(2_001))), { refused: "summary runs 2,001 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Aim for one sentence of about 100 characters: keep the result and its main caveat, and move the rest into details." });
+  assert.deepEqual(parsedWritten(note("a".repeat(2_001))), { refused: "summary runs 2,001 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details." });
 });
 
 test("parsedWritten names crew_ask_user's context where crew_reply names its summary, with what to keep", () => {
   const refused = parsedWritten(note("a".repeat(400)), "context");
-  assert.deepEqual(refused, { refused: "context shows 400 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep why you ask, and move the rest into details." });
+  assert.deepEqual(refused, { refused: "context shows 400 characters; the chat shows at most 180. Aim for about 100 characters: keep why you ask, and move the rest into details." });
   assert.deepEqual(parsedWritten(note("- a"), "context"), { refused: "context is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details." });
 });
 

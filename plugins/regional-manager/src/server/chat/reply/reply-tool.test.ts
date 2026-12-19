@@ -36,17 +36,24 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
-test("crew_reply's description and its summary and unreadSummary aim at one sentence of about 100 characters, 180 the limit; now is for what the user must act on or a failure nobody is already fixing; a manager without a chat is told to write in its thread", async () => {
+test("crew_reply's description and its summary and unreadSummary aim at about 100 characters, 180 the limit, and ask for no sentence count; the line leads only a standalone batch; now is for what the user must act on or a failure nobody is already fixing; a manager without a chat is told to write in its thread", async () => {
   const { kit } = await coordinating({ verify: false });
   const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
   const parameter = (name: string): string => {
     const property = z.toJSONSchema(tool.parameters).properties?.[name];
     return (typeof property === "object" ? property.description : undefined) ?? assert.fail(`no ${name} description`);
   };
-  const aim = /about 100 characters[^.]*\b180\b[^.]*limit, not the aim|about 100 characters and at most 180/;
-  for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary"), unreadSummary: parameter("unreadSummary") })) assert.match(text, aim, where);
-  assert.match(parameter("now"), /true when the user must act, or something failed that nobody is already fixing\./);
-  assert.match(parameter("unreadSummary"), /unless your answer to the user's next message carries them: then that answer's summary leads\./);
+  // why characters and no word on sentences: held to a sentence count, a manager joins its clauses with semicolons, and the summary grows.
+  for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary"), unreadSummary: parameter("unreadSummary") })) {
+    assert.match(text, /\bthe result and its main caveat\b/, where);
+    assert.match(text, /\babout 100 characters; 180 as shown is the limit, not the aim\b/, where);
+    assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
+  }
+  assert.match(parameter("now"), /true when the user must act, or something failed that nobody is already fixing\. It goes out at once with a push, carrying any news that waits, unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
+  assert.match(
+    parameter("unreadSummary"),
+    /It leads the message only when several updates go out together in a message of their own, with no question's pointer among them, and is then its push[^.]*\. A lone update leads with its own summary, a pointer with its question, and your answer to the user's next message, when it carries them, with that answer's summary\./,
+  );
   assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
   assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);
 });
@@ -59,7 +66,7 @@ test("a summary of 181 visible characters is refused with its count, the limit a
   const long = await reply({ summary: "a".repeat(181) });
 
   assert.ok(isRefusal(long));
-  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 181 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep the result and its main caveat, and move the rest into details.");
+  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 181 characters; the chat shows at most 180. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details.");
   assert.deepEqual(messages(), []);
 
   const summary = `${LINK("BBP-14")} ${"b".repeat(173)}`;

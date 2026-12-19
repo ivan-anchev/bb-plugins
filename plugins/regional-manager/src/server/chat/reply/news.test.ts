@@ -145,7 +145,7 @@ test("news while a news message is unread is refused without a line, listing eac
 
   assert.ok(isRefusal(missing));
   assert.match(textOf(missing), /^crew_reply is refused, and nothing was sent: it has no unreadSummary\. The user has news of yours unread/);
-  assert.match(textOf(missing), /it leads that message and is its push, the only words the user's phone shows, unless your answer to the user's next message carries them: then that answer's summary leads\./);
+  assert.match(textOf(missing), /most urgent first\. It leads the message only when several updates go out together in a message of their own, with no question's pointer among them, and is then its push, the only words the user's phone shows\. A lone update leads with its own summary/);
   assert.match(textOf(missing), new RegExp(`\\n- ${merged}, ${sentAt}, sent: ${merged} merged\\.$`));
   assert.deepEqual(waiting(), []);
 
@@ -602,7 +602,7 @@ test("an unreadSummary that won't show as one line is refused with its count, an
   const refused = await kit.call("crew_reply", { summary: "BBP-12 merged.", unreadSummary: "a".repeat(181) }, workThreadId);
 
   assert.ok(isRefusal(refused));
-  assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Aim for one sentence of about 100 characters: keep what needs them first and the gist of the rest, and move the rest into details.");
+  assert.equal(textOf(refused), "crew_reply is refused, and nothing was sent:\nunreadSummary shows 181 characters; the chat shows at most 180. Aim for about 100 characters: keep what needs them first and the gist of the rest, and move the rest into details.");
   assert.deepEqual(waiting(), []);
 });
 

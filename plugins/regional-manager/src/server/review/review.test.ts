@@ -175,7 +175,7 @@ test("only a reviewer's rules say how it writes a finding: a one-line title of a
   assert.ok(rules.includes(`\n\n${heading}\nThe feed shows each finding as one row, its title, and opens the rest on demand:\n`), rules);
   for (const direction of [
     /^- title: what goes wrong, as a user or agent meets it, in one line of at most 80 characters \(aim for 60: the row cuts it there at the tab's width\): "A final check re-applies a decision blocker the user has since changed\." No fix, no severity words, no file name: the row shows the place\.$/m,
-    /^- claim: the failure scenario first, in a sentence; then why the code does it; then the fix in one sentence\. At most 1,200 characters\. Don't restate the title, quote the diff at length, or argue the anchor: the verifier decides it\.$/m,
+    /^- claim: the failure scenario first, in a sentence; then why the code does it; then the fix in a sentence\. At most 1,200 characters\. Don't restate the title, quote the diff at length, or argue the anchor: the verifier decides it\.$/m,
     /^- One defect per finding: never bundle "also" issues\. A finding you aren't sure of after checking the code isn't one\.$/m,
     /^- On a later round, each answer's note is one line: what you saw that shows it fixed or not\.$/m,
     /^- Found nothing: return \[\]\. No praise, no summary of the diff\.$/m,
