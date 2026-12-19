@@ -571,7 +571,7 @@ test("a provider's own question in a chat manager's work thread is declined at o
 
   const [declined] = kit.askAnswers.answered;
   assert.equal(declined?.threadId, workThreadId);
-  assert.match(declined?.freeText ?? "", /The user never sees this thread[^]*ask them with crew_ask_user, leaving out issue: it shows in their chat as a question card/);
+  assert.match(declined?.freeText ?? "", /Nothing in this thread reaches the user's chat[^]*ask them with crew_ask_user, leaving out issue: it shows in their chat as a question card/);
   assert.deepEqual([kit.thread(workThreadId).hasPendingInteraction, kit.thread(workThreadId).status], [false, "active"]);
 });
 
@@ -677,7 +677,7 @@ test("Codex's own question form in a chat manager's work thread is submitted at 
 
   const [answered] = kit.askAnswers.answered;
   assert.equal(answered?.how, "submit");
-  assert.match(answered?.freeText ?? "", /^The user never sees this thread[^]*ask them with crew_ask_user, leaving out issue[^]*\nThe user never sees this thread/, "each of its two questions gets the directions");
+  assert.match(answered?.freeText ?? "", /^Nothing in this thread reaches the user's chat[^]*ask them with crew_ask_user, leaving out issue[^]*\nNothing in this thread reaches the user's chat/, "each of its two questions gets the directions");
   assert.equal(kit.thread(workThreadId).hasPendingInteraction, false);
 });
 

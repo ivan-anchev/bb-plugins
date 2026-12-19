@@ -145,6 +145,7 @@ test("news while a news message is unread is refused without a line, listing eac
 
   assert.ok(isRefusal(missing));
   assert.match(textOf(missing), /^crew_reply is refused, and nothing was sent: it has no unreadSummary\. The user has news of yours unread/);
+  assert.match(textOf(missing), /it leads that message and is its push, the only words the user's phone shows, unless your answer to the user's next message carries them: then that answer's summary leads\./);
   assert.match(textOf(missing), new RegExp(`\\n- ${merged}, ${sentAt}, sent: ${merged} merged\\.$`));
   assert.deepEqual(waiting(), []);
 

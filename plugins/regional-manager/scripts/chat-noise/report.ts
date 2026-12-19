@@ -25,7 +25,7 @@ export function reportLines(heading: string, noise: Noise): string[] {
     ...(noise.kind === "chat"
       ? [
           `Updates that rode under answers: ${answers.carried}, in ${answers.carrying} of the ${answers.count} answers; each counts as part of its answer, not as an unprompted message.`,
-          `Now messages: ${noise.now.count}, ${noise.now.pointers} of them pointing to a question on an issue; each is unprompted, and ${noise.now.pushes} counted as pushes: one that waited for the user's turn to close is not.`,
+          `Now messages: ${noise.now.count}, ${noise.now.pointers} of them pointing to a question on an issue; each is unprompted, and ${noise.now.pushes} of them count as pushes by the estimate above.`,
         ]
       : []),
     `Wakes: ${wakes.count}, ${wakes.spoke} spoke (${percent(wakes.spoke, wakes.count)}), ${quiet} quiet (${percent(quiet, wakes.count)}).`,
