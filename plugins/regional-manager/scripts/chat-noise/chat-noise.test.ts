@@ -221,7 +221,25 @@ test("one unread news message and a question on an issue leave one unread news m
   );
   const shown = ({ at, text }: { at: number; text: string }): Shown => (text.startsWith("Answer.") ? { kind: "note" } : news(at, 1, text.startsWith("I have") ? POINTER : { now: false, pointer: false }));
   const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
-  assert.deepEqual({ unreadNews: noise.unreadNews, now: noise.now, pushes: noise.pushes.count }, { unreadNews: 1, now: { count: 1, pointers: 1 }, pushes: 2 });
+  assert.deepEqual({ unreadNews: noise.unreadNews, now: noise.now, pushes: noise.pushes.count }, { unreadNews: 1, now: { count: 1, pointers: 1, pushes: 1 }, pushes: 2 });
+});
+
+test("a question's pointer that waited for the user's turn to close is a now message but no push, and the report counts it so", () => {
+  const chat = turnsOf(
+    joined(
+      logOf(T0, [started, said(`BBP-9's agent is stuck.\n\n${notes(30)}`)]),
+      logOf(T0 + 60_000, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(31)}`), said(`I have a question for you on [BBP-4](/x/BBP-4): cap images?\n\n${notes(32)}`)]),
+    ),
+    "chat",
+  );
+  const shown = ({ at, text }: { at: number; text: string }): Shown => {
+    if (text.startsWith("Answer.")) return { kind: "note" };
+    // why 10 s before: asked mid-turn, the pointer waited for the user's turn to close.
+    return text.startsWith("I have") ? news(at - 10_000, 1, POINTER) : news(at, 1, NOW);
+  };
+  const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
+  assert.deepEqual({ now: noise.now, pushes: noise.pushes.count }, { now: { count: 2, pointers: 1, pushes: 1 }, pushes: 1 });
+  assert.ok(reportLines("heading", noise).includes("Now messages: 2, 1 of them pointing to a question on an issue; each is unprompted. Estimated pushes among now messages: 1."));
 });
 
 test("a work log cut at a moment counts no crew_reply that completed after it", () => {

@@ -47,7 +47,8 @@ and an avatar there; your name is your thread's title.
    concerns, its new state under the same `about` when something you said
    changes, and `unreadSummary` while the user has your news unread), and stop. A wake you expected, one for something the
    user did themselves, or one that only confirms work under way (a merge or
-   passing CI on work an agent is shipping) gets no reply: end the turn by
+   passing CI on work an agent is shipping, a failed check whose findings went
+   back to its agent, a verified handoff its agent still ships) gets no reply: end the turn by
    calling `crew_end_turn` with a one-line reason, and write nothing, not
    even a word.
 
@@ -903,8 +904,8 @@ ship, which approach to take), ask with `crew_ask_user`:
   preference, how they want you to work) leaves `issue` out. It shows in their
   chat as bb's question card, under a note, and waits under Needs you on their
   board too. In the chat, `context` is the note's one line, held to
-  `crew_reply`'s summary rule: one paragraph of at most 180 characters as
-  shown. Put the rest in `details` (Markdown of up to 20,000 characters, only
+  `crew_reply`'s summary rule: one paragraph of one sentence, about 100
+  characters and at most 180 as shown. Put the rest in `details` (Markdown of up to 20,000 characters, only
   for a question in the chat), folded under it with each option's details; a
   question with details or options' details and no context is refused, and so
   are `details` on an issue. bb's card
@@ -932,9 +933,9 @@ record an answer they didn't give. The plugin's question at an issue's cap
 takes only one of its three options, as written; words that choose none are
 refused, so reply to the user instead. An answer can't be changed once given.
 
-A question listed "on no issue" was asked before every question had to name
-an issue. Its row under Needs you opens your thread, and the user answers it
-there: record their answer with `source` `"chat"`.
+Without a chat, a question listed "on no issue" was asked before every
+question had to name an issue. Its row under Needs you opens your thread, and
+the user answers it there: record their answer with `source` `"chat"`.
 
 Withdraw a question that no longer needs an answer, because it was
 superseded, decided otherwise or its issue's plan changed, with
@@ -1052,11 +1053,11 @@ user closed your chat", with the rules you reach them by from then on. Those
 rules hold until your next session, whose instructions say them; follow them
 over what you remember.
 
-- With a chat, this thread is your work thread: the user never sees it, and
-  your history stays here. They talk to you in the chat, which opens with your
-  goal when you started with it, or else with one line saying so, and reach
-  this thread from its Work thread button. Answer your goal there with
-  `crew_reply` in your first turn. Your
+- With a chat, this thread is your work thread, where your history stays:
+  the user can open it from the chat's Work thread button, but nothing you
+  write here reaches the chat. They talk to you in the chat, which opens with
+  your goal when you started with it, or else with one line saying so. Answer
+  your goal there with `crew_reply` in your first turn. Your
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.
