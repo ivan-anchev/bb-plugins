@@ -28,7 +28,7 @@ import { answersLast, holderOf, QUIET, queuedMessageIdSchema, step, stopping, ty
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { fallbackNote, messageMarkdown, newNoteId, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
 import { answerCarrying, type Batch } from "../../model/chat/news/batch.ts";
-import type { ChatView } from "../../model/chat/news/delivery.ts";
+import { CLOSING, type ChatView } from "../../model/chat/news/delivery.ts";
 import type { Subject } from "../../model/chat/news/subject.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
@@ -220,14 +220,12 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
    * that changes kept overtaking sends the news without it; the pointer follows from the next delivery.
    */
   function sendClosing(chat: Chat): void {
-    if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, { turn: "closing" }, true);
+    if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, CLOSING, true);
     const sending = inTurn(chat.coordinatorId, async () => {
       const caps = await capsJudged(chat);
       // why the turn read again: a message the user sent meanwhile holds the news for its own close.
       if (store.chat(chat.coordinatorId)?.threadId !== chat.threadId) return;
-      // why no unread message for a card opened meanwhile: none was read from bb here, so its news posts above it.
-      const turn = turnOf(chat);
-      sendDue(chat, turn === "card" ? { turn, unread: null } : turn === "reading" ? { turn } : { turn: "closing" }, caps);
+      sendDue(chat, turnOf(chat) === "reading" ? { turn: "reading" } : CLOSING, caps);
     });
     leftForTick(chat.threadId, sending);
   }
@@ -242,7 +240,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   async function chatNow(chat: Chat): Promise<{ view: ChatView; seen: Seen; caps: CapsJudged }> {
     const [seen, arriving, caps] = await Promise.all([news.seen(chat), messageArriving(bb, chat.threadId), capsJudged(chat)]);
     const turn = turnOf(chat) === "none" && arriving ? "reading" : turnOf(chat);
-    return { view: turn === "reading" ? { turn } : { turn, unread: seen.unread }, seen, caps };
+    return { view: turn === "reading" ? { turn } : { turn: "free", unread: seen.unread }, seen, caps };
   }
 
   /**

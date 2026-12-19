@@ -4,12 +4,12 @@ import { test } from "node:test";
 import { z } from "zod";
 import { issueIdSchema } from "../issue/issue.ts";
 import { coordinatorIdSchema } from "../role.ts";
-import { rows } from "./news/batch.ts";
-import { delivery, underAnswer, type Delivery } from "./news/delivery.ts";
+import { composed, rows } from "./news/batch.ts";
+import { CLOSING, planned, underAnswer, type NewsPlan } from "./news/delivery.ts";
 import { noteIdSchema, type News, type NoteId } from "./note.ts";
 
 // The user's own manager, thr_yy5n7jt7zj, as if it had had its chat: its recorded timeline from
-// 2026-11-23 to sequence 38,582, replayed through the chat's delivery rule (delivery) and its rows. The
+// 2026-11-23 to sequence 38,582, replayed through the chat's delivery rule (planned) and its rows. The
 // fixture holds no words: each turn's time, who started it, a label and the issue its message is
 // about, written by `node scripts/chat-noise.ts thr_yy5n7jt7zj --since 2026-11-23 --to-seq 38582 --timeline`
 // (scripts/chat-noise/timeline.ts says how it labels). The reader is the most pessimistic one: the
@@ -37,7 +37,7 @@ const TIMELINE = z.array(momentSchema).parse(JSON.parse(readFileSync(new URL("./
  * (on open); under the answer to what they wrote, in its message; or as rows of the unread news
  * message the chat ended on (joined), which makes no message and no push.
  */
-type Posted = { at: number; notes: readonly News[] } & ({ how: "push" | "on-open" | "under-answer" } | { how: "joined"; into: NoteId });
+type Posted = { at: number; notes: readonly [News, ...News[]] } & ({ how: "push" | "on-open" | "under-answer" } | { how: "joined"; into: NoteId });
 /** What the chat shows for one of the user's messages, in order: their answer, carrying what waited, then any news its close lets out. */
 type UserTurn = { at: number; label: z.infer<typeof momentSchema>["label"]; shows: ("answer" | "news")[] };
 
@@ -54,29 +54,30 @@ function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: 
   let nowWaited = 0;
   let held = 0;
   /** Sends what `planned` says, at `at`, each posted message as `how`; the notes sent. The chat then ends on the last posted message, unread, news of any kind, or still on the one rows joined. */
-  const send = (at: number, { joins, posts }: Delivery, how: "push" | "on-open"): News[] => {
+  const send = (at: number, { joins, posts }: NewsPlan, how: "push" | "on-open"): News[] => {
     if (joins !== null) posted.push({ at, notes: joins.notes, how: "joined", into: joins.message });
     for (const notes of posts) posted.push({ at, notes, how });
     const last = posts.at(-1);
-    if (last !== undefined) unread = keptUnder(last);
+    if (last !== undefined) unread = composed(last).id;
     return [...(joins?.notes ?? []), ...posts.flat()];
   };
   for (const [n, { at, by, label, about }] of timeline.entries()) {
     if (by === "user") {
       // why: nothing goes into a turn reading the user's message on its own; its answer carries what waits, else what waits follows as it closes.
-      assert.deepEqual(delivery(waiting, { turn: "reading" }), { joins: null, posts: [] }, "news never goes into the user's turn on its own");
+      assert.deepEqual(planned(waiting, { turn: "reading" }), { joins: null, posts: [] }, "news never goes into the user's turn on its own");
       const shows: UserTurn["shows"] = label === "answer" ? ["answer"] : [];
       const carried = label === "answer" ? underAnswer(waiting, true) : [];
-      if (carried.length > 0) posted.push({ at, notes: carried, how: "under-answer" });
+      const [head, ...tail] = carried;
+      if (head !== undefined) posted.push({ at, notes: [head, ...tail], how: "under-answer" });
       // why the chat ends on no unread news first: bb marked it read as the user sent, and an answer is no news message.
       unread = null;
-      const sent = send(at, delivery(waiting.filter((note) => !carried.includes(note)), { turn: "closing" }), "on-open");
+      const sent = send(at, planned(waiting.filter((note) => !carried.includes(note)), CLOSING), "on-open");
       if (sent.length > 0) shows.push("news");
       userTurns.push({ at, label, shows });
       waiting = waiting.filter((note) => !carried.includes(note) && !sent.includes(note));
     } else if (label === "now" || label === "news") {
       const note = newsOf(n, at, label, about);
-      const sent = send(at, delivery([...waiting, note], { turn: "none", unread }), "push");
+      const sent = send(at, planned([...waiting, note], { turn: "free", unread }), "push");
       if (note.urgency === "now" && !sent.includes(note)) nowWaited += 1;
       waiting = [...waiting, note].filter((kept) => !sent.includes(kept));
       held += waiting.length;
@@ -84,9 +85,6 @@ function replayed(timeline: readonly z.infer<typeof momentSchema>[]): { posted: 
   }
   return { posted, userTurns, nowWaited, held };
 }
-
-/** The note a message of `notes` is kept under: its oldest. */
-const keptUnder = (notes: readonly News[]): NoteId | null => [...notes].sort((a, b) => a.at - b.at)[0]?.id ?? null;
 
 const newsOf = (n: number, at: number, urgency: "now" | "news", about: string | null): Extract<News, { asks: null }> => ({
   id: noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`),
@@ -104,10 +102,10 @@ const { posted, userTurns, nowWaited, held } = replayed(TIMELINE);
 const messages = posted.filter(({ how }) => how === "push" || how === "on-open");
 const joined = posted.filter((each) => each.how === "joined");
 /** Each message's news as it reads in the end: an answer's, or a news message's with the rows that joined it. */
-const read = posted.flatMap((each) => {
+const read = posted.flatMap((each): (readonly [News, ...News[]])[] => {
   if (each.how === "under-answer") return [each.notes];
   if (each.how === "joined") return [];
-  const into = keptUnder(each.notes);
+  const into = composed(each.notes).id;
   return [[...each.notes, ...joined.filter((rows) => rows.into === into).flatMap(({ notes }) => notes)]];
 });
 const batches = read.filter((notes) => notes.length > 1);

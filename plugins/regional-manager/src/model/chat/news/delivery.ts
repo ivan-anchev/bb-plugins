@@ -12,18 +12,16 @@
 import type { News, NoteId } from "../note.ts";
 
 /**
- * The chat as delivery reads it: what holds its turn, and, unless a work turn reads the user's
- * message, the chat's last message when it is the manager's news, of any kind, the user hasn't read
- * since it was posted (null: none such).
+ * The chat as the plan reads it: a work turn reads the user's message, under a card the manager
+ * asked meanwhile or none, and news goes under its answer (underAnswer), or as that turn closes; or
+ * the turn is free of the user's message, and news goes out now, above a card that holds the turn if
+ * one does. `unread`: the chat's last message when it is the manager's news, of any kind, the user
+ * hasn't read since it was posted (null: none such, or the user was just here, as a turn closes).
  */
-export type ChatView =
-  /** A work turn reads the user's message, a card or none: news goes under its answer (underAnswer), or as that turn closes. */
-  | { turn: "reading" }
-  /** A question's card holds the turn open, with nothing of the user's waiting on the manager: news goes out above it. */
-  | { turn: "card"; unread: NoteId | null }
-  /** The user's part of the turn closes now, or a card's: the user was just here. */
-  | { turn: "closing" }
-  | { turn: "none"; unread: NoteId | null };
+export type ChatView = { turn: "reading" } | { turn: "free"; unread: NoteId | null };
+
+/** The chat as a turn closes, or the user's part of it under a card: the user was just here, and bb marked it read as they sent, so nothing joins. */
+export const CLOSING: ChatView = { turn: "free", unread: null };
 
 /**
  * How the waiting news goes out now: the plain news that joins the unread news message as rows (null:
@@ -31,23 +29,20 @@ export type ChatView =
  * then each now note and pointer alone. why the urgent ones last: each pushes, and the newest push is
  * the one the phone shows on top. None while a work turn reads the user's message.
  */
-export type Delivery = { joins: { message: NoteId; notes: readonly News[] } | null; posts: readonly (readonly [News, ...News[]])[] };
+export type NewsPlan = { joins: { message: NoteId; notes: readonly [News, ...News[]] } | null; posts: readonly (readonly [News, ...News[]])[] };
 
-export function delivery(waiting: readonly News[], chat: ChatView): Delivery {
+export function planned(waiting: readonly News[], chat: ChatView): NewsPlan {
   if (chat.turn === "reading") return { joins: null, posts: [] };
-  const plain = waiting.filter((note) => !isNow(note));
+  const [first, ...rest] = waiting.filter((note) => !isNow(note));
   const alone = waiting.filter(isNow).map((note): [News] => [note]);
-  // why not as a turn closes: the user was just here, and bb marked the chat read as they sent.
-  const unread = chat.turn === "closing" ? null : chat.unread;
-  const [first, ...rest] = plain;
   if (first === undefined) return { joins: null, posts: alone };
-  return unread === null ? { joins: null, posts: [[first, ...rest], ...alone] } : { joins: { message: unread, notes: plain }, posts: alone };
+  return chat.unread === null ? { joins: null, posts: [[first, ...rest], ...alone] } : { joins: { message: chat.unread, notes: [first, ...rest] }, posts: alone };
 }
 
 /**
  * The waiting news an answer to the user's message carries under it, as rows: the manager's plain
  * news, when the answer is the `last` the user's turn waits on; else none, and it goes as that turn
- * closes (delivery, closing). why never a now note or a pointer: each keeps a message of its own,
+ * closes (planned, with no unread message). why never a now note or a pointer: each keeps a message of its own,
  * which leads with it and pushes (BBP-305). why only the last answer: a turn that waits on another
  * of the user's messages closes on that one's answer.
  */

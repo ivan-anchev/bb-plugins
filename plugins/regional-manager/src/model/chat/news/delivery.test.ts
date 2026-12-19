@@ -4,11 +4,11 @@ import { noteIdSchema, type News, type NoteId } from "../note.ts";
 import { decisionIdSchema } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
-import { delivery, underAnswer, type ChatView, type Delivery } from "./delivery.ts";
+import { CLOSING, planned, underAnswer, type ChatView, type NewsPlan } from "./delivery.ts";
 import { pointerOf } from "./pointer.ts";
 
 // How news goes out: never on its own while a work turn reads the user's message; otherwise at
-// once, read or not, a question's card or none. The manager's plain news joins the chat's unread
+// once, read or not, above a question's card or not. The manager's plain news joins the chat's unread
 // news message, of any kind, as rows, or goes out as one message of its own; each now note and
 // pointer goes out alone, after it, never with anything else. Nothing joins as a turn closes.
 
@@ -34,34 +34,31 @@ const pointer4 = pointerOf("regional-manager", news1.coordinatorId, { id: decisi
 /** The chat's last message: unread news, kept under its oldest note. */
 const UNREAD = idOf(0);
 
-const none = (unread: NoteId | null): ChatView => ({ turn: "none", unread });
-const card = (unread: NoteId | null): ChatView => ({ turn: "card", unread });
+const free = (unread: NoteId | null): ChatView => ({ turn: "free", unread });
 
-const ROWS: { view: ChatView; waiting: News[]; goes: Delivery }[] = [
-  { view: none(null), waiting: [], goes: { joins: null, posts: [] } },
-  { view: none(null), waiting: [news1, news2], goes: { joins: null, posts: [[news1, news2]] } },
-  { view: none(UNREAD), waiting: [news1, news2], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [] } },
-  { view: none(UNREAD), waiting: [news1, news2, now3], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [[now3]] } },
-  { view: none(null), waiting: [news1, now3, pointer4], goes: { joins: null, posts: [[news1], [now3], [pointer4]] } },
-  { view: none(UNREAD), waiting: [now3], goes: { joins: null, posts: [[now3]] } },
-  { view: none(UNREAD), waiting: [pointer4, now3], goes: { joins: null, posts: [[pointer4], [now3]] } },
+const ROWS: { view: ChatView; waiting: News[]; goes: NewsPlan }[] = [
+  { view: free(null), waiting: [], goes: { joins: null, posts: [] } },
+  { view: free(null), waiting: [news1, news2], goes: { joins: null, posts: [[news1, news2]] } },
+  { view: free(UNREAD), waiting: [news1, news2], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [] } },
+  { view: free(UNREAD), waiting: [news1, news2, now3], goes: { joins: { message: UNREAD, notes: [news1, news2] }, posts: [[now3]] } },
+  { view: free(null), waiting: [news1, now3, pointer4], goes: { joins: null, posts: [[news1], [now3], [pointer4]] } },
+  { view: free(UNREAD), waiting: [now3], goes: { joins: null, posts: [[now3]] } },
+  { view: free(UNREAD), waiting: [pointer4, now3], goes: { joins: null, posts: [[pointer4], [now3]] } },
   { view: { turn: "reading" }, waiting: [news1, now3], goes: { joins: null, posts: [] } },
-  { view: card(null), waiting: [news1, news2], goes: { joins: null, posts: [[news1, news2]] } },
-  { view: card(UNREAD), waiting: [news1, now3], goes: { joins: { message: UNREAD, notes: [news1] }, posts: [[now3]] } },
-  { view: { turn: "closing" }, waiting: [news1, now3, news2], goes: { joins: null, posts: [[news1, news2], [now3]] } },
-  { view: { turn: "closing" }, waiting: [], goes: { joins: null, posts: [] } },
+  { view: CLOSING, waiting: [news1, now3, news2], goes: { joins: null, posts: [[news1, news2], [now3]] } },
+  { view: CLOSING, waiting: [], goes: { joins: null, posts: [] } },
 ];
 
 for (const row of ROWS) {
   const summaries = (notes: readonly News[]) => notes.map(({ summary }) => summary).join(", ") || "nothing";
   test(`${JSON.stringify(row.view)} with ${summaries(row.waiting)} waiting: ${row.goes.joins === null ? "" : `${summaries(row.goes.joins.notes)} join the unread message; `}${row.goes.posts.map((notes) => `[${summaries(notes)}]`).join(" ") || "no message"}`, () => {
-    assert.deepEqual(delivery(row.waiting, row.view), row.goes);
+    assert.deepEqual(planned(row.waiting, row.view), row.goes);
   });
 }
 
 test("nothing is held for the reader: unless the user's message is being read, every waiting note goes out, whether the chat is read or not", () => {
-  const sent = ({ joins, posts }: Delivery) => [...(joins?.notes ?? []), ...posts.flat()];
-  for (const view of [none(null), none(UNREAD), card(null), card(UNREAD), { turn: "closing" } as const]) assert.deepEqual(new Set(sent(delivery([news1, news2, now3, pointer4], view))), new Set([news1, news2, now3, pointer4]));
+  const sent = ({ joins, posts }: NewsPlan) => [...(joins?.notes ?? []), ...posts.flat()];
+  for (const view of [free(null), free(UNREAD), CLOSING]) assert.deepEqual(new Set(sent(planned([news1, news2, now3, pointer4], view))), new Set([news1, news2, now3, pointer4]));
 });
 
 test("an answer that ends the user's turn carries the plain news under it, never a now note or a pointer; one that doesn't end it carries nothing", () => {

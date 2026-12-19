@@ -17,7 +17,7 @@
 // the open chat draws the new row at once, with no new message and no push.
 import { idsInMessage, newNoteId, type News, type NoteId } from "../../../model/chat/note.ts";
 import { composed, type Batch } from "../../../model/chat/news/batch.ts";
-import { delivery, underAnswer, type ChatView, type Delivery } from "../../../model/chat/news/delivery.ts";
+import { CLOSING, planned, underAnswer, type ChatView, type NewsPlan } from "../../../model/chat/news/delivery.ts";
 import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
@@ -52,7 +52,7 @@ export function createNews({ bb, store, now, refreshNote }: Deps) {
    * message, shown with `show`; what went out. why each its own transaction: a message shown stays
    * shown, so one that fails leaves only itself and those after it waiting, for the next delivery.
    */
-  function sent({ joins, posts }: Delivery, show: (batch: Batch) => void): Delivered {
+  function sent({ joins, posts }: NewsPlan, show: (batch: Batch) => void): Delivered {
     if (joins !== null) join(joins.notes, joins.message);
     for (const notes of posts) post(notes, show);
     return { joined: joins?.notes ?? [], posted: posts.flat() };
@@ -94,13 +94,13 @@ export function createNews({ bb, store, now, refreshNote }: Deps) {
     },
 
     /** Sends the chat's waiting news as `view` lets it out (delivery.ts): rows of its unread news message, and messages shown with `show`. */
-    send: (chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(delivery(waiting(chat, caps), view), show),
+    send: (chat: Chat, view: ChatView, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(planned(waiting(chat, caps), view), show),
 
     /** The chat's waiting news an answer that is the `last` the user's turn waits on carries under it (delivery.ts underAnswer); the relay posts them as one message. */
     underAnswer: (chat: Chat, last: boolean, caps: CapsJudged): readonly News[] => underAnswer(waiting(chat, caps), last),
 
     /** Sends all of the chat's waiting news, shown with `show`, as a closing turn would, as the Chat switch goes off: the plain news as one message, each now note and pointer alone. */
-    flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(delivery(waiting(chat, caps), { turn: "closing" }), show),
+    flush: (chat: Chat, caps: CapsJudged, show: (batch: Batch) => void): Delivered => sent(planned(waiting(chat, caps), CLOSING), show),
 
     /** The manager's news the user hasn't read, each oldest first: sent since their last read, and waiting. */
     unread: (chat: Chat, { lastReadAt }: Seen, caps: CapsJudged): Unread => ({ sent: store.newsSentSince(chat.coordinatorId, lastReadAt), waiting: waiting(chat, caps) }),
