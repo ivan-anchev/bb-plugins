@@ -1753,8 +1753,9 @@ sidebar and Activity Sidebar, and runs as before.
   most one unread news message and one push from a manager, and the manager's
   row never shows Working for it. Each update the manager sends while you
   have its news unread comes with its line over the updates that go out
-  together (`unreadSummary`); a call without one is refused, listing what is
-  unread, and the manager sends it again. When you next read the chat,
+  together (`unreadSummary`), unless it goes out alone at once, as a `now`
+  note with nothing waiting does; a call that needs one and has none is
+  refused, listing what is unread, and the manager sends it again. When you next read the chat,
   everything that waited arrives as one message: the manager's newest line
   (one waiting update leads with its own summary), a line of facts
   (`3 updates · 14:10 to 15:38`, counting every update, with the date for a

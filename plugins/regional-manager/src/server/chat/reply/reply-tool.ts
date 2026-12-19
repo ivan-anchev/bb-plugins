@@ -71,7 +71,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .trim()
         .min(1, "unreadSummary is empty: leave it out, or write it.")
         .optional()
-        .describe(`News only, needed while the user has news of yours unread: your one line over the updates that go out together, this one and the ones that wait, most urgent first, in about ${SUMMARY_AIM} characters; ${MAX_SUMMARY} as shown is the limit, not the aim. ${LINE_LEADS} Leave out updates already sent: the user sees them above it. Over updates that wait with this one, not your summary again: that is refused. A call that needs it is refused with the list to cover.`),
+        .describe(`News only, needed while the user has news of yours unread: your one line over the updates that go out together, this one and the ones that wait: the result and its main caveat, the most urgent first, in about ${SUMMARY_AIM} characters; ${MAX_SUMMARY} as shown is the limit, not the aim. ${LINE_LEADS} Leave out updates already sent: the user sees them above it. Over updates that wait with this one, not your summary again: that is refused. A call that needs it is refused with the list to cover.`),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now, unreadSummary }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };

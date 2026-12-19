@@ -43,12 +43,11 @@ test("crew_reply's description and its summary and unreadSummary aim at about 10
     const property = z.toJSONSchema(tool.parameters).properties?.[name];
     return (typeof property === "object" ? property.description : undefined) ?? assert.fail(`no ${name} description`);
   };
-  // why characters, not sentences: asked for one sentence, a manager joins its clauses with semicolons, and the summary grows.
-  const aim = /\babout 100 characters; 180 as shown is the limit, not the aim\b/;
-  const sentenceCount = /\b(?:a|one|single|two|three|four|five|\d+|N)\s+(?:short\s+)?sentences?\b/i;
+  // why characters and no word on sentences: held to a sentence count, a manager joins its clauses with semicolons, and the summary grows.
   for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary"), unreadSummary: parameter("unreadSummary") })) {
-    assert.match(text, aim, where);
-    assert.doesNotMatch(text, sentenceCount, where);
+    assert.match(text, /\bthe result and its main caveat\b/, where);
+    assert.match(text, /\babout 100 characters; 180 as shown is the limit, not the aim\b/, where);
+    assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
   }
   assert.match(parameter("now"), /true when the user must act, or something failed that nobody is already fixing\. It goes out at once with a push, carrying any news that waits, unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
   assert.match(
