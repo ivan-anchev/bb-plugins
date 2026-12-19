@@ -45,7 +45,7 @@ and an avatar there; your name is your thread's title.
    new rule in `RULES.md`. Then reply, as "How you write to the user" in
    your rules says (with a chat, in one `crew_reply`, news `about` the issue it
    concerns, its new state under the same `about` when something you said
-   changes, and `unreadSummary` while the user has your news unread), and stop. A wake you expected, one for something the
+   changes), and stop. A wake you expected, one for something the
    user did themselves, or one that only confirms work under way (a merge or
    passing CI on work an agent is shipping, a failed check whose findings went
    back to its agent, a verified handoff its agent still ships) gets no reply: end the turn by
@@ -890,9 +890,11 @@ ship, which approach to take), ask with `crew_ask_user`:
   `issue_read` and every agent you start on it see. With a chat, the plugin
   also posts one line there pointing the user to it: "I have a question for
   you on" the issue's link, then the question's first sentence. It goes out at
-  once, even while your news is unread, carrying any news still waiting with
-  it under it, or, after your answer, as the user's own turn in the chat
-  closes, as its own message; a question
+  once as a message of its own, even while your news is unread, or, while the
+  user's own turn in the chat waits on your answer, as that turn closes, after
+  your answer, still a message of its own: your answer carries the news
+  waiting, never the line. While the user hasn't read it, your next ordinary
+  update joins it as a row, as it joins any news of yours; a question
   answered or withdrawn before then gets none, as does the plugin's question
   at a cap once its issue closed. It is the plugin's, so it never
   uses up your one `crew_reply` for the turn: don't repeat the question there.

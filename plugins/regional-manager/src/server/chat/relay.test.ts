@@ -644,7 +644,7 @@ test("each reply is recorded with the work turn it was written in, and the messa
   assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
 });
 
-test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends, and its note's read is refreshed; one whose turn said nothing is left unanchored, never on an earlier turn's words", async () => {
+test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends, and the read of its message is refreshed, a message it joined as a row included; one whose turn said nothing is left unanchored, never on an earlier turn's words", async () => {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   await kit.chatOn(coordinatorId);
@@ -662,11 +662,19 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
 
   kit.clock.now += 1;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  await kit.call("crew_reply", { summary: "BBP-5 merged.", unreadSummary: "BBP-4 and BBP-5 merged." }, workThreadId);
+  await kit.call("crew_reply", { summary: "BBP-5 merged." }, workThreadId);
   await kit.idle(workThreadId, null);
   await settled();
   assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: null }], "the wake's turn showed nothing, so it opens the work thread at its end");
-  assert.equal(kit.invalidated().filter((tag) => tag.startsWith("note:")).length, 1, "nothing to refresh for it");
+  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")), [`note:${String(anchored)}`, `note:${String(anchored)}`], "it joined the first message as a row, which re-reads; no anchor of its own to refresh");
+
+  kit.clock.now += 1;
+  await kit.woken(workThreadId, "[Regional Manager] 1 update.");
+  await kit.call("crew_reply", { summary: "BBP-6 merged." }, workThreadId);
+  await kit.idle(workThreadId, "I told the user BBP-6 merged.");
+  await settled();
+  assert.deepEqual(anchors().at(-1), { anchor: kit.thread(workThreadId).messages.at(-1)?.seq });
+  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")).slice(2), [`note:${String(anchored)}`, `note:${String(anchored)}`], "a row anchored after it joined re-reads the message it joined, whose directive names no id of the row's");
 });
 
 test("Codex's own question form in a chat manager's work thread is submitted at once with the directions, which bb's Codex plugin passes to the manager", async () => {
@@ -762,7 +770,7 @@ test("a work turn's end whose events can't be read leaves the chat's turn Workin
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.idle(workThreadId, null);
   await settled();
-  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).slice(-2), [answered("Status?", ["All green."]), newsTurn("BBP-4 merged.")], "once bb reads again, the next signal shows the answer, and the news kept meanwhile follows as its turn closes");
+  assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).slice(-2), [newsTurn("BBP-4 merged."), answered("Status?", ["All green."])], "the news went out as it was written; once bb reads again, the next signal shows the answer");
   assert.deepEqual(anchors(), [{ anchor: kit.thread(workThreadId).messages.find(({ text }) => text === "Told the user BBP-4 merged.")?.seq }]);
 });
 

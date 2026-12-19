@@ -36,23 +36,24 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
-test("crew_reply's description and its summary and unreadSummary aim at about 100 characters, 180 the limit, and ask for no sentence count; the line leads only a standalone batch; now is for what the user must act on or a failure nobody is already fixing; a manager without a chat is told to write in its thread", async () => {
+test("crew_reply's description and its summary aim at about 100 characters, 180 the limit, and ask for no sentence count; it takes no line over the news; now is for what the user must act on or a failure nobody is already fixing, and other news goes out at once, as a row of an unread last message; a manager without a chat is told to write in its thread", async () => {
   const { kit } = await coordinating({ verify: false });
   const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
+  const properties = z.toJSONSchema(tool.parameters).properties ?? {};
   const parameter = (name: string): string => {
-    const property = z.toJSONSchema(tool.parameters).properties?.[name];
+    const property = properties[name];
     return (typeof property === "object" ? property.description : undefined) ?? assert.fail(`no ${name} description`);
   };
   // why characters and no word on sentences: held to a sentence count, a manager joins its clauses with semicolons, and the summary grows.
-  for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary"), unreadSummary: parameter("unreadSummary") })) {
+  for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary") })) {
     assert.match(text, /\bthe result and its main caveat\b/, where);
     assert.match(text, /\babout 100 characters; 180 as shown is the limit, not the aim\b/, where);
     assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
   }
-  assert.match(parameter("now"), /true when the user must act, or something failed that nobody is already fixing\. It goes out at once with a push, carrying any news that waits, unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
+  assert.deepEqual(Object.keys(properties).sort(), ["about", "details", "now", "summary", "visual"]);
   assert.match(
-    parameter("unreadSummary"),
-    /It leads the message only when several updates go out together in a message of their own, with no question's pointer among them, and is then its push[^.]*\. A lone update leads with its own summary, a pointer with its question, and your answer to the user's next message, when it carries them, with that answer's summary\./,
+    parameter("now"),
+    /true when the user must act, or something failed that nobody is already fixing\. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes\. Other news goes out at once too: as a new row of your last message while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message\./,
   );
   assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
   assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);

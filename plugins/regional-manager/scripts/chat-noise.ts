@@ -17,7 +17,7 @@ import { parseArgs } from "node:util";
 import { z } from "zod";
 import { coordinatorContract, publishedContract } from "../src/contract.ts";
 import { idsInMessage } from "../src/model/chat/note.ts";
-import { chatActivity, oneThreadActivity, replacedIn, type Activity, type Shown } from "./chat-noise/activity.ts";
+import { chatActivity, oneThreadActivity, replacedIn, rowsAsOf, type Activity, type Shown } from "./chat-noise/activity.ts";
 import { noiseOf } from "./chat-noise/noise.ts";
 import { reportLines } from "./chat-noise/report.ts";
 import { timelineOf } from "./chat-noise/timeline.ts";
@@ -48,7 +48,7 @@ function chatOf(chatLog: readonly Event[], workThreadId: string | null): Activit
   // why the work log cut at a moment, before its turns are made: a call that ended after the chat's last event read is no part of what it showed.
   const until = toSeq === Number.POSITIVE_INFINITY ? (thread.archivedAt ?? Number.POSITIVE_INFINITY) : Math.max(...chatLog.map(({ createdAt }) => createdAt));
   const work = workThreadId === null ? [] : turnsFrom(loggedUpTo(workThreadId, Number.POSITIVE_INFINITY), "work", until);
-  return chatActivity(turnsFrom(chatLog, "chat"), work, shownOf, thread.createdAt);
+  return chatActivity(turnsFrom(chatLog, "chat"), work, shownAsOf(until), thread.createdAt);
 }
 
 /** The turns of a log from `since` on, as it stood at `until`. */
@@ -64,33 +64,43 @@ function headingOf(events: readonly Event[]): string {
 }
 
 /**
- * A chat message as the plugin draws it, from its chatNotes RPC: one note that isn't news, an answer
- * with the news it carries, news with its rows, or none of its notes; and, from its kept notes,
- * whether any is now or points to a question.
+ * A chat message as the plugin draws it, from its chatNotes RPC, as it stood at `until`: one note
+ * that isn't news, an answer with the news it carries, news with its rows, those that joined it by
+ * `until` included, or none of its notes; and, from its kept notes, whether any is now or points to
+ * a question. why the newest it went out with: a row that joined it later was written after it
+ * posted, and says nothing of how long its first updates waited.
  */
-function shownOf({ text }: Said): Shown {
-  const ids = idsInMessage(text);
-  const read = ids.length === 0 ? null : coordinatorContract.chatNotes.output.parse(rpc("chatNotes", { ids }));
-  if (read === null) return { kind: "other" };
-  const { message } = read;
-  const kept = keptNotes(ids);
-  const kinds = { now: kept.some(({ urgency }) => urgency === "now"), pointer: kept.some(({ decisionId }) => decisionId !== null) };
-  if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at, ...kinds };
-  const updates = message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
-  const batch = { updates: updates.length, rows: message.rows.length, replacedShown: replacedIn(message.rows) };
-  return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...updates.map(({ at }) => at)), ...kinds };
+function shownAsOf(until: number): (said: Said) => Shown {
+  return ({ at, text }) => {
+    const ids = idsInMessage(text);
+    const read = ids.length === 0 ? null : coordinatorContract.chatNotes.output.parse(rpc("chatNotes", { ids }));
+    if (read === null) return { kind: "other" };
+    const { message } = read;
+    const kept = keptNotes(message.kind === "note" ? [message.note.id] : [...ids, ...message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id))]);
+    const postedAt = (id: string): number => kept.get(id)?.postedAt ?? Number.POSITIVE_INFINITY;
+    const kinds = { now: [...kept.values()].some(({ urgency }) => urgency === "now"), pointer: [...kept.values()].some(({ decisionId }) => decisionId !== null) };
+    if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at, ...kinds };
+    // why an answer's rows as written: they went out with it, never later.
+    const rows = message.kind === "answer" ? message.rows : rowsAsOf(message.rows, ({ id }) => postedAt(id) <= until);
+    const updates = rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
+    const batch = { updates: updates.length, rows: rows.length, replacedShown: replacedIn(rows) };
+    const postedWith = updates.filter(({ id }) => postedAt(id) <= at);
+    return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...postedWith.map((update) => update.at)), ...kinds };
+  };
 }
 
 /**
- * The urgency and question link of the notes `ids`, as the plugin keeps them (its chat_notes table),
- * read from its store in the bb data folder, opened read-only. why the store: the chatNotes read hands
- * the app no urgency, and a pointer to a question is a now note the plugin writes with no crew_reply.
+ * The urgency, question link and posting time of the notes `ids`, by id, as the plugin keeps them
+ * (its chat_notes table), read from its store in the bb data folder, opened read-only. why the store:
+ * the chatNotes read hands the app none of them, and a pointer to a question is a now note the
+ * plugin writes with no crew_reply.
  */
-function keptNotes(ids: readonly string[]): { urgency: string; decisionId: number | null }[] {
+function keptNotes(ids: readonly string[]): ReadonlyMap<string, { urgency: string; decisionId: number | null; postedAt: number | null }> {
   if (notesStore === null) throw new Error("only a chat's messages are read back as notes");
-  const rows = notesStore.prepare(`SELECT urgency, decision_id AS decisionId FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids);
+  const rows = notesStore.prepare(`SELECT id, urgency, decision_id AS decisionId, posted_at AS postedAt FROM chat_notes WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids);
   // why a number: the store keeps a question by its decisions row (inbox/decision-rows.ts).
-  return z.array(z.object({ urgency: z.string(), decisionId: z.number().int().nullable() })).parse(rows);
+  const kept = z.array(z.object({ id: z.string(), urgency: z.string(), decisionId: z.number().int().nullable(), postedAt: z.number().nullable() })).parse(rows);
+  return new Map(kept.map(({ id, ...note }) => [id, note]));
 }
 
 /** The plugin's store in the data folder of the bb asked (bb status), opened read-only. */

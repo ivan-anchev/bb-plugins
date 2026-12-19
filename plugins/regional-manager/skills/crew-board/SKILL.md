@@ -137,7 +137,7 @@ and no tool can turn verification on or off.
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
-| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, the result and its main caveat in about 100 characters, 180 as shown the limit, not the aim, optional `details` of up to 20,000 characters, folded under a Details row, an optional `visual`, one picture shown open, `now`, for news you must act on or a failure nobody is already fixing, `about`, what news is about: one of the manager's issues by its id (any case; one not on its board is refused) or a short name of up to 40 characters, and `unreadSummary`, the manager's one line over the updates that go out together, required while you have its news unread and refused over updates that wait with it when it is the summary again. An answer to your message is posted at once, and the one that ends your turn carries the manager's ordinary news still waiting under it, as rows; news from a wake is sent at once only while you have read the chat, and is otherwise kept to go out with the rest when you read it, and the result says which, listing what you haven't read of the manager's yet. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
+| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, the result and its main caveat in about 100 characters, 180 as shown the limit, not the aim, optional `details` of up to 20,000 characters, folded under a Details row, an optional `visual`, one picture shown open, `now`, for news you must act on or a failure nobody is already fixing, and `about`, what news is about: one of the manager's issues by its id (any case; one not on its board is refused) or a short name of up to 40 characters. An answer to your message is posted at once, and the one that ends your turn carries the manager's ordinary news still waiting under it, as rows; news from a wake goes out at once, as a row of the manager's last message while it is news you haven't read, else as a new message, and waits only while the manager reads a message of yours. The result says which, listing what you haven't read of the manager's yet. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
 | `issue_create` | regional manager | Files an issue: `kind`, `title`, `description`, and optionally `brief`, `doneCriteria`, `status` (todo or backlog), `verifier`, `reviewer`, `parent` and `dependsOn`. Its result names up to three earlier issues sharing two or more words of its title. |
 | `issue_update` | regional manager | Changes an issue's kind (until an agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies, or rests, cancels or accepts it with `status`; with `decision`, alone or with the rest, records what was decided about it and why. |
 | `issue_read` | regional manager | Returns one issue whole: status, what blocks it, plan, its parent and sub-issues, what it depends on and blocks, its decisions, reviewer and verifier named, its agents and what they ran on, every handoff with its verdict, whether a check is in flight, its comments whole by id, and its agent's latest answer. |
@@ -1674,8 +1674,9 @@ sidebar and Activity Sidebar, and runs as before.
   `crew_reply` and its question cards.
 - **Off** opens the manager's own thread again, back in the sidebar with its
   agents under it and named as the chat was, so a rename in bb's sidebar
-  stays. News still waiting in the chat is posted there first, as one message
-  led by the manager's line; if it can't be posted, the switch stays on and
+  stays. News still waiting in the chat is posted there first: its ordinary
+  updates as one message, and each urgent update or question line as a
+  message of its own after it; if it can't be posted, the switch stays on and
   says why, and turning it off again tries again. The chat is then archived.
   Off is refused while a message you sent or scheduled in the chat still
   waits to send, since the closed chat would never pass it on: send it or
@@ -1746,44 +1747,44 @@ sidebar and Activity Sidebar, and runs as before.
   wake that brings you nothing leaves the chat as it was: no row, no unread,
   no push.
 - An answer to your message arrives at once, in that message's turn. News
-  from a wake arrives at once, as a message of its own, only while you have
-  read the chat: reading along, each piece shows as it comes, with no push,
-  what it is about and its time under its summary.
-  While anything the manager sent is unread, later news waits: you have at
-  most one unread news message and one push from a manager, and the manager's
-  row never shows Working for it. Each update the manager sends while you
-  have its news unread comes with its line over the updates that go out
-  together (`unreadSummary`), unless it goes out alone at once, as a `now`
-  note with nothing waiting does; a call that needs one and has none is
-  refused, listing what is unread, and the manager sends it again. When you next read the chat,
-  everything that waited arrives as one message: the manager's newest line
-  (one waiting update leads with its own summary), a line of facts
-  (`3 updates · 14:10 to 15:38`, counting every update, with the date for a
-  day not today), then one card with a row per subject. A row shows what the
-  update is about (an issue as its live status, which changes as the Board
-  does, or the manager's short name for it), the latest update's summary on one line,
-  its time and `· 1 earlier` when it replaced one; it opens to that summary
-  whole, its picture and its details, then **Earlier**: each update it
-  replaced, dated, with its own Details row. A note about nothing is a row of
-  its own. A sent message never changes: a later update comes as a new
-  message. News the manager marks
-  `now`, because you must act or something failed that nobody is already
-  fixing, doesn't wait for your read: it goes out at
-  once with a push, carrying everything that waited, its row first, led by the
-  manager's line over everything it carries, which is the push. While the
-  manager is reading a message you sent, it waits with the rest and goes out
-  as that answer's turn closes. With a
-  question card open, a `now` note shows above the card at once with
-  everything that waited, and other news waits for the card to settle. When
-  you send while news waits, the manager's answer carries what waited under
-  it, in its one message: its summary and Details row, then the line of facts
-  (`1 update · 14:10` for one) and a row per subject, and nothing follows it.
-  A waiting `now` note or question line keeps its own message, and a turn that
-  ends without an answer, or held a card, sends what waited as its own message
-  as it closes, after the answer. bb counts the chat read once
-  you open it or move in it: sitting idle in front of an open chat counts as
-  unread, so a message landing then pushes, and later news waits until you
-  move. Turning the chat off posts news still waiting first (see Off above).
+  from a wake never waits for your read either. While the chat's last message
+  is the manager's news of any kind (ordinary, `now`, or a question line) and
+  you haven't read it since it came, a new ordinary update joins that message
+  as a row, live, within a couple of seconds and with no
+  reload: no new message and no new push, so the manager's row never shows
+  Working for it. Otherwise it arrives at once as a message of its own, which
+  pushes as any message does. A news message leads with its first update's
+  summary, which is its push and Activity Sidebar's line, and stays as posted:
+  bb can't edit a message, so rows joined later never change it. One update
+  under its summary shows what it is about and its time. Once a second joins,
+  the message shows a line of facts (`3 updates · 14:10 to 15:38`, counting
+  every update, with the date for a day not today), then one card with a row
+  per subject, so the first row repeats the summary above it. A row shows
+  what the update is about (an issue as its live status, which changes as the
+  Board does, or the manager's short name for it), the latest update's summary
+  on one line, its time and `· 1 earlier` when it replaced one; it opens to
+  that summary whole, its picture and its details, then **Earlier**: each
+  update it replaced, dated, with its own Details row. A note about nothing is
+  a row of its own. News the manager marks `now`, because you must act or
+  something failed that nobody is already fixing, and the line pointing to a
+  question on an issue, each always start a message of their own with a
+  push, with nothing else in it as it goes out; an ordinary update after one
+  joins it as a row while you haven't read it, and its first line stays the
+  `now` note's or the question's. While the manager is reading a message you
+  sent, news waits and goes out as that answer's turn closes, even when the
+  manager opens a question card meanwhile. With a card the manager asked
+  while no message of yours waits on it, news shows above the card at once.
+  When you send while news waits, the manager's answer carries the
+  ordinary news that waited under it, in its one message: its summary and
+  Details row, then the line of facts (`1 update · 14:10` for one) and a row
+  per subject. A waiting `now` note or question line goes out alone as that
+  turn closes, after the answer, and a turn that ends without an answer sends
+  what waited as it closes, above a card it left open: the ordinary news as one
+  message led by its first update, then each `now` note and question line
+  alone. bb counts the chat read once you open it or
+  move in it: until then a new update joins the message in front of you, and
+  after it the next update comes as a new message. Moving in the chat posts
+  nothing. Turning the chat off posts news still waiting first (see Off above).
 - Each message is the manager's own note. Its summary is the message: one
   paragraph, the result and its main caveat, which the manager aims at about
   100 characters, 180 as you read them the limit, not the aim (a link counts by its words), which is also the whole of bb's push and Activity Sidebar's line for

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { echoes, fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
+import { fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
 
 // A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
@@ -148,30 +148,5 @@ const refusedReplies: [string, Written, Written][] = [
 
 for (const [label, written, expected] of refusedReplies) {
   test(`noteOfRefused: ${label}`, () => assert.deepEqual(noteOfRefused(written), expected));
-}
-
-for (const [line, echoed] of [
-  ["BBP-9 gave up; it needs your call.", true],
-  ["**bbp-9** gave up — it needs your call", true],
-  ["[BBP-9](/plugins/regional-manager/regional-managers/issue/x/BBP-9) gave up; it needs your call", true],
-  ["BBP-9 gave up; BBP-14's CI is green.", false],
-  // why its own case: a shorter line that is the summary's opening words can still name every update (BBP-294).
-  ["BBP-9 gave up", false],
-  ["BBP-9", false],
-] as const) {
-  test(`a line ${echoed ? "echoes" : "doesn't echo"} its note's summary: ${line}`, () => {
-    assert.equal(echoes(line, "BBP-9 gave up; it needs your call."), echoed);
-  });
-}
-
-// why symbols count: they change what a line says, though punctuation doesn't.
-for (const [line, summary, echoed] of [
-  ["C++ builds passed", "C builds passed", false],
-  ["Latency < 5 ms", "Latency > 5 ms", false],
-  ["CI: green.", "ci green", true],
-] as const) {
-  test(`"${line}" ${echoed ? "echoes" : "doesn't echo"} "${summary}"`, () => {
-    assert.equal(echoes(line, summary), echoed);
-  });
 }
 

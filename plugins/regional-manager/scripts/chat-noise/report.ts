@@ -38,7 +38,7 @@ export function reportLines(heading: string, noise: Noise): string[] {
 
 // ------------------------------------------------------------------ layer 2
 
-const PUSH_ESTIMATE = ", an estimate: every unprompted message but news that waited for the user's read or message, as if they were away whenever one was sent";
+const PUSH_ESTIMATE = ", an estimate: every unprompted message but news that waited for the user's message, as if they were away whenever one was sent; rows that joined an unread message are no message, and push nothing";
 const LABEL = 32;
 const NUMBER = 9;
 
@@ -52,7 +52,7 @@ const percent = (part: number, whole: number): string => `${whole === 0 ? 0 : Ma
 function callLines(calls: Noise["calls"]): string[] {
   const share = (count: number) => (calls.count === 0 ? 0 : count / calls.count);
   return [
-    `crew_reply calls: ${calls.count}; refused for length ${calls.refusedLength} (${percent(calls.refusedLength, calls.count)}) ${met(share(calls.refusedLength) <= 0.1, "at most 10%")}; for a missing line ${calls.refusedLine} (${percent(calls.refusedLine, calls.count)}) ${met(share(calls.refusedLine) <= 0.2, "at most 20%")}; for anything else ${calls.refusedOther}.`,
+    `crew_reply calls: ${calls.count}; refused for length ${calls.refusedLength} (${percent(calls.refusedLength, calls.count)}) ${met(share(calls.refusedLength) <= 0.1, "at most 10%")}; for anything else ${calls.refusedOther}.`,
     `Refusals no accepted call followed in their turn: ${calls.unrecovered} ${met(calls.unrecovered === 0, "none")}. Now notes that waited: ${calls.nowKept} ${met(calls.nowKept === 0, "none")}.`,
   ];
 }
