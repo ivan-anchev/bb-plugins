@@ -2,8 +2,9 @@
 // message (model/chat/note.ts messageMarkdown, model/chat/news/batch.ts), and this draws it under the
 // message's first paragraph. One note's first paragraph is its summary: under it, when it is news,
 // what it is about and its time, then its picture shown open, then its details folded under one
-// quiet row (details.tsx). A batch of news leads with the manager's line over it: under it, its facts
-// and a row per subject (news-rows.tsx). An answer carrying news shows both: its picture and Details
+// quiet row (details.tsx). A batch of news, several posted together or joined since, leads with its
+// first row's summary as posted: under it, its facts and a row per subject (news-rows.tsx), which
+// grow as news joins it, as the read is refreshed. An answer carrying news shows both: its picture and Details
 // row, then the news' facts and rows, one update too. Every word but the plugin's facts and labels is
 // the manager's, drawn as work-markdown.tsx draws it.
 import "./notes.css";

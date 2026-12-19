@@ -12,11 +12,14 @@ export type Role = "one-thread" | "chat" | "work";
 /** Who started a turn: the user, the plugin (a wake, or a chat's own post), or another thread's agent. */
 export type By = "user" | "wake" | "agent";
 
-/** Why the plugin refused a crew_reply: a summary or line too long to show, a missing or echoed line over unread news, or anything else. */
-type Refusal = "length" | "line" | "other";
+/** Why the plugin refused a crew_reply: a summary too long to show, or anything else. */
+type Refusal = "length" | "other";
 
-/** How one crew_reply call ended, and when: posted as an answer, sent as news at once, kept to wait for the user's read, or refused. */
-export type Reply = { at: number; now: boolean } & ({ outcome: "posted" | "sent" | "kept" } | { outcome: "refused"; why: Refusal });
+/**
+ * How one crew_reply call ended, and when: posted as an answer, sent as news in a message of its
+ * own, added as a row of the unread news message, kept while the user's turn held it, or refused.
+ */
+export type Reply = { at: number; now: boolean } & ({ outcome: "posted" | "sent" | "joined" | "kept" } | { outcome: "refused"; why: Refusal });
 
 /** A message a turn showed: when it completed, and its Markdown. */
 export type Said = { at: number; text: string };
@@ -108,14 +111,13 @@ function replyOf(at: number, { status, arguments: args, result }: Extract<Item, 
   const now = z.object({ now: z.literal(true) }).safeParse(args).success;
   const said = result ?? "";
   if (status !== "completed") return { at, now, outcome: "refused", why: refusalOf(said) };
-  if (said.startsWith("Sent to the user's chat.")) return { at, now, outcome: "sent" };
+  if (said.startsWith("Sent to the user's chat")) return { at, now, outcome: "sent" };
+  if (said.startsWith("Added to your unread message")) return { at, now, outcome: "joined" };
   if (said.startsWith("Kept, not sent yet")) return { at, now, outcome: "kept" };
   return { at, now, outcome: "posted" };
 }
 
-/** Why a refusal's words say it was refused: a field too long to show; a line over unread news missing, or its summary again. */
+/** Why a refusal's words say it was refused: a field too long to show, or anything else. */
 function refusalOf(said: string): Refusal {
-  if (/ (shows|runs) [\d,]+ characters/u.test(said)) return "length";
-  if (/it has no unreadSummary|its unreadSummary is its summary again/u.test(said)) return "line";
-  return "other";
+  return / (shows|runs) [\d,]+ characters/u.test(said) ? "length" : "other";
 }

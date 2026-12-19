@@ -5,8 +5,8 @@
 // "Message not found" for either, seen live), so such a reply is anchored as its turn ends: on that
 // turn's last words, or a message of the user's steered into it. A turn that showed neither leaves
 // its reply unanchored, which opens the work thread at its end: an earlier turn's message is no
-// part of how the reply was made. As a reply is anchored, its note's read is refreshed, so its row
-// in the chat offers the action without a reload.
+// part of how the reply was made. As a reply is anchored, the read of the message holding its note
+// is refreshed, a message it joined as a row included, so its row offers the action without a reload.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import type { Store } from "../store/store.ts";
 import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
@@ -14,7 +14,7 @@ import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
 /** What a search for a reply's anchor came to: its turn still runs; or it ended, and the message shown by then, or none (final). */
 type Search = { kind: "pending" } | { kind: "found"; seq: number } | { kind: "none" };
 
-export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"> }, store: Pick<Store, "unanchoredReplies" | "anchorReply">, refreshNote: (id: string) => void) {
+export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"> }, store: Pick<Store, "unanchoredReplies" | "anchorReply" | "messageOf">, refreshNote: (id: string) => void) {
   /** Each work thread whose scan runs, and whether a turn's end asked for one more pass while it did. */
   const scans = new Map<string, { again: boolean }>();
 
@@ -38,7 +38,7 @@ export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"
       const search = await lastShown(workThreadId, workTurnSeq);
       if (search.kind === "pending") continue;
       store.anchorReply(id, search.kind === "found" ? search.seq : null);
-      if (search.kind === "found") refreshNote(id);
+      if (search.kind === "found") refreshNote(store.messageOf(id));
     }
   }
 

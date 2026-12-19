@@ -431,6 +431,14 @@ export const MIGRATIONS: readonly string[] = [
   `ALTER TABLE chat_notes ADD COLUMN anchor_seq INTEGER`,
   `UPDATE chat_notes SET anchor_seq = (SELECT anchor_seq FROM chat_replies WHERE chat_replies.id = chat_notes.id)`,
   `ALTER TABLE chat_replies DROP COLUMN anchor_seq`,
+
+  // The chat message each note of news went out in (note-store.ts): the note it is kept under, the
+  // oldest it was posted with, or the answer that carried it. A note that joins an unread news
+  // message later takes that message's, which is how the directive, whose ids are fixed in the
+  // posted Markdown, finds it. Null: waiting, an answer, or posted before this. unread_summary, the
+  // manager's line over a batch, is no longer written: news no longer waits for a read to need one.
+  `ALTER TABLE chat_notes ADD COLUMN message_id TEXT`,
+  `CREATE INDEX chat_notes_of_message ON chat_notes (message_id) WHERE message_id IS NOT NULL`,
 ];
 
 /** The trigger `name`: after each row `on` names, one more write of the issue `issue` of the regional manager `manager`. */

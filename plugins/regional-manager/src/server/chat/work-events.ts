@@ -1,7 +1,7 @@
 // What the chat reads of its work thread in bb: the queue rows bb gave up sending; the user's
 // requests after the chat's floor, and how each one's work turn ended and its last words; the
 // latest request and bb's reason for a failure; the request a work turn read; in the chat, the
-// request a Continue re-submits, and its message.
+// request a Continue re-submits, and its message, and the chat's last message.
 //
 // why forward from the floor, in small pages: a request is read only when it may be the user's
 // and unaccounted, so a long-lived manager's log costs no more than a fresh one, and no answer
@@ -197,6 +197,16 @@ export async function messageArriving(bb: WorkEventsBb, chatThreadId: string): P
   const [settled] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["turn/input/accepted", "client/turn/rejected"], order: "desc", limit: "1" });
   const [arriving] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["client/turn/requested"], afterSeq: String(settled?.seq ?? 0), order: "asc", limit: "1" });
   return arriving !== undefined;
+}
+
+/**
+ * The Markdown of the chat's last item, when it is a message the desk drew; null: none, or the last
+ * is another kind of item. why one item: a plugin's message is small, and the chat's last item is
+ * the plugin's unless the user's message is being read, when no news goes out.
+ */
+export async function lastMessage(bb: Pick<WorkEventsBb, "sdk">, chatThreadId: string): Promise<string | null> {
+  const [last] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["item/completed"], order: "desc", limit: "1" });
+  return last === undefined ? null : wordsOf(last.data);
 }
 
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */

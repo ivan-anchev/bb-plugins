@@ -43,18 +43,17 @@ export type Written = { summary: string; visual: string | null; details: string 
  * A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy, and
  * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
  * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
- * at `at`: it waits while the user has news unread (news/delivery.ts), unless it is `now`: the user
- * must act, or something failed that nobody is already fixing. It is `about` a subject, which folds it into one row with the
- * news on that subject it goes out with (null: a row of its own). Its `unreadSummary` is the
- * manager's one line over the news that goes out together with it, which leads that message and is
- * its push (news/batch.ts); null when the manager needn't write one (news/delivery.ts lineNeeded).
- * It `asks` nothing. One note is the plugin's: a pointer (news/pointer.ts) to a question the user was
- * asked on one of the manager's issues, which `asks` names, is now, about that issue, and has no line.
+ * at `at`: it goes out at once, as rows of the chat's unread news message or a message of its own
+ * (news/delivery.ts), and leads a message of its own when it is `now`: the user must act, or
+ * something failed that nobody is already fixing. It is `about` a subject, which folds it into one
+ * row with the news on that subject in its message (null: a row of its own). It `asks` nothing.
+ * One note is the plugin's: a pointer (news/pointer.ts) to a question the user was asked on one of
+ * the manager's issues, which `asks` names, is now, and about that issue.
  */
 export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & (
   | { urgency: "answer" }
-  | { urgency: "news" | "now"; at: number; about: Subject | null; unreadSummary: string | null; asks: null }
-  | { urgency: "now"; at: number; about: IssueSubject; unreadSummary: null; asks: DecisionId }
+  | { urgency: "news" | "now"; at: number; about: Subject | null; asks: null }
+  | { urgency: "now"; at: number; about: IssueSubject; asks: DecisionId }
 );
 /** A note of news, sent or waiting. */
 export type News = Extract<Note, { urgency: "news" | "now" }>;
@@ -66,30 +65,6 @@ export type News = Extract<Note, { urgency: "news" | "now" }>;
 export function parsedWritten(written: Written, summaryField: SummaryField = "summary"): Written | { refused: string } {
   const problems = [summaryProblem(written.summary, summaryField), written.visual === null ? null : visualProblem(written.visual), written.details === null ? null : detailsProblem(written.details)].filter((problem) => problem !== null);
   return problems.length === 0 ? written : { refused: problems.join("\n") };
-}
-
-/**
- * Whether a line over several notes is the note's own summary again: the same words and symbols once
- * case, Markdown, punctuation and spacing are set aside. why only the same: such a line names none of the
- * other notes it leads, though it is their push; a shorter line can name them all, and which words
- * name them is the manager's call, not the plugin's.
- */
-export const echoes = (line: string, summary: string): boolean => bareWords(line) === bareWords(summary);
-
-/**
- * A text's words as a reader sees them, lower case, one space apart, with no Markdown or punctuation.
- * why symbols stay: "C++" is not "C", and "< 5 ms" is not "> 5 ms".
- */
-const bareWords = (markdown: string): string =>
-  visibleText(markdown)
-    .toLowerCase()
-    .replace(/[\p{P}\s]+/gu, " ")
-    .trim();
-
-/** The line as written, or why it is refused: a line is held to the summary's rule, under its own field's name. */
-export function parsedLine(line: string, field: SummaryField): string | { refused: string } {
-  const problem = summaryProblem(line, field);
-  return problem === null ? line : { refused: problem };
 }
 
 /**
@@ -207,7 +182,6 @@ type SummaryField = keyof typeof SUMMARY_WORDS;
 const SUMMARY_WORDS = {
   summary: { keep: "keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
   context: { keep: "keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
-  unreadSummary: { keep: "keep what needs them first and the gist of the rest", elsewhere: "Each update's own words are in its summary and details." },
 };
 
 function summaryProblem(summary: string, field: SummaryField): string | null {
