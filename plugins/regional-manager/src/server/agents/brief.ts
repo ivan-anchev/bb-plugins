@@ -98,7 +98,7 @@ const WHERE_TO_WORK: Record<Base["kind"], string> = {
 };
 
 /**
- * The forge its project is on, its host and the CLI that reads it there, in one sentence, as the PR
+ * The forge its project is on, its host and the CLI that reads it there, in a sentence, as the PR
  * watch located it; empty when it is on no forge the plugin reads. why no word on opening one:
  * whether an agent opens a pull request or merge request is its brief's call, never the plugin's.
  */

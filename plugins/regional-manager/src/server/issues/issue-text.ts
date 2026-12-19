@@ -264,7 +264,7 @@ export function stopText(agent: Agent, outcome: StopOutcome): string {
   }
 }
 
-/** What the verifier or reviewer change an update made (`changed`) applies to, one sentence each; null when it changed neither. */
+/** What the verifier or reviewer change an update made (`changed`) applies to, a sentence each; null when it changed neither. */
 export function checkersNote(issue: Issue, changed: Record<"verifier" | "reviewer", boolean>): string | null {
   const notes = [...(changed.verifier ? [verifierText(issue)] : []), ...(changed.reviewer ? [reviewerText(issue)] : [])];
   return notes.length === 0 ? null : notes.join(" ");

@@ -29,7 +29,7 @@ const reviewInputSchema = z.object({
         severity: severitySchema.describe(
           `must-fix: a finding CREW.md gives that severity. Say in the claim which anchor below it meets, with the normal-use steps that reach it when it is a bug, or that it meets none: the verifier anchors or downgrades it, never you. should-fix: worth fixing, but never blocking: a principle or REVIEW.md violation, a missing test, unclear text, or a bug that needs a contrived setup. nit: a small improvement. ${ANCHOR_RULE}`,
         ),
-        claim: z.string().max(1_200).trim().min(1).describe("The failure scenario first, in a sentence; then why the code does it; then the fix in one sentence. At most 1,200 characters."),
+        claim: z.string().max(1_200).trim().min(1).describe("The failure scenario first, in a sentence; then why the code does it; then the fix in a sentence. At most 1,200 characters."),
         origin: z
           .enum(["new", "missed"])
           .default("new")

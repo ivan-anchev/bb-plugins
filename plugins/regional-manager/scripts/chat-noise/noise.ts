@@ -18,7 +18,7 @@ export type Noise = {
   answers: { count: number; glance: Spread; carrying: number; carried: number };
   /** Estimated: a chat's log holds no reads (activity.ts chatActivity). */
   pushes: { count: number; perHour: Spread };
-  /** Messages carrying something the user must act on, how many of them point to a question on an issue, and how many of them the push estimate counts (activity.ts chatActivity: all but those whose newest update was written more than 2 s before they posted). */
+  /** The messages marked now, how many of them point to a question on an issue, and how many of them the estimator counts as pushes (activity.ts chatActivity: all but those whose newest update was written more than 2 s before they posted). */
   now: { count: number; pointers: number; pushes: number };
   /** Characters the user reads at a glance in an active hour, every message counted. */
   glancePerHour: Spread;

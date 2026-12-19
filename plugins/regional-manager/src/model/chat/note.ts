@@ -15,7 +15,11 @@ import type { IssueSubject, Subject } from "./news/subject.ts";
 
 /** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
 export const MAX_SUMMARY = 180;
-/** What a summary aims at, well under the limit: one sentence, read whole at a glance. why: managers write to whatever limit they're given, and a glance is shorter than a push. */
+/**
+ * What a summary aims at, well under the limit, read whole at a glance. why: managers write to
+ * whatever limit they're given, and a glance is shorter than a push. why characters, not sentences:
+ * held to a sentence count, a manager packs its clauses into one with semicolons, longer, not shorter.
+ */
 export const SUMMARY_AIM = 100;
 /** The most source a summary takes, links' addresses and Markdown marks included: no summary that shows 180 needs more. */
 const MAX_SUMMARY_SOURCE = 2_000;
@@ -219,7 +223,7 @@ function summaryProblem(summary: string, field: SummaryField): string | null {
 }
 
 /** How a refusal for length asks for the aim, not the limit: a summary cut just under 180 is still too long to glance at. */
-const shorter = ({ keep }: { keep: string }): string => `Aim for one sentence of about ${SUMMARY_AIM} characters: ${keep}, and move the rest into details.`;
+const shorter = ({ keep }: { keep: string }): string => `Aim for about ${SUMMARY_AIM} characters: ${keep}, and move the rest into details.`;
 
 /** One picture: a ```mermaid or ```inline-vis fence, an ::inline-vis directive, or a paragraph that is only an image. */
 function visualProblem(visual: string): string | null {

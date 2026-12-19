@@ -224,22 +224,31 @@ test("one unread news message and a question on an issue leave one unread news m
   assert.deepEqual({ unreadNews: noise.unreadNews, now: noise.now, pushes: noise.pushes.count }, { unreadNews: 1, now: { count: 1, pointers: 1, pushes: 1 }, pushes: 2 });
 });
 
-test("a question's pointer that waited for the user's turn to close is a now message but no push, and the report counts it so", () => {
+test("a question's pointer that waited for the user's turn to close is a now message but no push, and the report counts only now messages' pushes on the now line", () => {
+  // The user writes at T0 + 60 s; their turn starts a second later and is answered at T0 + 70 s.
+  const userTurn = T0 + 60_000;
+  const answeredAt = T0 + 70_000;
   const chat = turnsOf(
     joined(
       logOf(T0, [started, said(`BBP-9's agent is stuck.\n\n${notes(30)}`)]),
-      logOf(T0 + 60_000, [request("user", PLUGIN), started, said(`Answer.\n\n${notes(31)}`), said(`I have a question for you on [BBP-4](/x/BBP-4): cap images?\n\n${notes(32)}`)]),
+      logOf(userTurn, [request("user", PLUGIN), started]),
+      logOf(answeredAt, [said(`Answer.\n\n${notes(31)}`), said(`I have a question for you on [BBP-4](/x/BBP-4): cap images?\n\n${notes(32)}`)]),
+      logOf(T0 + 120_000, [started, said(`The release notes are drafted.\n\n${notes(33)}`)]),
     ),
     "chat",
   );
+  // why asked at T0 + 65 s: mid-turn, between the turn's start and its answer, so the pointer waited for the turn to close.
+  const askedAt = T0 + 65_000;
   const shown = ({ at, text }: { at: number; text: string }): Shown => {
     if (text.startsWith("Answer.")) return { kind: "note" };
-    // why 10 s before: asked mid-turn, the pointer waited for the user's turn to close.
-    return text.startsWith("I have") ? news(at - 10_000, 1, POINTER) : news(at, 1, NOW);
+    if (text.startsWith("I have")) return news(askedAt, 1, POINTER);
+    return news(at, 1, text.startsWith("BBP-9") ? NOW : { now: false, pointer: false });
   };
   const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
-  assert.deepEqual({ now: noise.now, pushes: noise.pushes.count }, { now: { count: 2, pointers: 1, pushes: 1 }, pushes: 1 });
-  assert.ok(reportLines("heading", noise).includes("Now messages: 2, 1 of them pointing to a question on an issue; each is unprompted. Estimated pushes among now messages: 1."));
+  assert.deepEqual({ now: noise.now, pushes: noise.pushes.count }, { now: { count: 2, pointers: 1, pushes: 1 }, pushes: 2 }, "the stuck agent and the release notes push; the pointer doesn't");
+  const lines = reportLines("heading", noise);
+  assert.ok(lines.includes("Now messages: 2, 1 of them pointing to a question on an issue; each is unprompted. Estimated pushes among now messages: 1."), lines.join("\n"));
+  assert.ok(lines.some((line) => /\bPushes: 2\b/.test(line)), "the total counts the ordinary news push too");
 });
 
 test("a work log cut at a moment counts no crew_reply that completed after it", () => {
