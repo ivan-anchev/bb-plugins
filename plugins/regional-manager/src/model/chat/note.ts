@@ -1,7 +1,8 @@
 // A note: one message a manager with a chat writes to the user, whole, through crew_reply. Every word
-// in it is the manager's. Its summary is what the user reads: a glance, short enough to be the whole
-// push and the sidebar's line. Its visual is one picture shown open under it. Its details are
-// everything else, as long and as rich as bb's chat draws, folded until the user opens them.
+// in it is the manager's. Its summary is what the user reads: a glance, led by its result, since bb's
+// push and the sidebar's line show only its start. Its visual is one picture shown open under it.
+// Its details are everything else, as long and as rich as bb's chat draws, folded until the user
+// opens them.
 // Pure: checking what the manager wrote, and the Markdown the chat shows for it.
 import type { Nodes, Root, RootContent } from "mdast";
 import { toMarkdown } from "mdast-util-to-markdown";
@@ -13,15 +14,21 @@ import type { CoordinatorId } from "../role.ts";
 import type { DecisionId } from "../decision.ts";
 import type { IssueSubject, Subject } from "./news/subject.ts";
 
-/** The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks. why 180: bb's push cuts its body at 180, so the whole summary is the push. */
-export const MAX_SUMMARY = 180;
 /**
- * What a summary aims at, well under the limit, read whole at a glance. why: managers write to
- * whatever limit they're given, and a glance is shorter than a push. why characters, not sentences:
- * held to a sentence count, a manager packs its clauses into one with semicolons, longer, not shorter.
+ * The most a summary shows, as the push plugin counts it: links by their words, no Markdown marks.
+ * why 300, past what a push shows: the user's call (2026-12-21), room for a result and its caveat;
+ * the summary rule puts the result first, so the push still carries it.
  */
-export const SUMMARY_AIM = 100;
-/** The most source a summary takes, links' addresses and Markdown marks included: no summary that shows 180 needs more. */
+export const MAX_SUMMARY = 300;
+/** What bb's push and Activity Sidebar's line show of a message's first paragraph: its first 180 characters. */
+export const PUSH_SHOWN = 180;
+/**
+ * The summary rule as every surface states it: the chat rules, crew_reply's description and its
+ * summary, and crew_ask_user's context in a chat. why characters, not sentences: held to a sentence
+ * count, a manager packs its clauses into one with semicolons, longer, not shorter.
+ */
+export const SUMMARY_RULE = `the result and its main caveat, result first: a push and the sidebar show only the first ${PUSH_SHOWN} characters. ${MAX_SUMMARY} as shown is the limit.`;
+/** The most source a summary takes, links' addresses and Markdown marks included: no summary within MAX_SUMMARY as shown needs more. */
 const MAX_SUMMARY_SOURCE = 2_000;
 /** A details' limit: a research report's (handoff-tool.ts), so nothing a manager writes today has to be cut. */
 export const MAX_DETAILS = 20_000;
@@ -128,13 +135,14 @@ function shortAnswer(words: string): string | null {
 /**
  * The first sentence of the words a reader sees, in document order: of the first paragraph,
  * heading, code block or table cell that shows any, an image or raw HTML showing none; as plain
- * text, cut to the summary's limit.
+ * text, cut to what a push shows.
  */
 function firstShownSentence(words: string): string {
   const lead = firstShownBlock(parsedMarkdown(words));
   const shown = lead === null ? words : shownText(lead);
   const line = clipped(shown, Number.POSITIVE_INFINITY);
-  return plainParagraph(clipped(line.slice(0, firstSentenceEnd(line)), MAX_SUMMARY));
+  // why the push's cut, not the summary's limit: a line the plugin cuts itself can be the whole push.
+  return plainParagraph(clipped(line.slice(0, firstSentenceEnd(line)), PUSH_SHOWN));
 }
 
 /** The first block, in document order, whose words a reader sees; null: none shows any. */
@@ -172,15 +180,15 @@ const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph",
 /** What a tool calls a note's summary. */
 type SummaryField = keyof typeof SUMMARY_WORDS;
 
-/** How each tool's refusal names what its summary holds, and what goes elsewhere. */
+/** How each tool's refusal names what its summary leads with, what else it keeps, and what goes elsewhere. */
 const SUMMARY_WORDS = {
-  summary: { keep: "keep the result and its main caveat", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
-  context: { keep: "keep why you ask", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
+  summary: { lead: "the result", rest: "Keep its main caveat, and move the rest into details.", elsewhere: "Lists, headings, tables, diagrams and pages go in details; a picture goes in visual, or in details." },
+  context: { lead: "why you ask", rest: "Move the rest into details.", elsewhere: "Lists, headings, tables, diagrams, pictures and pages go in details." },
 };
 
 function summaryProblem(summary: string, field: SummaryField): string | null {
   const words = SUMMARY_WORDS[field];
-  // why a limit on the source too: a summary that shows 180 never needs more, and the tool's schema no longer stops it before the call is remembered for its turn's fallback.
+  // why a limit on the source too: a summary within the limit as shown never needs more, and the tool's schema no longer stops it before the call is remembered for its turn's fallback.
   if (summary.length > MAX_SUMMARY_SOURCE) return `${field} runs ${summary.length.toLocaleString("en")} characters as written; it takes at most ${MAX_SUMMARY_SOURCE.toLocaleString("en")}, links' addresses included, and the chat shows at most ${MAX_SUMMARY}. ${shorter(words)}`;
   const tree = parsedMarkdown(summary);
   if (!isOneParagraph(tree) || /^\s*::/mu.test(summary)) return `${field} is one paragraph of plain words, links, bold and code. ${words.elsewhere}`;
@@ -190,8 +198,8 @@ function summaryProblem(summary: string, field: SummaryField): string | null {
   return shown > MAX_SUMMARY ? `${field} shows ${shown} characters; the chat shows at most ${MAX_SUMMARY}. ${shorter(words)}` : null;
 }
 
-/** How a refusal for length asks for the aim, not the limit: a summary cut just under 180 is still too long to glance at. */
-const shorter = ({ keep }: { keep: string }): string => `Aim for about ${SUMMARY_AIM} characters: ${keep}, and move the rest into details.`;
+/** How a refusal for length asks for what comes first, since a push shows less than the chat. */
+const shorter = ({ lead, rest }: { lead: string; rest: string }): string => `Lead with ${lead}: a push and the sidebar show only the first ${PUSH_SHOWN} characters. ${rest}`;
 
 /** One picture: a ```mermaid or ```inline-vis fence, an ::inline-vis directive, or a paragraph that is only an image. */
 function visualProblem(visual: string): string | null {

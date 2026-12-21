@@ -345,7 +345,7 @@ test("a 400-character context is refused, naming the count and details, and noth
 
   const refused = await ask({ context: long, options: ["09:00", "17:00"] });
   assert.ok(isRefusal(refused));
-  assert.equal(textOf(refused), "crew_ask_user is refused and nothing was asked:\ncontext shows 400 characters; the chat shows at most 180. Aim for about 100 characters: keep why you ask, and move the rest into details.");
+  assert.equal(textOf(refused), "crew_ask_user is refused and nothing was asked:\ncontext shows 400 characters; the chat shows at most 300. Lead with why you ask: a push and the sidebar show only the first 180 characters. Move the rest into details.");
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []], "no question, no message, no card");
 
   const details = "## What it lists\n\nEvery handoff, verdict and merge since the last one.";
@@ -355,6 +355,17 @@ test("a 400-character context is refused, naming the count and details, and noth
   assert.deepEqual(await opened(), [{ id, visual: null, details }]);
   assert.deepEqual(cards().map(({ status, question }) => [status, question]), [["pending", QUESTION]]);
   assert.deepEqual(kit.desks.problems(), []);
+});
+
+test("in a chat, a context of 301 characters as shown is refused, naming the limit and what leads; one of 300 is asked and shows whole above the card", async () => {
+  const { ask, turns } = await chatting();
+
+  const refused = await ask({ context: "c".repeat(301), options: ["09:00", "17:00"] });
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), /^crew_ask_user is refused and nothing was asked:\ncontext shows 301 characters; the chat shows at most 300\. Lead with why you ask: a push and the sidebar show only the first 180 characters\./);
+
+  assert.match(textOf(await ask({ context: "c".repeat(300), options: ["09:00", "17:00"] })), /^Asked the user d1 in their chat/);
+  assert.deepEqual(turns(), [open(["c".repeat(300)])]);
 });
 
 test("a context of one short sentence and nothing to fold is the whole message, with no Details row", async () => {
@@ -395,7 +406,7 @@ test("a question on an issue keeps a long context whole in its feed, as before, 
 
 test("a question asked before the chat held its context to one line comes back after a reload as that context's first sentence, the whole context and options' details under Details", async () => {
   const { kit, coordinatorId, chatThreadId, turns, opened } = await chatting();
-  const context = `You asked for a daily digest. ${"It lists every handoff, verdict and merge. ".repeat(6)}`.trim();
+  const context = `You asked for a daily digest. ${"It lists every handoff, verdict and merge. ".repeat(8)}`.trim();
   kit.store.insertDecision(coordinatorId, { question: QUESTION, context, details: null, options: [{ label: "09:00", details: "Before standup." }, { label: "17:00", details: null }], recommended: null, issueId: null }, [], 2_000);
 
   await kit.desks.recover(chatThreadId);
@@ -410,7 +421,7 @@ test("in a chat, a context with a hard line break is refused, saying to join the
   const { kit, coordinatorId, ask } = await chatting();
 
   assert.equal(textOf(await ask({ context: "Build passed.  \nDeploy pending.", options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details.");
-  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Aim for about 100 characters: keep why you ask, and move the rest into details.");
+  assert.equal(textOf(await ask({ context: "x".repeat(4_100), options: ["09:00", "17:00"] })), "crew_ask_user is refused and nothing was asked:\ncontext runs 4,100 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 300. Lead with why you ask: a push and the sidebar show only the first 180 characters. Move the rest into details.");
   assert.deepEqual(kit.store.decisions(coordinatorId), []);
 });
 

@@ -117,6 +117,21 @@ test("an answer carrying the news that waited counts as an answer, read at a gla
   assert.deepEqual(lines.filter((line) => line.includes("never waits")), [], "a pointer waits for a turn the user's message holds, so no line says it never waits");
 });
 
+test("the report holds every glance to the summary's 300 limit, with no median target, and counts as fitting a push only messages within its 180", () => {
+  /** The noise of wakes that each posted one message whose first paragraph shows `length` characters. */
+  const glancing = (...lengths: number[]) =>
+    noiseOf(chatActivity(turnsOf(logOf(T0, lengths.flatMap((length, i) => [started, said(`${"a".repeat(length)}\n\n${notes(i + 1)}`)])), "chat"), [], () => ({ kind: "note" }), ALWAYS));
+  const glanceLine = (lines: string[]) => lines.find((line) => line.startsWith("Glance, unprompted message")) ?? assert.fail("no glance line");
+
+  const within = reportLines("heading", glancing(180, 181, 300));
+  assert.match(glanceLine(within), /✓ every one ≤ 300$/u, "a median of 181 sets no target off");
+  assert.ok(within.some((line) => line.startsWith("Unprompted messages: 3, 1 within 180 characters at a glance, what a push shows, 3 within 300.")), within.join("\n"));
+
+  const over = reportLines("heading", glancing(180, 301));
+  assert.match(glanceLine(over), /✗ every one ≤ 300$/u);
+  assert.ok(over.some((line) => line.startsWith("Unprompted messages: 2, 1 within 180 characters at a glance, what a push shows, 1 within 300.")), over.join("\n"));
+});
+
 test("a question the manager asks on a wake is unprompted, though its context is a note of its own, and the wake that asked it spoke", () => {
   const chat = turnsOf(logOf(T0, [started, said(`Which retry policy should webhooks use?\n\n${notes(4)}`)]), "chat");
   const work = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, { type: "item/completed", data: { item: { type: "toolCall", id: "q", tool: "crew_ask_user", status: "completed", arguments: {}, result: "Asked." } } }]), "work");

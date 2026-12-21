@@ -359,7 +359,7 @@ test("a manager with no chat gets nothing new anywhere: no line, no note, and cr
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("a long question's line is cut to its first sentence, then to the summary's 180 characters as shown", async () => {
+test("a long question's line is cut to its first sentence, then to the push's 180 characters as shown, so the push carries it whole", async () => {
   const { design, turns, ask } = await chatting();
 
   await ask(design, `${"Should every image on the board be capped ".repeat(8)}at 640px? It decides the layout.`);

@@ -9,7 +9,7 @@
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
 import { z } from "zod";
-import { MAX_DETAILS, MAX_SUMMARY, SUMMARY_AIM, parsedWritten, type Written } from "../../../model/chat/note.ts";
+import { MAX_DETAILS, SUMMARY_RULE, parsedWritten, type Written } from "../../../model/chat/note.ts";
 import { unreadList } from "../../../model/chat/news/batch.ts";
 import { MAX_SUBJECT_WORDS, parsedSubject, type Subject } from "../../../model/chat/news/subject.ts";
 import type { Unread } from "./news.ts";
@@ -44,7 +44,7 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .string()
         .trim()
         .min(1)
-        .describe(`What the user reads: the result and its main caveat, in about ${SUMMARY_AIM} characters; ${MAX_SUMMARY} as shown is the limit, not the aim (a link counts by its words). One paragraph, in which issue links, bold and code are fine.`),
+        .describe(`What the user reads: ${SUMMARY_RULE} A link counts by its words. One paragraph, in which issue links, bold and code are fine.`),
       details: written("details")
         .optional()
         .describe(
@@ -124,5 +124,5 @@ const unreadOf = (unread: Unread): string => {
 };
 
 const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. To say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.
-The user reads summary, and opens details only if they want them, so summary carries what changed for them: the result and its main caveat, in about ${SUMMARY_AIM} characters; ${MAX_SUMMARY} as shown is the limit, not the aim. details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
+The user reads summary, and opens details only if they want them, so summary carries what changed for them: ${SUMMARY_RULE} details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
 An image in visual or details given by a local path (absolute, or relative to your thread storage), a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;

@@ -6,7 +6,7 @@ import { coordinating, isRefusal, LOCAL_HOST, settled, textOf } from "../../test
 import { asShown } from "../fake-desk.ts";
 
 // crew_reply takes a note the manager writes whole: a summary of one paragraph the chat shows as the
-// message, at most 180 characters as a reader sees them; at most one picture, shown open; and details,
+// message, at most 300 characters as a reader sees them, led by its result, since a push shows only the first 180; at most one picture, shown open; and details,
 // folded under a Details row. What won't show as written is refused with what to move where, and
 // nothing reaches the chat; the manager sends it again, fixed, in the same turn. Called as bb calls a
 // plugin tool: with the calling thread, its project and an abort signal, and nothing else.
@@ -36,7 +36,7 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
-test("crew_reply's description and its summary aim at about 100 characters, 180 the limit, and ask for no sentence count; it takes no line over the news; now is for what the user must act on or a failure nobody is already fixing, and other news goes out at once, as a row of an unread last message; a manager without a chat is told to write in its thread", async () => {
+test("crew_reply's description and its summary put the result first, since a push and the sidebar show 180 characters, 300 the limit, and ask for no sentence count; it takes no line over the news; now is for what the user must act on or a failure nobody is already fixing, and other news goes out at once, as a row of an unread last message; a manager without a chat is told to write in its thread", async () => {
   const { kit } = await coordinating({ verify: false });
   const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
   const properties = z.toJSONSchema(tool.parameters).properties ?? {};
@@ -46,8 +46,8 @@ test("crew_reply's description and its summary aim at about 100 characters, 180 
   };
   // why characters and no word on sentences: held to a sentence count, a manager joins its clauses with semicolons, and the summary grows.
   for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary") })) {
-    assert.match(text, /\bthe result and its main caveat\b/, where);
-    assert.match(text, /\babout 100 characters; 180 as shown is the limit, not the aim\b/, where);
+    assert.match(text, /\bthe result and its main caveat, result first: a push and the sidebar show only the first 180 characters\. 300 as shown is the limit\./, where);
+    assert.doesNotMatch(text, /about \d+ characters|not the aim/, `${where} sets no aim under the limit`);
     assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
   }
   assert.deepEqual(Object.keys(properties).sort(), ["about", "details", "now", "summary", "visual"]);
@@ -62,16 +62,16 @@ test("crew_reply's description and its summary aim at about 100 characters, 180 
 
 const LINK = (key: string) => `[${key}](/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/${key})`;
 
-test("a summary of 181 visible characters is refused with its count, the limit and the move, and nothing reaches the chat; one of 180 whose source is longer, by a link, is posted", async () => {
+test("a summary of 301 visible characters is refused with its count, the limit, what leads and the move, and nothing reaches the chat; one of 300 whose source is longer, by a link, is posted", async () => {
   const { reply, messages } = await asked();
 
-  const long = await reply({ summary: "a".repeat(181) });
+  const long = await reply({ summary: "a".repeat(301) });
 
   assert.ok(isRefusal(long));
-  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 181 characters; the chat shows at most 180. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details.");
+  assert.equal(textOf(long), "crew_reply is refused, and nothing was sent:\nsummary shows 301 characters; the chat shows at most 300. Lead with the result: a push and the sidebar show only the first 180 characters. Keep its main caveat, and move the rest into details.");
   assert.deepEqual(messages(), []);
 
-  const summary = `${LINK("BBP-14")} ${"b".repeat(173)}`;
+  const summary = `${LINK("BBP-14")} ${"b".repeat(293)}`;
   assert.match(textOf(await reply({ summary })), /^Posted in the user's chat\./, "the refusal's advice works in the same turn");
   assert.deepEqual(messages(), [summary], "a summary alone is the whole message: no Details row");
 });

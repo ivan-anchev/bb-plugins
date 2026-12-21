@@ -2,6 +2,7 @@
 // and the chat design's target beside it, marked met (✓) or missed (✗), per UTC hour with a turn.
 // Targets the log can't show (no push while the user reads; waiting news within a second of the
 // read) are left to a live check: the log holds no reads, so a chat's pushes are an estimate.
+import { MAX_SUMMARY, PUSH_SHOWN } from "../../src/model/chat/note.ts";
 import type { Noise, Spread } from "./noise.ts";
 
 /** The report's lines, under a heading naming the thread and the window measured. */
@@ -15,13 +16,13 @@ export function reportLines(heading: string, noise: Noise): string[] {
     `${"".padEnd(LABEL)}${["median", "p90", "max"].map((head) => head.padStart(NUMBER)).join("")}   target`,
     row("Unprompted messages / hour", unprompted.perHour, met(unprompted.perHour.p90 <= 2 && unprompted.perHour.max <= 5, "p90 ≤ 2, max ≤ 5")),
     row(noise.kind === "chat" ? "Pushes / hour (estimate)" : "Pushes / hour", pushes.perHour, met(pushes.perHour.p90 <= 2 && pushes.perHour.max <= 4, "p90 ≤ 2, max ≤ 4")),
-    row("Glance, unprompted message", unprompted.glance, met(unprompted.glance.max <= 180 && unprompted.glance.median <= 140, "every one ≤ 180, median ≤ 140")),
-    row("Glance, answer", answers.glance, met(answers.glance.max <= 180 && answers.glance.median <= 140, "every one ≤ 180, median ≤ 140")),
+    row("Glance, unprompted message", unprompted.glance, met(unprompted.glance.max <= MAX_SUMMARY, `every one ≤ ${MAX_SUMMARY}`)),
+    row("Glance, answer", answers.glance, met(answers.glance.max <= MAX_SUMMARY, `every one ≤ ${MAX_SUMMARY}`)),
     row("Glance / hour, every message", noise.glancePerHour, ""),
     row("Updates / batch of 2 or more", batches.updatesPerBatch, ""),
     row("Rows / batch of 2 or more", batches.rowsPerBatch, ""),
     "",
-    `Unprompted messages: ${unprompted.count}, ${unprompted.within180} within 180 characters at a glance, ${unprompted.within280} within 280. Answers: ${answers.count}. Pushes: ${pushes.count}${noise.kind === "chat" ? PUSH_ESTIMATE : ""}.`,
+    `Unprompted messages: ${unprompted.count}, ${unprompted.withinPush} within ${PUSH_SHOWN} characters at a glance, what a push shows, ${unprompted.withinLimit} within ${MAX_SUMMARY}. Answers: ${answers.count}. Pushes: ${pushes.count}${noise.kind === "chat" ? PUSH_ESTIMATE : ""}.`,
     ...(noise.kind === "chat"
       ? [
           `Updates that rode under answers: ${answers.carried}, in ${answers.carrying} of the ${answers.count} answers; each counts as part of its answer, not as an unprompted message.`,

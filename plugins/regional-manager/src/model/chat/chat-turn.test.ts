@@ -20,7 +20,7 @@ const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id }
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
 /** crew_reply refused `written` in the work turn that read the requests at `requests`. */
 const tried = (written: Written, ...requests: number[]): ChatEvent => ({ kind: "tried", requests, written });
-const LONG: Written = { summary: "a".repeat(200), visual: null, details: "## Why\nBecause." };
+const LONG: Written = { summary: "a".repeat(301), visual: null, details: "## Why\nBecause." };
 const LIST: Written = { summary: "- one\n- two", visual: null, details: null };
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
 const cardShown: ChatEvent = { kind: "card-shown" };

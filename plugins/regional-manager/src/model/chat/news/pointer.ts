@@ -9,7 +9,7 @@ import type { Decision, DecisionId } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
 import { issueLinkMarkdown } from "../../issue/link/issue-link.ts";
 import { headline } from "../../one-line.ts";
-import { MAX_SUMMARY, type Note, type NoteId } from "../note.ts";
+import { PUSH_SHOWN, type Note, type NoteId } from "../note.ts";
 
 /** A pointer, as the plugin keeps it once it is posted. */
 type Pointer = Extract<Note, { asks: DecisionId }>;
@@ -19,12 +19,12 @@ type IssueQuestion = Pick<Decision, "id" | "question" | "askedAt"> & { issueId: 
 
 /**
  * The pointer to `asked`, under the plugin's id `pluginId`, which its link's route names, written at
- * the moment the question was asked. Its line shows at most the summary's limit, so it is the whole
+ * the moment the question was asked. Its line shows at most what a push shows, so it is the whole
  * push: the question's first sentence is cut to the room the opening words leave.
  */
 export function pointerOf(pluginId: string, coordinatorId: Note["coordinatorId"], asked: IssueQuestion, id: NoteId): Pointer {
   const opening = (issue: string): string => `I have a question for you on ${issue}: `;
-  const room = MAX_SUMMARY - opening(asked.issueId).length;
+  const room = PUSH_SHOWN - opening(asked.issueId).length;
   const summary = `${opening(issueLinkMarkdown(pluginId, { coordinatorId, issueId: asked.issueId }))}${literal(headline(asked.question, room))}`;
   return { id, coordinatorId, summary, visual: null, details: null, urgency: "now", at: asked.askedAt, about: { kind: "issue", issueId: asked.issueId }, asks: asked.id };
 }

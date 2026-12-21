@@ -449,7 +449,7 @@ test("a user's turn ending with 900 characters and no crew_reply shows one messa
 
 test("a user's turn whose only crew_reply was refused for length shows that call's first sentence, with its whole summary and details under Details, not the turn's last words", async () => {
   const { kit, workThreadId, turns, send, workEnds } = await chatting();
-  const summary = `BBP-14 can ship today, behind the flag. ${"The migration isn't reversible, so the flag stays off until the backfill ends. ".repeat(2)}`.trim();
+  const summary = `BBP-14 can ship today, behind the flag. ${"The migration isn't reversible, so the flag stays off until the backfill ends. ".repeat(4)}`.trim();
   const details = "## Why the flag\nThe backfill takes two hours.";
   await send("Can BBP-14 ship?");
 
@@ -522,7 +522,7 @@ test("a refused crew_reply followed by an accepted one shows only the accepted o
 test("a wake's refused crew_reply is no answer to a message sent after it: that message's turn posts its own words", async () => {
   const { kit, workThreadId, turns, send, wake, workEnds } = await chatting();
   await wake();
-  assert.ok(isRefusal(await kit.call("crew_reply", { summary: "a".repeat(200) }, workThreadId)));
+  assert.ok(isRefusal(await kit.call("crew_reply", { summary: "a".repeat(301) }, workThreadId)));
   await workEnds(null);
 
   await send("Status?");

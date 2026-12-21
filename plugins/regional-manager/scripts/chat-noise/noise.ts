@@ -2,6 +2,7 @@
 // of UTC with at least one turn), what reaches the user unasked and what they read; per message,
 // what they read at a glance; how often a wake stays quiet; what a batch holds; and how often the
 // plugin refuses a crew_reply, and why. Pure: it measures an Activity (activity.ts).
+import { MAX_SUMMARY, PUSH_SHOWN } from "../../src/model/chat/note.ts";
 import { isAccepted, type Activity, type Batch, type Message } from "./activity.ts";
 import type { By } from "./turns.ts";
 
@@ -13,7 +14,7 @@ export type Noise = {
   activeHours: number;
   turns: Record<By, number>;
   wakes: { count: number; spoke: number };
-  unprompted: { count: number; perHour: Spread; glance: Spread; within180: number; within280: number };
+  unprompted: { count: number; perHour: Spread; glance: Spread; withinPush: number; withinLimit: number };
   /** Messages answering the user; how many of them carried the news that waited under them, and how many updates rode there. */
   answers: { count: number; glance: Spread; carrying: number; carried: number };
   /** Estimated: a chat's log holds no reads (activity.ts chatActivity). */
@@ -44,8 +45,8 @@ export function noiseOf(activity: Activity): Noise {
       count: unprompted.length,
       perHour: perHour(hours, unprompted.map(({ at }) => ({ at, weight: 1 }))),
       glance: spread(unprompted.map(({ glance }) => glance)),
-      within180: unprompted.filter(({ glance }) => glance <= 180).length,
-      within280: unprompted.filter(({ glance }) => glance <= 280).length,
+      withinPush: unprompted.filter(({ glance }) => glance <= PUSH_SHOWN).length,
+      withinLimit: unprompted.filter(({ glance }) => glance <= MAX_SUMMARY).length,
     },
     answers: { count: answers.length, glance: spread(answers.map(({ glance }) => glance)), ...carriedBy(answers) },
     pushes: { count: pushes.length, perHour: perHour(hours, pushes.map(({ at }) => ({ at, weight: 1 }))) },
