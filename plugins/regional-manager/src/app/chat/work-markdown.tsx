@@ -8,7 +8,6 @@
 import { Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useId, useRef, useState, type MouseEvent } from "react";
 import type { ChatNotes } from "../../contract.ts";
-import { useKeptInView } from "./kept-in-view.ts";
 
 type Work = ChatNotes["work"];
 /** The chat message the directive is in, as bb hands it. */
@@ -34,19 +33,16 @@ export function WorkMarkdown({ content, work, message }: { content: string; work
 
 /**
  * A row that opens what it folds in place, under the row where the reader pressed it: whether it is
- * open, the row to press and focus, the folded part's id, and the press.
+ * open, the row to press and focus, the folded part's id, and the press. why it scrolls nothing: the
+ * chat's scroll is bb's. bb holds a chat at its latest message, following what grows there, and
+ * undoes any scroll it didn't make as it next lays out; anywhere else it holds the top row in place.
+ * A row that held itself in place too fought bb every frame, and the chat jumped (BBP-327).
  */
 export function useFold() {
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
   const body = useId();
-  const inView = useKeptInView();
-  const toggle = () => {
-    if (open) inView.release();
-    else if (row.current !== null) inView.keep(row.current);
-    setOpen(!open);
-  };
-  return { open, row, body, toggle, focusRow: () => row.current?.focus() };
+  return { open, row, body, toggle: () => setOpen(!open), focusRow: () => row.current?.focus() };
 }
 
 // ------------------------------------------------------------------ layer 2
