@@ -5,7 +5,7 @@ bb custom themes: plain CSS, not plugins. bb reads each one from
 
 | Theme | Look |
 | --- | --- |
-| [`zeron`](zeron/theme.css) | Geist type and rounded cards in light and dark modes. Links, files, active controls and bullets use cobalt blue. List numbers and inline code stay neutral. An underline marks clickable paths in inline code. |
+| [`zeron`](zeron/theme.css) | Geist type and compact rounded corners in light and dark modes. Your messages have cobalt bubbles with a dark highlight for selected text. Replies use neutral bubbles for prose. Code blocks, tables and figures in replies span the full chat column. |
 
 ## Install
 
