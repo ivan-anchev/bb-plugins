@@ -3,20 +3,18 @@
 /*
  * Zeron: bb dressed as the Zeron desktop app (zeron.sh, v0.3.3).
  *
- * Values come from Zeron's own design system, read from
- *   /Applications/Zeron.app/Contents/Resources/ui/ds/themes/zeron-{dark,light}.json
- *   /Applications/Zeron.app/Contents/Resources/ui/ds/{motion,tokens,...}.luau
- * or sampled from a capture of its window (Nov 13, 2026).
+ * Based on Zeron's design tokens, motion settings and theme files in
+ * ui/ds, with colors sampled from a capture of its window.
  *
  * Revert: bb theme reset
  *
- * The frame (dark), measured at 2x:
+ * The compact frame (dark):
  *   #0e0e10  window: title bar and the 5px gutters around the cards
- *   #161618  the sidebar and the chat: two rounded (12px) cards set into it
- *   #1a1a1d  composer, a pill, edge #c7d2de17
+ *   #161618  the sidebar and the chat: two rounded (8px) cards set into it
+ *   #18181b  composer, 14px corners, edge #c7d2de17
  *
- * Cobalt marks links, files, active controls, bullets and New. Code, keys,
- * list numbers and quote rails stay neutral.
+ * Cobalt marks links, files, active controls, bullets and New. Outgoing
+ * messages use white text on cobalt with a darker selection highlight.
  *
  * What CSS can't copy: Zeron's window is glass over a blur of the desktop,
  * bb's is opaque; Zeron's working ring is a shader and its streamed text
@@ -30,7 +28,13 @@
   --font-mono: "Geist Mono", "SF Mono", Menlo, monospace;
   --font-terminal: "Geist Mono", "JetBrainsMono Nerd Font Mono", Menlo, monospace;
 
-  --radius: 0.5rem; /* radius.lg 8 */
+  /* bb derives sm, md, lg and xl from --radius (2, 4, 6 and 10px).
+   * Keep the frame mask's SVG rx in sync with --z-radius-card. */
+  --radius: 6px;
+  --z-radius-detail: 3px;
+  --z-radius-card: 8px;
+  --z-radius-panel: calc(var(--radius) + 4px);
+  --z-radius-composer: 14px;
   --bb-sidebar-row-height: 1.875rem; /* session row, compact: 30 */
 
   /* Motion (ds/motion.luau and each component) */
@@ -133,7 +137,6 @@ body {
   --z-composer: #ffffff;
   --z-composer-edge: #00000017;
   --z-composer-shadow: 0 12px 32px 0 #0000001a;
-  --z-user-bubble: #0000000a;
   --z-code-block: #1b1b1d08;
   --z-menu: color-mix(in srgb, #fcfcfd 92%, transparent);
   --z-menu-solid: #fcfcfd;
@@ -216,7 +219,6 @@ body {
   --z-composer: #18181b; /* zeron.composer.solid */
   --z-composer-edge: #c7d2de17;
   --z-composer-shadow: 0 12px 32px 0 #00000066;
-  --z-user-bubble: #ffffff14;
   --z-code-block: #ededef0a;
   --z-menu: color-mix(in srgb, #1c1c1f 88%, transparent);
   --z-menu-solid: #1c1c1f;
@@ -253,11 +255,11 @@ body {
 [data-markdown-preview] div.overflow-hidden.border:has(> pre),
 [data-timeline-row-id*=":command:"],
 [data-prompt-mention-resource*='"kind":"command"'] {
-  --z-selection: var(--z-code-selection);
+  --z-selection: color-mix(in srgb, var(--z-code-selection) 34%, transparent);
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--z-selection, var(--z-accent)) 34%, transparent);
+  background: var(--z-selection, color-mix(in srgb, var(--z-accent) 34%, transparent));
 }
 
 :focus-visible {
@@ -281,7 +283,7 @@ body {
 /* ---- The frame: a dark window, the sidebar and chat as cards in it ------ */
 [data-testid="app-layout-root"][data-framed] {
   --bb-frame-window-lip: 5px !important;
-  --bb-frame-card-radius: 12px !important;
+  --bb-frame-card-radius: var(--z-radius-card) !important;
   background: var(--z-window) !important;
 }
 
@@ -296,7 +298,7 @@ body {
 ) {
   --sidebar: var(--z-window);
   background: transparent;
-  border-radius: 12px;
+  border-radius: var(--bb-frame-card-radius);
   margin-right: 5px;
   overflow: clip;
 }
@@ -318,13 +320,13 @@ body {
 /*
  * Cards. bb cuts one card for everything right of the sidebar, with an 8px
  * mask whose left corners stay square to meet the sidebar, and divides it
- * with 1px rules. Zeron gives every surface its own 12px card, 5px apart.
+ * with 1px rules. Zeron gives every surface its own 8px card, 5px apart.
  * Each card here is a square strip on the window for the title bar (its
  * header sits there) over a rounded fill: --z-card-top is the strip.
  */
 [data-testid="app-layout-root"][data-framed] {
   --z-card-ring: color-mix(in srgb, var(--ink) 6%, transparent);
-  --z-card-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect width='100%25' height='100%25' rx='12'/%3E%3C/svg%3E");
+  --z-card-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect width='100%25' height='100%25' rx='8'/%3E%3C/svg%3E");
 }
 
 [data-testid="app-layout-root"][data-framed] :is(
@@ -427,7 +429,7 @@ body {
   inset: var(--z-card-top) 0 0 !important;
   width: auto !important;
   height: auto !important;
-  border-radius: 12px;
+  border-radius: var(--bb-frame-card-radius);
   background: transparent !important;
   box-shadow: inset 0 0 0 0.5px var(--z-card-ring);
   pointer-events: none;
@@ -454,14 +456,14 @@ body {
   backdrop-filter: none;
 }
 
-/* ---- Sidebar: 30px rows, radius 8, chosen row a firmer wash -------------- */
+/* ---- Sidebar: 30px rows, radius 6, chosen row a firmer wash -------------- */
 [data-sidebar="content"] {
   --state-active: var(--z-selected);
 }
 
 [data-sidebar="menu-button"],
 [class*="group/thread-row"] {
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 /* Navigation icons in secondary ink, as in the side panel; full on hover. */
@@ -537,11 +539,11 @@ body {
   max-width: 440px;
 }
 
-/* Rows 32 tall, radius 8; an 18px icon 12px from 14/20 text (Zeron's 9:7). */
+/* Rows 32 tall, radius 6; an 18px icon 12px from 14/20 text (Zeron's 9:7). */
 [data-panel-new-tab-page] .group:has(> button[data-panel-new-tab-item]) {
   min-height: 2rem;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
@@ -557,7 +559,7 @@ body {
 }
 
 [data-panel-new-tab-page] button[data-panel-new-tab-item]::after {
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 /* Section titles: 12px tertiary, a breath above each group. */
@@ -568,11 +570,11 @@ body {
   color: var(--subtle-foreground);
 }
 
-/* Search: 36 tall, radius 10, the same 18px icon on the same 8px inset. */
+/* Search: 36 tall, radius 6, the same 18px icon on the same 8px inset. */
 [data-panel-new-tab-page] input[role="combobox"] {
   height: 2.25rem;
   padding-left: 38px;
-  border-radius: 10px;
+  border-radius: var(--radius);
   border-color: var(--border);
   font-size: 0.875rem;
 }
@@ -584,12 +586,11 @@ body {
   height: 18px;
 }
 
-/* Recent and search results: what you open sits on a card, as Capy's
- * overview does, apart from the bare list of actions above it. */
+/* Recent and search results share a card below the list of actions. */
 [data-panel-new-tab-page] [role="listbox"] section > .flex-col {
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--z-radius-card);
   background: var(--card);
 }
 
@@ -597,7 +598,7 @@ body {
   min-height: 2rem;
   padding: 0 8px;
   gap: 12px;
-  border-radius: 8px;
+  border-radius: calc(var(--z-radius-card) - 5px);
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
@@ -613,18 +614,18 @@ body {
   background: var(--state-hover);
 }
 
-/* The empty Recent box: radius 12, a softer dash. */
+/* The empty Recent box: radius 8, a softer dash. */
 [data-panel-new-tab-page] .border-dashed {
-  border-radius: 12px;
+  border-radius: var(--z-radius-card);
   border-color: var(--border);
   font-size: 0.8125rem;
 }
 
-/* ---- Composer: Zeron's pill, a darker wash with a cool hairline --------- */
+/* ---- Composer: 14px corners and a fine inset border --------------------- */
 [data-promptbox] {
   --background: var(--z-composer);
   border-color: transparent;
-  border-radius: 26px;
+  border-radius: var(--z-radius-composer);
   box-shadow:
     inset 0 0 0 1px var(--z-composer-edge),
     var(--z-composer-shadow);
@@ -632,34 +633,21 @@ body {
 
 /*
  * Caps above the composer (queue, model fallback, editing): bb tucks them
- * 20px under the pill at full width, so their square sides show beside the
- * pill's 26px corners. Draw them as a narrower sheet behind the pill, in its
- * wash and hairline, the bottom hidden under its flat top edge.
+ * 20px under the composer. The sheet's 18px inset clears the 14px
+ * corners, so its square bottom meets the flat top edge.
  */
 [class~="-mb-5"].rounded-b-none.border-b-0.bg-surface-raised-solid {
   margin-inline: 18px;
   background: var(--z-composer);
   border-color: transparent;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--z-radius-panel) var(--z-radius-panel) 0 0;
   box-shadow: inset 0 0 0 1px var(--z-composer-edge);
 }
 
 /*
- * The strips above the composer as chips (strips prototype, round 2): each
- * strip bb stacks there (workflow, background commands, plan, to-do list,
- * machine, child threads, thread context, model fallback) is a 28px capsule
- * on the control wash, the capsules wrapping in one row; the queue keeps its
- * own line, the cap tucked under the pill. A strip's list (bb's folding
- * region) opens upward from its chip as a menu-glass popover, bb's own open
- * and close driving it.
- *
- * Decided 2026-11-13 over four variants at worst-case content (all strips at
- * once, 720 and 360px wide). Rejected: separate rounded boxes, one per strip
- * (the old look; nine boxes when busy outgrow the composer); Tray, one sheet
- * tucked under the pill with a row per strip (still grows a row per strip);
- * Dock, Zeron's composer_dock with one floating glass pill and tabs (needs
- * code, not a theme, and moves PR and git under the composer). Chips' limits:
- * bb's own words stay ("Active child threads").
+ * Status and context strips above the composer become 28px chips that wrap
+ * onto additional lines. Each chip opens its list in a popover above it.
+ * The queue keeps its own line tucked under the composer.
  */
 [data-app-composer] > .grid:has(> section) {
   display: flex;
@@ -687,7 +675,7 @@ body {
   overflow: visible;
   background: var(--z-control);
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--z-radius-card);
   box-shadow: none;
   font-size: 0.78125rem;
 }
@@ -700,7 +688,7 @@ body {
   padding-inline: 11px;
   background: transparent;
   box-shadow: none;
-  border-radius: 14px;
+  border-radius: var(--z-radius-card);
   font-size: inherit;
   line-height: 1rem;
 }
@@ -742,7 +730,7 @@ section[aria-label="Thread context before sending"] > div:first-child :is(button
   padding-inline: 11px;
   gap: 7px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--z-radius-card);
   background: var(--z-control);
   font-size: inherit;
   line-height: 1rem;
@@ -756,12 +744,12 @@ section[aria-label="Thread context before sending"] > div:first-child :is(button
 
 /*
  * A split button (Merge and its method menu) is one chip: the group is the
- * pill and its halves sit flat in it, a hairline between them. The halves
+ * shell and its halves sit flat in it, a hairline between them. The halves
  * would otherwise each take the chip rule above.
  */
 section[aria-label="Thread context before sending"] > div:first-child div:has(> button[type="button"] + button[aria-haspopup="menu"]) {
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--z-radius-card);
   background: var(--z-control);
   box-shadow: none;
 }
@@ -811,7 +799,7 @@ section[aria-label="Thread context before sending"] button[aria-controls] > span
   max-width: min(440px, calc(100vw - 64px));
   grid-template-rows: 1fr !important;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--z-radius-card);
   background: var(--z-menu);
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
   backdrop-filter: blur(16px) saturate(1.3);
@@ -843,7 +831,7 @@ section[aria-label="Thread context before sending"] button[aria-controls] > span
 [data-app-composer] > .grid > section:is([aria-label^="Workflow"], [aria-label^="Background"], [aria-label="Plan"], [aria-label="To-do list"], [aria-label="Machine status"], [aria-label="Child threads"], [aria-label="Thread context before sending"], [aria-label="Thread history"], [aria-label="Model fallback"]) [role="region"] li > :is(a, button, div) {
   min-height: 28px;
   padding-inline: 8px;
-  border-radius: 8px;
+  border-radius: calc(var(--z-radius-card) - 6px) / calc(var(--z-radius-card) - 4px);
   align-items: center;
   font-size: 0.8125rem;
   text-decoration: none;
@@ -895,7 +883,7 @@ input:is([type="search"], [type="text"], :not([type])) {
   border-radius: 9999px;
 }
 
-/* + is a secondary pill: a white wash, full ink. */
+/* The + button uses the secondary control colors. */
 [data-promptbox] button[aria-label="Prompt actions"] {
   background: var(--z-control);
   color: var(--ink);
@@ -905,7 +893,7 @@ input:is([type="search"], [type="text"], :not([type])) {
   background: var(--z-control-hover);
 }
 
-/* Send and stop are the primary pill: near-white, dark ink; 0.4 when idle. */
+/* Send and stop use the primary colors at 40% opacity when disabled. */
 [data-promptbox] button[data-promptbox-submit-action] {
   background: var(--primary);
   color: var(--primary-foreground);
@@ -915,9 +903,9 @@ input:is([type="search"], [type="text"], :not([type])) {
   opacity: 0.4;
 }
 
-/* Footer and picker chips: radius 8, tertiary ink brightening on hover. */
+/* Footer and picker controls: radius 6, tertiary ink brightening on hover. */
 [data-promptbox] button[aria-label^="Provider, model"] {
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 /* ---- Messages: prose at 14/22 ------------------------------------------ */
@@ -926,14 +914,81 @@ input:is([type="search"], [type="text"], :not([type])) {
   line-height: 1.375rem;
 }
 
-/* Your messages: a soft pill, radius 16, no frame. */
-[data-message-column] .bg-surface-recessed.rounded-xl {
+/* Ordinary replies share one bubble. Around full-width blocks, bubble only
+ * top-level prose. Fenced plugins have an extra wrapper even while streaming. */
+[data-message-column="assistant"] > [data-sidebar-swipe-selectable] > [data-markdown-preview] {
+  &:not(:empty, :has(
+    > :is(pre, .katex-display, [data-bb-plugin="regional-manager"], [data-bb-plugin="inline-vis"]),
+    > [data-wide-block] > div > table,
+    > div.overflow-hidden > pre,
+    > div.overflow-hidden [aria-label="Mermaid diagram"],
+    > [data-code-fence-placeholder] > div > :is([data-bb-plugin="mdxcn"], [data-bb-plugin="inline-vis"])
+  ), :has(table, [data-inline-vis-frame])),
+  &:has(
+    > :is(pre, .katex-display, [data-bb-plugin="regional-manager"], [data-bb-plugin="inline-vis"]),
+    > [data-wide-block] > div > table,
+    > div.overflow-hidden > pre,
+    > div.overflow-hidden [aria-label="Mermaid diagram"],
+    > [data-code-fence-placeholder] > div > :is([data-bb-plugin="mdxcn"], [data-bb-plugin="inline-vis"])
+  ) > :is(p, ul, ol, blockquote):not(:empty) {
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 77%;
+    border-radius: var(--z-radius-panel);
+    background: var(--z-control);
+    padding: 0.375rem 0.75rem;
+
+    /* Allow room for the markers. bb sizes ordered lists by digit count. */
+    &:is(ul, ol) {
+      padding-inline-start: calc(2rem + (var(--markdown-list-marker-digits, 1) - 1) * 1ch) !important;
+    }
+  }
+
+  & > .katex-display {
+    overflow-x: auto;
+  }
+
+  /* bb sets pane-wide dimensions and centering margins inline on this band. */
+  & [data-wide-block="fill"]:has(> [data-inline-vis-frame]) {
+    width: 100% !important;
+    margin-inline: 0 !important;
+  }
+}
+
+/* Your messages: shift cobalt slightly toward violet, keeping white text legible in both modes. */
+[data-message-column=""] .bg-surface-recessed.rounded-xl {
+  --z-user-bubble: oklch(from var(--z-accent) .579 .213 calc(h + 11));
+  --z-selection: rgb(0 0 0 / 76%);
+  --foreground: #fff;
+  --muted-foreground: var(--foreground);
+  --z-link: var(--foreground);
+  --file-accent: var(--foreground);
+  --z-mark: var(--foreground);
   border-color: transparent;
-  border-radius: 16px;
+  border-radius: var(--z-radius-panel);
   background: var(--z-user-bubble);
-  padding: 0.625rem 1rem;
+  padding: 0.375rem 0.75rem;
   font-size: 0.875rem;
   line-height: 1.375rem;
+
+  & li::marker {
+    color: var(--foreground);
+  }
+
+  & :is([data-prompt-mention], [data-clipboard-inline-code], :not(pre) > code) {
+    --z-selection: inherit;
+    color: var(--foreground);
+    background: rgb(0 0 0 / 14%);
+  }
+
+  /* bb's syntax colors need a neutral surface, including the language header. */
+  & :is(pre, div.overflow-hidden.border:has(> pre)) {
+    --z-code-block: var(--z-card);
+    --foreground: var(--ink);
+    --muted-foreground: color-mix(in srgb, var(--ink) 70%, transparent);
+    --subtle-foreground: var(--muted-foreground);
+    color: var(--foreground);
+  }
 }
 
 /* Links: accent ink, underline 4 below. */
@@ -961,7 +1016,7 @@ input:is([type="search"], [type="text"], :not([type])) {
   --timeline-accent: var(--file-accent);
 }
 
-/* bb turns some backticked paths into links. Keep the underline neutral. */
+/* bb turns some backticked paths into links. The underline follows the text color. */
 [data-markdown-preview] a[data-clipboard-inline-code] {
   font-family: var(--font-mono);
   line-height: 1rem;
@@ -974,13 +1029,13 @@ input:is([type="search"], [type="text"], :not([type])) {
   font-weight: 500;
   color: var(--z-code);
   border: 0;
-  border-radius: 4.5px;
+  border-radius: var(--z-radius-detail);
   padding: 0.0625rem 0.25rem;
   font-size: 0.9em;
 }
 
 /*
- * Code blocks: radius 12, a faint wash, a subtle hairline. bb draws a fenced
+ * Code blocks: radius 8, a faint wash, a subtle hairline. bb draws a fenced
  * block as a card (language header, then the pre); the card carries the
  * frame and the pre inside it is bare, or the two nest as a box in a box.
  */
@@ -988,7 +1043,7 @@ input:is([type="search"], [type="text"], :not([type])) {
 [data-markdown-preview] div.overflow-hidden.border:has(> pre) {
   background: var(--z-code-block);
   border: 1px solid var(--border-seam);
-  border-radius: 12px;
+  border-radius: var(--z-radius-card);
 }
 
 [data-markdown-preview] pre {
@@ -1029,7 +1084,7 @@ input:is([type="search"], [type="text"], :not([type])) {
 }
 
 /*
- * Tables: a 12px rounded frame, header secondary, rows on subtle rules.
+ * Tables: an 8px rounded frame, header secondary, rows on subtle rules.
  * bb wraps a table in a full-bleed band so a wide one can grow past the
  * text column into the pane. Here every table keeps to the column, as code
  * blocks do: the band is the column's width, the scroller fills it and
@@ -1045,7 +1100,7 @@ input:is([type="search"], [type="text"], :not([type])) {
   min-width: 0 !important;
   margin-inline: 0 !important;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--z-radius-card);
 }
 
 /* A table is a block of its own: 20px above and below, not the 8px of a line. */
@@ -1208,11 +1263,16 @@ input:is([type="search"], [type="text"], :not([type])) {
 }
 
 /* ---- Menus, popovers, selects: Zeron's menu glass ----------------------- */
+.bg-popover:where(.rounded-md.border),
+[data-radix-popper-content-wrapper] > [role="dialog"].bg-popover {
+  border-radius: var(--z-radius-card);
+}
+
 :is([role="menu"], [role="listbox"]) {
   background: var(--z-menu);
   backdrop-filter: blur(16px) saturate(1.2);
   border-color: var(--border);
-  border-radius: 8px;
+  border-radius: var(--z-radius-card);
   box-shadow: var(--z-menu-shadow);
 }
 
@@ -1250,8 +1310,9 @@ input:is([type="search"], [type="text"], :not([type])) {
   --background: var(--popover);
 }
 
+/* Menu and Recent rows sit inside a 1px border and 4px of padding. */
 :is([role="menuitem"], [role="option"], [role="menuitemcheckbox"], [role="menuitemradio"]) {
-  border-radius: 4px;
+  border-radius: calc(var(--z-radius-card) - 5px);
   min-height: 1.75rem; /* rows 28 */
 }
 
@@ -1265,17 +1326,17 @@ input:is([type="search"], [type="text"], :not([type])) {
   background: var(--z-tooltip);
   color: var(--ink);
   border-color: transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
 }
 
-/* Dialogs: menu glass, radius 16, deep shadow over a dim. */
+/* Dialogs: menu glass, radius 10, deep shadow over a dim. */
 [role="dialog"]:not([data-vaul-drawer]),
 [role="alertdialog"] {
   --background: var(--popover);
   background-color: var(--popover);
   border-color: var(--border);
-  border-radius: 16px;
+  border-radius: var(--z-radius-panel);
   box-shadow: var(--z-dialog-shadow);
 }
 
@@ -1286,21 +1347,21 @@ input:is([type="search"], [type="text"], :not([type])) {
   background: var(--z-backdrop);
 }
 
-/* Toasts: menu glass, radius 12. */
+/* Toasts: menu glass, radius 8. */
 [data-sonner-toast] {
-  border-radius: 12px !important;
+  border-radius: var(--z-radius-card) !important;
   border-color: var(--border) !important;
   box-shadow: var(--z-menu-shadow) !important;
 }
 
 /* ---- Controls ------------------------------------------------------------ */
 
-/* Keycaps: 18 tall, radius 4, a white wash, 11px medium. */
+/* Keycaps: 18 tall, radius 3, a white wash, 11px medium. */
 kbd {
   font-family: var(--font-sans);
   font-size: 0.6875rem;
   font-weight: 500;
-  border-radius: 4px;
+  border-radius: var(--z-radius-detail);
 }
 
 /* Switch: a translucent track, accent at 78% when on, a white knob. */
@@ -1324,9 +1385,9 @@ button[role="switch"] > span {
   transition: transform 260ms var(--z-spring);
 }
 
-/* Checkbox: radius 4, accent when checked. */
+/* Checkbox: radius 3, accent when checked. */
 button[role="checkbox"] {
-  border-radius: 4px;
+  border-radius: var(--z-radius-detail);
 }
 
 button[role="checkbox"]:is([data-state="checked"], [data-state="indeterminate"]) {
