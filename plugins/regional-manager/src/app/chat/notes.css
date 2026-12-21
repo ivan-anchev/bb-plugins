@@ -1,5 +1,5 @@
-/* A note under its summary (notes.tsx): its picture, then a quiet "Details · 2 min read" row drawn
-   like bb's own "Worked for" row, 13px with a chevron, not a button or a card; opened, the details
+/* A note under its summary (notes.tsx): its picture, then a quiet, muted "Details" row drawn like
+   bb's own "Worked for" row, 13px with a chevron, not a button or a card; opened, the details
    unfold in place under a hairline rail that shows where they end, with Copy at their foot. A batch
    of news (news-rows.tsx): a quiet line of facts, then one hairline card with a row per subject,
    Activity Sidebar's row in shape: chevron, the subject's chip, the summary cut to one line, its
@@ -22,7 +22,8 @@
 /* why min-width 0 down the column: a wide table or page scrolls inside the message, never past it. */
 .rmi-notes-markdown,
 .rmi-notes-details,
-.rmi-notes-open {
+.rmi-notes-open,
+.rmi-news-open {
   min-width: 0;
   max-width: 100%;
 }
@@ -57,11 +58,6 @@
 .rmi-notes-row[data-pending] {
   cursor: default;
   background: none;
-}
-.rmi-notes-row .rmi-notes-label {
-  color: var(--foreground);
-}
-.rmi-notes-row[data-pending] .rmi-notes-label {
   color: var(--subtle-foreground);
 }
 .rmi-notes-meta {
@@ -74,7 +70,6 @@
   width: 14px;
   height: 14px;
   flex-shrink: 0;
-  color: var(--subtle-foreground);
   transform: rotate(-90deg);
   transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -187,10 +182,11 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.rmi-news-rows .rmi-notes-open {
-  margin: 0;
+/* An opened news row: its update under the row's summary column. why its own class, not
+   .rmi-notes-open in a row: an earlier update's Details opens inside it, and keeps the rail any
+   Details body has. */
+.rmi-news-open {
   padding: 0 14px 12px 34px;
-  border-left: none;
 }
 
 /* A subject: an issue's live glyph, id and status in words, or the manager's short name for it, in a quiet pill. */
@@ -330,7 +326,7 @@
   .rmi-row[aria-expanded="true"] > .rmi-news-line {
     display: none;
   }
-  .rmi-news-rows .rmi-notes-open {
+  .rmi-news-open {
     padding-left: 14px;
   }
   .rmi-earlier-update {

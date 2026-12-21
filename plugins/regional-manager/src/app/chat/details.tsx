@@ -1,9 +1,8 @@
-// A note's folded part: one quiet row, "Details · 2 min read", that opens its picture and details in
+// A note's folded part: one quiet, muted row, "Details", that opens its picture and details in
 // place, with Copy for their Markdown at their foot (bb's Copy on the message copies only the summary).
 import { experimental_copyToClipboard, experimental_Icon as Icon, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useState } from "react";
 import type { ChatNotes } from "../../contract.ts";
-import { readingMinutes } from "../../model/chat/note.ts";
 import { Unfold } from "../ui/motion/unfold.tsx";
 import { useFold, WorkMarkdown } from "./work-markdown.tsx";
 
@@ -12,16 +11,15 @@ type Work = ChatNotes["work"];
 type InMessage = PluginMessageDirectiveProps["message"];
 
 /**
- * The Details row, with the details' reading time when there are details, and what it opens in place,
- * under the row where the reader pressed it: the picture (null: none shown here), then the details.
+ * The Details row, and what it opens in place, under the row where the reader pressed it: the
+ * picture (null: none shown here), then the details.
  */
 export function Details({ visual = null, details, work, message }: { visual?: string | null; details: string | null; work: Work; message: InMessage }) {
   const fold = useFold();
   return (
     <div className="rmi-notes-details">
       <button ref={fold.row} type="button" className="rmi-notes-row" aria-expanded={fold.open} aria-controls={fold.body} onClick={fold.toggle}>
-        <span className="rmi-notes-label">Details</span>
-        {details !== null && <span className="rmi-notes-meta">· {readingMinutes(details)} min read</span>}
+        Details
         <Icon name="ChevronDown" className="rmi-notes-chevron" aria-hidden />
       </button>
       <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>

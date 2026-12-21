@@ -68,7 +68,7 @@ function NewsRow({ row: { about, latest, earlier }, ...context }: { row: Row } &
         </span>
       </div>
       <Unfold open={fold.open} id={fold.body} onShutAroundFocus={fold.focusRow}>
-        <div className="rmi-notes-open">
+        <div className="rmi-news-open">
           <WorkMarkdown content={latest.summary} work={work} message={message} />
           {latest.visual !== null && <WorkMarkdown content={latest.visual} work={work} message={message} />}
           {latest.details !== null && <WorkMarkdown content={latest.details} work={work} message={message} />}

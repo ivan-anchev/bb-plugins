@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, readingMinutes, type Written } from "./note.ts";
+import { fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, type Written } from "./note.ts";
 
 // A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
@@ -77,18 +77,6 @@ test("the directive's ids read back as the note's id, and nothing that isn't one
   assert.deepEqual(idsOfDirective(`${ID}, nonsense,`), [ID]);
   assert.deepEqual(idsOfDirective(undefined), []);
 });
-
-const minutes: [string, string, number][] = [
-  ["a line", "Short.", 1],
-  ["460 words", "word ".repeat(460), 2],
-  ["a link counts by its words", `${"word ".repeat(689)}[x](https://example.com/${"a/".repeat(500)})`, 3],
-  ["460 one-word bullets", Array.from({ length: 460 }, (_, i) => `- w${i}`).join("\n"), 2],
-  ["460 one-word table cells", `| a | b |\n| - | - |\n${Array.from({ length: 229 }, (_, i) => `| x${i} | y${i} |`).join("\n")}`, 2],
-];
-
-for (const [label, details, expected] of minutes) {
-  test(`readingMinutes: ${label} reads in ${expected} min, at 230 words a minute`, () => assert.equal(readingMinutes(details), expected));
-}
 
 test("parsedWritten refuses a hard line break, and a summary over 2,000 characters as written, saying what to do", () => {
   assert.deepEqual(parsedWritten(note("Build passed.  \nDeploy pending.")), { refused: "summary breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details." });
