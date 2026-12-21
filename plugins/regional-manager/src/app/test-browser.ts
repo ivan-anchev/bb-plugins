@@ -29,6 +29,8 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 window.Element.prototype.scrollIntoView = () => {};
 // why: jsdom runs no Web Animations, so each one finishes as it starts; a test that asserts one records its own.
 Object.defineProperty(window.Element.prototype, "animate", { configurable: true, value: () => ({ playState: "finished", cancel: () => {} }) });
+// why: jsdom has no ResizeObserver, and lays nothing out, so nothing resizes; a test that resizes something plays its own.
+Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
 window.Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
 
 registerHooks({
