@@ -62,12 +62,12 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .trim()
         .min(1, "about is empty: leave it out, or write it.")
         .optional()
-        .describe(`News only (a reply on a wake): what it is about, which folds your updates on it into one row of the chat, the latest shown and the ones it replaced under Earlier. One of your issues by its id, such as BBP-12, which shows as its live status, or a short name when no issue fits, such as the release (at most ${MAX_SUBJECT_WORDS} characters). When something you said changes, write the new state under the same about instead of a correction.`),
+        .describe(`News only (a reply on a wake): what it is about, which folds your updates on it into one row of the chat, the latest shown and the ones it replaced under Earlier; a question you asked on that issue leads its row instead, with your updates under it. One of your issues by its id, such as BBP-12, which shows as its live status, or a short name when no issue fits, such as the release (at most ${MAX_SUBJECT_WORDS} characters). When something you said changes, write the new state under the same about instead of a correction.`),
       now: z
         .boolean()
         .optional()
         .describe(
-          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: as a new row of your last message while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
+          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: into your last message, in its subject's row or a new one, while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
         ),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {

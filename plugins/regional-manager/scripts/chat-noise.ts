@@ -83,7 +83,7 @@ function shownAsOf(until: number): (said: Said) => Shown {
     // why an answer's rows as written: they went out with it, never later.
     const rows = message.kind === "answer" ? message.rows : rowsAsOf(message.rows, ({ id }) => postedAt(id) <= until);
     const updates = rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
-    const batch = { updates: updates.length, rows: rows.length, replacedShown: replacedIn(rows) };
+    const batch = { updates: updates.length, rows: rows.length, replacedShown: replacedIn(rows, ({ id }) => (kept.get(id)?.decisionId ?? null) !== null) };
     const postedWith = updates.filter(({ id }) => postedAt(id) <= at);
     return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...postedWith.map((update) => update.at)), ...kinds };
   };
