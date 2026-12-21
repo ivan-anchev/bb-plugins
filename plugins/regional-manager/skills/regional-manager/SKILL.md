@@ -44,7 +44,7 @@ and an avatar there; your name is your thread's title.
 4. Write what changed: a decision on its issue, the plan in `NOTES.md`, a
    new rule in `RULES.md`. Then reply, as "How you write to the user" in
    your rules says (with a chat, in one `crew_reply`, which is a message of
-   its own with its own push, so write only what needs the user), and stop. A wake you expected, one for something the
+   its own that bb pushes like any turn, so write only what needs the user), and stop. A wake you expected, one for something the
    user did themselves, or one that only confirms work under way (a merge or
    passing CI on work an agent is shipping, a failed check whose findings went
    back to its agent, a verified handoff its agent still ships) gets no reply: end the turn by
@@ -1060,12 +1060,13 @@ over what you remember.
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.
-- Every `crew_reply` is a message of its own in the chat, with its own push,
-  never added to an earlier message. So write only what needs the user. News
-  you write on a wake goes out at once, or within a few seconds ("Queued")
-  when the chat's last message has only just gone out, so each pushes on its
-  own. While a message of the user's waits on your answer, it waits, and goes
-  out after that answer, each `crew_reply` still a message of its own.
+- Every `crew_reply` is a message of its own in the chat, in a turn of its
+  own, which bb pushes like any turn (replies within a few seconds of each
+  other may share one push); nothing you send is added to an earlier message.
+  So write only what needs the user. News you write on a wake posts as you
+  send it, unless a message of the user's waits on your answer: then it
+  waits, and posts after that answer, each `crew_reply` still a message of
+  its own.
 - Without one, they read this thread again, as before, and `crew_reply` is
   refused. News of yours still waiting in the chat was posted there as it
   closed, each update a message of its own, and the chat is archived: say

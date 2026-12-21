@@ -4,7 +4,7 @@
 // summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
 // none of its words: it checks them, refusing what won't show as written with what to move where,
 // copies in the images they show, and the relay posts it: an answer to the user's message at once,
-// and news from a wake as a message of its own (reply/news.ts), at once unless a message of the
+// and news from a wake as a message of its own (reply/news.ts), as it is sent unless a message of the
 // user's waits on the manager's answer, then after that answer. A refused
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
@@ -70,8 +70,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
           return `Sent to the user's chat as a new message. ${DONE}`;
         case "kept":
           return `Kept, not sent yet: a message of the user's waits on your answer, so this goes out after that answer, as a message of its own, once its turn closes. Nothing more is needed from you for it. ${DONE}`;
-        case "queued":
-          return `Queued: it goes out in a few seconds, as a message of its own, spaced from the chat's last message so each gets its own push. Nothing more is needed from you for it. ${DONE}`;
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
@@ -93,6 +91,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 
 const DONE = "Write nothing more here, and finish only your bookkeeping.";
 
-const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. Every call is a message of its own in the chat, with its own push, so call it only for what needs the user; to say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.
+const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. Every call is a message of its own in the chat, which bb pushes like any turn (calls within a few seconds of each other may share a push), so call it only for what needs the user; to say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.
 The user reads summary, and opens details only if they want them, so summary carries what changed for them: ${SUMMARY_RULE} details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
 An image in visual or details given by a local path (absolute, or relative to your thread storage), a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;

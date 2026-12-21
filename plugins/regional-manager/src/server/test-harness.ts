@@ -521,19 +521,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   };
   /** The time the tick runs at; a test moves it on. */
   const clock = { now: 1_000_000 };
-  /** What the plugin set to run later, each with the clock time it is due at; runTimers runs those due. */
-  let timers: { at: number; run: () => void }[] = [];
-  /** Each push bb's push plugin was asked to send (push-notifications' notifications.send), in order, and what it refuses each with instead (null: sends them). */
-  const pushes: { title: string; body: string; threadId: string }[] = [];
-  const pushRefusal: { error: Error | null } = { error: null };
-  /** The plugin's timer due first by `until`, if any. */
-  const dueBy = (until: number) => timers.filter(({ at }) => at <= until).sort((a, b) => a.at - b.at)[0];
-  /** The plugin's timers, on the test's clock: each due `ms` after the clock's time now; the call cancels it. */
-  function later(ms: number, run: () => void): () => void {
-    const timer = { at: clock.now + ms, run };
-    timers.push(timer);
-    return () => void (timers = timers.filter((each) => each !== timer));
-  }
   /** How bb answers the plugin settling an ask: each one it took, and the error it refuses each with instead (null: takes them). */
   const askAnswers: { answered: ({ threadId: string; interactionId: string } & AskSettled)[]; refusal: Error | null } = { answered: [], refusal: null };
   let asked = 0;
@@ -1462,12 +1449,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   const plugins = {
     // why any input: bb's SDK takes any JSON; git's status RPC takes the keys of the environments to read.
     async callRpc<T>({ pluginId, method, input, outputSchema }: { pluginId?: string; method: string; input?: unknown; outputSchema: z.ZodType<T> }): Promise<T> {
-      // As bb 0.52's push plugin answers notifications.send: it sends at once, and names the channels it reached.
-      if (pluginId === "push-notifications" && method === "notifications.send") {
-        if (pushRefusal.error !== null) throw pushRefusal.error;
-        pushes.push(z.object({ title: z.string().min(1), body: z.string(), threadId: z.string().min(1) }).strict().parse(input));
-        return outputSchema.parse({ ok: true, channels: ["mobile"] });
-      }
       if (pluginId !== "bb--git" || method !== "status") throw new Error(`No rpc ${pluginId} ${method}`);
       const { keys } = z.object({ keys: z.array(z.string()) }).parse(input);
       git.calls.push(keys);
@@ -1559,7 +1540,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
     const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
-    const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, refreshNote: (id) => invalidated.push(noteTag(id)), later, signal: instance.signal });
+    const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, refreshNote: (id) => invalidated.push(noteTag(id)), signal: instance.signal });
     // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
     written.tell((id) => {
       viewWatch.changed(id);
@@ -1779,24 +1760,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** The time the next tick runs at; a test may move it on. */
     clock,
-    /** `ms` pass: the clock moves on, and what the plugin set to run by then runs, as its timers would have, in the order due; then it settles. */
-    async elapse(ms: number): Promise<void> {
-      const until = clock.now + ms;
-      for (let next = dueBy(until); next !== undefined; next = dueBy(until)) {
-        clock.now = Math.max(clock.now, next.at);
-        timers = timers.filter((timer) => timer !== next);
-        next.run();
-        await settled();
-      }
-      clock.now = until;
-      await settled();
-    },
-    /** How many of the plugin's timers are set and not yet run or cancelled. */
-    pendingTimers: () => timers.length,
-    /** Each push bb's push plugin was asked to send, in order. */
-    pushes: () => [...pushes],
-    /** What bb's push plugin refuses each push with, as when it is off (null: it sends them). */
-    pushRefusal,
     /** How bb answers the plugin settling an ask; a test may make it refuse. */
     askAnswers,
     /** The thread's provider, or a plugin's form (`origin`), asks a person something, as bb raises it: pending in the thread, which shows it waiting, and announced. */

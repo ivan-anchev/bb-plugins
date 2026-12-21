@@ -100,7 +100,7 @@ export default function plugin(host: BbPluginApi): void {
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
-  const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), later, signal: instance.signal });
+  const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), signal: instance.signal });
   // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
   written.tell((id) => {
     viewWatch.changed(id);
@@ -188,10 +188,3 @@ export default function plugin(host: BbPluginApi): void {
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** Runs `run` once, `ms` from now, without holding the process open; the call cancels it. */
-function later(ms: number, run: () => void): () => void {
-  const timer = setTimeout(run, ms);
-  timer.unref();
-  return () => clearTimeout(timer);
-}

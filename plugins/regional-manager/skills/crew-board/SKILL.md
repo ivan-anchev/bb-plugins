@@ -137,7 +137,7 @@ and no tool can turn verification on or off.
 | `crew_record_answer` | regional manager | Records the answer you gave to one of its open questions in its thread (`source` `"chat"`) or in your comment on the question's issue (its id, such as `"m4"`), in your words, taking it off Needs you with the effect an answer in its card has. It refuses a comment that isn't yours or isn't on that issue, a question already answered or withdrawn, and, on the plugin's question at a cap, words that name none of its options. |
 | `crew_withdraw_question` | regional manager | Withdraws one of its own open questions that no longer needs an answer, with a one-line `reason`, taking it off Needs you; it stays among the issue's decisions as withdrawn. It refuses the plugin's question at a cap, which you decide. |
 | `crew_end_turn` | regional manager | Ends a turn that changes nothing for you, with a one-line `reason` and no reply; its result repeats the reason. It doesn't stop the thread. |
-| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, the result and its main caveat, result first: a push and the sidebar show only the first 180 characters. 300 as shown is the limit. Then optional `details` of up to 20,000 characters, folded under a Details row, and an optional `visual`, one picture shown open. Every call is a message of its own, with its own push, never added to an earlier message. An answer to your message is posted at once; news from a wake goes out at once too, a few seconds after the chat's last message so bb pushes each, and waits while the manager reads a message of yours, then goes out after its answer, still one message per call, in order. The result says which: posted, sent, queued for those seconds, or kept for your message. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
+| `crew_reply` | regional manager | Writes one message to the manager's chat: the only way a manager with a chat reaches you (see [A manager's chat](#a-managers-chat)). It takes a `summary` of one paragraph, the result and its main caveat, result first: a push and the sidebar show only the first 180 characters. 300 as shown is the limit. Then optional `details` of up to 20,000 characters, folded under a Details row, and an optional `visual`, one picture shown open. Every call is a message of its own, in a turn of its own, which bb pushes like any turn (calls within a few seconds of each other may share a push); nothing is added to an earlier message. An answer to your message is posted at once; news from a wake posts as it is sent, unless the manager is reading a message of yours: then it waits, and posts after the answer, still one message per call, in order. The result says which. One per turn: a second in the same turn is refused. A manager with no chat is refused it, and writes its reply in its own thread. |
 | `issue_create` | regional manager | Files an issue: `kind`, `title`, `description`, and optionally `brief`, `doneCriteria`, `status` (todo or backlog), `verifier`, `reviewer`, `parent` and `dependsOn`. Its result names up to three earlier issues sharing two or more words of its title. |
 | `issue_update` | regional manager | Changes an issue's kind (until an agent has started on it), title, description, brief, done-criteria, verifier, reviewer, parent or dependencies, or rests, cancels or accepts it with `status`; with `decision`, alone or with the rest, records what was decided about it and why. |
 | `issue_read` | regional manager | Returns one issue whole: status, what blocks it, plan, its parent and sub-issues, what it depends on and blocks, its decisions, reviewer and verifier named, its agents and what they ran on, every handoff with its verdict, whether a check is in flight, its comments whole by id, and its agent's latest answer. |
@@ -1747,26 +1747,23 @@ sidebar and Activity Sidebar, and runs as before.
   no push.
 - An answer to your message arrives at once, in that message's turn. News
   from a wake never waits for your read either: every `crew_reply` is a
-  message of its own, in a turn of its own, which pushes as any message does,
-  read or not, never added to an earlier message. A news message leads with its
+  message of its own, in a turn of its own, which bb pushes as it pushes any
+  finished turn, read or not; turns that end within a couple of seconds of
+  each other may share one push, as bb coalesces them. Nothing is added to an
+  earlier message. A news message leads with its
   summary, shown whole in the chat; its first 180 characters are its push and
   Activity Sidebar's line. Under it, it shows its time, then its picture and
   its Details row. The line pointing to a question on an issue is a message of
-  its own too, under the issue's live status and its time. bb pushes only the
-  last of a chat's turns that end within 2 seconds, so a news message's turn
-  ends at least 2.5 seconds after the chat's last turn: an update that comes
-  sooner waits those seconds, and each gets its own push. While the manager
+  its own too, under the issue's live status and its time. While the manager
   is reading a message you sent, news waits, even when the manager opens a
   question card meanwhile, and goes out after the answer as that turn closes,
-  one message per update, in the order written, each 2.5 seconds after the
-  last; a turn that ends without an answer sends what waited as it closes,
-  above a card it left open. With a card the manager asked while no message
-  of yours waits on it, news shows above the card at once. That turn ends only
-  as the card settles, so bb would push none of it: the plugin asks bb's push
-  plugin for a push of its own for each such message, titled with the chat's
-  name, its summary as the body (with that plugin off, the message still
-  shows, unpushed). Moving in the chat posts nothing. Turning the chat off
-  posts news still waiting first, all at once (see Off above).
+  one message per update, in the order written; a turn that ends without an
+  answer sends what waited as it closes, above a card it left open. With a
+  card the manager asked while no message of yours waits on it, news shows
+  above the card at once, in the turn the card holds open: bb pushes that turn
+  only once it ends, as you answer or set aside the card, so news above an
+  open card gets no push until then. Moving in the chat posts nothing. Turning the chat
+  off posts news still waiting first (see Off above).
 - Messages from 0.61 to 0.65 that hold several updates, as a news message or
   under an answer, keep drawing as they did, read-only: a line of facts
   (`3 updates · 14:10 to 15:38`, with the date for a day not today), then one

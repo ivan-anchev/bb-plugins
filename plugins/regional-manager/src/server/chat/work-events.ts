@@ -199,16 +199,6 @@ export async function messageArriving(bb: WorkEventsBb, chatThreadId: string): P
   return arriving !== undefined;
 }
 
-/**
- * The Markdown of the chat's last item, when it is a message the desk drew; null: none, or the last
- * is another kind of item. why one item: a plugin's message is small, and the chat's last item is
- * the plugin's unless the user's message is being read, when no news goes out.
- */
-export async function lastMessage(bb: Pick<WorkEventsBb, "sdk">, chatThreadId: string): Promise<string | null> {
-  const [last] = await bb.sdk.threads.events.list({ threadId: chatThreadId, types: ["item/completed"], order: "desc", limit: "1" });
-  return last === undefined ? null : wordsOf(last.data);
-}
-
 /** bb's Continue in a chat: the seq of its request, and the id of the request it re-submits. */
 type Continue = { seq: number; retryOf: string };
 

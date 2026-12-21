@@ -26,9 +26,8 @@ async function chatting() {
     await kit.idle(workThreadId, lastWords);
     await settled();
   };
-  /** A minute on, a wake from the plugin starts a work turn. */
+  /** A wake from the plugin starts a work turn. */
   const wake = async () => {
-    kit.clock.now += 60_000;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
     await settled();
   };
@@ -140,8 +139,6 @@ test("a message queued behind a wake waits in the chat turn: the wake's news wai
   await kit.dispatch(queued);
   await settled();
   await workEnds("No: its dependency closed.");
-  assert.deepEqual(leadsOf(turns()), [answered("Is BBP-2 blocked?", ["No: its dependency closed."])], "the news waits 2.5 s after the answer's turn ends, so each pushes");
-  await kit.elapse(2_500);
   assert.deepEqual(leadsOf(turns()), [answered("Is BBP-2 blocked?", ["No: its dependency closed."]), newsTurn("BBP-7 passed.")], "the wake's reply didn't answer the message, so the reading turn's words are posted, and the news follows");
   assert.deepEqual(kit.desks.problems(), []);
 });
@@ -627,7 +624,6 @@ test("crew_reply on a wake before the chat's first turn gave it a provider sessi
   await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
   await settled();
   await kit.readChat(chatThreadId);
-  kit.clock.now += 60_000;
   assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Sent/, "the refusal's advice works");
   assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
   assert.deepEqual(kit.desks.problems(), []);
@@ -756,7 +752,6 @@ test("a work turn's end whose events can't be read leaves the chat's turn Workin
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
   const anchors = () => storage.db.prepare("SELECT n.anchor_seq AS anchor FROM chat_replies r JOIN chat_notes n ON n.id = r.id ORDER BY r.at, r.rowid").all();
-  kit.clock.now += 60_000;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await kit.call("crew_reply", { summary: "BBP-4 merged." }, workThreadId);
 
@@ -869,7 +864,6 @@ test("two messages sent before either is read: the turn closes after the last on
   await kit.dispatch(second);
   await settled();
   await workEnds("BBP-3 is.");
-  await kit.elapse(2_500);
 
   assert.deepEqual(leadsOf(turns()), [{ by: "user", user: ["Is BBP-2 blocked?", "And BBP-3?"], messages: ["BBP-2 isn't blocked.", "BBP-3 is."], end: { status: "completed", error: null } }, newsTurn("BBP-7 passed.")]);
 });

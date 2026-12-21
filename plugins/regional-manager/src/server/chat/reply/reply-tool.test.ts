@@ -36,7 +36,7 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
-test("crew_reply's description and its summary put the result first, since a push and the sidebar show 180 characters, 300 the limit, and ask for no sentence count; every call is a message of its own with its own push, and it takes no about or now; a manager without a chat is told to write in its thread", async () => {
+test("crew_reply's description and its summary put the result first, since a push and the sidebar show 180 characters, 300 the limit, and ask for no sentence count; every call is a message of its own that bb pushes like any turn, with no push promise of its own, and it takes no about or now; a manager without a chat is told to write in its thread", async () => {
   const { kit } = await coordinating({ verify: false });
   const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
   const properties = z.toJSONSchema(tool.parameters).properties ?? {};
@@ -51,7 +51,8 @@ test("crew_reply's description and its summary put the result first, since a pus
     assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
   }
   assert.deepEqual(Object.keys(properties).sort(), ["details", "summary", "visual"]);
-  assert.match(tool.description, /Every call is a message of its own in the chat, with its own push, so call it only for what needs the user; to say nothing, end the turn with crew_end_turn\./);
+  assert.match(tool.description, /Every call is a message of its own in the chat, which bb pushes like any turn \(calls within a few seconds of each other may share a push\), so call it only for what needs the user; to say nothing, end the turn with crew_end_turn\./);
+  assert.doesNotMatch(tool.description, /own push|Queued|spacing/i, "no push of its own promised");
   assert.doesNotMatch(JSON.stringify([tool.description, properties]), /\brows?\b|join|unread/i, "no word of rows or joining");
   assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
   assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);
