@@ -4,15 +4,12 @@
 // summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
 // none of its words: it checks them, refusing what won't show as written with what to move where,
 // copies in the images they show, and the relay posts it: an answer to the user's message at once,
-// and news from a wake at once too (reply/news.ts), as a row of the chat's unread news message or a
-// message of its own, unless a message of the user's waits on the manager's answer. A refused
+// and news from a wake as a message of its own (reply/news.ts), as it is sent unless a message of the
+// user's waits on the manager's answer, then after that answer. A refused
 // note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
 // posts it, folded, not the turn's last words.
 import { z } from "zod";
 import { MAX_DETAILS, SUMMARY_RULE, parsedWritten, type Written } from "../../../model/chat/note.ts";
-import { unreadList } from "../../../model/chat/news/batch.ts";
-import { MAX_SUBJECT_WORDS, parsedSubject, type Subject } from "../../../model/chat/news/subject.ts";
-import type { Unread } from "./news.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { keptImages, type CopyImages } from "../../attachments/kept-images.ts";
 import type { Store } from "../../store/store.ts";
@@ -31,7 +28,7 @@ const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and deta
 /** Details kept exactly as written, which must show something. why not trimmed: an indented code block at their start would lose its indent and become a paragraph. */
 const written = (field: string) => z.string().refine((text) => text.trim() !== "", `${field} is empty: leave it out, or write it.`);
 
-type Deps = { store: Pick<Store, "roleOfThread" | "issue">; relay: Pick<Relay, "reply" | "tried">; copyImages: CopyImages };
+type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply" | "tried">; copyImages: CopyImages };
 
 export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Deps): void {
   bb.agents.registerTool({
@@ -57,38 +54,22 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .min(1, "visual is empty: leave it out, or write it.")
         .optional()
         .describe('One picture shown open under the summary, only when a picture is the answer: a ```mermaid or ```inline-vis block, an ::inline-vis{source="thread-storage" file="…"} directive, or one image as ![what it shows](/absolute/path.png).'),
-      about: z
-        .string()
-        .trim()
-        .min(1, "about is empty: leave it out, or write it.")
-        .optional()
-        .describe(`News only (a reply on a wake): what it is about, which folds your updates on it into one row of the chat, the latest shown and the ones it replaced under Earlier; a question you asked on that issue leads its row instead, with your updates under it. One of your issues by its id, such as BBP-12, which shows as its live status, or a short name when no issue fits, such as the release (at most ${MAX_SUBJECT_WORDS} characters). When something you said changes, write the new state under the same about instead of a correction.`),
-      now: z
-        .boolean()
-        .optional()
-        .describe(
-          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: into your last message, in its subject's row or a new one, while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
-        ),
     }),
-    execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {
+    execute: forManager(store, REPLY, async (id, { summary, details, visual }, { threadId }) => {
       const written = { summary, visual: visual ?? null, details: details ?? null };
       const note = parsedWritten(written);
       if ("refused" in note) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${note.refused}`);
-      const subject = about === undefined ? null : subjectOnBoard(id, about);
-      if (subject !== null && "refused" in subject) return refused(id, written, `${REPLY} is refused, and nothing was sent:\n${subject.refused}`);
       const images = await keptImages(copyImages, threadId, id, [note.visual, note.details], NOTE_IMAGES);
       if ("refused" in images) return refused(id, written, `${REPLY} is refused, and nothing was sent: an image in it can't be shown.\n${images.refused}`);
       const kept = { summary, visual: note.visual === null ? null : images.kept(note.visual), details: note.details === null ? null : images.kept(note.details) };
-      const said = await relay.reply(id, kept, { now: now === true, about: subject, files: images.files });
+      const said = await relay.reply(id, kept, images.files);
       switch (said.kind) {
         case "posted":
-          return `Posted in the user's chat. ${DONE}${unreadOf(said.unread)}`;
+          return `Posted in the user's chat. ${DONE}`;
         case "sent":
-          return `Sent to the user's chat as a new message. ${DONE}${unreadOf(said.unread)}`;
-        case "joined":
-          return `Added to your unread message in the user's chat as a row: the user hasn't read that message yet, so this shows under it at once, with no new message or push. ${DONE}${unreadOf(said.unread)}`;
+          return `Sent to the user's chat as a new message. ${DONE}`;
         case "kept":
-          return `Kept, not sent yet: a message of the user's waits on your answer, so this goes out under that answer, or as its turn closes. Nothing more is needed from you for it. ${DONE}${unreadOf(said.unread)}`;
+          return `Kept, not sent yet: a message of the user's waits on your answer, so this goes out after that answer, as a message of its own, once its turn closes. Nothing more is needed from you for it. ${DONE}`;
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":
@@ -96,17 +77,10 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         case "not-open":
           return failed(`${REPLY} is refused, and nothing was sent: your chat hasn't opened yet, so it couldn't show the message. Call ${REPLY} again in a minute with the same note.`);
         default:
-          return said satisfies never;
+          return said.kind satisfies never;
       }
     }),
   });
-
-  /** The subject `about` names, or why it is refused: an issue must be on the manager's board, so a typo can't split a subject into two rows. */
-  function subjectOnBoard(id: CoordinatorId, about: string): Subject | { refused: string } {
-    const subject = parsedSubject(about);
-    if ("refused" in subject || subject.kind === "words" || store.issue(id, subject.issueId) !== null) return subject;
-    return { refused: `about names ${subject.issueId}, which isn't on your board. Name one of your issues by its id, or give what it is about a short name.` };
-  }
 
   /** The refusal `why`, once the relay remembers what the manager tried to send for its turn's fallback. */
   async function refused(id: CoordinatorId, written: Written, why: string) {
@@ -117,12 +91,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
 
 const DONE = "Write nothing more here, and finish only your bookkeeping.";
 
-/** What the user hasn't read of the manager's news, a line per subject, so a later wake doesn't say it again; nothing when they have read it all. */
-const unreadOf = (unread: Unread): string => {
-  const lines = unreadList(unread);
-  return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, or the question you asked on it, oldest first; don't say them again:\n${lines.join("\n")}`;
-};
-
-const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. To say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.
+const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. Every call is a message of its own in the chat, which bb pushes like any turn (calls within a few seconds of each other may share a push), so call it only for what needs the user; to say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.
 The user reads summary, and opens details only if they want them, so summary carries what changed for them: ${SUMMARY_RULE} details hold the rest, with everything the chat draws; a picture that is itself the answer goes in visual, shown open. A call that breaks these is refused with what to move where, and nothing is sent: send it again, fixed.
 An image in visual or details given by a local path (absolute, or relative to your thread storage), a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, is copied in as you send, at most ${NOTE_IMAGES.max} in one reply, so it shows once the file is gone; a web address is shown as written.`;

@@ -257,10 +257,10 @@ test("a manager with a chat is told the user reads it only through crew_reply, w
   assert.match(summaryRule, /the result and its main caveat, result first: a push and the sidebar show only the first 180 characters\. 300 as shown is the limit\./);
   assert.doesNotMatch(summaryRule, /about \d+ characters|not the aim/, "no aim under the limit");
   assert.doesNotMatch(summaryRule, /\bsentences?\b/, "the aim is characters, not a sentence count");
-  assert.match(rules, /Pass now: true only when the user must act, or something failed that nobody is already fixing:[^\n]*unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
-  assert.match(rules, /News from a wake goes out at once\. While your last message is news the user hasn't read, a now note or a question's line included, an ordinary update joins it, in its subject's row or a new one, with no new message or push; otherwise it is a new message\./);
-  assert.match(rules, /a question you asked on an issue leads that issue's row instead, your updates on it under Earlier\./);
-  assert.match(rules, /A message's first line stays the summary it was posted with, shown whole in the chat, and its first 180 characters stay its push and the sidebar's line, so later rows never change what the user's phone showed\./);
+  assert.match(rules, /- Every crew_reply is a message of its own in the chat, in a turn of its own, which bb pushes to the user like any finished turn \(replies that land within a few seconds of each other may share one push\)\. Nothing you send is added to an earlier message\. So write only what needs the user/);
+  assert.match(rules, /News from a wake posts as you send it, unless a message of the user's waits on your answer: then it waits, and posts after your answer, each crew_reply still a message of its own/);
+  assert.match(rules, /A message's first 180 characters are its push and the sidebar's line\./);
+  assert.doesNotMatch(rules, /\brows?\b|\bjoin|\bunread\b|\bnow: true\b|with about\b|Earlier|own push|Queued|spacing|at once\. While/, "no word of rows, joining, the unread list, now, about, a push of its own, spacing or Queued");
   assert.doesNotMatch(rules, /first line, its push|summary, which is its push/, "the whole summary is no longer the push");
   assert.doesNotMatch(rules, /one line over the updates that go out together/, "news never waits for a read, so no line over it is asked for");
   assert.match(rules, /is such a wake; so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./);

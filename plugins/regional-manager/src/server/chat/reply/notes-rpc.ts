@@ -1,23 +1,23 @@
 // The notes' reads. chatNotes: what a manager's chat message names of its notes, read as the plugin's
-// directive draws them: one note's Details row, a batch's rows, or an answer's Details row over the
-// rows of the news it carries, one per subject, each update with where Show in work thread opens on
-// it, the news that joined a message after it was posted included (note-store.ts notes).
+// directive draws them: one note's Details row; or, for a message from 0.61 to 0.65, a batch's rows,
+// or an answer's Details row over the rows of the news it carried, one per subject (history-rows.ts),
+// each update with where Show in work thread opens on it, the news that joined it after it was
+// posted included (note-store.ts notes).
 // workTurnOfMessage: where Show in work thread opens on a whole message, the turn that wrote the note
 // its first paragraph is: an answer, or its first update. Answered only for a started
 // manager's notes, and only with what the app reads.
 import type { PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { ChatNotes, Coordinator, coordinatorContract } from "../../../contract.ts";
-import { rows } from "../../../model/chat/news/batch.ts";
 import { idsInMessage, type News, type Note, type NoteId } from "../../../model/chat/note.ts";
 import type { Store } from "../../store/store.ts";
 import { wordsOf, type WorkEventsBb } from "../work-events.ts";
+import { historyRows, type HistoryRow } from "./history-rows.ts";
 
 /** The parts of bb the reads use: where a thread's storage is, and a chat's events, which hold its messages. */
 type NotesBb = Pick<WorkEventsBb, "sdk"> & { sdk: { threads: { storageLocation(args: { threadId: string }): Promise<{ hostId: string; storageRootPath: string }> } } };
 
-/** The notes one message names, as it reads: an answer carrying news, a row per subject; a batch of news when there are two or more; else one note. */
-type Message = { kind: "note"; note: Note } | { kind: "batch"; rows: [Row, ...Row[]] } | { kind: "answer"; note: Note; rows: [Row, ...Row[]] };
-type Row = ReturnType<typeof rows>[number];
+/** The notes one message names, as it reads: one note; or, from 0.61 to 0.65, an answer carrying news, or a batch of two or more, a row per subject. */
+type Message = { kind: "note"; note: Note } | { kind: "batch"; rows: [HistoryRow, ...HistoryRow[]] } | { kind: "answer"; note: Note; rows: [HistoryRow, ...HistoryRow[]] };
 
 export function notesHandlers(bb: NotesBb, store: Pick<Store, "notes" | "anchorsOf" | "coordinator" | "roleOfThread">): PluginRpcHandlers<Pick<typeof coordinatorContract, "chatNotes" | "workTurnOfMessage">> {
   return {
@@ -49,8 +49,8 @@ function messageOf(notes: readonly Note[], manager: Coordinator): Message | null
   const answer = mine.find((note) => !isNews(note));
   const [first, ...more] = mine.filter(isNews);
   if (first === undefined) return answer === undefined ? null : { kind: "note", note: answer };
-  if (answer !== undefined) return { kind: "answer", note: answer, rows: rows([first, ...more]) };
-  return more.length === 0 ? { kind: "note", note: first } : { kind: "batch", rows: rows([first, ...more]) };
+  if (answer !== undefined) return { kind: "answer", note: answer, rows: historyRows([first, ...more]) };
+  return more.length === 0 ? { kind: "note", note: first } : { kind: "batch", rows: historyRows([first, ...more]) };
 }
 
 /**

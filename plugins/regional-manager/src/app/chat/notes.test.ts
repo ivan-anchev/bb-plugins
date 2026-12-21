@@ -5,7 +5,6 @@ import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createElement as h, Fragment } from "react";
 import { boardTag, coordinatorContract as contract, noteTag, type Board, type ChatNotes, type Coordinator, type IssueRow } from "../../contract.ts";
-import { rows } from "../../model/chat/news/batch.ts";
 import { pointerOf } from "../../model/chat/news/pointer.ts";
 import { noteIdSchema, type News } from "../../model/chat/note.ts";
 import { decisionIdSchema } from "../../model/decision.ts";
@@ -320,9 +319,9 @@ test("a question and an update on one issue draw one row for it: the question's 
   board.issues = [issueRow("BBP-14", { status: "in-progress", needsYou: "Ship the prototype as is?" })];
   const question = pointerOf("regional-manager", MANAGER, { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-14"), question: "Ship the prototype as is?", askedAt: TODAY_1410 }, ID);
   const ready: News = { id: ID_2, coordinatorId: MANAGER, summary: "The Details prototype is ready.", visual: null, details: null, urgency: "news", at: TODAY_1414, about: BBP_14, asks: null };
-  // why through the plugin's own rows: they decide which notes share a row, and the directive draws what they give.
-  const [first, ...more] = rows([question, ready]).map(({ latest, earlier }) => ({ about: latest.about, latest: update(latest.id, latest.summary, latest.at), earlier: earlier.map((note) => update(note.id, note.summary, note.at)) }));
-  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [first ?? assert.fail("no row"), ...more] } }), undefined, [CHAT_ROW], [ID, ID_2]);
+  // The row 0.65 drew for them (server/chat/reply/history-rows.ts): the question leads its issue's row, the update under it.
+  const row0 = { about: question.about, latest: update(question.id, question.summary, question.at), earlier: [update(ready.id, ready.summary, ready.at)] };
+  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [row0] } }), undefined, [CHAT_ROW], [ID, ID_2]);
 
   const row = await view.findByRole("button", { name: "I have a question for you on BBP-14: Ship the prototype as is?" });
   assert.equal(view.container.querySelectorAll(".rmi-news-line").length, 1, "one row for the issue");

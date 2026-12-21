@@ -50,12 +50,15 @@ export type Written = { summary: string; visual: string | null; details: string 
  * A note as the plugin keeps it: what its manager wrote, each image pointed at the plugin's copy, and
  * how it reaches the chat. An answer goes out with the user's own turn and never waits: a reply to
  * their message, a turn's fallback, a question's context. News is what the manager writes on a wake,
- * at `at`: it goes out at once, as rows of the chat's unread news message or a message of its own
- * (news/delivery.ts), and leads a message of its own when it is `now`: the user must act, or
- * something failed that nobody is already fixing. It is `about` a subject, which folds it into one
- * row with the news on that subject in its message (null: a row of its own). It `asks` nothing.
- * One note is the plugin's: a pointer (news/pointer.ts) to a question the user was asked on one of
- * the manager's issues, which `asks` names, is now, and about that issue: it leads that issue's row.
+ * at `at`: a message of its own, sent at once unless a message of the user's is being answered
+ * (server/chat/reply/news.ts). It `asks` nothing. One note is the plugin's: a pointer
+ * (news/pointer.ts) to a question the user was asked on one of the manager's issues, which `asks`
+ * names, is now, and about that issue.
+ *
+ * `now` and `about` are history: from 0.61 to 0.65 the manager marked news `now` to lead a message of
+ * its own, and named what it was `about` to fold it into one row with the news on that subject in a
+ * message the user hadn't read. Those messages still draw their rows (server/chat/reply/history-rows.ts);
+ * the manager's news written since is plain news about nothing.
  */
 export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & (
   | { urgency: "answer" }
@@ -83,6 +86,14 @@ export function parsedWritten(written: Written, summaryField: SummaryField = "su
  */
 export const messageMarkdown = (id: NoteId, { summary, visual, details }: Written): string => `${summary}\n\n::${NOTES_DIRECTIVE}{ids="${id}"${visual === null && details === null ? ` ${ONLY}="${SUMMARY_ONLY}"` : ""}}`;
 
+/**
+ * A news message's Markdown: the summary as its first paragraph, then the directive line naming the
+ * note, which the app draws as its time (and a pointer's issue), its picture and its Details row
+ * (app/chat/notes.tsx). why the line even for a summary alone: a message of news shows when it was
+ * written, as it always has.
+ */
+export const newsMarkdown = ({ id, summary }: Pick<Note, "id" | "summary">): string => `${summary}\n\n::${NOTES_DIRECTIVE}{ids="${id}"}`;
+
 /** The directive's name, bb's messageDirective id for the plugin's notes. */
 export const NOTES_DIRECTIVE = "rm-notes";
 /** The directive's attribute, and its value, for a note that has nothing beyond its summary: the directive draws nothing. */
@@ -92,7 +103,7 @@ export const SUMMARY_ONLY = "summary";
 /** The ids a notes directive names, as its attribute holds them; none that isn't a note's. */
 export const idsOfDirective = (ids: string | undefined): NoteId[] => (ids ?? "").split(",").flatMap((id) => noteIdSchema.safeParse(id.trim()).data ?? []);
 
-/** The notes a chat message names, as the plugin wrote its Markdown (messageMarkdown, news/batch.ts composed); none: a line of the plugin's own, or no message of the plugin's. */
+/** The notes a chat message names, as the plugin wrote its Markdown (messageMarkdown, newsMarkdown); none: a line of the plugin's own, or no message of the plugin's. */
 export const idsInMessage = (markdown: string): NoteId[] => idsOfDirective(new RegExp(`^::${NOTES_DIRECTIVE}\\{ids="([^"]*)"`, "mu").exec(markdown)?.[1]);
 
 /**

@@ -167,7 +167,7 @@ const newsOf = (n: number, urgency: "news" | "now", at: number): Extract<News, {
 const ISSUE: Subject = { kind: "issue", issueId: issueIdSchema.parse("BBP-12") };
 const RELEASE: Subject = { kind: "words", words: "The 0.57 release" };
 
-test("news is kept waiting, oldest first; once posted it is news sent since any earlier read, and waits no more", () => {
+test("news is kept waiting, oldest first; each note posted is a message of its own, and waits no more", () => {
   const { store } = freshStore();
   const [first, second, answer] = [newsOf(1, "news", 3_000), newsOf(2, "now", 2_500), noteOf(3, null)];
   store.recordNote({ ...posted(first, 10), files: [] });
@@ -176,99 +176,65 @@ test("news is kept waiting, oldest first; once posted it is news sent since any 
 
   assert.deepEqual(store.waitingNotes(MANAGER), [second, first]);
   assert.deepEqual(store.managersWithNewsWaiting(), [MANAGER]);
-  assert.deepEqual(store.newsSentSince(MANAGER, 0), []);
 
   const shown: string[] = [];
-  store.markPosted([second, first], { at: 4_000, message: first.id }, () => shown.push("batch"));
+  store.markPosted(second, 4_000, () => shown.push(second.id));
+  assert.deepEqual([shown, store.waitingNotes(MANAGER)], [[second.id], [first]]);
+  store.markPosted(first, 4_000, () => shown.push(first.id));
 
-  assert.deepEqual(shown, ["batch"]);
+  assert.deepEqual(shown, [second.id, first.id]);
   assert.deepEqual(store.waitingNotes(MANAGER), []);
   assert.deepEqual(store.managersWithNewsWaiting(), []);
-  assert.deepEqual(store.newsSentSince(MANAGER, 3_999), [second, first]);
-  assert.deepEqual(store.newsSentSince(MANAGER, 4_000), [], "read at the moment it was posted");
+  assert.deepEqual([store.messageOf(first.id), store.notes([first.id])], [first.id, [first]], "a message of its own, which reads back alone");
 });
 
-test("a post whose show throws, or whose stamp fails after it, leaves its news waiting; the retry posts it", () => {
+test("a post whose show throws, or whose stamp fails, leaves its note waiting and shows nothing; the retry posts it", () => {
   const { db, store } = freshStore();
-  const [first, second] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100)];
-  store.recordNote({ ...posted(first, 10), files: [] });
-  store.recordNote({ ...posted(second, 12), files: [] });
-
-  assert.throws(() => store.markPosted([first, second], { at: 4_000, message: first.id }, () => assert.fail("bb is gone")), /bb is gone/);
-  assert.deepEqual(store.waitingNotes(MANAGER), [first, second]);
-
-  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${second.id}'`);
-  assert.throws(() => store.markPosted([first, second], { at: 4_000, message: first.id }, () => {}), /forced failure/);
-  assert.deepEqual(store.waitingNotes(MANAGER), [first, second], "the first stamp was undone with the second");
-
-  allow();
-  store.markPosted([first, second], { at: 4_000, message: first.id }, () => {});
-  assert.deepEqual(store.waitingNotes(MANAGER), []);
-});
-
-test("an answer carrying waiting news records its reply, stamps the news and shows it at once; a failed stamp or a show that throws leaves the reply unrecorded and the news waiting, and the retry posts both", () => {
-  const { db, store } = freshStore();
-  const [first, second, answer] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), noteOf(3, null)];
-  store.recordNote({ ...posted(first, 10), files: [] });
-  store.recordNote({ ...posted(second, 12), files: [] });
+  const note = newsOf(1, "news", 3_000);
+  store.recordNote({ ...posted(note, 10), files: [] });
   const shown: string[] = [];
 
-  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${second.id}'`);
-  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => shown.push("answer")), /forced failure/);
-  allow();
-  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => assert.fail("bb is gone")), /bb is gone/);
-  assert.deepEqual([shown, store.waitingNotes(MANAGER), store.notes([answer.id])], [[], [first, second], []], "nothing kept, nothing shown");
+  assert.throws(() => store.markPosted(note, 4_000, () => assert.fail("bb is gone")), /bb is gone/);
+  assert.deepEqual(store.waitingNotes(MANAGER), [note]);
 
-  assert.equal(store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, [first, second], () => shown.push("answer")), true);
-  assert.deepEqual([shown, store.waitingNotes(MANAGER), store.newsSentSince(MANAGER, 3_999)], [["answer"], [], [first, second]]);
-  assert.equal(store.newsMessage(MANAGER, [answer.id, first.id, second.id]), null, "an answer's message is no news message for later news to join");
-  assert.equal(store.recordAnswer({ ...posted(noteOf(4, null), 14), at: 4_100 }, [], () => shown.push("again")), false, "the turn has its reply");
+  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${note.id}'`);
+  assert.throws(() => store.markPosted(note, 4_000, () => shown.push("shown")), /forced failure/);
+  assert.deepEqual([shown, store.waitingNotes(MANAGER)], [[], [note]], "a failed stamp shows nothing");
+
+  allow();
+  store.markPosted(note, 4_000, () => shown.push("shown"));
+  assert.deepEqual([shown, store.waitingNotes(MANAGER)], [["shown"], []]);
+});
+
+test("an answer records its reply and shows it at once, leaving waiting news to wait; a failed write or a show that throws leaves the reply unrecorded, and the retry posts it", () => {
+  const { db, store } = freshStore();
+  const [waiting, answer] = [newsOf(1, "news", 3_000), noteOf(3, null)];
+  store.recordNote({ ...posted(waiting, 10), files: [] });
+  const shown: string[] = [];
+
+  const allow = failWrites(db, "INSERT", "chat_notes", `NEW.id = '${answer.id}'`);
+  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, () => shown.push("answer")), /forced failure/);
+  allow();
+  assert.throws(() => store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, () => assert.fail("bb is gone")), /bb is gone/);
+  assert.deepEqual([shown, store.notes([answer.id])], [[], []], "nothing kept, nothing shown");
+
+  assert.equal(store.recordAnswer({ ...posted(answer, 14), at: 4_000 }, () => shown.push("answer")), true);
+  assert.deepEqual([shown, store.notes([answer.id]), store.waitingNotes(MANAGER)], [["answer"], [answer], [waiting]], "the news still waits, for the turn's close");
+  assert.equal(store.recordAnswer({ ...posted(noteOf(4, null), 14), at: 4_100 }, () => shown.push("again")), false, "the turn has its reply");
   assert.deepEqual(shown, ["answer"]);
 });
 
-test("news joins a posted news message as rows: the message's ids read back its notes and the joined ones, in the order kept, and name it, posted when it first went out", () => {
-  const { store } = freshStore();
+test("a message 0.65 posted with rows reads back whole: the notes its directive names and the news that joined it later, in the order kept", () => {
+  const { db, store } = freshStore();
   const [first, second, joined, later] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 5_000), newsOf(4, "news", 6_000)];
   for (const [note, seq] of [[first, 10], [second, 12], [joined, 14], [later, 16]] as const) store.recordNote({ ...posted(note, seq), files: [] });
-  store.markPosted([second, first], { at: 4_000, message: first.id }, () => {});
+  // As 0.65 stamped a batch and a row that joined it later: every note under the message's first.
+  const stamp = db.prepare("UPDATE chat_notes SET posted_at = ?, message_id = ? WHERE id = ?");
+  for (const [note, at] of [[first, 4_000], [second, 4_000], [joined, 5_100]] as const) stamp.run(at, first.id, note.id);
 
-  assert.deepEqual(store.newsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 });
-  store.joinMessage([joined], { at: 5_100, message: first.id });
-
-  assert.deepEqual(store.notes([second.id, first.id]), [first, second, joined], "the joined note reads with the message");
+  assert.deepEqual(store.notes([first.id, second.id]), [first, second, joined], "the joined note reads with the message");
   assert.deepEqual(store.notes([later.id]), [later], "another note reads alone");
-  assert.deepEqual(store.newsMessage(MANAGER, [second.id, first.id]), { id: first.id, postedAt: 4_000 }, "still posted when it first went out");
-  assert.deepEqual([store.waitingNotes(MANAGER), store.newsSentSince(MANAGER, 5_000)], [[later], [joined]]);
-});
-
-test("a join whose second write fails joins none and leaves both waiting; the retry joins both", () => {
-  const { db, store } = freshStore();
-  const [lead, one, two] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 3_200)];
-  for (const [note, seq] of [[lead, 10], [one, 12], [two, 14]] as const) store.recordNote({ ...posted(note, seq), files: [] });
-  store.markPosted([lead], { at: 3_050, message: lead.id }, () => {});
-
-  const allow = failWrites(db, "UPDATE", "chat_notes", `NEW.id = '${two.id}'`);
-  assert.throws(() => store.joinMessage([one, two], { at: 4_000, message: lead.id }), /forced failure/);
-  assert.deepEqual([store.waitingNotes(MANAGER), store.notes([lead.id])], [[one, two], [lead]], "the first join was undone with the second");
-
-  allow();
-  store.joinMessage([one, two], { at: 4_000, message: lead.id });
-  assert.deepEqual([store.waitingNotes(MANAGER), store.notes([lead.id])], [[], [lead, one, two]]);
-});
-
-test("no news message stands for ids that name nothing, news posted before messages were kept, or notes of two messages; a now note's message is one", () => {
-  const { db, store } = freshStore();
-  const [old, a, b, urgent] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 3_200), newsOf(4, "now", 3_300)];
-  for (const [note, seq] of [[old, 10], [a, 12], [b, 14], [urgent, 16]] as const) store.recordNote({ ...posted(note, seq), files: [] });
-  db.prepare("UPDATE chat_notes SET posted_at = 3_050 WHERE id = ?").run(old.id);
-  store.markPosted([a], { at: 3_150, message: a.id }, () => {});
-  store.markPosted([b], { at: 3_250, message: b.id }, () => {});
-  store.markPosted([urgent], { at: 3_350, message: urgent.id }, () => {});
-
-  assert.deepEqual(
-    [store.newsMessage(MANAGER, []), store.newsMessage(MANAGER, [old.id]), store.newsMessage(MANAGER, [a.id, b.id]), store.newsMessage(MANAGER, [urgent.id]), store.newsMessage(MANAGER, [b.id])],
-    [null, null, null, { id: urgent.id, postedAt: 3_350 }, { id: b.id, postedAt: 3_250 }],
-  );
+  assert.equal(store.messageOf(joined.id), first.id);
 });
 
 test("turning the chat off keeps every note: its news was posted just before; a failed close keeps the chat and writes no update, and the retry closes it", () => {
@@ -277,7 +243,7 @@ test("turning the chat off keeps every note: its news was posted just before; a 
   const chat = store.chat(MANAGER) ?? assert.fail("no chat");
   const sent = newsOf(1, "news", 3_000);
   store.recordNote({ ...posted(sent, 10), chat, files: [] });
-  store.markPosted([sent], { at: 3_050, message: sent.id }, () => {});
+  store.markPosted(sent, 3_050, () => {});
   const updates = (): number => z.number().parse(db.prepare("SELECT COUNT(*) FROM events WHERE event LIKE '%chat-switched%'").pluck().get());
   const before = updates();
 
@@ -360,38 +326,24 @@ test("only a question on an issue, asked while the chat is bound, owes a pointer
   assert.deepEqual(store.managersWithNewsWaiting(), [MANAGER]);
 });
 
-test("a pointer whose write fails shows nothing, and leaves its question owed and the news with it waiting; the retry posts both once, and a second pointer to it can't be kept", () => {
+test("a pointer whose write fails shows nothing, and leaves its question owed; the retry posts it once, and a second pointer to it can't be kept", () => {
   const { db, store, issue, ask } = withIssue({ chat: true });
-  const chat = store.chat(MANAGER) ?? assert.fail("no chat");
-  const news = newsOf(1, "news", 2_500);
-  store.recordNote({ ...posted(news, 10), chat, files: [] });
   ask(issue.id);
   const [owed] = store.owedPointers(MANAGER);
   const pointer = pointerTo(owed ?? assert.fail("nothing owed"), 1);
   const shown: string[] = [];
 
   const allow = failWrites(db, "INSERT", "chat_notes");
-  assert.throws(() => store.markPosted([news, pointer], { at: 4_000, message: news.id }, () => shown.push("batch")), /forced failure/);
-  assert.equal(shown.length, 0, "nothing shown");
-  assert.deepEqual([store.waitingNotes(MANAGER), store.owedPointers(MANAGER)], [[news], [owed]], "the news's stamp was undone with it");
+  assert.throws(() => store.markPosted(pointer, 4_000, () => shown.push("pointer")), /forced failure/);
+  assert.deepEqual([shown, store.owedPointers(MANAGER)], [[], [owed]], "nothing shown, still owed");
 
   allow();
-  store.markPosted([news, pointer], { at: 4_000, message: news.id }, () => shown.push("batch"));
-  assert.deepEqual(shown, ["batch"]);
+  store.markPosted(pointer, 4_000, () => shown.push("pointer"));
+  assert.deepEqual(shown, ["pointer"]);
   assert.deepEqual([store.waitingNotes(MANAGER), store.owedPointers(MANAGER), store.managersWithNewsWaiting()], [[], [], []]);
-  assert.deepEqual(store.newsSentSince(MANAGER, 3_999), [news, pointer]);
-  assert.deepEqual(store.notes([pointer.id]), [pointer], "read back whole");
+  assert.deepEqual([store.notes([pointer.id]), store.messageOf(pointer.id)], [[pointer], pointer.id], "read back whole, a message of its own");
 
   const again = pointerTo(owed, 2);
-  assert.throws(() => store.markPosted([again], { at: 5_000, message: again.id }, () => shown.push("again")), /UNIQUE/);
-  assert.deepEqual(shown, ["batch"], "a question is pointed to once");
+  assert.throws(() => store.markPosted(again, 5_000, () => shown.push("again")), /UNIQUE/);
+  assert.deepEqual(shown, ["pointer"], "a question is pointed to once");
 });
-
-test("a pointer's message, kept as it posts, is a news message later news joins", () => {
-  const { store, issue, ask } = withIssue({ chat: true });
-  ask(issue.id);
-  const pointer = pointerTo(store.owedPointers(MANAGER)[0] ?? assert.fail("nothing owed"), 1);
-  store.markPosted([pointer], { at: 4_000, message: pointer.id }, () => {});
-
-  assert.deepEqual(store.newsMessage(MANAGER, [pointer.id]), { id: pointer.id, postedAt: 4_000 });
-})

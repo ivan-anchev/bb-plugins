@@ -36,7 +36,7 @@ async function asked() {
   return { kit, workThreadId, coordinatorId, reply, messages, opened, save };
 }
 
-test("crew_reply's description and its summary put the result first, since a push and the sidebar show 180 characters, 300 the limit, and ask for no sentence count; it takes no line over the news; now is for what the user must act on or a failure nobody is already fixing, and other news goes out at once, as a row of an unread last message; a manager without a chat is told to write in its thread", async () => {
+test("crew_reply's description and its summary put the result first, since a push and the sidebar show 180 characters, 300 the limit, and ask for no sentence count; every call is a message of its own that bb pushes like any turn, with no push promise of its own, and it takes no about or now; a manager without a chat is told to write in its thread", async () => {
   const { kit } = await coordinating({ verify: false });
   const tool = kit.tools().find(({ name }) => name === "crew_reply") ?? assert.fail("no crew_reply");
   const properties = z.toJSONSchema(tool.parameters).properties ?? {};
@@ -50,12 +50,10 @@ test("crew_reply's description and its summary put the result first, since a pus
     assert.doesNotMatch(text, /about \d+ characters|not the aim/, `${where} sets no aim under the limit`);
     assert.doesNotMatch(text, /sentence/i, `${where} asks for no sentence count, in any form`);
   }
-  assert.deepEqual(Object.keys(properties).sort(), ["about", "details", "now", "summary", "visual"]);
-  assert.match(
-    parameter("now"),
-    /true when the user must act, or something failed that nobody is already fixing\. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes\. Other news goes out at once too: into your last message, in its subject's row or a new one, while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message\./,
-  );
-  assert.match(parameter("about"), /a question you asked on that issue leads its row instead, with your updates under it\./);
+  assert.deepEqual(Object.keys(properties).sort(), ["details", "summary", "visual"]);
+  assert.match(tool.description, /Every call is a message of its own in the chat, which bb pushes like any turn \(calls within a few seconds of each other may share a push\), so call it only for what needs the user; to say nothing, end the turn with crew_end_turn\./);
+  assert.doesNotMatch(tool.description, /own push|Queued|spacing/i, "no push of its own promised");
+  assert.doesNotMatch(JSON.stringify([tool.description, properties]), /\brows?\b|join|unread/i, "no word of rows or joining");
   assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
   assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);
 });

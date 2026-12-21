@@ -43,9 +43,8 @@ and an avatar there; your name is your thread's title.
 3. Answer the user, or act.
 4. Write what changed: a decision on its issue, the plan in `NOTES.md`, a
    new rule in `RULES.md`. Then reply, as "How you write to the user" in
-   your rules says (with a chat, in one `crew_reply`, news `about` the issue it
-   concerns, its new state under the same `about` when something you said
-   changes), and stop. A wake you expected, one for something the
+   your rules says (with a chat, in one `crew_reply`, which is a message of
+   its own that bb pushes like any turn, so write only what needs the user), and stop. A wake you expected, one for something the
    user did themselves, or one that only confirms work under way (a merge or
    passing CI on work an agent is shipping, a failed check whose findings went
    back to its agent, a verified handoff its agent still ships) gets no reply: end the turn by
@@ -890,13 +889,10 @@ ship, which approach to take), ask with `crew_ask_user`:
   `issue_read` and every agent you start on it see. With a chat, the plugin
   also posts one line there pointing the user to it: "I have a question for
   you on" the issue's link, then the question's first sentence. It goes out at
-  once as a message of its own, even while your news is unread, or, while the
-  user's own turn in the chat waits on your answer, as that turn closes, after
-  your answer, still a message of its own: your answer carries the news
-  waiting, never the line. While the user hasn't read it, your next ordinary
-  update joins it as a row, as it joins any news of yours; a question
-  answered or withdrawn before then gets none, as does the plugin's question
-  at a cap once its issue closed. It is the plugin's, so it never
+  once as a message of its own, or, while the user's own turn in the chat
+  waits on your answer, as that turn closes, after your answer, still a
+  message of its own. A question answered or withdrawn before then gets none,
+  as does the plugin's question at a cap once its issue closed. It is the plugin's, so it never
   uses up your one `crew_reply` for the turn: don't repeat the question there.
   The plugin's own question at an issue's cap gets the same line. Without a
   chat every question names one: a question no issue holds yet, such as one
@@ -1064,10 +1060,17 @@ over what you remember.
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.
+- Every `crew_reply` is a message of its own in the chat, in a turn of its
+  own, which bb pushes like any turn (replies within a few seconds of each
+  other may share one push); nothing you send is added to an earlier message.
+  So write only what needs the user. News you write on a wake posts as you
+  send it, unless a message of the user's waits on your answer: then it
+  waits, and posts after that answer, each `crew_reply` still a message of
+  its own.
 - Without one, they read this thread again, as before, and `crew_reply` is
   refused. News of yours still waiting in the chat was posted there as it
-  closed, as one message under your line, and the chat is archived: say again
-  here only what the user still has to act on.
+  closed, each update a message of its own, and the chat is archived: say
+  again here only what the user still has to act on.
 
 ## Never
 

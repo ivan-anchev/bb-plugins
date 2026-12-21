@@ -7,7 +7,7 @@ import type { Noise, Spread } from "./noise.ts";
 
 /** The report's lines, under a heading naming the thread and the window measured. */
 export function reportLines(heading: string, noise: Noise): string[] {
-  const { unprompted, answers, pushes, wakes, batches, calls } = noise;
+  const { unprompted, answers, pushes, wakes, calls } = noise;
   const quiet = wakes.count - wakes.spoke;
   return [
     heading,
@@ -19,27 +19,23 @@ export function reportLines(heading: string, noise: Noise): string[] {
     row("Glance, unprompted message", unprompted.glance, met(unprompted.glance.max <= MAX_SUMMARY, `every one ≤ ${MAX_SUMMARY}`)),
     row("Glance, answer", answers.glance, met(answers.glance.max <= MAX_SUMMARY, `every one ≤ ${MAX_SUMMARY}`)),
     row("Glance / hour, every message", noise.glancePerHour, ""),
-    row("Updates / batch of 2 or more", batches.updatesPerBatch, ""),
-    row("Rows / batch of 2 or more", batches.rowsPerBatch, ""),
     "",
     `Unprompted messages: ${unprompted.count}, ${unprompted.withinPush} within ${PUSH_SHOWN} characters at a glance, what a push shows, ${unprompted.withinLimit} within ${MAX_SUMMARY}. Answers: ${answers.count}. Pushes: ${pushes.count}${noise.kind === "chat" ? PUSH_ESTIMATE : ""}.`,
     ...(noise.kind === "chat"
       ? [
-          `Updates that rode under answers: ${answers.carried}, in ${answers.carrying} of the ${answers.count} answers; each counts as part of its answer, not as an unprompted message.`,
           `Now messages: ${noise.now.count}, ${noise.now.pointers} of them pointing to a question on an issue; each is unprompted. Estimated pushes among now messages: ${noise.now.pushes}.`,
         ]
       : []),
     `Wakes: ${wakes.count}, ${wakes.spoke} spoke (${percent(wakes.spoke, wakes.count)}), ${quiet} quiet (${percent(quiet, wakes.count)}).`,
     `Turns that showed more than one message: ${noise.narratedTurns}.`,
     `Most news messages unread at once, now messages and answers aside, read only as the user writes: ${noise.unreadNews}. ${met(noise.unreadNews <= 1, "at most 1")}`,
-    `Batches of 2 or more updates: ${batches.count}, holding ${batches.updates} updates in ${batches.rows} rows, each dated (the chatNotes read requires every update's time); updates shown as current that a later one replaced: ${batches.replacedShown} ${met(batches.replacedShown === 0, "none")}.`,
     ...(noise.kind === "chat" ? callLines(calls) : []),
   ];
 }
 
 // ------------------------------------------------------------------ layer 2
 
-const PUSH_ESTIMATE = ", an estimate: every unprompted message but news that waited for the user's message, as if they were away whenever one was sent; rows that joined an unread message are no message, and push nothing";
+const PUSH_ESTIMATE = ", an estimate: every unprompted message but news that waited for the user's message, as if they were away whenever one was sent";
 const LABEL = 32;
 const NUMBER = 9;
 
