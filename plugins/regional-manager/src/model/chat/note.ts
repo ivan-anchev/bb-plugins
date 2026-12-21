@@ -48,7 +48,7 @@ export type Written = { summary: string; visual: string | null; details: string 
  * something failed that nobody is already fixing. It is `about` a subject, which folds it into one
  * row with the news on that subject in its message (null: a row of its own). It `asks` nothing.
  * One note is the plugin's: a pointer (news/pointer.ts) to a question the user was asked on one of
- * the manager's issues, which `asks` names, is now, and about that issue.
+ * the manager's issues, which `asks` names, is now, and about that issue: it leads that issue's row.
  */
 export type Note = Written & { id: NoteId; coordinatorId: CoordinatorId } & (
   | { urgency: "answer" }

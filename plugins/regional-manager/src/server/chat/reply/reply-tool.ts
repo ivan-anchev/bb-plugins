@@ -120,7 +120,7 @@ const DONE = "Write nothing more here, and finish only your bookkeeping.";
 /** What the user hasn't read of the manager's news, a line per subject, so a later wake doesn't say it again; nothing when they have read it all. */
 const unreadOf = (unread: Unread): string => {
   const lines = unreadList(unread);
-  return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:\n${lines.join("\n")}`;
+  return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, or the question you asked on it, oldest first; don't say them again:\n${lines.join("\n")}`;
 };
 
 const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. To say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.

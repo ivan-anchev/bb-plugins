@@ -160,7 +160,7 @@ test("crew_reply's result says whether its news was sent as a message or added a
   const ci = await filed("CI");
   const at = (minutes: number) => `${new Date(kit.clock.now + minutes * MINUTE).toISOString().slice(0, 16)}Z`;
   const [first, second, third] = [at(10), at(20), at(30)];
-  const UNREAD = "\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:";
+  const UNREAD = "\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, or the question you asked on it, oldest first; don't say them again:";
 
   assert.equal(await wake(10, { summary: "BBP-12 merged." }), `Sent to the user's chat as a new message. Write nothing more here, and finish only your bookkeeping.${UNREAD}\n- ${first}, sent: BBP-12 merged.`);
   assert.equal(

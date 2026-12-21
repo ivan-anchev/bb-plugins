@@ -103,20 +103,40 @@ for (const { label, sent, waiting, list } of UNREAD) {
   test(`unreadList: ${label}`, () => assert.deepEqual(unreadList({ sent, waiting }), list));
 }
 
-// A pointer to a question (pointer.ts) is a message of its own, led by its line, and among rows,
-// as of an answer's carried news, a row of its own, first, in the order asked.
+// A pointer to a question (pointer.ts) is a message of its own, led by its line. Among rows, as of
+// an answer's carried news, it leads its issue's row, first, in the order asked: the issue's other
+// notes sit under it as Earlier, newest first, so the issue shows once.
 const asked = (n: number, minute: number, issueId: string, question: string) =>
   pointerOf("regional-manager", a.coordinatorId, { id: decisionIdSchema.parse(`d${n}`), issueId: issueIdSchema.parse(issueId), question, askedAt: minute * 60_000 }, noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`));
 
-test("a pointer's message is led by its own line; among rows, its row comes first, and news on its issue keeps a row of its own under it", () => {
+test("a pointer's message is led by its own line; its row comes first, and holds the news on its issue under Earlier, newest first, an update written after it included", () => {
   const pointer = asked(1, 40, "BBP-12", "Cap images at 640px?");
-  assert.equal(composed([pointer]).markdown.split("\n\n")[0], pointer.summary);
-  assert.deepEqual(rows([a, b, pointer]), [{ latest: pointer, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }]);
+  const after = note(10, "news", 50, issue("BBP-12"));
+  assert.equal(composed([pointer, after]).markdown.split("\n\n")[0], pointer.summary);
+  assert.deepEqual(rows([a, b, pointer, after]), [{ latest: pointer, earlier: [after, a] }, { latest: b, earlier: [] }]);
 });
 
-test("two pointers' rows come first in the order asked", () => {
+test("a pointer whose issue has no news is a row of its own, first; rows on other subjects, and a note about nothing, stay as they were", () => {
+  const pointer = asked(1, 40, "BBP-20", "Cap images at 640px?");
+  assert.deepEqual(rows([h, a, b, pointer]), [{ latest: pointer, earlier: [] }, { latest: b, earlier: [] }, { latest: a, earlier: [] }, { latest: h, earlier: [] }]);
+});
+
+test("two pointers on different issues lead their rows first, in the order asked", () => {
   const [first, second] = [asked(1, 40, "BBP-12", "Cap images?"), asked(2, 45, "BBP-14", "Drop Node 20?")];
   assert.deepEqual(rows([d, second, first]).map(({ latest }) => latest), [first, second, d]);
+});
+
+test("two pointers on one issue share its row, led by the newer; the older stays in it under Earlier, beside the issue's news", () => {
+  const [first, second] = [asked(1, 40, "BBP-12", "Cap images?"), asked(2, 45, "BBP-12", "Drop Node 20?")];
+  assert.deepEqual(rows([a, first, second, e]), [{ latest: second, earlier: [first, e, a] }]);
+});
+
+test("unreadList: a question and an update on one issue are one line, the question's, with the update under it", () => {
+  const pointer = asked(1, 40, "BBP-12", "Cap images at 640px?");
+  assert.deepEqual(unreadList({ sent: [pointer, note(10, "news", 50, issue("BBP-12"))], waiting: [] }), [
+    "- BBP-12, 1970-01-01T00:40Z, sent, now: I have a question for you on BBP-12: Cap images at 640px?",
+    "  - earlier, 1970-01-01T00:50Z: Update 10.",
+  ]);
 });
 
 test("a pointer names the issue as its link and the question's first sentence as its words, only Markdown's inline markers escaped, within the summary's limit as shown", () => {

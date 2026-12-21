@@ -212,12 +212,12 @@ test("with a news message unread and nothing waiting, a question's line goes out
 
 test("with news unread, a question's line goes out at once as a message of its own, led by its line; news after it joins it as a row, as it joins a now update's; the next now update starts its own", async () => {
   const { design, ci, pointer, turns, message, ask, wake, opened } = await chatting();
-  const [release, running, atWork] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${design}'s agent is at work.`];
+  const [release, running, ready] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${ci} is green.`];
   await wake({ summary: release, about: "the release" });
   assert.match(await wake({ summary: running, about: ci }), /^Added/);
 
   await ask(design, "Cap images at 640px?");
-  assert.match(await wake({ summary: atWork, about: design }), /^Added/);
+  assert.match(await wake({ summary: ready, about: ci }), /^Added/);
   await wake({ summary: `${design} is capped at 640px.`, about: design, now: true });
 
   const line = pointer(design, "Cap images at 640px?");
@@ -225,9 +225,25 @@ test("with news unread, a question's line goes out at once as a message of its o
   const rows = await opened(line);
   assert.deepEqual(
     rows?.kind === "batch" ? rows.rows.map(({ latest }) => latest.summary) : rows,
-    [line, atWork],
+    [line, ready],
     "the pointer's row first, then the news that joined it",
   );
+});
+
+test("a question on an issue, then an update on that issue while the chat is unread: one message, one row for the issue, led by the question, the update under its Earlier; crew_reply's unread list has one line for the issue", async () => {
+  const { design, pointer, turns, message, ask, wake, opened } = await chatting();
+  const atWork = `${design}'s agent is at work.`;
+  await ask(design, "Cap images at 640px?");
+
+  const said = await wake({ summary: atWork, about: design });
+
+  const line = pointer(design, "Cap images at 640px?");
+  assert.match(said, /^Added/);
+  assert.deepEqual(turns(), [deskTurn(message(line, line))], "the update joined the question's message, which its line still leads");
+  const rows = await opened(line);
+  assert.deepEqual(rows?.kind === "batch" ? rows.rows.map(({ latest, earlier }) => [latest.summary, earlier.map(({ summary }) => summary)]) : rows, [[line, [atWork]]]);
+  const unread = said.split("don't say them again:\n")[1]?.split("\n").map((entry) => entry.replace(/\d{4}-\d\d-\d\dT\d\d:\d\dZ/u, "<time>"));
+  assert.deepEqual(unread, [`- ${design}, <time>, sent, now: ${visibleText(line)}`, `  - earlier, <time>: ${atWork}`]);
 });
 
 test("two questions' lines and a now note waiting on the user's message each go out alone as that turn closes, after the answer, which carries the plain news", async () => {
