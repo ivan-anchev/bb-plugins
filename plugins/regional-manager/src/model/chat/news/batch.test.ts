@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { idsOfDirective, MAX_SUMMARY, noteIdSchema, visibleText, type News } from "../note.ts";
+import { idsOfDirective, noteIdSchema, visibleText, type News } from "../note.ts";
 import { decisionIdSchema } from "../../decision.ts";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { coordinatorIdSchema } from "../../role.ts";
@@ -139,7 +139,7 @@ test("unreadList: a question and an update on one issue are one line, the questi
   ]);
 });
 
-test("a pointer names the issue as its link and the question's first sentence as its words, only Markdown's inline markers escaped, within the summary's limit as shown", () => {
+test("a pointer names the issue as its link and the question's first sentence as its words, only Markdown's inline markers escaped, within what a push shows", () => {
   const pointer = asked(1, 40, "BBP-12", "Use `main`, *release* or [both] at 09:00 if p95 < 200ms, <b>? It decides the branch.");
   assert.equal(
     pointer.summary,
@@ -149,5 +149,5 @@ test("a pointer names the issue as its link and the question's first sentence as
   assert.equal(visibleText(pointer.summary), "I have a question for you on BBP-12: Use `main`, *release* or [both] at 09:00 if p95 < 200ms, <b>?", "it reads as the question's words");
   assert.deepEqual([pointer.urgency, pointer.about, pointer.asks], ["now", { kind: "issue", issueId: "BBP-12" }, "d1"]);
   const long = asked(2, 40, "BBP-12", `${"word ".repeat(60)}end?`);
-  assert.equal(visibleText(long.summary).length, MAX_SUMMARY);
+  assert.equal(visibleText(long.summary).length, 180);
 });

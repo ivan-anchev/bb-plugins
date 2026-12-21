@@ -77,7 +77,7 @@ test("a fallback opens at the words it posts; the plugin's own lines open the wo
 test("a turn whose crew_reply was refused, and that sent none, posts what it tried, opening at the user's message that turn read", async () => {
   const { kit, workThreadId, messages, opensAt, send, workEnds } = await chatting();
   const asked = await send("Why did CI fail?");
-  const refused = textOf(await kit.call("crew_reply", { summary: `A flaky test. ${"More words. ".repeat(20)}` }, workThreadId));
+  const refused = textOf(await kit.call("crew_reply", { summary: `A flaky test. ${"More words. ".repeat(30)}` }, workThreadId));
   assert.match(refused, /shows \d+ characters/u);
   await workEnds("Tried to reply.");
 

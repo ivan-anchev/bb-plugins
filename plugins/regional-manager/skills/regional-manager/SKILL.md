@@ -906,9 +906,9 @@ ship, which approach to take), ask with `crew_ask_user`:
   preference, how they want you to work) leaves `issue` out. It shows in their
   chat as bb's question card, under a note, and waits under Needs you on their
   board too. In the chat, `context` is the note's one line, held to
-  `crew_reply`'s summary rule, the result and its main caveat in about 100
-  characters, 180 as shown the limit, not the aim: one paragraph, here saying
-  why you ask. Put the rest in `details` (Markdown of up to 20,000 characters, only
+  `crew_reply`'s summary rule, the result and its main caveat, result first: a
+  push and the sidebar show only the first 180 characters. 300 as shown is the
+  limit. One paragraph, here leading with why you ask. Put the rest in `details` (Markdown of up to 20,000 characters, only
   for a question in the chat), folded under it with each option's details; a
   question with details or options' details and no context is refused, and so
   are `details` on an issue. bb's card

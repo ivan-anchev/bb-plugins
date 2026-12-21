@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, type Written } from "./note.ts";
 
-// A note as crew_reply takes it: a summary of one paragraph of at most 180 characters as a reader
+// A note as crew_reply takes it: a summary of one paragraph of at most 300 characters as a reader
 // sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
 
 const ID = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
@@ -17,9 +17,9 @@ const ONE_PARAGRAPH = /^summary is one paragraph of plain words, links, bold and
 const ONE_PICTURE = /^visual is one picture and nothing else/;
 
 const cases: [string, Written, RegExp | null][] = [
-  ["a summary of 180 visible characters", note("a".repeat(180)), null],
-  ["a summary of 181 visible characters names the count, the limit and the move", note("a".repeat(181)), /^summary shows 181 characters; the chat shows at most 180\. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details\.$/],
-  ["a summary of 180 visible characters whose source is longer, by a link's address", note(`[BBP-14](${LINK}) ${"b".repeat(173)}`), null],
+  ["a summary of 300 visible characters", note("a".repeat(300)), null],
+  ["a summary of 301 visible characters names the count, the limit, what leads and the move", note("a".repeat(301)), /^summary shows 301 characters; the chat shows at most 300\. Lead with the result: a push and the sidebar show only the first 180 characters\. Keep its main caveat, and move the rest into details\.$/],
+  ["a summary of 300 visible characters whose source is longer, by a link's address", note(`[BBP-14](${LINK}) ${"b".repeat(293)}`), null],
   ["bold, code and a link count by what shows", note(`**${"c".repeat(170)}** \`ok\` [x](https://example.com/${"d".repeat(400)})`), null],
   ["a list", note("- one\n- two"), ONE_PARAGRAPH],
   ["a heading", note("# Status"), ONE_PARAGRAPH],
@@ -80,12 +80,13 @@ test("the directive's ids read back as the note's id, and nothing that isn't one
 
 test("parsedWritten refuses a hard line break, and a summary over 2,000 characters as written, saying what to do", () => {
   assert.deepEqual(parsedWritten(note("Build passed.  \nDeploy pending.")), { refused: "summary breaks its line, and the chat shows it as one line. Join the lines, or move the rest into details." });
-  assert.deepEqual(parsedWritten(note("a".repeat(2_001))), { refused: "summary runs 2,001 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 180. Aim for about 100 characters: keep the result and its main caveat, and move the rest into details." });
+  assert.deepEqual(parsedWritten(note("a".repeat(2_001))), { refused: "summary runs 2,001 characters as written; it takes at most 2,000, links' addresses included, and the chat shows at most 300. Lead with the result: a push and the sidebar show only the first 180 characters. Keep its main caveat, and move the rest into details." });
 });
 
 test("parsedWritten names crew_ask_user's context where crew_reply names its summary, with what to keep", () => {
-  const refused = parsedWritten(note("a".repeat(400)), "context");
-  assert.deepEqual(refused, { refused: "context shows 400 characters; the chat shows at most 180. Aim for about 100 characters: keep why you ask, and move the rest into details." });
+  assert.deepEqual(parsedWritten(note("a".repeat(300)), "context"), note("a".repeat(300)));
+  const refused = parsedWritten(note("a".repeat(301)), "context");
+  assert.deepEqual(refused, { refused: "context shows 301 characters; the chat shows at most 300. Lead with why you ask: a push and the sidebar show only the first 180 characters. Move the rest into details." });
   assert.deepEqual(parsedWritten(note("- a"), "context"), { refused: "context is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details." });
 });
 
@@ -113,7 +114,8 @@ const fallbacks: [string, string, Written][] = [
   ["a numbered list: the first item's sentence", "1. Ship it. Then tag.\n2. Release.", note("Ship it.", { details: "1. Ship it. Then tag.\n2. Release." })],
   ["a bullet leads, though a paragraph follows: the first sentence in document order", "- Deployment failed.\n\nRollback succeeded.", note("Deployment failed.", { details: "- Deployment failed.\n\nRollback succeeded." })],
   ["an indented code block: its text leads, and the block stays code under Details, its indent kept", "    npm test\n    npm run build", note("npm test npm run build", { details: "    npm test\n    npm run build" })],
-  ["a first sentence past 180 characters as shown is cut to 180 with an ellipsis", "a".repeat(300), note(`${"a".repeat(179)}…`, { details: "a".repeat(300) })],
+  ["a first sentence past 300 characters as shown, too long to post as written, is cut to the push's 180 with an ellipsis", "a".repeat(301), note(`${"a".repeat(179)}…`, { details: "a".repeat(301) })],
+  ["one sentence of 300 characters as shown is a short answer, posted whole", "a".repeat(300), note("a".repeat(300))],
   ["a full-width full stop ends a sentence with no space after it", `第一轮测试通过。现在可以发布。${FILLER}`, note("第一轮测试通过。", { details: `第一轮测试通过。现在可以发布。${FILLER}` })],
   ["a hard line break ends the first sentence's line", "Build passed.  \nDeploy pending.", note("Build passed.", { details: "Build passed.  \nDeploy pending." })],
   ["words that start like a heading are escaped, so they draw as text", "- `# 12` is the tag\n- `# 13` next", note("\\# 12 is the tag", { details: "- `# 12` is the tag\n- `# 13` next" })],
@@ -124,12 +126,12 @@ for (const [label, words, expected] of fallbacks) {
   test(`fallbackNote: ${label}`, () => {
     const made = fallbackNote(words);
     assert.deepEqual(made, expected);
-    assert.equal("refused" in parsedWritten(made), false, "it shows as written: one paragraph of at most 180 characters");
+    assert.equal("refused" in parsedWritten(made), false, "it shows as written: one paragraph of at most 300 characters");
   });
 }
 
 const refusedReplies: [string, Written, Written][] = [
-  ["a summary refused for length: its first sentence, with the summary and details under Details", note(`BBP-14 can ship today. ${"b".repeat(200)}`, { details: "## Why\nThe flag." }), note("BBP-14 can ship today.", { details: `BBP-14 can ship today. ${"b".repeat(200)}\n\n## Why\nThe flag.` })],
+  ["a summary refused for length: its first sentence, with the summary and details under Details", note(`BBP-14 can ship today. ${"b".repeat(300)}`, { details: "## Why\nThe flag." }), note("BBP-14 can ship today.", { details: `BBP-14 can ship today. ${"b".repeat(300)}\n\n## Why\nThe flag.` })],
   ["a summary refused for its list: its first item leads, and the visual folds too", note("- BBP-14 ships\n- BBP-15 waits", { visual: "words, not a picture" }), note("BBP-14 ships", { details: "- BBP-14 ships\n- BBP-15 waits\n\nwords, not a picture" })],
   ["a short summary whose image was refused: no Details row, since it is all of it", note("BBP-14 ships."), note("BBP-14 ships.")],
 ];
