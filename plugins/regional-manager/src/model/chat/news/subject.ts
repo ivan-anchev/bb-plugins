@@ -1,6 +1,8 @@
-// What a piece of news is about, as the manager names it in crew_reply's `about`: one of its issues,
-// or a short name when no issue fits ("the release"). A chat message's rows fold the news by it, one
-// row per subject (batch.ts). Pure: reading what the manager wrote, and telling two subjects apart.
+// What a piece of news is about: one of the manager's issues, or a short name when no issue fits
+// ("the release"). A pointer to a question is about its issue. From 0.61 to 0.65 the manager named it
+// in crew_reply's `about`, and a message's rows folded news by it, one row per subject; the store
+// still reads those notes back (server/chat/reply/history-rows.ts). Pure: reading what was written,
+// and telling two subjects apart.
 import { issueIdSchema, type IssueId } from "../../issue/issue.ts";
 
 /** An issue of the manager's board, by its id; or the manager's short name for it, as written. */
@@ -10,7 +12,7 @@ export type Subject = { kind: "issue"; issueId: IssueId } | { kind: "words"; wor
 export type IssueSubject = Extract<Subject, { kind: "issue" }>;
 
 /** The most a subject in words shows: a chip's short name, not a sentence. */
-export const MAX_SUBJECT_WORDS = 40;
+const MAX_SUBJECT_WORDS = 40;
 
 /**
  * What `about` names, or why it is refused. Anything shaped like an issue id is an issue, in capitals

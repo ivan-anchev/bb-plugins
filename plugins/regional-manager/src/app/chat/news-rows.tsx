@@ -1,6 +1,8 @@
-// A batch of news under its message's first paragraph: a quiet line of facts, "3 updates · 14:10 to 15:38",
-// then one card with a row per subject, in the order the plugin gives them, a question's line leading
-// its issue's row (model/chat/news/batch.ts rows). A row is the subject's chip, its latest summary
+// A batch of news under its message's first paragraph, as the plugin posted it from 0.61 to 0.65,
+// when news joined a message the user hadn't read or rode under an answer: it makes none now, and
+// these messages stay in users' chats, drawn read-only. A quiet line of facts, "3 updates · 14:10 to
+// 15:38", then one card with a row per subject, in the order the plugin gives them, a question's line
+// leading its issue's row (server/chat/reply/history-rows.ts). A row is the subject's chip, its latest summary
 // on one line, its time and "· 1 earlier"; opened, the summary whole, its picture and details, then
 // Earlier: each update it replaced, dated, with its own Details row. Each update the work thread can
 // show the turn of has Show in work thread: at the foot of the opened row's latest update, beside
@@ -8,7 +10,6 @@
 import "../board/issue/row/row-box.css";
 import { experimental_Icon as Icon, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { ChatNotes } from "../../contract.ts";
-import { span } from "../../model/chat/news/batch.ts";
 import { visibleText } from "../../model/chat/note.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { Unfold } from "../ui/motion/unfold.tsx";
@@ -145,7 +146,8 @@ function useTargetOf(chatThreadId: string): TargetOf {
  * A batch's facts, "3 updates · 14:10 to 15:38": how many updates, earlier ones included, and when
  * the oldest and newest were written; "1 update · 14:10" for the one an answer carries.
  */
-function factsOf([first, ...rest]: BatchRows): string {
-  const { count, from, to } = span([first.latest, ...first.earlier, ...rest.flatMap(({ latest, earlier }) => [latest, ...earlier])]);
+function factsOf(rows: BatchRows): string {
+  const times = rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ at }) => at));
+  const [count, from, to] = [times.length, Math.min(...times), Math.max(...times)];
   return count === 1 ? `1 update · ${shortTime(from)}` : `${count} updates · ${shortTime(from)} to ${shortTime(to)}`;
 }

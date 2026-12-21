@@ -176,13 +176,6 @@ export function step(state: ChatState, event: ChatEvent): ChatStep {
 }
 
 /**
- * Whether an answer now is the last of the user's messages the open turn waits on: none of theirs
- * waits in the queue. why a card doesn't count: it holds the turn open for its own answer, not for
- * the manager's, so the answer is still the user's last.
- */
-export const answersLast = (state: ChatState): boolean => state.queued.size === 0;
-
-/**
  * What holds the chat's turn: the user's message, while any of theirs waits in the queue or is
  * unaccounted for after the floor, even under a card the manager asked meanwhile; else a question's
  * card; or nothing.

@@ -644,7 +644,7 @@ test("each reply is recorded with the work turn it was written in, and the messa
   assert.match(shown?.key ?? "", /^reply-[0-9a-f-]{36}$/);
 });
 
-test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends, and the read of its message is refreshed, a message it joined as a row included; one whose turn said nothing is left unanchored, never on an earlier turn's words", async () => {
+test("a reply on a wake, whose message the work thread shows nobody, is anchored on its turn's last words once that turn ends, and the read of its message is refreshed; one whose turn said nothing is left unanchored, never on an earlier turn's words", async () => {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   await kit.chatOn(coordinatorId);
@@ -666,7 +666,7 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
   await kit.idle(workThreadId, null);
   await settled();
   assert.deepEqual(anchors(), [{ anchor: lastWords?.seq }, { anchor: null }], "the wake's turn showed nothing, so it opens the work thread at its end");
-  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")), [`note:${String(anchored)}`, `note:${String(anchored)}`], "it joined the first message as a row, which re-reads; no anchor of its own to refresh");
+  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")), [`note:${String(anchored)}`], "a message of its own, with no anchor to refresh");
 
   kit.clock.now += 1;
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
@@ -674,7 +674,8 @@ test("a reply on a wake, whose message the work thread shows nobody, is anchored
   await kit.idle(workThreadId, "I told the user BBP-6 merged.");
   await settled();
   assert.deepEqual(anchors().at(-1), { anchor: kit.thread(workThreadId).messages.at(-1)?.seq });
-  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")).slice(2), [`note:${String(anchored)}`, `note:${String(anchored)}`], "a row anchored after it joined re-reads the message it joined, whose directive names no id of the row's");
+  const third = storage.db.prepare("SELECT id FROM chat_replies ORDER BY at DESC, rowid DESC").pluck().get();
+  assert.deepEqual(kit.invalidated().filter((tag) => tag.startsWith("note:")).slice(1), [`note:${String(third)}`], "its own message re-reads, and offers the action");
 });
 
 test("Codex's own question form in a chat manager's work thread is submitted at once with the directions, which bb's Codex plugin passes to the manager", async () => {

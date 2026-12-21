@@ -4,8 +4,10 @@
 // question's context; so the chat's rows can read it back when the user opens one (the chatNotes
 // RPC), each with where the work thread opens on it, Show in work thread's target. News waits here,
 // unposted, only while a turn holds it (chat/reply/news.ts), and once posted names the message it
-// is in, which one that joins an unread news message later shares; a chat switched off drops what
-// still waits (chat-store.ts dropChat). Deleted only with their manager (store.ts removeCoordinator).
+// is in: its own. From 0.61 to 0.65 news also joined an unread news message, or rode under an
+// answer, and shares that message's name; those notes are read back as rows (chat/reply/history-rows.ts).
+// A chat switched off drops what still waits (chat-store.ts dropChat). Deleted only with their
+// manager (store.ts removeCoordinator).
 import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
 import type { Decision, DecisionId } from "../../../model/decision.ts";
@@ -39,16 +41,14 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * Records the answer as its work turn's reply, as recordNote does, marks `carried`, the waiting
-     * news it goes out with, posted at its time, then shows it with `show`, in one transaction: a
-     * write that fails shows nothing, and a show that throws undoes every write, so either leaves the
-     * reply unrecorded and the news waiting, and the manager's retry posts both. Unless that work turn
+     * Records the answer as its work turn's reply, as recordNote does, then shows it with `show`, in
+     * one transaction: a write that fails shows nothing, and a show that throws undoes every write, so
+     * either leaves the reply unrecorded, and the manager's retry posts it. Unless that work turn
      * already has a reply: then nothing is written or shown. Whether it was.
      */
-    recordAnswer(kept: Kept, carried: readonly News[], show: () => void): boolean {
+    recordAnswer(kept: Kept, show: () => void): boolean {
       return db().transaction(() => {
         if (!recorded(db, kept)) return false;
-        stampPosted(db, carried, { at: kept.at, message: kept.note.id });
         show();
         return true;
       })();
@@ -96,8 +96,9 @@ export function noteStore(db: Db) {
 
     /**
      * The notes of the messages that name these ids, in the order they were kept: those kept under
-     * the ids, and the news that joined their message since it was posted (joinMessage); an id that
-     * names none is left out. why that order: a batch's rows break a tie in time by it (news/batch.ts).
+     * the ids, and, in a message from 0.61 to 0.65, the news that joined it after it was posted; an id
+     * that names none is left out. why that order: such a message's rows break a tie in time by it
+     * (chat/reply/history-rows.ts).
      */
     notes(ids: readonly NoteId[]): Note[] {
       if (ids.length === 0) return [];
@@ -108,35 +109,9 @@ export function noteStore(db: Db) {
         .map((row) => noteRowSchema.parse(row));
     },
 
-    /**
-     * The message of the manager's news that names these ids, of any kind: news, a now note or a
-     * pointer to a question; the note it is kept under, and when it was posted. Null when they name an
-     * answer, nothing of the manager's, or news from before messages were kept (message_id null).
-     * Only such a message takes rows that join it.
-     */
-    newsMessage(id: CoordinatorId, ids: readonly NoteId[]): { id: NoteId; postedAt: number } | null {
-      if (ids.length === 0) return null;
-      // why every id counted: an answer, or news from before, has no message_id, and makes it no message of news.
-      const row = db()
-        .prepare(
-          `SELECT message, postedAt FROM (
-             SELECT MIN(message_id) AS message, MIN(posted_at) AS postedAt, COUNT(*) AS named,
-                    COUNT(CASE WHEN urgency <> 'answer' THEN message_id END) AS kept, COUNT(DISTINCT message_id) AS messages
-               FROM chat_notes WHERE coordinator_id = ? AND id IN (${ids.map(() => "?").join(", ")}))
-           WHERE named > 0 AND kept = named AND messages = 1`,
-        )
-        .get(id, ...ids);
-      return row === undefined ? null : z.object({ message: noteIdSchema, postedAt: z.number() }).transform(({ message, postedAt }) => ({ id: message, postedAt })).parse(row);
-    },
-
     /** The manager's news that waits to be posted, oldest first. */
     waitingNotes(id: CoordinatorId): News[] {
       return newsRows(db().prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE coordinator_id = ? AND urgency <> 'answer' AND posted_at IS NULL ORDER BY at, rowid`).all(id));
-    },
-
-    /** The manager's news posted after `at`, oldest first: what the user hasn't read when `at` is their last read. */
-    newsSentSince(id: CoordinatorId, at: number): News[] {
-      return newsRows(db().prepare(`SELECT ${NOTE_COLUMNS} FROM chat_notes WHERE coordinator_id = ? AND urgency <> 'answer' AND posted_at > ? ORDER BY at, rowid`).all(id, at));
     },
 
     /** The questions on the manager's issues its chat owes a line pointing to, in the order asked (decision-rows.ts owedPointersOf). */
@@ -155,27 +130,21 @@ export function noteStore(db: Db) {
     },
 
     /**
-     * Marks the notes posted at `at` in the message kept under `message`, keeping each pointer among
-     * them (news/pointer.ts) as it is posted, then shows them with `show`, in one transaction: a write that fails shows nothing, and a
-     * show that throws undoes every write, so either leaves them waiting for the next delivery. why
-     * the writes first: bb draws every show as a new message, even under a key it drew before, so a
-     * show whose writes then failed would show twice. why a pointer is kept only now: until it goes
-     * out, its question's open state is what says it is owed, so one settled first is never posted.
+     * Marks the note posted at `at`, as a message of its own, keeping it as it is posted if it is a
+     * pointer (news/pointer.ts), then shows it with `show`, in one transaction: a write that fails
+     * shows nothing, and a show that throws undoes every write, so either leaves it waiting for the
+     * next delivery. why the write first: bb draws every show as a new message, even under a key it
+     * drew before, so a show whose write then failed would show twice. why a pointer is kept only now:
+     * until it goes out, its question's open state is what says it is owed, so one settled first is
+     * never posted.
      */
-    markPosted(notes: readonly News[], posted: Posted, show: () => void): void {
+    markPosted(note: News, at: number, show: () => void): void {
       db().transaction(() => {
-        stampPosted(db, notes, posted);
+        const posted = { at, message: note.id };
+        if (note.asks === null) db().prepare("UPDATE chat_notes SET posted_at = ?, message_id = ? WHERE id = ? AND posted_at IS NULL").run(posted.at, posted.message, note.id);
+        else insertNote(db, note, { anchorSeq: null, posted });
         show();
       })();
-    },
-
-    /**
-     * Marks the notes posted at `at` as rows of the news message kept under `message`, in one
-     * transaction: a write that fails marks none, so they wait for the next delivery, which joins or
-     * posts them whole. The manager's ordinary news only: a now note and a pointer each lead a message of their own.
-     */
-    joinMessage(notes: readonly News[], posted: Posted): void {
-      db().transaction(() => stampPosted(db, notes, posted))();
     },
   };
 }
@@ -194,17 +163,8 @@ function recorded(db: Db, { note, chat, workTurnSeq, anchorSeq, at, files }: Kep
   return true;
 }
 
-/** When news went out, and the note its message is kept under. */
+/** When news went out, and the note its message is kept under: its own. */
 type Posted = { at: number; message: NoteId };
-
-/** Marks the notes posted as `posted` says, keeping each pointer among them as it is posted. */
-function stampPosted(db: Db, notes: readonly News[], posted: Posted): void {
-  const mark = db().prepare("UPDATE chat_notes SET posted_at = ?, message_id = ? WHERE id = ? AND posted_at IS NULL");
-  for (const note of notes) {
-    if (note.asks === null) mark.run(posted.at, posted.message, note.id);
-    else insertNote(db, note, { anchorSeq: null, posted });
-  }
-}
 
 /** Keeps a note opening the work thread at `anchorSeq` (null: nowhere), unposted; a pointer, as `posted` says (null: unposted). */
 function insertNote(db: Db, note: Note, { anchorSeq, posted }: { anchorSeq: number | null; posted: Posted | null }): void {

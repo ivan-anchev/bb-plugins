@@ -6,7 +6,8 @@
 // turn's last words, or a message of the user's steered into it. A turn that showed neither leaves
 // its reply unanchored, which opens the work thread at its end: an earlier turn's message is no
 // part of how the reply was made. As a reply is anchored, the read of the message holding its note
-// is refreshed, a message it joined as a row included, so its row offers the action without a reload.
+// is refreshed (its own, or the 0.61 to 0.65 message it joined as a row), so its row offers the
+// action without a reload.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import type { Store } from "../store/store.ts";
 import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";

@@ -15,13 +15,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { coordinatorContract, publishedContract } from "../src/contract.ts";
+import { coordinatorContract, publishedContract, type ChatNotes } from "../src/contract.ts";
 import { idsInMessage } from "../src/model/chat/note.ts";
-import { chatActivity, oneThreadActivity, replacedIn, rowsAsOf, type Activity, type Shown } from "./chat-noise/activity.ts";
+import { chatActivity, oneThreadActivity, type Activity, type Shown } from "./chat-noise/activity.ts";
 import { noiseOf } from "./chat-noise/noise.ts";
 import { reportLines } from "./chat-noise/report.ts";
 import { timelineOf } from "./chat-noise/timeline.ts";
 import { eventSchema, turnsOf, type Event, type Role, type Said, type Turn } from "./chat-noise/turns.ts";
+
+type ChatMessage = ChatNotes["message"];
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { since: { type: "string" }, "to-seq": { type: "string" }, bb: { type: "string", default: "bb" }, timeline: { type: "boolean", default: false } } });
 const [threadId] = positionals;
@@ -48,7 +50,7 @@ function chatOf(chatLog: readonly Event[], workThreadId: string | null): Activit
   // why the work log cut at a moment, before its turns are made: a call that ended after the chat's last event read is no part of what it showed.
   const until = toSeq === Number.POSITIVE_INFINITY ? (thread.archivedAt ?? Number.POSITIVE_INFINITY) : Math.max(...chatLog.map(({ createdAt }) => createdAt));
   const work = workThreadId === null ? [] : turnsFrom(loggedUpTo(workThreadId, Number.POSITIVE_INFINITY), "work", until);
-  return chatActivity(turnsFrom(chatLog, "chat"), work, shownAsOf(until), thread.createdAt);
+  return chatActivity(turnsFrom(chatLog, "chat"), work, shownOf, thread.createdAt);
 }
 
 /** The turns of a log from `since` on, as it stood at `until`. */
@@ -64,29 +66,40 @@ function headingOf(events: readonly Event[]): string {
 }
 
 /**
- * A chat message as the plugin draws it, from its chatNotes RPC, as it stood at `until`: one note
- * that isn't news, an answer with the news it carries, news with its rows, those that joined it by
- * `until` included, or none of its notes; and, from its kept notes, whether any is now or points to
- * a question. why the newest it went out with: a row that joined it later was written after it
- * posted, and says nothing of how long its first updates waited.
+ * A chat message as the plugin keeps it, from its chatNotes RPC: a note that isn't news, news, or
+ * none of its notes; and, from its kept notes, whether any is now or points to a question. A message
+ * 0.61 to 0.65 posted with rows counts as one message: news, or an answer when news rode under one.
+ * why the newest it went out with: a row that joined it later was written after it posted, and says
+ * nothing of how long its first updates waited.
  */
-function shownAsOf(until: number): (said: Said) => Shown {
-  return ({ at, text }) => {
-    const ids = idsInMessage(text);
-    const read = ids.length === 0 ? null : coordinatorContract.chatNotes.output.parse(rpc("chatNotes", { ids }));
-    if (read === null) return { kind: "other" };
-    const { message } = read;
-    const kept = keptNotes(message.kind === "note" ? [message.note.id] : [...ids, ...message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier].map(({ id }) => id))]);
-    const postedAt = (id: string): number => kept.get(id)?.postedAt ?? Number.POSITIVE_INFINITY;
-    const kinds = { now: [...kept.values()].some(({ urgency }) => urgency === "now"), pointer: [...kept.values()].some(({ decisionId }) => decisionId !== null) };
-    if (message.kind === "note") return message.news === null ? { kind: "note" } : { kind: "news", batch: { updates: 1, rows: 1, replacedShown: 0 }, newestAt: message.news.at, ...kinds };
-    // why an answer's rows as written: they went out with it, never later.
-    const rows = message.kind === "answer" ? message.rows : rowsAsOf(message.rows, ({ id }) => postedAt(id) <= until);
-    const updates = rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
-    const batch = { updates: updates.length, rows: rows.length, replacedShown: replacedIn(rows, ({ id }) => (kept.get(id)?.decisionId ?? null) !== null) };
-    const postedWith = updates.filter(({ id }) => postedAt(id) <= at);
-    return message.kind === "answer" ? { kind: "answer", carried: batch } : { kind: "news", batch, newestAt: Math.max(...postedWith.map((update) => update.at)), ...kinds };
+function shownOf({ at, text }: Said): Shown {
+  const ids = idsInMessage(text);
+  const read = ids.length === 0 ? null : coordinatorContract.chatNotes.output.parse(rpc("chatNotes", { ids }));
+  if (read === null) return { kind: "other" };
+  const updates = updatesOf(read.message);
+  if (updates === null) return { kind: "note" };
+  const kept = keptNotes([...ids, ...updates.map(({ id }) => id)]);
+  const postedWith = updates.filter(({ id }) => (kept.get(id)?.postedAt ?? Number.POSITIVE_INFINITY) <= at);
+  return {
+    kind: "news",
+    newestAt: Math.max(...(postedWith.length === 0 ? updates : postedWith).map((update) => update.at)),
+    now: [...kept.values()].some(({ urgency }) => urgency === "now"),
+    pointer: [...kept.values()].some(({ decisionId }) => decisionId !== null),
   };
+}
+
+/** The updates a message of news holds, each with its time; null: it is no news, as an answer, one 0.61 to 0.65 posted with news under it included. */
+function updatesOf(message: ChatMessage): { id: string; at: number }[] | null {
+  switch (message.kind) {
+    case "note":
+      return message.news === null ? null : [{ id: message.note.id, at: message.news.at }];
+    case "batch":
+      return message.rows.flatMap(({ latest, earlier }) => [latest, ...earlier]);
+    case "answer":
+      return null;
+    default:
+      return message satisfies never;
+  }
 }
 
 /**

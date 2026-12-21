@@ -17,9 +17,10 @@ type Refusal = "length" | "other";
 
 /**
  * How one crew_reply call ended, and when: posted as an answer, sent as news in a message of its
- * own, added as a row of the unread news message, kept while the user's turn held it, or refused.
+ * own (0.61 to 0.65 also added news as a row of an unread message, which counts as sent), kept
+ * while the user's turn held it, or refused.
  */
-export type Reply = { at: number; now: boolean } & ({ outcome: "posted" | "sent" | "joined" | "kept" } | { outcome: "refused"; why: Refusal });
+export type Reply = { at: number; now: boolean } & ({ outcome: "posted" | "sent" | "kept" } | { outcome: "refused"; why: Refusal });
 
 /** A message a turn showed: when it completed, and its Markdown. */
 export type Said = { at: number; text: string };
@@ -112,7 +113,8 @@ function replyOf(at: number, { status, arguments: args, result }: Extract<Item, 
   const said = result ?? "";
   if (status !== "completed") return { at, now, outcome: "refused", why: refusalOf(said) };
   if (said.startsWith("Sent to the user's chat")) return { at, now, outcome: "sent" };
-  if (said.startsWith("Added to your unread message")) return { at, now, outcome: "joined" };
+  // why 0.61 to 0.65's "Added to your unread message" reads as sent: the note went out at once, as a row.
+  if (said.startsWith("Added to your unread message")) return { at, now, outcome: "sent" };
   if (said.startsWith("Kept, not sent yet")) return { at, now, outcome: "kept" };
   return { at, now, outcome: "posted" };
 }

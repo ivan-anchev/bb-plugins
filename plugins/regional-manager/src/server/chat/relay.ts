@@ -1,8 +1,8 @@
 // The relay between a manager's chat and its work thread. It forwards what the user sends, holds the
 // chat's turn open (bb's Working and Stop) while the manager reads it, posts the manager's crew_reply
-// that answers it, carrying the news that waits under the answer that ends the user's turn, sends a
-// wake's crew_reply as news at once, as rows of the chat's unread news message or a message of its
-// own, unless a turn holds it (reply/news.ts: then as that turn closes, or on the tick), and, as each work turn that read one of the user's messages ends, posts that
+// that answers it, sends a wake's crew_reply as news, a message of its own, at once unless a message
+// of the user's is being answered (reply/news.ts: then as that turn closes, after the answer, or on
+// the tick), and, as each work turn that read one of the user's messages ends, posts that
 // turn's last words when the manager said nothing for it, closing the chat's turn once nothing of
 // the user's waits or is read (model/chat/chat-turn.ts decides; this file talks to bb). That
 // fallback is a note (model/chat/note.ts): the lead sentence of the words, the rest folded; or, when
@@ -24,12 +24,9 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import { answersLast, holderOf, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
+import { holderOf, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
-import { fallbackNote, messageMarkdown, newNoteId, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
-import { answerCarrying, type Batch } from "../../model/chat/news/batch.ts";
-import { CLOSING, type ChatView } from "../../model/chat/news/delivery.ts";
-import type { Subject } from "../../model/chat/news/subject.ts";
+import { fallbackNote, messageMarkdown, newNoteId, newsMarkdown, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { isClosed } from "../../model/issue/relations.ts";
@@ -42,7 +39,7 @@ import type { Anchored } from "../store/chat/note-store.ts";
 import { spawnRefused } from "../spawn.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
-import { createNews, type CapsJudged, type NewsBb, type Delivered, type Seen, type Unread } from "./reply/news.ts";
+import { createNews, type Answering, type CapsJudged } from "./reply/news.ts";
 import type { CurrentViews } from "../issues/views/current-views.ts";
 import { continueOf, ensureReadable, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
 
@@ -61,7 +58,9 @@ type ChatThread = Pick<Chat, "coordinatorId" | "threadId" | "deskId">;
 type RowEvent = { entry: { id: string; threadId: string } };
 
 /** The parts of bb the relay uses, down to the fields it reads. */
-type RelayBb = WorkBb & NewsBb & {
+type RelayBb = WorkBb & {
+  /** The plugin's id, which an issue's link names. */
+  pluginId: string;
   log: Pick<PluginLogger, "warn">;
   events: {
     on(event: "thread.idle", handler: (payload: { thread: { id: string } }) => void): void;
@@ -81,7 +80,7 @@ type RelayBb = WorkBb & NewsBb & {
 
 type Deps = {
   bb: RelayBb;
-  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "newsSentSince" | "markPosted" | "joinMessage" | "newsMessage" | "managersWithNewsWaiting">;
+  store: Pick<Store, "roleOfThread" | "chat" | "chatOf" | "recordNote" | "recordAnswer" | "insertNotes" | "unanchoredReplies" | "anchorReply" | "messageOf" | "chatRefusal" | "keepChatRefusal" | "waitingNotes" | "owedPointers" | "dropPointers" | "markPosted" | "managersWithNewsWaiting">;
   /** The manager's issues as viewed now: a question at an issue's cap lapses as its issue closes, and its pointer with it. */
   views: Pick<CurrentViews, "whileCurrent">;
   /** Binds a thread from the ticket in its metadata, as bb's spawn answer would (spawn.ts): a chat's first turn can come before that answer. */
@@ -89,19 +88,18 @@ type Deps = {
   /** Spawns and binds the work thread of a manager started in a chat with `input`, its first message, on `pick` (spawn.ts work). */
   spawnWork(id: CoordinatorId, input: Input, pick: ModelPick): Promise<string>;
   now(): number;
-  /** The app's read of the note `id` is stale: its anchor, where Show in work thread opens, was just found, or news joined its message (contract.ts noteTag). */
+  /** The app's read of the note `id` is stale: its anchor, where Show in work thread opens, was just found (contract.ts noteTag). */
   refreshNote(id: string): void;
   /** Aborts as the plugin is disposed: what the relay remembers goes with it. */
   signal: AbortSignal;
 };
 
 /**
- * What crew_reply came to, with the news the user hasn't read after it: an answer posted in the
- * user's turn; news sent as a message of its own, joined to the chat's unread news message as a
- * row, or kept while a turn holds it. Or refused, as the work turn already replied, the manager has
- * no chat, or its chat isn't open yet.
+ * What crew_reply came to: an answer posted in the user's turn; news sent as a message of its own,
+ * or kept while a message of the user's is being answered. Or refused, as the work turn already
+ * replied, the manager has no chat, or its chat isn't open yet.
  */
-type Said = { kind: "posted" | "sent" | "joined" | "kept"; unread: Unread } | { kind: "already-said" | "no-chat" | "not-open" };
+type Said = { kind: "posted" | "sent" | "kept" | "already-said" | "no-chat" | "not-open" };
 
 export type Relay = ReturnType<typeof createRelay>;
 
@@ -159,7 +157,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   });
   const inTurn = serialBy<CoordinatorId>();
   const anchors = replyAnchors(bb, store, refreshNote);
-  const news = createNews({ bb, store, now, refreshNote });
+  const news = createNews({ pluginId: bb.pluginId, store, now });
 
   // ---- what the chat shows ---------------------------------------------------------------------
   /** Shows `deltas` in the chat; never after the plugin is disposed, when the desk's host is gone. */
@@ -207,25 +205,25 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
       ...(next.failure === null ? [] : [{ kind: "turn.open" } as const, ...said(newKey(), failed(next.failure)), { kind: "turn.boundary", status: "completed" } as const]),
     ];
     if (deltas.length > 0) emit(chat.deskId, chat.threadId, deltas);
-    // why with the close: the user was just here, and a question, a fallback, or an answer that carried none of it, carries the waiting news out with it.
+    // why with the close: the news written while the user's message was answered goes out after the answer.
     // why also as a card is left holding the turn: the user's part of it closed, and its news goes out above the card.
     if ((next.close !== null && !state.open) || (held === "reading" && holderOf(state) === "card")) sendClosing(chat);
   }
 
   /**
    * Sends the waiting news as the chat's turn closes, or the user's part of it as a card is left
-   * holding it, above the card: the plain news as one message, each now note and pointer alone (delivery.ts). With a pointer to a cap question owed, the news waits for it to
+   * holding it, above the card: each note a message of its own, in the order written. With a pointer to a cap question owed, the news waits for it to
    * be judged on the issues' views first, in the manager's serial path right after this step, which
    * can't await them: so the pointer, if it still waits, goes out with the rest (CN06 3). A judgment
    * that changes kept overtaking sends the news without it; the pointer follows from the next delivery.
    */
   function sendClosing(chat: Chat): void {
-    if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, CLOSING, true);
+    if (!store.owedPointers(chat.coordinatorId).some(({ cap }) => cap !== null)) return void sendDue(chat, false, true);
     const sending = inTurn(chat.coordinatorId, async () => {
       const caps = await capsJudged(chat);
       // why the turn read again: a message the user sent meanwhile holds the news for its own close.
       if (store.chat(chat.coordinatorId)?.threadId !== chat.threadId) return;
-      sendDue(chat, turnOf(chat) === "reading" ? { turn: "reading" } : CLOSING, caps);
+      sendDue(chat, turnOf(chat) === "reading", caps);
     });
     leftForTick(chat.threadId, sending);
   }
@@ -234,13 +232,12 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   const turnOf = (chat: Chat): ReturnType<typeof holderOf> => holderOf(stateOf(chat));
 
   /**
-   * The chat as delivery reads it now, and what bb says the user has read. why a message on its way
-   * counts as a turn reading it: the user just sent it, and the news goes under its answer, or as its turn closes.
+   * Whether a message of the user's is being answered now, and the owed cap pointers judged. why a
+   * message on its way counts: the user just sent it, and the news goes after its answer, as its turn closes.
    */
-  async function chatNow(chat: Chat): Promise<{ view: ChatView; seen: Seen; caps: CapsJudged }> {
-    const [seen, arriving, caps] = await Promise.all([news.seen(chat), messageArriving(bb, chat.threadId), capsJudged(chat)]);
-    const turn = turnOf(chat) === "none" && arriving ? "reading" : turnOf(chat);
-    return { view: turn === "reading" ? { turn } : { turn: "free", unread: seen.unread }, seen, caps };
+  async function chatNow(chat: Chat): Promise<{ answering: Answering; caps: CapsJudged }> {
+    const [arriving, caps] = await Promise.all([messageArriving(bb, chat.threadId), capsJudged(chat)]);
+    return { answering: turnOf(chat) === "reading" || (turnOf(chat) === "none" && arriving), caps };
   }
 
   /**
@@ -256,18 +253,22 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     return judged !== null;
   }
 
-  /** Sends the chat's due news: as rows of its unread news message, or as messages, into the turn open in the chat (a card holds it), else each in a turn of its own. */
-  const sendDue = (chat: Chat, view: ChatView, caps: CapsJudged): Delivered => news.send(chat, view, caps, (batch) => showBatch(chat, batch, isOpen(chat)));
+  /** Sends the chat's due news, each note a message: into the turn open in the chat (a card holds it), else each in a turn of its own; the notes sent. */
+  const sendDue = (chat: Chat, answering: Answering, caps: CapsJudged): readonly News[] => news.send(chat, answering, caps, (note) => showNews(chat, note));
 
-  /** Shows news as one message: into the turn open in the chat, or in a turn of its own. */
-  function showBatch(chat: Chat, { key, markdown }: Batch, intoOpenTurn: boolean): void {
-    const message = said({ providerItemId: key }, markdown);
-    emit(chat.deskId, chat.threadId, intoOpenTurn ? message : [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
+  /**
+   * Shows a note of news as a message of its own: into the turn open in the chat, or in a turn of its
+   * own, which bb shows unread and pushes. why keyed by its id: a retry after a crash between the
+   * emit and the store's write names the same item.
+   */
+  function showNews(chat: Chat, note: News): void {
+    const message = said({ providerItemId: `news-${note.id}` }, newsMarkdown(note));
+    emit(chat.deskId, chat.threadId, isOpen(chat) ? message : [{ kind: "turn.open" }, ...message, { kind: "turn.boundary", status: "completed" }]);
   }
 
   /**
    * The Chat switch going off, in the manager's serial path: all of its chat's waiting news goes out
-   * first, due or not, as one message, then `drop` closes the chat. why in
+   * first, due or not, each note a message of its own, then `drop` closes the chat. why in
    * this path: a reply landing between the two would be kept for a chat that no longer takes it. A
    * send that fails closes nothing, and the news still waits for the next try.
    */
@@ -281,7 +282,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   /** Sends all of the chat's waiting news; refused, with bb's reason, when the chat can't take it. */
   function postWaiting(chat: Chat, caps: CapsJudged): void {
     try {
-      news.flush(chat, caps, (batch) => showBatch(chat, batch, isOpen(chat)));
+      news.flush(chat, caps, (note) => showNews(chat, note));
     } catch (error) {
       throw new Refusal({ code: "conflict", message: `The news waiting in its chat couldn't be posted there, so the chat stays on. Try again: ${messageOf(error)}` });
     }
@@ -292,8 +293,8 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     withChat(
       id,
       async (chat) => {
-        const { view, caps } = await chatNow(chat);
-        sendDue(chat, view, caps);
+        const { answering, caps } = await chatNow(chat);
+        sendDue(chat, answering, caps);
       },
       undefined,
     );
@@ -600,13 +601,13 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
    * (`files`), recorded with the work turn it was written in, which also refuses a second reply in
    * that turn. A work turn that read the user's message answers it, posted at once into the chat's
    * open turn as its summary and, when it has more, the directive line its Details row draws from
-   * (note.ts messageMarkdown). Any other is news (`now`: it leads a message of its own), kept and
-   * sent at once unless a turn holds it (reply/news.ts), `about` a subject its row folds by, or none.
+   * (note.ts messageMarkdown). Any other is news, a message of its own, kept and sent at once unless
+   * a message of the user's is being answered (reply/news.ts).
    * why an open turn is settled first: an earlier message's work turn may have
    * ended unread, and its words come before this answer; a read that fails fails the call, which the
    * manager makes again. why the id is minted here: bb gives a tool call no id of its own.
    */
-  function reply(id: CoordinatorId, written: Written, { now: urgent, about, files }: { now: boolean; about: Subject | null; files: readonly CopiedFile[] }): Promise<Said> {
+  function reply(id: CoordinatorId, written: Written, files: readonly CopiedFile[]): Promise<Said> {
     return withChat(
       id,
       async (chat): Promise<Said> => {
@@ -619,31 +620,27 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
         const anchorSeq = started?.shown === true ? started.seq : null;
         const spoke: ChatEvent = { kind: "spoke", requests: [...(started === null ? [] : [started.seq]), ...steered] };
         // why bb's state before the note is kept: a read that fails fails the call, and the manager's retry must not find the turn already replied.
-        const { view, seen, caps } = await chatNow(chat);
-        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke, caps, () => news.unread(chat, seen, caps));
-        const note = newsOf(chat, written, { urgency: urgent ? "now" : "news", at: now(), about });
+        const { answering, caps } = await chatNow(chat);
+        if (isOpen(chat) && readsUsers) return answered(chat, noteOf(chat, written), { workTurnSeq, anchorSeq, files }, spoke);
+        const note = newsOf(chat, written, now());
         if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq, at: note.at, files })) return { kind: "already-said" };
         apply(chat, spoke);
-        const sent = sendDue(chat, view, caps);
-        return { kind: howSent(sent, note), unread: news.unread(chat, seen, caps) };
+        const sent = sendDue(chat, answering, caps);
+        return { kind: sent.some(({ id: sentId }) => sentId === note.id) ? "sent" : "kept" };
       },
       { kind: "no-chat" },
     );
   }
 
   /**
-   * Posts the manager's answer into the user's open turn, recorded as its work turn's reply; with the
-   * news the user hasn't read. An answer that is the last the turn waits on carries the news waiting
-   * under it, in its one message (news/delivery.ts underAnswer); else that news goes as the turn
-   * closes. why recorded, stamped and shown in one transaction: a show that throws leaves the reply
-   * unrecorded and the news waiting, so the manager's retry posts both.
+   * Posts the manager's answer into the user's open turn, recorded as its work turn's reply. News
+   * waiting goes out after it, each note a message of its own, as the turn closes. why recorded and
+   * shown in one transaction: a show that throws leaves the reply unrecorded, so the manager's retry posts it.
    */
-  function answered(chat: Chat, note: Note, turn: { workTurnSeq: number; anchorSeq: number | null; files: readonly CopiedFile[] }, spoke: ChatEvent, caps: CapsJudged, unread: () => Unread): Said {
-    const carried = news.underAnswer(chat, answersLast(stateOf(chat)), caps);
-    const message = saidCarrying(note, carried);
-    if (!store.recordAnswer({ note, chat, ...turn, at: now() }, carried, () => emit(chat.deskId, chat.threadId, message))) return { kind: "already-said" };
+  function answered(chat: Chat, note: Note, turn: { workTurnSeq: number; anchorSeq: number | null; files: readonly CopiedFile[] }, spoke: ChatEvent): Said {
+    if (!store.recordAnswer({ note, chat, ...turn, at: now() }, () => emit(chat.deskId, chat.threadId, saidNote(note)))) return { kind: "already-said" };
     apply(chat, spoke);
-    return { kind: "posted", unread: unread() };
+    return { kind: "posted" };
   }
 
   /** crew_end_turn, or a question asked in the chat: the manager spoke for its turn without crew_reply, so that turn's words are never posted. */
@@ -903,14 +900,8 @@ const newKey = () => ({ providerItemId: `note-${randomUUID()}` });
 /** An answer of what the manager wrote, under an id the plugin mints: bb gives a tool call none of its own. */
 const noteOf = (chat: Chat, written: Written): Note => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, urgency: "answer" });
 
-/** News of what the manager wrote, under an id the plugin mints. */
-const newsOf = (chat: Chat, written: Written, news: Pick<ManagersNews, "urgency" | "at" | "about">): ManagersNews => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, ...news, asks: null });
-
-/** How a delivery took `note`: joined to the unread news message, sent as a message of its own, or kept, as a turn holds it. */
-const howSent = ({ joined, posted }: Delivered, note: News): "sent" | "joined" | "kept" => {
-  if (joined.some(({ id }) => id === note.id)) return "joined";
-  return posted.some(({ id }) => id === note.id) ? "sent" : "kept";
-};
+/** News of what the manager wrote at `at`, under an id the plugin mints: plain news about nothing (note.ts). */
+const newsOf = (chat: Chat, written: Written, at: number): ManagersNews => ({ id: newNoteId(), coordinatorId: chat.coordinatorId, ...written, urgency: "news", at, about: null, asks: null });
 
 /** News the manager wrote, not the plugin's pointer to a question. */
 type ManagersNews = Extract<News, { asks: null }>;
@@ -925,12 +916,6 @@ const said = (key: { providerItemId: string }, text: string): Delta[] => [
 
 /** A note as one chat message, keyed by its id: its summary, and the Details row's directive when it has more (note.ts messageMarkdown). */
 const saidNote = (note: Note): Delta[] => said({ providerItemId: note.id }, messageMarkdown(note.id, note));
-
-/** An answer as one chat message, keyed by its id, carrying `news` under it as rows (news/batch.ts answerCarrying); with none, as saidNote. */
-function saidCarrying(answer: Note, news: readonly News[]): Delta[] {
-  const [first, ...rest] = news;
-  return first === undefined ? saidNote(answer) : said({ providerItemId: answer.id }, answerCarrying(answer, [first, ...rest]));
-}
 
 const boundary = (close: Close): Delta =>
   close.kind === "failed" ? { kind: "turn.boundary", status: "failed", error: { message: close.message } } : { kind: "turn.boundary", status: close.kind };

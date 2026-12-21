@@ -1,6 +1,5 @@
 // A one-thread manager's timeline with no words in it: each turn's time, who started it, and how its
-// message would go in a chat, for the replay test that feeds it through the chat's delivery rule and
-// rows (src/model/chat/noise-replay.test.ts). Pure.
+// message would go in a chat, for replaying it through a chat's delivery rule. Pure.
 //
 // Labels, as package A of the chat-noise design first measured the baseline: the user's turn that
 // spoke is an answer; a wake's or an agent's is now when its first line names a block, a give-up or

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatActivity, oneThreadActivity, replacedIn, rowsAsOf, type Shown } from "./activity.ts";
+import { chatActivity, oneThreadActivity, type Shown } from "./activity.ts";
 import { noiseOf } from "./noise.ts";
 import { reportLines } from "./report.ts";
 import { turnsOf, type Event, type Role } from "./turns.ts";
@@ -48,7 +48,7 @@ test("who starts a turn: a one-thread manager's wakes are the plugin's requests;
   assert.equal(byOf("one-thread", [request("agent", null), request("user", PLUGIN, "agent-only"), request("user", null)]), "user", "the user over a wake over an agent");
 });
 
-test("a crew_reply ends posted, sent, joined, kept or refused, by its result's words, at its item's time; a refusal says why", () => {
+test("a crew_reply ends posted, sent, kept or refused, by its result's words, at its item's time, a row 0.65 joined reading as sent; a refusal says why", () => {
   const [turn] = turnsOf(
     logOf(T0, [
       started,
@@ -66,7 +66,7 @@ test("a crew_reply ends posted, sent, joined, kept or refused, by its result's w
   assert.deepEqual(turn?.replies, [
     { at: at(1), now: false, outcome: "posted" },
     { at: at(2), now: true, outcome: "sent" },
-    { at: at(3), now: false, outcome: "joined" },
+    { at: at(3), now: false, outcome: "sent" },
     { at: at(4), now: false, outcome: "kept" },
     { at: at(5), now: false, outcome: "refused", why: "length" },
     { at: at(6), now: false, outcome: "refused", why: "length" },
@@ -79,7 +79,7 @@ const SUMMARY_SHOWN = "BBP-12 merged; 0.57.0 is out.";
 const DETAILS = "A long story. ".repeat(200);
 const ALWAYS = 0;
 const notes = (...n: number[]) => `::rm-notes{ids="${n.map((id) => `reply-00000000-0000-4000-8000-${String(id).padStart(12, "0")}`).join(",")}"}`;
-const news = (newestAt: number, updates = 1, kinds = { now: false, pointer: false }): Shown => ({ kind: "news", batch: { updates, rows: updates, replacedShown: 0 }, newestAt, ...kinds });
+const news = (newestAt: number, kinds = { now: false, pointer: false }): Shown => ({ kind: "news", newestAt, ...kinds });
 const NOW = { now: true, pointer: false };
 const POINTER = { now: true, pointer: true };
 
@@ -94,7 +94,7 @@ test("a chat message is read at a glance by its first paragraph as shown: not it
     ]),
     "chat",
   );
-  const shown = (text: string): Shown => (text.includes("000000000002") ? news(T0, 2) : { kind: "note" });
+  const shown = (text: string): Shown => (text.includes("000000000002") ? news(T0) : { kind: "note" });
   assert.deepEqual(
     chatActivity(chat, [], ({ text }) => shown(text), ALWAYS).messages.map(({ prompted, glance }) => ({ prompted, glance })),
     [
@@ -104,16 +104,15 @@ test("a chat message is read at a glance by its first paragraph as shown: not it
   );
 });
 
-test("an answer carrying the news that waited counts as an answer, read at a glance by its own summary, and the report counts what rode under it, as rows of a batch", () => {
+test("an answer 0.65 posted with news under it counts as one answer, read at a glance by its own summary, and the report measures no rows", () => {
   const chat = turnsOf(logOf(T0, [request("user", PLUGIN), started, said(`Yes, once BBP-14 merges.\n\n${notes(1, 2, 3)}`)]), "chat");
-  const carried = { updates: 2, rows: 2, replacedShown: 0 };
-  const noise = noiseOf(chatActivity(chat, [], () => ({ kind: "answer", carried }), ALWAYS));
+  const noise = noiseOf(chatActivity(chat, [], () => ({ kind: "note" }), ALWAYS));
   assert.deepEqual(
-    { unprompted: noise.unprompted.count, answers: noise.answers, pushes: noise.pushes.count, batches: [noise.batches.count, noise.batches.updates] },
-    { unprompted: 0, answers: { count: 1, glance: { median: 24, p90: 24, max: 24 }, carrying: 1, carried: 2 }, pushes: 0, batches: [1, 2] },
+    { unprompted: noise.unprompted.count, answers: noise.answers, pushes: noise.pushes.count },
+    { unprompted: 0, answers: { count: 1, glance: { median: 24, p90: 24, max: 24 } }, pushes: 0 },
   );
   const lines = reportLines("heading", noise);
-  assert.ok(lines.includes("Updates that rode under answers: 2, in 1 of the 1 answers; each counts as part of its answer, not as an unprompted message."));
+  assert.deepEqual(lines.filter((line) => /\brows?\b|batch|rode under|joined/i.test(line)), [], "no line measures rows, batches or news under an answer");
   assert.deepEqual(lines.filter((line) => line.includes("never waits")), [], "a pointer waits for a turn the user's message holds, so no line says it never waits");
 });
 
@@ -156,8 +155,8 @@ test("pushes are estimated at each posted message: news sent as written, a now m
   const shown = ({ at, text }: { at: number; text: string }): Shown => {
     if (text.startsWith("Answer.")) return { kind: "note" };
     if (text.startsWith("Waited")) return news(T0 + 100_000);
-    if (text.startsWith("Needs you")) return news(at, 1, NOW);
-    return text.startsWith("I have") ? news(T0 + 239_000, 1, POINTER) : news(at);
+    if (text.startsWith("Needs you")) return news(at, NOW);
+    return text.startsWith("I have") ? news(T0 + 239_000, POINTER) : news(at);
   };
   const activity = chatActivity(chat, [], shown, ALWAYS);
   assert.deepEqual(
@@ -188,7 +187,7 @@ test("only the work turns while the chat served the manager count: a one-thread 
 test("a one-thread manager's turn is one message, read whole as written, and a push; a nested agent's words are not the manager's", () => {
   const turns = turnsOf(logOf(T0, [request("user", PLUGIN, "agent-only"), started, said(SUMMARY), nested("A subagent's report."), said(DETAILS)]), "one-thread");
   const [message] = oneThreadActivity(turns).messages;
-  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, now: false, pointer: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, batch: null, push: true });
+  assert.deepEqual(message, { at: T0 + 1_000, prompted: false, now: false, pointer: false, glance: `${SUMMARY}\n\n${DETAILS}`.length, push: true });
 });
 
 test("a chat's noise: news per active hour, quiet wakes, and refusals no accepted call followed", () => {
@@ -216,15 +215,6 @@ test("a chat's noise: news per active hour, quiet wakes, and refusals no accepte
   );
 });
 
-test("a row shows an update as current only when a later one in that row replaced it; a question leading its issue's row, a later update under it, replaces nothing", () => {
-  const asks = ({ id }: { id: string }) => id === "question";
-  const questionLed = { about: { kind: "issue", issueId: "WEB-1" }, latest: { id: "question", at: T0 }, earlier: [{ id: "ready", at: T0 + 1_000 }] };
-  assert.equal(replacedIn([questionLed], asks), 0);
-  const stale = { about: null, latest: { id: "running", at: T0 }, earlier: [{ id: "green", at: T0 + 1_000 }] };
-  assert.equal(replacedIn([stale], asks), 1);
-  assert.equal(replacedIn([questionLed, stale], asks), 1, "only the ordinary row counts");
-});
-
 test("one unread news message and a question on an issue leave one unread news message: the question's pointer is now, a push, and never waits", () => {
   const chat = turnsOf(
     joined(
@@ -234,7 +224,7 @@ test("one unread news message and a question on an issue leave one unread news m
     ),
     "chat",
   );
-  const shown = ({ at, text }: { at: number; text: string }): Shown => (text.startsWith("Answer.") ? { kind: "note" } : news(at, 1, text.startsWith("I have") ? POINTER : { now: false, pointer: false }));
+  const shown = ({ at, text }: { at: number; text: string }): Shown => (text.startsWith("Answer.") ? { kind: "note" } : news(at, text.startsWith("I have") ? POINTER : { now: false, pointer: false }));
   const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
   assert.deepEqual({ unreadNews: noise.unreadNews, now: noise.now, pushes: noise.pushes.count }, { unreadNews: 1, now: { count: 1, pointers: 1, pushes: 1 }, pushes: 2 });
 });
@@ -256,8 +246,8 @@ test("a question's pointer that waited for the user's turn to close is a now mes
   const askedAt = T0 + 65_000;
   const shown = ({ at, text }: { at: number; text: string }): Shown => {
     if (text.startsWith("Answer.")) return { kind: "note" };
-    if (text.startsWith("I have")) return news(askedAt, 1, POINTER);
-    return news(at, 1, text.startsWith("BBP-9") ? NOW : { now: false, pointer: false });
+    if (text.startsWith("I have")) return news(askedAt, POINTER);
+    return news(at, text.startsWith("BBP-9") ? NOW : { now: false, pointer: false });
   };
   const noise = noiseOf(chatActivity(chat, [], shown, ALWAYS));
   assert.deepEqual({ now: noise.now, pushes: noise.pushes.count }, { now: { count: 2, pointers: 1, pushes: 1 }, pushes: 2 }, "the stuck agent and the release notes push; the pointer doesn't");
@@ -271,24 +261,4 @@ test("a work log cut at a moment counts no crew_reply that completed after it", 
   const cut = T0 + 2_000;
   assert.deepEqual(turnsOf(events, "work", cut)[0]?.replies.map(({ outcome }) => outcome), ["sent"]);
   assert.equal(noiseOf(chatActivity([], turnsOf(events, "work", cut), () => ({ kind: "note" }), ALWAYS)).calls.count, 1);
-});
-
-test("a message's rows as of a moment count only the updates posted by then: a later update that joined is left out, the one it replaced is the row's latest again, and a row of joined updates alone is dropped", () => {
-  const update = (id: string, at: number) => ({ id, at });
-  const rows = [
-    { about: "CI", latest: update("green", T0 + 40_000), earlier: [update("running", T0)] },
-    { about: "release", latest: update("out", T0 + 25_000), earlier: [] },
-  ];
-  const postedAt: Record<string, number> = { running: T0, green: T0 + 41_000, out: T0 + 26_000 };
-  assert.deepEqual(rowsAsOf(rows, ({ id }) => (postedAt[id] ?? Infinity) <= T0 + 1_000), [{ about: "CI", latest: update("running", T0), earlier: [] }]);
-  assert.deepEqual(rowsAsOf(rows, () => true), rows, "every update posted: as drawn now");
-});
-
-test("a row the read draws with a stale update as its latest still counts as showing it, every update posted or some cut off", () => {
-  const update = (id: string, at: number) => ({ id, at });
-  const stale = { about: "CI", latest: update("running", T0), earlier: [update("green", T0 + 40_000), update("queued", T0 - 10_000)] };
-  const fine = { about: "release", latest: update("out", T0 + 25_000), earlier: [] };
-
-  assert.equal(replacedIn(rowsAsOf([stale, fine], () => true), () => false), 1, "every update posted");
-  assert.equal(replacedIn(rowsAsOf([stale, fine], ({ id }) => id !== "queued"), () => false), 1, "one cut off");
 });

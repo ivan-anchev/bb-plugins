@@ -11,8 +11,8 @@ import { asShown } from "../fake-desk.ts";
 
 // A question the user is asked on one of a chat manager's issues gets one line in the chat, the
 // plugin's, pointing to it: a now note about the issue. It goes out at once as a message of its own
-// (unread, so bb pushes it), even while news is unread, with nothing else in it; while the user's own
-// message is being answered, it goes out as that turn closes, after the answer, still alone. A
+// (unread, so bb pushes it), as every note of news does, and nothing joins it later; while the user's
+// own message is being answered, it goes out as that turn closes, after the answer, still alone. A
 // question answered, withdrawn or lapsed before then gets none. Driven through the relay as bb
 // drives it, and asserted as bb holds the chat: every turn, every message whole, and each turn's end.
 
@@ -48,7 +48,7 @@ async function chatting(options: { verify?: boolean } = {}) {
     return result;
   };
   /** A wake whose turn writes `note` with crew_reply, then ends. */
-  const wake = async (note: { summary: string; about?: string; now?: boolean }) => {
+  const wake = async (note: { summary: string }) => {
     kit.clock.now += MINUTE;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
     const said = textOf(await kit.call("crew_reply", note, workThreadId));
@@ -141,7 +141,7 @@ test("the plugin's own question at an issue's third failed verification gets a l
   assert.deepEqual(turns().slice(before).filter(({ messages }) => messages.some((text) => text.startsWith(OPENING))), [deskTurn(message(line, line))]);
 });
 
-test("a cap question asked while the user's message is answered goes out as that turn closes, as a message of its own; the news before it had joined its own message", async () => {
+test("a cap question asked while the user's message is answered goes out as that turn closes, as a message of its own; each update before it went out as its own message", async () => {
   const { kit, workThreadId, coordinatorId, pointer, turns, message, wake, send } = await chatting({ verify: true });
   const { issue, agentThreadId } = await startedAgent(kit, workThreadId);
   await failsVerification(kit, coordinatorId, agentThreadId);
@@ -166,6 +166,8 @@ test("a cap question asked while the user's message is answered goes out as that
   const line = pointer(issue, "✗ Failed verification, 0 of 1 criteria passed.");
   assert.deepEqual(turns().slice(before), [
     deskTurn(message("Build OK.", "Build OK.")),
+    deskTurn(message("Docs OK.", "Docs OK.")),
+    deskTurn(message("Tests OK.", "Tests OK.")),
     { by: "user", user: ["Check progress."], messages: ["I checked."], end: COMPLETED },
     deskTurn(message(line, line)),
   ]);
@@ -198,7 +200,7 @@ test("a cap question whose issue is canceled while the user's message is answere
 
 test("with a news message unread and nothing waiting, a question's line goes out at once as a message of its own, unread", async () => {
   const { kit, chatThreadId, design, ci, pointer, turns, message, ask, wake } = await chatting();
-  await wake({ summary: `${ci}'s CI is running.`, about: ci });
+  await wake({ summary: `${ci}'s CI is running.` });
   await settled();
   assert.equal(kit.isRead(chatThreadId), false, "the news is unread");
 
@@ -210,47 +212,27 @@ test("with a news message unread and nothing waiting, a question's line goes out
   assert.equal(kit.isRead(chatThreadId), false, "still unread: bb pushes it");
 });
 
-test("with news unread, a question's line goes out at once as a message of its own, led by its line; news after it joins it as a row, as it joins a now update's; the next now update starts its own", async () => {
+test("with news unread, a question's line goes out at once as a message of its own; news after it, on its issue or not, is a message of its own, never a row of it", async () => {
   const { design, ci, pointer, turns, message, ask, wake, opened } = await chatting();
-  const [release, running, ready] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${ci} is green.`];
-  await wake({ summary: release, about: "the release" });
-  assert.match(await wake({ summary: running, about: ci }), /^Added/);
+  const [release, running, ready, capped] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${ci} is green.`, `${design} is capped at 640px.`];
+  await wake({ summary: release });
+  assert.match(await wake({ summary: running }), /^Sent/);
 
   await ask(design, "Cap images at 640px?");
-  assert.match(await wake({ summary: ready, about: ci }), /^Added/);
-  await wake({ summary: `${design} is capped at 640px.`, about: design, now: true });
+  assert.match(await wake({ summary: ready }), /^Sent/);
+  assert.match(await wake({ summary: capped }), /^Sent/);
 
   const line = pointer(design, "Cap images at 640px?");
-  assert.deepEqual(turns(), [deskTurn(message(release, release)), deskTurn(message(line, line)), deskTurn(message(`${design} is capped at 640px.`, `${design} is capped at 640px.`))]);
-  const rows = await opened(line);
-  assert.deepEqual(
-    rows?.kind === "batch" ? rows.rows.map(({ latest }) => latest.summary) : rows,
-    [line, ready],
-    "the pointer's row first, then the news that joined it",
-  );
+  assert.deepEqual(turns(), [release, running, line, ready, capped].map((summary) => deskTurn(message(summary, summary))));
+  const read = await opened(line);
+  assert.deepEqual(read?.kind === "note" ? read.news?.about : read, { kind: "issue", issueId: design }, "the question's message holds its line alone, under its issue");
 });
 
-test("a question on an issue, then an update on that issue while the chat is unread: one message, one row for the issue, led by the question, the update under its Earlier; crew_reply's unread list has one line for the issue", async () => {
-  const { design, pointer, turns, message, ask, wake, opened } = await chatting();
-  const atWork = `${design}'s agent is at work.`;
-  await ask(design, "Cap images at 640px?");
-
-  const said = await wake({ summary: atWork, about: design });
-
-  const line = pointer(design, "Cap images at 640px?");
-  assert.match(said, /^Added/);
-  assert.deepEqual(turns(), [deskTurn(message(line, line))], "the update joined the question's message, which its line still leads");
-  const rows = await opened(line);
-  assert.deepEqual(rows?.kind === "batch" ? rows.rows.map(({ latest, earlier }) => [latest.summary, earlier.map(({ summary }) => summary)]) : rows, [[line, [atWork]]]);
-  const unread = said.split("don't say them again:\n")[1]?.split("\n").map((entry) => entry.replace(/\d{4}-\d\d-\d\dT\d\d:\d\dZ/u, "<time>"));
-  assert.deepEqual(unread, [`- ${design}, <time>, sent, now: ${visibleText(line)}`, `  - earlier, <time>: ${atWork}`]);
-});
-
-test("two questions' lines and a now note waiting on the user's message each go out alone as that turn closes, after the answer, which carries the plain news", async () => {
+test("two questions' lines and two updates waiting on the user's message each go out alone as that turn closes, after the answer, in the order written", async () => {
   const { kit, workThreadId, design, ci, pointer, turns, message, send } = await chatting();
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await send("Status?");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-9 failed twice.", now: true }, workThreadId)), /^Kept, not sent yet/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-9 failed twice." }, workThreadId)), /^Kept, not sent yet/);
   await kit.idle(workThreadId, null);
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   assert.match(textOf(await kit.call("crew_reply", { summary: "Build passed." }, workThreadId)), /^Kept, not sent yet/);
@@ -266,8 +248,9 @@ test("two questions' lines and a now note waiting on the user's message each go 
 
   const [first, second] = [pointer(design, `Ship ${design} today?`), pointer(ci, `Ship ${ci} today?`)];
   assert.deepEqual(turns(), [
-    { by: "user", user: ["Status?"], messages: [message("All green but BBP-9.", "All green but BBP-9.", "Build passed.")], end: COMPLETED },
+    { by: "user", user: ["Status?"], messages: ["All green but BBP-9."], end: COMPLETED },
     deskTurn(message("BBP-9 failed twice.", "BBP-9 failed twice.")),
+    deskTurn(message("Build passed.", "Build passed.")),
     deskTurn(message(first, first)),
     deskTurn(message(second, second)),
   ]);
@@ -289,7 +272,7 @@ test("while the user's message is answered, a question's line waits, then goes o
   assert.deepEqual(turns(), [{ by: "user", user: ["How should images look?"], messages: [`I asked on ${design}.`], end: COMPLETED }, deskTurn(message(line, line))]);
 });
 
-test("with a question's line waiting on the user's message, a wake's news waits too and rides under the answer; the line goes out alone as that turn closes", async () => {
+test("with a question's line waiting on the user's message, a wake's news waits too; after the answer, each goes out alone, in the order written", async () => {
   const { kit, workThreadId, design, pointer, turns, message, send } = await chatting();
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await send("Status?");
@@ -305,7 +288,7 @@ test("with a question's line waiting on the user's message, a wake's news waits 
   await settled();
 
   const line = pointer(design, "Cap images at 640px?");
-  assert.deepEqual(turns(), [{ by: "user", user: ["Status?"], messages: [message("All green.", "All green.", "Build passed.")], end: COMPLETED }, deskTurn(message(line, line))]);
+  assert.deepEqual(turns(), [{ by: "user", user: ["Status?"], messages: ["All green."], end: COMPLETED }, deskTurn(message("Build passed.", "Build passed.")), deskTurn(message(line, line))]);
 });
 
 test("a question withdrawn while its line waits on the user's turn posts nothing, ever", async () => {
