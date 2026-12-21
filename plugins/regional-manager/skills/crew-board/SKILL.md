@@ -1754,8 +1754,9 @@ sidebar and Activity Sidebar, and runs as before.
   reload: no new message and no new push, so the manager's row never shows
   Working for it. Otherwise it arrives at once as a message of its own, which
   pushes as any message does. A news message leads with its first update's
-  summary, which is its push and Activity Sidebar's line, and stays as posted:
-  bb can't edit a message, so rows joined later never change it. One update
+  summary, shown whole in the chat; its first 180 characters are its push and
+  Activity Sidebar's line. It stays as posted: bb can't edit a message, so
+  rows joined later never change the summary, its push or that line. One update
   under its summary shows what it is about and its time. Once a second joins,
   the message shows a line of facts (`3 updates · 14:10 to 15:38`, counting
   every update, with the date for a day not today), then one card with a row

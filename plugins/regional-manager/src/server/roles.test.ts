@@ -260,6 +260,8 @@ test("a manager with a chat is told the user reads it only through crew_reply, w
   assert.match(rules, /Pass now: true only when the user must act, or something failed that nobody is already fixing:[^\n]*unless a message of the user's waits on your answer: then it goes out as that answer closes\./);
   assert.match(rules, /News from a wake goes out at once\. While your last message is news the user hasn't read, a now note or a question's line included, an ordinary update joins it, in its subject's row or a new one, with no new message or push; otherwise it is a new message\./);
   assert.match(rules, /a question you asked on an issue leads that issue's row instead, your updates on it under Earlier\./);
+  assert.match(rules, /A message's first line stays the summary it was posted with, shown whole in the chat, and its first 180 characters stay its push and the sidebar's line, so later rows never change what the user's phone showed\./);
+  assert.doesNotMatch(rules, /first line, its push|summary, which is its push/, "the whole summary is no longer the push");
   assert.doesNotMatch(rules, /one line over the updates that go out together/, "news never waits for a read, so no line over it is asked for");
   assert.match(rules, /is such a wake; so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./);
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
