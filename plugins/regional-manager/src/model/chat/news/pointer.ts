@@ -3,7 +3,8 @@
 // issue's cap. The question stays whole on the issue, with its options, under Needs you; the line
 // names the issue as its live link, and the question's first sentence, its words as the issue's
 // feed shows them. It is now news about the issue (note.ts): it goes out at once, as a message of
-// its own (delivery.ts), which ordinary news joins as rows while the user hasn't read it. Pure.
+// its own (delivery.ts), which ordinary news joins as rows while the user hasn't read it; news on
+// its issue joins its row, under Earlier (batch.ts rows). Pure.
 import type { Decision, DecisionId } from "../../decision.ts";
 import type { IssueId } from "../../issue/issue.ts";
 import { issueLinkMarkdown } from "../../issue/link/issue-link.ts";

@@ -53,8 +53,9 @@ test("crew_reply's description and its summary aim at about 100 characters, 180 
   assert.deepEqual(Object.keys(properties).sort(), ["about", "details", "now", "summary", "visual"]);
   assert.match(
     parameter("now"),
-    /true when the user must act, or something failed that nobody is already fixing\. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes\. Other news goes out at once too: as a new row of your last message while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message\./,
+    /true when the user must act, or something failed that nobody is already fixing\. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes\. Other news goes out at once too: into your last message, in its subject's row or a new one, while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message\./,
   );
+  assert.match(parameter("about"), /a question you asked on that issue leads its row instead, with your updates under it\./);
   assert.match(tool.description, /Without a chat, the user reads your thread, so write to them there: this call is refused\./);
   assert.doesNotMatch(tool.description, /nobody reads|never see this thread/);
 });

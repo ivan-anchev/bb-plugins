@@ -90,12 +90,12 @@ export function chatActivity(chat: readonly Turn[], allWork: readonly Turn[], sh
 export const isAccepted = ({ outcome }: Reply): boolean => outcome !== "refused";
 
 /**
- * How many of a batch's rows show as current an update a later one in their row replaced. why within
- * a row: a question's pointer is a row of its own beside its issue's news by design (news/batch.ts
- * rows), so two rows on one issue replace nothing.
+ * How many of a batch's rows show as current an update a later one in their row replaced, `asks`
+ * telling which updates point to a question. why not a row a question leads: the question leads its
+ * issue's row by design (news/batch.ts rows), with the issue's news under it, later updates included.
  */
-export const replacedIn = (rows: readonly { latest: { at: number }; earlier: readonly { at: number }[] }[]): number =>
-  rows.filter(({ latest, earlier }) => earlier.some(({ at }) => at > latest.at)).length;
+export const replacedIn = <U extends { at: number }>(rows: readonly { latest: U; earlier: readonly U[] }[], asks: (update: U) => boolean): number =>
+  rows.filter(({ latest, earlier }) => !asks(latest) && earlier.some(({ at }) => at > latest.at)).length;
 
 /**
  * A message's rows as they stood when only the updates `posted` keeps had gone out: each row's

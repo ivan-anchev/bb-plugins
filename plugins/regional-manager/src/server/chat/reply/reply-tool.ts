@@ -62,12 +62,12 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .trim()
         .min(1, "about is empty: leave it out, or write it.")
         .optional()
-        .describe(`News only (a reply on a wake): what it is about, which folds your updates on it into one row of the chat, the latest shown and the ones it replaced under Earlier. One of your issues by its id, such as BBP-12, which shows as its live status, or a short name when no issue fits, such as the release (at most ${MAX_SUBJECT_WORDS} characters). When something you said changes, write the new state under the same about instead of a correction.`),
+        .describe(`News only (a reply on a wake): what it is about, which folds your updates on it into one row of the chat, the latest shown and the ones it replaced under Earlier; a question you asked on that issue leads its row instead, with your updates under it. One of your issues by its id, such as BBP-12, which shows as its live status, or a short name when no issue fits, such as the release (at most ${MAX_SUBJECT_WORDS} characters). When something you said changes, write the new state under the same about instead of a correction.`),
       now: z
         .boolean()
         .optional()
         .describe(
-          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: as a new row of your last message while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
+          "News only (a reply on a wake): true when the user must act, or something failed that nobody is already fixing. It goes out at once as a message of its own, with a push, unless a message of the user's waits on your answer: then it goes out alone as that answer closes. Other news goes out at once too: into your last message, in its subject's row or a new one, while that is news the user hasn't read, a now note or a question's line included, with no new push, else as a new message.",
         ),
     }),
     execute: forManager(store, REPLY, async (id, { summary, details, visual, about, now }, { threadId }) => {
@@ -120,7 +120,7 @@ const DONE = "Write nothing more here, and finish only your bookkeeping.";
 /** What the user hasn't read of the manager's news, a line per subject, so a later wake doesn't say it again; nothing when they have read it all. */
 const unreadOf = (unread: Unread): string => {
   const lines = unreadList(unread);
-  return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, oldest first; don't say them again:\n${lines.join("\n")}`;
+  return lines.length === 0 ? "" : `\n\nThe user hasn't read these of yours yet, a line per subject with its latest update, or the question you asked on it, oldest first; don't say them again:\n${lines.join("\n")}`;
 };
 
 const DESCRIPTION = `With a chat, send the user a message in it: the only way your words reach them, since nothing you write in your thread reaches the chat. One call per turn, with everything in it, once you have it: a second is refused. After it, write nothing more. To say nothing, end the turn with crew_end_turn. Without a chat, the user reads your thread, so write to them there: this call is refused.

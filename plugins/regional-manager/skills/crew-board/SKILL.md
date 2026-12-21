@@ -1765,7 +1765,10 @@ sidebar and Activity Sidebar, and runs as before.
   on one line, its time and `· 1 earlier` when it replaced one; it opens to
   that summary whole, its picture and its details, then **Earlier**: each
   update it replaced, dated, with its own Details row. A note about nothing is
-  a row of its own. News the manager marks `now`, because you must act or
+  a row of its own. The line pointing to a question on an issue leads that
+  issue's row, first among the rows: the row shows the question's line, and
+  the issue's other updates in the message, newest first, sit under its
+  Earlier, so an issue shows once however many notes name it. News the manager marks `now`, because you must act or
   something failed that nobody is already fixing, and the line pointing to a
   question on an issue, each always start a message of their own with a
   push, with nothing else in it as it goes out; an ordinary update after one

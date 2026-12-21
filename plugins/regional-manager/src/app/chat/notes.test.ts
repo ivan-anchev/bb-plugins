@@ -5,7 +5,10 @@ import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createElement as h, Fragment } from "react";
 import { boardTag, coordinatorContract as contract, noteTag, type Board, type ChatNotes, type Coordinator, type IssueRow } from "../../contract.ts";
-import { noteIdSchema } from "../../model/chat/note.ts";
+import { rows } from "../../model/chat/news/batch.ts";
+import { pointerOf } from "../../model/chat/news/pointer.ts";
+import { noteIdSchema, type News } from "../../model/chat/note.ts";
+import { decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
@@ -309,6 +312,25 @@ test("an opened row shows its latest update whole, then Earlier: each replaced u
   assert.deepEqual(drawn(view), ["BBP-14's CI is green.", "All checks.", "BBP-14's CI is running."], "Earlier's details stay folded");
   fireEvent.click(within(earlier).getByRole("button", { name: /Details/ }));
   assert.deepEqual(drawn(view), ["BBP-14's CI is green.", "All checks.", "BBP-14's CI is running.", "On Node 22."]);
+});
+
+test("a question and an update on one issue draw one row for it: the question's line with Needs you, the update under its Earlier; the facts count both", async () => {
+  board.issues = [issueRow("BBP-14", { status: "in-progress", needsYou: "Ship the prototype as is?" })];
+  const question = pointerOf("regional-manager", MANAGER, { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-14"), question: "Ship the prototype as is?", askedAt: TODAY_1410 }, ID);
+  const ready: News = { id: ID_2, coordinatorId: MANAGER, summary: "The Details prototype is ready.", visual: null, details: null, urgency: "news", at: TODAY_1414, about: BBP_14, asks: null };
+  // why through the plugin's own rows: they decide which notes share a row, and the directive draws what they give.
+  const [first, ...more] = rows([question, ready]).map(({ latest, earlier }) => ({ about: latest.about, latest: update(latest.id, latest.summary, latest.at), earlier: earlier.map((note) => update(note.id, note.summary, note.at)) }));
+  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [first ?? assert.fail("no row"), ...more] } }), undefined, [CHAT_ROW], [ID, ID_2]);
+
+  const row = await view.findByRole("button", { name: "I have a question for you on BBP-14: Ship the prototype as is?" });
+  assert.equal(view.container.querySelectorAll(".rmi-news-line").length, 1, "one row for the issue");
+  assert.equal(view.container.querySelector(".rmi-notes-facts")?.textContent, `2 updates · ${shown(TODAY_1410)} to ${shown(TODAY_1414)}`);
+  await waitFor(() => assert.equal(boxOf(row).textContent, `${LINK("BBP-14")}· Needs youI have a question for you on BBP-14: Ship the prototype as is?${shown(TODAY_1410)} · 1 earlier`));
+
+  fireEvent.click(row);
+
+  assert.deepEqual(drawn(view), [question.summary, "The Details prototype is ready."], "the question whole, its issue link in it, then the update");
+  assert.equal(within(view.getByRole("region", { name: "Earlier" })).getByTestId("bb-markdown").textContent, "The Details prototype is ready.");
 });
 
 test("an issue's chip shows its status as the board reads now, and changes as the board does, with no new message", async () => {

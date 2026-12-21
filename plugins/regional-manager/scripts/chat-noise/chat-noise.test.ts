@@ -201,12 +201,13 @@ test("a chat's noise: news per active hour, quiet wakes, and refusals no accepte
   );
 });
 
-test("a row shows an update as current only when a later one in that row replaced it; a pointer's row beside its issue's news replaces nothing", () => {
-  const pointer = { about: { kind: "issue", issueId: "WEB-1" }, latest: { at: T0 + 2_000 }, earlier: [] };
-  const issueNews = { about: { kind: "issue", issueId: "WEB-1" }, latest: { at: T0 + 1_000 }, earlier: [{ at: T0 }] };
-  assert.equal(replacedIn([pointer, issueNews]), 0);
-  const stale = { about: null, latest: { at: T0 }, earlier: [{ at: T0 + 1_000 }] };
-  assert.equal(replacedIn([stale]), 1);
+test("a row shows an update as current only when a later one in that row replaced it; a question leading its issue's row, a later update under it, replaces nothing", () => {
+  const asks = ({ id }: { id: string }) => id === "question";
+  const questionLed = { about: { kind: "issue", issueId: "WEB-1" }, latest: { id: "question", at: T0 }, earlier: [{ id: "ready", at: T0 + 1_000 }] };
+  assert.equal(replacedIn([questionLed], asks), 0);
+  const stale = { about: null, latest: { id: "running", at: T0 }, earlier: [{ id: "green", at: T0 + 1_000 }] };
+  assert.equal(replacedIn([stale], asks), 1);
+  assert.equal(replacedIn([questionLed, stale], asks), 1, "only the ordinary row counts");
 });
 
 test("one unread news message and a question on an issue leave one unread news message: the question's pointer is now, a push, and never waits", () => {
@@ -273,6 +274,6 @@ test("a row the read draws with a stale update as its latest still counts as sho
   const stale = { about: "CI", latest: update("running", T0), earlier: [update("green", T0 + 40_000), update("queued", T0 - 10_000)] };
   const fine = { about: "release", latest: update("out", T0 + 25_000), earlier: [] };
 
-  assert.equal(replacedIn(rowsAsOf([stale, fine], () => true)), 1, "every update posted");
-  assert.equal(replacedIn(rowsAsOf([stale, fine], ({ id }) => id !== "queued")), 1, "one cut off");
+  assert.equal(replacedIn(rowsAsOf([stale, fine], () => true), () => false), 1, "every update posted");
+  assert.equal(replacedIn(rowsAsOf([stale, fine], ({ id }) => id !== "queued"), () => false), 1, "one cut off");
 });

@@ -1,9 +1,10 @@
 // A batch of news under its message's first paragraph: a quiet line of facts, "3 updates · 14:10 to 15:38",
-// then one card with a row per subject, in the order the plugin gives them. A row is the subject's
-// chip, its latest summary on one line, its time and "· 1 earlier"; opened, the summary whole, its
-// picture and details, then Earlier: each update it replaced, dated, with its own Details row. Each
-// update the work thread can show the turn of has Show in work thread: at the foot of the opened
-// row's latest update, beside Copy, and beside each earlier update's time.
+// then one card with a row per subject, in the order the plugin gives them, a question's line leading
+// its issue's row (model/chat/news/batch.ts rows). A row is the subject's chip, its latest summary
+// on one line, its time and "· 1 earlier"; opened, the summary whole, its picture and details, then
+// Earlier: each update it replaced, dated, with its own Details row. Each update the work thread can
+// show the turn of has Show in work thread: at the foot of the opened row's latest update, beside
+// Copy, and beside each earlier update's time.
 import "../board/issue/row/row-box.css";
 import { experimental_Icon as Icon, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { ChatNotes } from "../../contract.ts";
