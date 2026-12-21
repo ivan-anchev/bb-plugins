@@ -13,7 +13,7 @@ import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
 // A manager's note in its chat, under the summary bb draws as the message: its picture shown open,
-// then a closed "Details · N min read" row that opens the details in place, as bb's Markdown draws
+// then a closed, muted "Details" row that opens the details in place, as bb's Markdown draws
 // them, with Copy for their Markdown at their foot; a press on a local file link in them opens bb's
 // preview; a read that fails says so beside Retry.
 
@@ -81,11 +81,11 @@ function renderedLink(box: Element): HTMLAnchorElement {
 /** A batch row's box: its chevron, chip, button and time. */
 const boxOf = (button: HTMLElement | undefined) => button?.closest(".rmi-rowbox") ?? assert.fail("no row box");
 
-test("a note with details shows a closed row, Details · its reading time, and nothing of the details until it opens; it opens in place and folds again", async () => {
+test("a note with details shows a closed row that reads just Details, and nothing of the details until it opens; it opens in place and folds again", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: null } }));
 
   const row = await view.findByRole("button", { name: /Details/ });
-  assert.equal(row.textContent, "Details· 2 min read");
+  assert.equal(row.textContent, "Details", "no reading time, nor any other words");
   assert.equal(row.getAttribute("aria-expanded"), "false");
   assert.deepEqual(drawn(view), [], "closed, the details aren't drawn");
 

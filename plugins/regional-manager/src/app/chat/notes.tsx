@@ -86,7 +86,7 @@ function PendingRow() {
   return (
     <div className="rmi-notes" aria-busy="true">
       <span className="rmi-notes-row" data-pending="">
-        <span className="rmi-notes-label">Details</span>
+        Details
       </span>
     </div>
   );

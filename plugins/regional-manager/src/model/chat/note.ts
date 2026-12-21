@@ -116,9 +116,6 @@ export function noteOfRefused({ summary, visual, details }: Written): Written {
 /** What a reader sees of `markdown`: link and image words, not their addresses, and no Markdown marks. */
 export const visibleText = (markdown: string): string => toString(parsedMarkdown(markdown));
 
-/** Minutes the details take to read, at 230 words a minute, at least 1: the plugin's only words on the Details row. */
-export const readingMinutes = (details: string): number => Math.max(1, Math.round(wordCount(parsedMarkdown(details)) / WORDS_A_MINUTE));
-
 // ------------------------------------------------------------------ layer 2
 
 /** The words as a summary, their references written inline, when they pass as one (summaryProblem); null: they don't. */
@@ -172,9 +169,6 @@ const NO_WORDS = ["image", "imageReference", "html", "definition"];
  */
 const plainParagraph = (text: string): string => toMarkdown({ type: "paragraph", children: [{ type: "text", value: text }] }).trim().replaceAll(":", "\\:");
 
-const WORDS_A_MINUTE = 230;
-
-
 /** What a tool calls a note's summary. */
 type SummaryField = keyof typeof SUMMARY_WORDS;
 
@@ -221,17 +215,6 @@ function isOneParagraph(tree: Root): boolean {
 
 /** Whether `node` or any node under it is one `matches` takes. */
 const holds = (node: Nodes, matches: (node: Nodes) => boolean): boolean => matches(node) || ("children" in node && node.children.some((child) => holds(child, matches)));
-
-/**
- * The words a reader sees: each piece of text, code and image's alt counted apart. why apart:
- * mdast-util-to-string joins a list's items and a table's cells with nothing between them, so
- * "one", "two" would read as one word.
- */
-function wordCount(node: Nodes): number {
-  const own = "value" in node ? node.value : node.type === "image" ? (node.alt ?? "") : "";
-  const words = own.split(/\s+/u).filter((word) => word !== "").length;
-  return "children" in node ? node.children.reduce((sum, child) => sum + wordCount(child), words) : words;
-}
 
 const isPicture = (block: RootContent): boolean =>
   (block.type === "code" && PICTURE_FENCES.includes(block.lang?.toLowerCase() ?? "")) || (block.type === "paragraph" && block.children.length === 1 && block.children[0]?.type === "image");

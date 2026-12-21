@@ -1792,11 +1792,11 @@ sidebar and Activity Sidebar, and runs as before.
   paragraph, the result and its main caveat, which the manager aims at about
   100 characters, 180 as you read them the limit, not the aim (a link counts by its words), which is also the whole of bb's push and Activity Sidebar's line for
   it. A picture that is the answer shows open under it. Everything else sits
-  under a closed **Details · N min read** row (230 words a minute, at least
-  1); pressing it opens the details in place, drawn as bb draws a chat
-  message: headings, tables, Mermaid diagrams, images, inline-vis pages from a
-  fence or from a file in the manager's work thread storage (also once the
-  work thread is archived), and issue links with their live status. A local
+  under a closed, muted **Details** row; pressing it opens the details in
+  place, drawn as bb draws a chat message: headings, tables, Mermaid
+  diagrams, images, inline-vis pages from a fence or from a file in the
+  manager's work thread storage (also once the work thread is archived),
+  and issue links with their live status. A local
   file link opens in bb's file preview. Copy, under the open details, copies
   their Markdown; bb's own Copy on the message copies the summary.
 - The plugin checks what the manager wrote, not how: a summary that runs past
