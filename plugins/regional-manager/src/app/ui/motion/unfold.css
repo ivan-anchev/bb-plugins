@@ -1,30 +1,20 @@
 /* A part that opens and closes by height (unfold.tsx). Shut, a disclosure is no height and a fold
-   its first lines (its peek); open, the content's own height. In every browser a max-height holds
-   that, so a part opened once and shut again never keeps its open height. Where the browser has
-   calc-size (bb's Chromium), the height eases out over 240ms opening and 180ms closing, and every
-   change is a transition, so a press mid-way turns it back from where it is; elsewhere (Safari,
-   Firefox) it changes at once. why calc-size only as the motion, never the shut height: a browser
-   without it drops the declaration, and the part would keep its content's height shut, an empty gap
-   the size of what it hid (BBP-313). A disclosure's content follows, fading in and settling 4px down
-   just after the height starts, and fading out at once as it closes. Under Reduce motion every
-   change is instant. */
+   its first lines (its peek); open, the content's own height. A max-height holds each, so a part
+   opened once and shut again never keeps its open height, an empty gap the size of what it hid
+   (BBP-313). Between the two, unfold.tsx animates that max-height from where it stands, in every
+   browser, over the times below: it eases out over 240ms opening and 180ms closing. why not a CSS
+   transition: height transitions to its content's size only through calc-size, which WebKit lacks.
+   A disclosure's content follows, fading in and settling 4px down just after the height starts, and
+   fading out at once as it closes. Under Reduce motion every change is instant. */
 .rmi-unfold {
+  --rmi-unfold-opening: 240ms;
+  --rmi-unfold-closing: 180ms;
+  --rmi-unfold-easing: cubic-bezier(0.23, 1, 0.32, 1);
   max-height: var(--rmi-peek, 0px);
   overflow: hidden;
 }
 .rmi-unfold[data-open] {
   max-height: none;
-}
-@supports (height: calc-size(auto, size)) {
-  .rmi-unfold {
-    max-height: none;
-    height: calc-size(auto, min(size, var(--rmi-peek, 0px)));
-    transition: height 180ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .rmi-unfold[data-open] {
-    height: calc-size(auto, size);
-    transition-duration: 240ms;
-  }
 }
 .rmi-unfold:not([data-peek]) > .rmi-unfold-body {
   opacity: 0;
@@ -59,7 +49,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rmi-unfold,
+  .rmi-unfold {
+    --rmi-unfold-opening: 0ms;
+    --rmi-unfold-closing: 0ms;
+  }
   .rmi-unfold > .rmi-unfold-body,
   .rmi-unfold[data-cut]::after {
     transition: none !important;

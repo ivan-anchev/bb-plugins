@@ -154,25 +154,27 @@ test("Copy that bb's clipboard refuses says it couldn't copy", async () => {
   await view.findByRole("button", { name: "Couldn't copy the details" });
 });
 
-test("opened at the bottom of a chat, the row stays where the reader pressed it while bb scrolls to the latest message, until the reader scrolls", async () => {
+test("opening and closing a row leaves the chat's scroll to bb: it writes no scroll of its own, whatever bb does as the details grow", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: null } }));
   const row = await view.findByRole("button", { name: /Details/ });
-  // why stubbed: jsdom lays nothing out, so the test plays bb's scroller and where the row sits in it.
+  // why stubbed: jsdom lays nothing out, so the test plays bb's scroller, held at the chat's latest message, and where the row sits in it.
+  // why no write may land: bb holds a chat at its latest message and undoes, as it next lays out, any scroll it didn't make, so a plugin
+  // that kept the row in place fought it every frame, and the chat jumped (BBP-327).
   const scroller = view.container;
   scroller.style.overflowY = "auto";
   const page = { scrollTop: 3_000, rowTop: 357 };
-  Object.defineProperty(scroller, "scrollTop", { get: () => page.scrollTop, set: (value: number) => void (page.scrollTop = value) });
+  const writes: number[] = [];
+  Object.defineProperty(scroller, "scrollTop", { get: () => page.scrollTop, set: (value: number) => void writes.push(value) });
   row.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: page.rowTop - (page.scrollTop - 3_000), width: 100, height: 26 });
 
   fireEvent.click(row);
-  page.scrollTop += 2_809; // bb holds the chat at its latest message as the details grow under the row
+  page.scrollTop += 2_809; // bb follows the details down as they grow under the row
+  fireEvent.scroll(scroller);
+  fireEvent.click(row);
+  page.scrollTop -= 2_809; // and back up as they fold
   fireEvent.scroll(scroller);
 
-  assert.equal(row.getBoundingClientRect().top, 357, "bb's scroll is undone");
-  fireEvent.wheel(document);
-  page.scrollTop += 500;
-  fireEvent.scroll(scroller);
-  assert.equal(row.getBoundingClientRect().top, -143, "the reader's own scroll stands");
+  assert.deepEqual(writes, []);
 });
 
 test("a read that fails says so beside Retry, and a Retry that reads shows the row", async () => {
