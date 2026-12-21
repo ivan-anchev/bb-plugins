@@ -26,7 +26,7 @@ import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type exper
 import { z } from "zod";
 import { holderOf, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
-import { fallbackNote, messageMarkdown, newNoteId, newsMarkdown, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
+import { fallbackNote, messageMarkdown, newNoteId, newsMarkdown, noteOfRefused, visibleText, type News, type Note, type Written } from "../../model/chat/note.ts";
 import type { CopiedFile } from "../../model/attachment.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { isClosed } from "../../model/issue/relations.ts";
@@ -40,6 +40,7 @@ import { spawnRefused } from "../spawn.ts";
 import type { Store } from "../store/store.ts";
 import { replyAnchors } from "./reply-anchor.ts";
 import { createNews, type Answering, type CapsJudged } from "./reply/news.ts";
+import { pushNews, type PushBb } from "./news-push.ts";
 import type { CurrentViews } from "../issues/views/current-views.ts";
 import { continueOf, ensureReadable, isBbNotice, lastWords, messageArriving, originalOf, readsUsersMessage, readWork, requestBound, requestsOfTurn, type WorkBb } from "./work-events.ts";
 
@@ -58,7 +59,7 @@ type ChatThread = Pick<Chat, "coordinatorId" | "threadId" | "deskId">;
 type RowEvent = { entry: { id: string; threadId: string } };
 
 /** The parts of bb the relay uses, down to the fields it reads. */
-type RelayBb = WorkBb & {
+type RelayBb = WorkBb & PushBb & {
   /** The plugin's id, which an issue's link names. */
   pluginId: string;
   log: Pick<PluginLogger, "warn">;
@@ -90,6 +91,8 @@ type Deps = {
   now(): number;
   /** The app's read of the note `id` is stale: its anchor, where Show in work thread opens, was just found (contract.ts noteTag). */
   refreshNote(id: string): void;
+  /** Runs `run` once, `ms` from now; the call cancels it. */
+  later(ms: number, run: () => void): () => void;
   /** Aborts as the plugin is disposed: what the relay remembers goes with it. */
   signal: AbortSignal;
 };
@@ -99,7 +102,7 @@ type Deps = {
  * or kept while a message of the user's is being answered. Or refused, as the work turn already
  * replied, the manager has no chat, or its chat isn't open yet.
  */
-type Said = { kind: "posted" | "sent" | "kept" | "already-said" | "no-chat" | "not-open" };
+type Said = { kind: "posted" | "sent" | "kept" | "queued" | "already-said" | "no-chat" | "not-open" };
 
 export type Relay = ReturnType<typeof createRelay>;
 
@@ -138,7 +141,15 @@ const WHOLE_LOG = 0;
 /** The answer in a thread on a desk that is no manager's chat, as one started from bb's new-thread picker. */
 const NOT_A_CHAT = "This thread isn't a regional manager's chat, so nothing reads what you send here. Open a manager from Regional Managers to talk to it.";
 
-export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNote, signal }: Deps) {
+/**
+ * How far apart the chat's turns end when the later one is news. why: bb's push plugin (bb 0.52,
+ * push-notifications' coalesceMs, 2 s) holds a thread's first finished turn for 2 s and pushes only
+ * the last one that finished meanwhile, so news ending sooner after a turn would take that turn's
+ * push, or lose its own. Re-measure when bb's push plugin changes that window.
+ */
+const PUSH_SPACING = 2_500;
+
+export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNote, later, signal }: Deps) {
   /** Each desk's host, by desk id: a chat is answered through the desk it runs on. */
   const hosts = new Map<string, Host>();
   /** Each chat's state, by its thread; a quiet chat has none, but for a refusal the store kept. */
@@ -149,11 +160,18 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   const closedFailed = new Set<string>();
   /** Chats bb has started or resumed a desk session for since the relay started: each can show what the relay emits. */
   const sessions = new Set<string>();
+  /** When the relay last ended a turn in each chat, by its thread: news waits PUSH_SPACING after it. */
+  const turnEnds = new Map<string, number>();
+  /** Each manager's delivery due once news may end a turn again, by manager; the call cancels it. */
+  const resumes = new Map<CoordinatorId, () => void>();
   signal.addEventListener("abort", () => {
     chats.clear();
     unsettled.clear();
     closedFailed.clear();
     sessions.clear();
+    turnEnds.clear();
+    for (const cancel of resumes.values()) cancel();
+    resumes.clear();
   });
   const inTurn = serialBy<CoordinatorId>();
   const anchors = replyAnchors(bb, store, refreshNote);
@@ -164,6 +182,7 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
   function emit(deskId: string, threadId: string, deltas: readonly Delta[]): void {
     signal.throwIfAborted();
     hostOf(deskId).emit(threadId, deltas);
+    if (deltas.some(({ kind }) => kind === "turn.boundary")) turnEnds.set(threadId, now());
   }
 
   function hostOf(deskId: string): Host {
@@ -253,8 +272,37 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
     return judged !== null;
   }
 
-  /** Sends the chat's due news, each note a message: into the turn open in the chat (a card holds it), else each in a turn of its own; the notes sent. */
-  const sendDue = (chat: Chat, answering: Answering, caps: CapsJudged): readonly News[] => news.send(chat, answering, caps, (note) => showNews(chat, note));
+  /**
+   * Sends the chat's due news, each note a message: into the turn open in the chat (a card holds it),
+   * each with a push of its own, as that turn won't end until the card settles; else each in a turn
+   * of its own, ending PUSH_SPACING after the chat's last turn ended, with the rest left for a
+   * delivery once it may. The notes sent.
+   */
+  function sendDue(chat: Chat, answering: Answering, caps: CapsJudged): readonly News[] {
+    const intoOpenTurn = isOpen(chat);
+    const { posted, resumeAt } = news.send(chat, answering, caps, (note) => showNews(chat, note), () => nextTurnAt(chat, intoOpenTurn));
+    if (resumeAt !== null) resumeAfter(chat.coordinatorId, resumeAt);
+    if (intoOpenTurn) for (const note of posted) pushAboveCard(chat, note);
+    return posted;
+  }
+
+  /** When news may next end a turn in the chat: any time when it shows into the open turn, which it doesn't end; else PUSH_SPACING after the chat's last turn ended. */
+  const nextTurnAt = (chat: Chat, intoOpenTurn: boolean): number => (intoOpenTurn ? Number.NEGATIVE_INFINITY : (turnEnds.get(chat.threadId) ?? Number.NEGATIVE_INFINITY) + PUSH_SPACING);
+
+  /** Pushes news shown into the turn a card holds open (news-push.ts). A push that fails is logged: the message shows all the same. */
+  function pushAboveCard(chat: Chat, note: News): void {
+    void pushNews(bb, chat.threadId, visibleText(note.summary), signal).catch((error: unknown) => bb.log.warn(`Couldn't push a message of news shown above a question card in ${chat.threadId}; it shows in the chat: ${messageOf(error)}`));
+  }
+
+  /** Delivers the manager's due news at `at`, once, replacing a delivery already set for it. */
+  function resumeAfter(id: CoordinatorId, at: number): void {
+    resumes.get(id)?.();
+    const cancel = later(Math.max(0, at - now()), () => {
+      resumes.delete(id);
+      unwaited(deliver(id));
+    });
+    resumes.set(id, cancel);
+  }
 
   /**
    * Shows a note of news as a message of its own: into the turn open in the chat, or in a turn of its
@@ -626,7 +674,8 @@ export function createRelay({ bb, store, views, bind, spawnWork, now, refreshNot
         if (!store.recordNote({ note, chat, workTurnSeq, anchorSeq, at: note.at, files })) return { kind: "already-said" };
         apply(chat, spoke);
         const sent = sendDue(chat, answering, caps);
-        return { kind: sent.some(({ id: sentId }) => sentId === note.id) ? "sent" : "kept" };
+        if (sent.some(({ id: sentId }) => sentId === note.id)) return { kind: "sent" };
+        return { kind: answering ? "kept" : "queued" };
       },
       { kind: "no-chat" },
     );

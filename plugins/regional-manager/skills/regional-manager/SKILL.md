@@ -1060,11 +1060,12 @@ over what you remember.
   agents sit under the chat and keep running. Your words reach them only
   through `crew_reply`, and questions about no one issue through
   `crew_ask_user` with no `issue`.
-- Every `crew_reply` is a message of its own in the chat, with its own push:
-  nothing you send joins an earlier message. So write only what needs the
-  user. News you write on a wake goes out at once; while a message of the
-  user's waits on your answer, it waits, and goes out after that answer, each
-  `crew_reply` still a message of its own.
+- Every `crew_reply` is a message of its own in the chat, with its own push,
+  never added to an earlier message. So write only what needs the user. News
+  you write on a wake goes out at once, or within a few seconds ("Queued")
+  when the chat's last message has only just gone out, so each pushes on its
+  own. While a message of the user's waits on your answer, it waits, and goes
+  out after that answer, each `crew_reply` still a message of its own.
 - Without one, they read this thread again, as before, and `crew_reply` is
   refused. News of yours still waiting in the chat was posted there as it
   closed, each update a message of its own, and the chat is archived: say

@@ -1,6 +1,8 @@
 // News: what a manager writes to its chat on a wake. Each note is a message of its own, with its own
 // push, sent at once unless a message of the user's is being answered: then it waits, and goes out
-// as that turn closes, after the answer, still one message per note, in the order written. The relay
+// as that turn closes, after the answer, still one message per note, in the order written. A note
+// also waits, a few seconds, until the turn it would end may end (`nextTurnAt`): the relay spaces the
+// chat's turn ends so bb pushes each one (relay.ts PUSH_SPACING). The relay
 // holds each chat's serial path and its turn, and calls this inside that path: on a new note, as a
 // chat turn closes, and on the chats' tick, so a missed event or a restart only delays news, never
 // loses it. As the Chat switch goes off, all of it goes out, due or not.
@@ -28,6 +30,9 @@ export type CapsJudged = boolean;
 /** Whether a message of the user's is being answered: news waits for that turn to close. */
 export type Answering = boolean;
 
+/** What a delivery posted, and when the rest may go, as the next turn may end then (null: nothing it left waits for that). */
+export type Delivered = { posted: readonly News[]; resumeAt: number | null };
+
 export function createNews({ pluginId, store, now }: Deps) {
   /**
    * What waits to go out in the manager's chat, oldest first: its news, and a pointer to each
@@ -43,24 +48,31 @@ export function createNews({ pluginId, store, now }: Deps) {
   }
 
   /**
-   * Posts each note waiting as a message of its own, oldest first, shown with `show`; the notes
-   * posted. why each its own transaction: a message shown stays shown, so one that fails leaves only
-   * itself and those after it waiting, for the next delivery.
+   * Posts each note waiting as a message of its own, oldest first, shown with `show`, while the turn
+   * it shows in may end (`nextTurnAt`, read again after each show); what it posted, and when the
+   * rest may go. why each its own transaction: a message shown stays shown, so one that fails leaves
+   * only itself and those after it waiting, for the next delivery.
    */
-  function postAll(chat: Chat, caps: CapsJudged, show: (note: News) => void): News[] {
+  function postAll(chat: Chat, caps: CapsJudged, show: (note: News) => void, nextTurnAt: () => number): Delivered {
     const posted: News[] = [];
     for (const note of waiting(chat, caps)) {
+      const at = nextTurnAt();
+      if (at > now()) return { posted, resumeAt: at };
       store.markPosted(note, now(), () => show(note));
       posted.push(note);
     }
-    return posted;
+    return { posted, resumeAt: null };
   }
 
   return {
-    /** Posts the chat's waiting news, each note a message of its own, unless a message of the user's is being answered; the notes posted. */
-    send: (chat: Chat, answering: Answering, caps: CapsJudged, show: (note: News) => void): readonly News[] => (answering ? [] : postAll(chat, caps, show)),
+    /** Posts the chat's waiting news, each note a message of its own, unless a message of the user's is being answered, spaced by `nextTurnAt`. */
+    send: (chat: Chat, answering: Answering, caps: CapsJudged, show: (note: News) => void, nextTurnAt: () => number): Delivered =>
+      answering ? { posted: [], resumeAt: null } : postAll(chat, caps, show, nextTurnAt),
 
-    /** Posts all of the chat's waiting news, each note a message of its own, as the Chat switch goes off. */
-    flush: (chat: Chat, caps: CapsJudged, show: (note: News) => void): readonly News[] => postAll(chat, caps, show),
+    /**
+     * Posts all of the chat's waiting news, each note a message of its own, as the Chat switch goes
+     * off. why unspaced: the chat closes right after, and the user is the one closing it.
+     */
+    flush: (chat: Chat, caps: CapsJudged, show: (note: News) => void): readonly News[] => postAll(chat, caps, show, () => Number.NEGATIVE_INFINITY).posted,
   };
 }

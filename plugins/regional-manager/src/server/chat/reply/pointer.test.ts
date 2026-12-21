@@ -17,6 +17,8 @@ import { asShown } from "../fake-desk.ts";
 // drives it, and asserted as bb holds the chat: every turn, every message whole, and each turn's end.
 
 const MINUTE = 60_000;
+/** Long enough for every waiting note to go out, each 2.5 s after the turn before it ended (relay.ts PUSH_SPACING). */
+const RELEASED = 30_000;
 const OPENING = "I have a question for you on ";
 /** The plugin's id, as the harness loads it: an issue's link names it. */
 const PLUGIN_ID = "regional-manager";
@@ -110,9 +112,9 @@ test("the manager's one crew_reply is still its own in the work turn that asked"
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await ask(design, "Cap images at 640px?");
 
-  assert.match(textOf(await kit.call("crew_reply", { summary: "CI is green again.", now: true }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "CI is green again." }, workThreadId)), /^Queued/, "the question's line just ended a turn, so it waits for its own push");
   await kit.idle(workThreadId, null);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const line = pointer(design, "Cap images at 640px?");
   assert.deepEqual(turns(), [deskTurn(message(line, line)), deskTurn(message("CI is green again.", "CI is green again."))]);
@@ -135,7 +137,7 @@ test("the plugin's own question at an issue's third failed verification gets a l
   const before = turns().length;
 
   await toCap(kit, workThreadId, coordinatorId, issue, agentThreadId);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const line = pointer(issue, "✗ Failed verification, 0 of 1 criteria passed.");
   assert.deepEqual(turns().slice(before).filter(({ messages }) => messages.some((text) => text.startsWith(OPENING))), [deskTurn(message(line, line))]);
@@ -161,7 +163,7 @@ test("a cap question asked while the user's message is answered goes out as that
   assert.deepEqual(kit.store.owedPointers(coordinatorId).map(({ id }) => id), [d1], "asked at the cap, while the user's message is answered");
   await kit.call("crew_reply", { summary: "I checked." }, workThreadId);
   await kit.idle(workThreadId, null);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const line = pointer(issue, "✗ Failed verification, 0 of 1 criteria passed.");
   assert.deepEqual(turns().slice(before), [
@@ -244,7 +246,7 @@ test("two questions' lines and two updates waiting on the user's message each go
   await settled();
   await kit.call("crew_reply", { summary: "All green but BBP-9." }, workThreadId);
   await kit.idle(workThreadId, null);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const [first, second] = [pointer(design, `Ship ${design} today?`), pointer(ci, `Ship ${ci} today?`)];
   assert.deepEqual(turns(), [
@@ -266,7 +268,7 @@ test("while the user's message is answered, a question's line waits, then goes o
 
   await kit.call("crew_reply", { summary: `I asked on ${design}.` }, workThreadId);
   await kit.idle(workThreadId, null);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const line = pointer(design, "Cap images at 640px?");
   assert.deepEqual(turns(), [{ by: "user", user: ["How should images look?"], messages: [`I asked on ${design}.`], end: COMPLETED }, deskTurn(message(line, line))]);
@@ -285,7 +287,7 @@ test("with a question's line waiting on the user's message, a wake's news waits 
   await settled();
   await kit.call("crew_reply", { summary: "All green." }, workThreadId);
   await kit.idle(workThreadId, null);
-  await settled();
+  await kit.elapse(RELEASED);
 
   const line = pointer(design, "Cap images at 640px?");
   assert.deepEqual(turns(), [{ by: "user", user: ["Status?"], messages: ["All green."], end: COMPLETED }, deskTurn(message("Build passed.", "Build passed.")), deskTurn(message(line, line))]);

@@ -70,6 +70,8 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
           return `Sent to the user's chat as a new message. ${DONE}`;
         case "kept":
           return `Kept, not sent yet: a message of the user's waits on your answer, so this goes out after that answer, as a message of its own, once its turn closes. Nothing more is needed from you for it. ${DONE}`;
+        case "queued":
+          return `Queued: it goes out in a few seconds, as a message of its own, spaced from the chat's last message so each gets its own push. Nothing more is needed from you for it. ${DONE}`;
         case "already-said":
           return failed(`${REPLY} is refused: you already replied this turn, and the user gets one message per turn. Say the rest in your next turn if it still matters.`);
         case "no-chat":

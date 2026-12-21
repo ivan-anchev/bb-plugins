@@ -99,6 +99,7 @@ test("an answer typed on the card is stored in the user's words, trimmed, and wa
 test("a question on an issue goes into its feed, shows no card, and the chat gets one line pointing to it", async () => {
   const { kit, workThreadId, ask, turns, cards } = await chatting();
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, workThreadId);
+  kit.clock.now += 60_000;
 
   assert.match(textOf(await ask({ options: ["09:00", "17:00"], issue: "WEB-1" })), /^Asked the user d1 in WEB-1's feed/);
   assert.deepEqual(
@@ -118,7 +119,7 @@ test("a question bb's card can't show, five options, is refused before bb sees i
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []]);
 });
 
-test("a wake while the manager's card waits runs at once, and its news goes out above the card at once; a now note goes out alone after it, in the same turn", async () => {
+test("a wake while the manager's card waits runs at once, and its news goes out above the card at once, each update a message in the turn the card holds open, with a push of its own, as that turn doesn't end", async () => {
   const { kit, workThreadId, chatThreadId, ask, turns, cards } = await chatting();
   await kit.readChat(chatThreadId);
   await ask({ options: ["09:00", "17:00"] });
@@ -130,12 +131,13 @@ test("a wake while the manager's card waits runs at once, and its news goes out 
   await settled();
   assert.deepEqual(leads(turns()), [open(["BBP-4 merged."])], "the news doesn't wait for the card");
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice.", now: true }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice." }, workThreadId)), /^Sent/);
   await kit.idle(workThreadId, null);
   await settled();
 
   assert.deepEqual(leads(turns()), [open(["BBP-4 merged.", "BBP-5's CI failed twice."])], "each a message in the turn the card holds open");
-  assert.equal(idsOfDirective(/ids="([^"]+)"/.exec(turns()[0]?.messages[1] ?? "")?.[1]).length, 1, "the now note alone");
+  assert.equal(idsOfDirective(/ids="([^"]+)"/.exec(turns()[0]?.messages[1] ?? "")?.[1]).length, 1, "the second update alone");
+  assert.deepEqual(kit.pushes().map(({ body, threadId }) => [body, threadId]), [["BBP-4 merged.", chatThreadId], ["BBP-5's CI failed twice.", chatThreadId]], "bb pushes a turn as it ends, and this one doesn't: each update gets a push of its own");
   assert.equal(cards()[0]?.status, "pending");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
@@ -388,6 +390,7 @@ test("a question on an issue keeps a long context whole in its feed, as before, 
   const { kit, coordinatorId, workThreadId, turns } = await chatting();
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, workThreadId);
   const long = "x".repeat(400);
+  kit.clock.now += 60_000;
 
   const onIssue = await kit.call("crew_ask_user", { question: QUESTION, context: long, options: ["09:00", "17:00"], issue: "WEB-1" }, workThreadId);
   assert.match(textOf(onIssue), /^Asked the user d1 in WEB-1's feed/);
