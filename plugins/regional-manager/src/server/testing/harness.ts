@@ -308,7 +308,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** The agent pushes the branch checked out in its thread's environment to origin, at its head; returns the branch. */
     push(threadId: string): string {
-      return environments.push(world.environmentOf(threadId)) ?? assert.fail(`${threadId} has no branch checked out to push`);
+      const branch = environments.push(world.environmentOf(threadId));
+      if (branch === null) throw new Error(`${threadId} has no branch checked out to push`);
+      return branch;
     },
     /** How bb answers a read of a thread's turns; a test may hold it or make it fail. */
     turnEvents: api.turnEvents,
