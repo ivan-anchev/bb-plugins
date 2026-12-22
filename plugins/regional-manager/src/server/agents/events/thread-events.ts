@@ -56,15 +56,6 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
       if (role?.kind === "agent") then(role.coordinatorId, payload);
     };
   const shownSeen = new Map<CoordinatorId, Map<string, string>>();
-  for (const event of AGENT_THREAD_EVENTS) {
-    bb.events.on(
-      event,
-      ofAgent((id, payload) => {
-        shownSeen.get(id)?.delete(payload.thread.id);
-        onChange(id);
-      }),
-    );
-  }
 
   async function showsSomethingNew(id: CoordinatorId, threadId: string): Promise<boolean> {
     const listed = (await threadsById(bb, [threadId])).get(threadId);
@@ -75,15 +66,24 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
     return true;
   }
 
+  const unread = (threadId: string) => (error: unknown) => bb.log.warn(`Could not read what ${threadId} shows on the board; its next event reads it again: ${messageOf(error)}`);
+
+  for (const event of AGENT_THREAD_EVENTS) {
+    bb.events.on(
+      event,
+      ofAgent((id, { thread }) => {
+        onChange(id);
+        void showsSomethingNew(id, thread.id).catch(unread(thread.id));
+      }),
+    );
+  }
+
   bb.events.on(
     THREAD_NOW_EVENT,
     ofAgent((id, { thread }) => {
-      void showsSomethingNew(id, thread.id).then(
-        (news) => {
-          if (news) onChange(id);
-        },
-        (error: unknown) => bb.log.warn(`Could not read what ${thread.id} shows on the board; its next event reads it again: ${messageOf(error)}`),
-      );
+      void showsSomethingNew(id, thread.id).then((news) => {
+        if (news) onChange(id);
+      }, unread(thread.id));
     }),
   );
 

@@ -9,6 +9,8 @@ import { json, nullableJson, type Db } from "../rows.ts";
 
 type PolledPr = PrStatus & { polledAt: number };
 
+const shownOnBoard = (status: PolledPr | null): string => JSON.stringify({ snapshot: status?.snapshot ?? null, unavailable: status?.unavailable ?? null });
+
 export function prStore(db: Db) {
   function prOfBranch(coordinatorId: CoordinatorId, branch: string): PolledPr | null {
     const row = db()
@@ -29,12 +31,19 @@ export function prStore(db: Db) {
       .run(coordinatorId, branch, unavailable === null ? null : JSON.stringify(unavailable), at);
   }
 
+  function changesShown(coordinatorId: CoordinatorId, branch: string, write: (before: PolledPr | null) => void): boolean {
+    return db().transaction(() => {
+      const before = prOfBranch(coordinatorId, branch);
+      write(before);
+      return shownOnBoard(prOfBranch(coordinatorId, branch)) !== shownOnBoard(before);
+    })();
+  }
+
   return {
     prOfBranch,
 
-    savePrRead(coordinatorId: CoordinatorId, branch: string, on: { issueId: IssueId; agentId: AgentId }, pr: PrSnapshot | null, handoffAtRead: HandoffId | null, at: number): void {
-      db().transaction(() => {
-        const before = prOfBranch(coordinatorId, branch);
+    savePrRead(coordinatorId: CoordinatorId, branch: string, on: { issueId: IssueId; agentId: AgentId }, pr: PrSnapshot | null, handoffAtRead: HandoffId | null, at: number): boolean {
+      return changesShown(coordinatorId, branch, (before) => {
         markPolled(coordinatorId, branch, null, at);
         if (pr === null) return;
         const headSeenAt = before !== null && before.snapshot !== null && before.snapshot.headSha === pr.headSha ? before.headSeenAt : at;
@@ -43,11 +52,11 @@ export function prStore(db: Db) {
           .run(JSON.stringify(pr), headSeenAt, at, handoffAtRead, coordinatorId, branch);
         const changes = meaningfulChanges(before?.snapshot ?? null, pr);
         if (changes.length > 0) insertEvent(db, coordinatorId, { kind: "pr", ...on, pr, changes }, at);
-      })();
+      });
     },
 
-    markPrUnavailable(coordinatorId: CoordinatorId, branch: string, unavailable: PrUnavailable, at: number): void {
-      markPolled(coordinatorId, branch, unavailable, at);
+    markPrUnavailable(coordinatorId: CoordinatorId, branch: string, unavailable: PrUnavailable, at: number): boolean {
+      return changesShown(coordinatorId, branch, () => markPolled(coordinatorId, branch, unavailable, at));
     },
   };
 }

@@ -1,13 +1,13 @@
 import { needsYou } from "../../model/board/board-groups.ts";
 import type { IssueView } from "../../model/issue/status.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { readIssues, type FactsBb, type FactsStore } from "../issues/views/issue-facts.ts";
+import type { ViewWatch } from "../issues/views/view-watch.ts";
 
-type Deps = { bb: FactsBb; store: FactsStore; publish(id: CoordinatorId): void };
+type Deps = { current: ViewWatch["current"]; publish(id: CoordinatorId): void };
 
 export type NeedsYouCounts = ReturnType<typeof needsYouCounts>;
 
-export function needsYouCounts({ bb, store, publish }: Deps) {
+export function needsYouCounts({ current, publish }: Deps) {
   const counted = new Map<CoordinatorId, number>();
 
   return {
@@ -19,7 +19,8 @@ export function needsYouCounts({ bb, store, publish }: Deps) {
     },
 
     async count(id: CoordinatorId): Promise<number> {
-      return counted.get(id) ?? needsYou((await readIssues(bb, store, id)).map(({ view }) => view));
+      await current(id);
+      return counted.get(id) ?? 0;
     },
 
     forget(id: CoordinatorId): void {

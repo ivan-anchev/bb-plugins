@@ -272,13 +272,11 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
     },
 
     prRead(coordinatorId: CoordinatorId, branch: string, on: { issueId: IssueId; agentId: AgentId }, pr: PrSnapshot | null, handoffAtRead: HandoffId | null, at: number): void {
-      store.savePrRead(coordinatorId, branch, on, pr, handoffAtRead, at);
-      onChange(coordinatorId);
+      if (store.savePrRead(coordinatorId, branch, on, pr, handoffAtRead, at)) onChange(coordinatorId);
     },
 
     prUnavailable(coordinatorId: CoordinatorId, branch: string, unavailable: PrUnavailable, at: number): void {
-      store.markPrUnavailable(coordinatorId, branch, unavailable, at);
-      onChange(coordinatorId);
+      if (store.markPrUnavailable(coordinatorId, branch, unavailable, at)) onChange(coordinatorId);
     },
 
     setVerify(id: CoordinatorId, verify: boolean): void {

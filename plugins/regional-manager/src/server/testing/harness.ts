@@ -140,7 +140,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (role.kind === "reviewer" && reviewers.reportAtOnce) void reportsNothing(role.checkId);
     });
     const board = createBoard(bb, store);
-    const needsYou = needsYouCounts({ bb, store, publish: (id) => invalidated.push(needsYouTag(id)) });
+    const needsYou = needsYouCounts({ current: (id) => viewWatch.current(id), publish: (id) => invalidated.push(needsYouTag(id)) });
     const issueTags = issueTagPublisher({ store, invalidate: (tags) => invalidated.push(...tags) });
     const compacted = compactionReading({ bb, store });
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });

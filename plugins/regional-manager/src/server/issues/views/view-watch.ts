@@ -19,9 +19,12 @@ type Deps = {
   now(): number;
 };
 
+export type ViewWatch = ReturnType<typeof watchViews>;
+
 export function watchViews({ bb, store, views, inbox, publish, observed, now }: Deps, tickWaitMs = TICK_WAIT_MS) {
   const running = new Map<CoordinatorId, Promise<void>>();
   const told = new Map<CoordinatorId, number>();
+  const covers = new Map<CoordinatorId, number>();
   const outwaited = new WeakSet<Promise<void>>();
   let disposed = false;
   bb.onDispose(() => {
@@ -46,6 +49,7 @@ export function watchViews({ bb, store, views, inbox, publish, observed, now }: 
           return observe(id, current);
         });
         if (observed === null) return;
+        covers.set(id, covered);
         if (observed.acted > 0) publish(id);
         if (toldOf(id) === covered) return;
       }
@@ -68,6 +72,10 @@ export function watchViews({ bb, store, views, inbox, publish, observed, now }: 
     changed(id: CoordinatorId): void {
       told.set(id, toldOf(id) + 1);
       void settled(id);
+    },
+
+    async current(id: CoordinatorId): Promise<void> {
+      if (running.has(id) || covers.get(id) !== toldOf(id)) await settled(id);
     },
 
     async tick(): Promise<void> {

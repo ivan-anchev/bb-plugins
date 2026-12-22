@@ -496,7 +496,7 @@ test("issue_read returns the issue's status, plan, agents and its agent's latest
   assert.match(text, /### Its agent's latest answer\n\nHalfway: the backoff is in, the retry count isn't\./);
 });
 
-test("an agent thread's status change refreshes its regional manager's board, and no other's", async () => {
+test("an agent thread's status change refreshes its regional manager's board once, and no other's; the stream event after it changes nothing", async () => {
   const { kit, threadId, coordinatorId, start } = await filed();
   const agentThreadId = threadIn(textOf(await start()));
   const before = kit.invalidated().length;
@@ -506,7 +506,7 @@ test("an agent thread's status change refreshes its regional manager's board, an
   await kit.emit("thread.active", { thread: kit.ref(threadId) });
   await kit.threadNow(threadId);
   const refreshed = kit.invalidated().slice(before);
-  assert.deepEqual(refreshed.filter((tag) => tag.startsWith("board:")), [`board:${coordinatorId}`, `board:${coordinatorId}`]);
+  assert.deepEqual(refreshed.filter((tag) => tag.startsWith("board:")), [`board:${coordinatorId}`]);
   assert.ok(refreshed.every((tag) => tag === `board:${coordinatorId}` || tag === `issue:${coordinatorId}/WEB-1`), refreshed.join(", "));
 });
 
@@ -596,7 +596,6 @@ test("while a cap question is open, agent_stop still stops the agent, and the is
   assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped; it no longer holds WEB-1\./);
   const canceled = await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
   assert.ok(!isRefusal(canceled), textOf(canceled));
-  await settled();
   assert.deepEqual((await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId], 0);
   assert.equal(textOf(await start()), "agent_start is refused: WEB-1 is canceled, so no agent can start on it.", "a closed issue is refused as closed: its question no longer locks it");
   await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId, decisionId: decisionIdSchema.parse("d1"), answer: "One more round" }), /^.*d1 no longer takes an answer: WEB-1 is Canceled, so no round is left for it to allow\.$/);

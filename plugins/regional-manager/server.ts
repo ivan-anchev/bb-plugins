@@ -88,7 +88,7 @@ export default function plugin(host: BbPluginApi): void {
   }
   const spawner = createSpawner(bb, store, memory, onBound);
   const board = createBoard(bb, store);
-  const needsYou = needsYouCounts({ bb, store, publish: (id) => bb.rpc.experimental_invalidate([needsYouTag(id)]) });
+  const needsYou = needsYouCounts({ current: (id) => viewWatch.current(id), publish: (id) => bb.rpc.experimental_invalidate([needsYouTag(id)]) });
   const issueTags = issueTagPublisher({ store, invalidate: (tags) => bb.rpc.experimental_invalidate(tags) });
   const compacted = compactionReading({ bb, store });
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });

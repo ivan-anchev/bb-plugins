@@ -123,16 +123,21 @@ test("a thread event refreshes the board when its status, a pending question or 
   assert.deepEqual(calls.splice(0), ["change manager"], "archived");
 });
 
-test("after a lifecycle event, or after its manager is forgotten, a thread's next event is news again; each manager keeps its own", async () => {
-  const { forget, calls, now, lifecycle } = forwarded();
+test("a lifecycle event refreshes the board at once and records what it shows, so the stream event after it refreshes nothing; a forgotten manager's next event is news again", async () => {
+  const { forget, calls, now, lifecycle, thread } = forwarded();
   await now("a1");
   await now("b1");
   await now("a1");
   assert.deepEqual(calls.splice(0), ["change manager", "change other"]);
 
+  thread("a1").status = "idle";
   await lifecycle("a1");
+  assert.deepEqual(calls.splice(0), ["change manager"], "the turn ended");
   await now("a1");
-  assert.deepEqual(calls.splice(0), ["change manager", "change manager"]);
+  assert.deepEqual(calls.splice(0), [], "the first stream event after it shows the same status");
+
+  await lifecycle("a1");
+  assert.deepEqual(calls.splice(0), ["change manager"], "a lifecycle event always refreshes: a turn too short for the listing to show still ended");
 
   forget(MANAGER);
   await now("a1");

@@ -69,6 +69,36 @@ test("an agent that opens a pull request shows #n on its row within a tick, and 
   assert.match(catchUp, /### WEB-1 "Add retries" \(a1\) PR #41: opened\n\nAt [^\n]* It is open \(https:\/\/github\.com\/acme\/webhooks\/pull\/41\), with no approval or change request; CI on its head 0123456: still running\./);
 });
 
+test("a read that finds the pull request as it was tells no open Board to fetch; a read that finds it changed, or a new reason it can't be read, tells it once", async () => {
+  const { kit, coordinatorId, pr, minute } = await agentOnGitHub();
+  const runs = () => kit.github.runs.length;
+  const boardTold = (from: number) => kit.invalidated().slice(from).filter((tag) => tag === `board:${coordinatorId}`).length;
+  pr();
+  await minute();
+  let before = kit.invalidated().length;
+  const read = runs();
+
+  await minute();
+  await minute();
+  assert.equal(runs(), read + 2, "CI running: read every tick");
+  assert.equal(boardTold(before), 0, "two reads of the same open pull request, CI still running");
+
+  before = kit.invalidated().length;
+  kit.github.failure = Object.assign(new Error("Command failed"), { code: 1, stdout: "", stderr: 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host\n' });
+  await minute();
+  assert.equal(boardTold(before), 1, "the Board shows why the pull request can't be read");
+  before = kit.invalidated().length;
+  await minute();
+  assert.equal(boardTold(before), 0, "the same reason again");
+
+  kit.github.failure = null;
+  await minute();
+  before = kit.invalidated().length;
+  pr({ rollup: "FAILURE", failed: ["test"] });
+  await minute();
+  assert.ok(boardTold(before) >= 1, "CI failed on the same branch");
+});
+
 test("a verdict that passes while CI is pending waits under Verifying as waiting for CI, then goes to In review the tick CI passes", async () => {
   const { kit, threadId, row, doorbells, events, pr, minute, verified } = await agentOnGitHub();
   pr();
