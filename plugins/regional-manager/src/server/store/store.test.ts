@@ -18,7 +18,7 @@ import { memoryStorage } from "../testing/memory-storage.ts";
 import { newThreadRequest } from "../testing/helpers.ts";
 import type { Chat } from "./chat/chat-store.ts";
 import type { NewAgent } from "./issue/agents-store.ts";
-import { MIGRATIONS } from "./migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "./migrations.ts";
 import { openStore, type Store } from "./store.ts";
 import { AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../testing/test-store.ts";
 
@@ -78,12 +78,10 @@ for (const [unreadable, stored] of [
   test(`managers created with an auto avatar next to one whose avatar is ${unreadable} never take the look it is drawn with`, () => {
     const { db, storage } = memoryStorage();
     const store = openStore(storage);
-    // why MANAGER for the unreadable one: the look it is drawn with is then fixed (bunny in brown). The others store blobs, whose looks don't depend on their ids.
     const insert = (n: number, avatar: NewProfile["avatar"], id = coordinatorIdSchema.parse(randomUUID())) => store.insertCoordinator({ id, ticket: `ticket-${n}`, name: `Manager ${n}`, description: null, avatar, createdAt: 1_000 + n });
     insert(0, AVATAR, MANAGER);
     db.prepare("UPDATE coordinators SET avatar = ?").run(stored);
 
-    // why 230: with the unreadable one's, every look is then taken once, so one auto pick on its look would repeat it.
     for (let n = 1; n <= 230; n++) insert(n, { kind: "auto" });
 
     assert.equal(new Set(store.notStarted().map(({ avatar }) => lookKey(avatar))).size, 231);
@@ -99,7 +97,6 @@ test("an avatar this release can't draw, as a kind a later one stored or text th
   const store = openStore(storage);
 
   const drawn = new Map(store.coordinators().map(({ id, avatar }) => [id, avatar]));
-  // why these: the looks MANAGER's and OTHER_MANAGER's ids seed.
   assert.deepEqual(drawn, new Map([[MANAGER, { kind: "blob", shape: "bunny", hue: "brown", expression: "neutral" }], [OTHER_MANAGER, { kind: "blob", shape: "heart", hue: "blue", expression: "neutral" }]]));
   const stored = db.prepare("SELECT avatar FROM coordinators ORDER BY created_at, rowid").all().map((row) => z.object({ avatar: z.string() }).parse(row).avatar);
   assert.deepEqual(stored, [later, "{not json"]);
@@ -155,7 +152,6 @@ test("removing a regional manager removes everything it owns, and nothing of ano
     store.updateIssue(manager, id, { title: "Retries, with jitter" }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   }
 
-  // why the issues: they are deleted after their log, so the failure comes once the log is gone.
   const restore = failWrites(db, "DELETE", "issues");
   assert.throws(() => store.removeCoordinator(MANAGER), /forced failure/);
   assert.equal(store.issues(MANAGER).length, 2, "its issues stay");
@@ -244,7 +240,6 @@ test("every write to what an issue's view is read from counts for its regional m
   uncounted("a memory revision", () => store.memoryRevision(MANAGER, memoryFileSchema.parse("MEMORY.md"), "v1"));
 });
 
-/** a1 holding WEB-1 with a done handoff whose check runs in `thr_verifier`, and a2 as a handover would insert it. */
 function handingOver() {
   const { db, store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
@@ -313,7 +308,6 @@ test("every write to what an issue's feed reads counts for that issue as it comm
   const issues = Array.from({ length: 19 }, (_, i) => filedIssue(store, MANAGER, newIssue({ title: `Issue ${i + 1}` }), 2_000).id);
   const [bbp7, bbp19] = [issues[6] ?? assert.fail(), issues[18] ?? assert.fail()];
   assert.deepEqual([bbp7, bbp19], ["BBP-7", "BBP-19"]);
-  /** The issues whose count `write` moved. */
   const moved = (write: () => unknown): string[] => {
     const before = store.issueWrites(MANAGER);
     write();
@@ -345,8 +339,8 @@ test("every write to what an issue's feed reads counts for that issue as it comm
 
 test("a verdict and a review stored before they kept their time take their check's announcement's time as the plugin upgrades, else the check's own", () => {
   const { db, storage } = memoryStorage();
-  const times = MIGRATIONS.findIndex((statement) => statement.includes("json_set(verdict, '$.at'"));
-  storage.migrate(db, MIGRATIONS.slice(0, times));
+  const times = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_set(verdict, '$.at'"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, times));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -382,11 +376,10 @@ test("a verdict and a review stored before they kept their time take their check
 
 test("a reported review stored before findings had an origin, a title or earlier answers reads with every finding new, titled by its claim's first sentence clipped to 80 characters, and no earlier answers, its verdict's triage joined to them", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, [...MIGRATIONS]);
+  storage.migrate(db, [...APPEND_ONLY_MIGRATIONS]);
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
-  // As a release before origins and titles stored them: no origin or title on a finding, no earlier on the review.
   const long = "The retry loop doubles its delay on every failure with no upper bound at all, so a dead endpoint waits for hours";
   const findings = [
     { file: "src/retry.ts", line: 4, severity: "must-fix", claim: "No cap. The delay doubles forever." },
@@ -412,7 +405,6 @@ test("a reported review stored before findings had an origin, a title or earlier
     sameModel: false,
     settlement: { kind: "checked", refused: null, ci: { kind: "none" } },
   };
-  // why a branch: every check's subject has one once the plugin's migrations ran (migrations.ts).
   const subject = { kind: "handoff", agentId: "a1", handoffId: randomUUID(), headSha: "a".repeat(40), prUrl: null, branch: null };
   const id = randomUUID();
   db.prepare("INSERT INTO checks (id, coordinator_id, issue_id, subject, criteria, verdict, review, at) VALUES (?, ?, 'WEB-1', ?, '[\"npm test passes\"]', ?, ?, 2000)").run(
@@ -424,7 +416,6 @@ test("a reported review stored before findings had an origin, a title or earlier
   );
 
   const check = openStore(storage).check(checkIdSchema.parse(id)) ?? assert.fail("no check");
-  // why the second whole: a claim wrapped mid-sentence keeps its first sentence, on one line.
   const titles = ["No cap.", "The rollback never clears the cache.", `${long.slice(0, 79)}…`];
   assert.equal(titles[2]?.length, 80);
   assert.deepEqual(check.review.state === "reported" && [check.review.findings, check.review.earlier], [findings.map((finding, i) => ({ ...finding, title: titles[i], origin: "new" })), []]);
@@ -437,7 +428,7 @@ test("a reported review stored before findings had an origin, a title or earlier
 
 test("a check stored before checks kept their work's branch gets its agent's branch as last recorded when the store opens", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("json_set(subject, '$.branch'"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_set(subject, '$.branch'"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -445,7 +436,6 @@ test("a check stored before checks kept their work's branch gets its agent's bra
   db.prepare("INSERT INTO agents (coordinator_id, id, issue_id, ticket, placement, base, execution, branch, started_at) VALUES (?, 'a1', 'WEB-1', 'agent-1', '{}', '{}', '{}', 'bb/thr_b', 1100)").run(MANAGER);
   const handoffId = randomUUID();
   db.prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, at) VALUES (?, ?, 'WEB-1', 'a1', '{}', 1, 2000)").run(handoffId, MANAGER);
-  // As a release before branches were kept: no branch on the subject.
   const subject = { kind: "handoff", agentId: "a1", handoffId, headSha: "a".repeat(40), prUrl: null };
   const id = randomUUID();
   db.prepare("INSERT INTO checks (id, coordinator_id, issue_id, handoff_id, subject, criteria, verdict, review, at) VALUES (?, ?, 'WEB-1', ?, ?, '[\"npm test passes\"]', ?, '{\"state\":\"queued\"}', 2000)").run(
@@ -462,7 +452,7 @@ test("a check stored before checks kept their work's branch gets its agent's bra
 
 test("a handoff stored before handoffs stood through later turns stands through its own turn when it is its agent's latest, and an earlier one of the same agent stands no more", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN stands_through"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN stands_through"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -484,7 +474,6 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
   const { db, storage, store } = freshStore();
   const issue = filedIssue(store, MANAGER, newIssue(), 1_500);
   const agentId = startAgent(store, issue.id, "agent-1");
-  // As 0.22.0 wrote them: no forge on the snapshot, the event's pull request, the verdict's CI or the reason.
   const snapshot = { number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "open", draft: false, review: "none", ci: "fail", headSha: "a".repeat(40), failedChecks: ["test (node 22)"] };
   const unavailable = { kind: "transient", reason: "couldn't reach GitHub" };
   const ci = { kind: "fail", number: 41, failedChecks: ["test (node 22)"] };
@@ -520,11 +509,10 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
 
 test("answers stored before a question kept how it was settled read as answered in its card, a question naming no issue included; open ones stay open", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
-  // As the release before stored them: the answer and its time in their own columns.
   const ask = db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at, answer, answered_at) VALUES (?, ?, ?, '[\"Yes\",\"No\"]', 2000, ?, ?)");
   ask.run(MANAGER, "WEB-1", "Ship on Friday?", "Yes", 3_000);
   ask.run(MANAGER, null, "Use MIT?", "MIT, and a NOTICE file", 3_100);
@@ -534,7 +522,6 @@ test("answers stored before a question kept how it was settled read as answered 
 
   assert.deepEqual(store.decisions(MANAGER).map(({ question, outcome }) => [question, outcome]), [
     ["Ship on Friday?", { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 3_000 }],
-    // why the card even on no issue: before its row opened the manager's thread, the Board answered it as a card does.
     ["Use MIT?", { kind: "answered", text: "MIT, and a NOTICE file", source: { kind: "feed" }, at: 3_100 }],
     ["Tag it?", null],
   ]);
@@ -544,11 +531,10 @@ test("answers stored before a question kept how it was settled read as answered 
 
 test("a question stored before options had details reads each option as its label with no details, and no context; one with no options reads none", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("json_object('label', value, 'details', NULL)"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_object('label', value, 'details', NULL)"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
-  // As the release before stored them: each option a label alone, in the order the card numbers them.
   const ask = db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, recommended, asked_at) VALUES (?, 'WEB-1', ?, ?, ?, 2000)");
   ask.run(MANAGER, "Which queue?", JSON.stringify(["SQS", "Redis", "Kafka"]), "Redis");
   ask.run(MANAGER, "Anything else?", "[]", null);
@@ -807,7 +793,6 @@ test("a chat's refusal is kept until it is cleared or the chat is turned off; on
   }
 });
 
-/** Records a note of `chat`'s manager as the reply of the work turn at `workTurnSeq`, its id ending in `n`; whether it was. */
 function replied(store: Store, chat: Chat, n: number, workTurnSeq: number, anchorSeq: number | null): { id: NoteId; recorded: boolean } {
   const id = noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
   const recorded = store.recordNote({ note: { id, coordinatorId: chat.coordinatorId, summary: "All green.", visual: null, details: null, urgency: "answer" }, chat, workTurnSeq, anchorSeq, at: 3_000, files: [] });
@@ -847,7 +832,7 @@ test("a reply's anchor is searched for until settled: found, or its turn ended s
 
 test("a reply anchored before anchor searches were recorded is settled; one without an anchor is searched for again", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_searched"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_searched"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_work', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, created_at) VALUES (?, 'ticket-1', 'prj_1', 1000)").run(MANAGER);
   const insert = db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, at) VALUES (?, ?, 'thr_chat', 'thr_work', ?, ?, 3000)");
@@ -857,5 +842,4 @@ test("a reply anchored before anchor searches were recorded is settled; one with
   assert.deepEqual(openStore(storage).unanchoredReplies("thr_work"), [{ id: "reply-unanchored", workTurnSeq: 20 }]);
 });
 
-/** The count a COUNT(*) AS n query reads. */
 const countOf = (db: ReturnType<typeof freshStore>["db"], sql: string): number => z.object({ n: z.number() }).parse(db.prepare(sql).get()).n;

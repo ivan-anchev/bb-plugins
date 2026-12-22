@@ -1,10 +1,3 @@
-// A verifier thread's first message: what to check and where, the checkout as the plugin read it
-// or will read it, each done-criterion, a handoff's findings to triage, each numbered as
-// issue_verdict takes them, with what its review covered and each finding's origin, the issue's
-// decisions, and CREW.md whole, as agents and reviewers get it. Only the regional manager's words,
-// commit ids and bb's read are in it, never an agent's report, so the verifier checks the work
-// rather than an agent's account of it. CREW.md doesn't break that: it is the manager's words, the
-// same for every agent, not any agent's account of its work.
 import type { AgentId } from "../../model/agent/agent.ts";
 import type { IssueDecision } from "../../model/decision.ts";
 import type { Issue } from "../../model/issue/issue.ts";
@@ -17,19 +10,9 @@ import { UNCHECKABLE_RULE } from "../../model/verdict/verdict.ts";
 import { crewSection } from "../agents/brief.ts";
 import { decisionsPart, type Scope } from "../review/checker-brief.ts";
 
-/**
- * Every verifier works alone: nobody answers it, so whatever it asks a person is declined. why each
- * forge's CLI, gh or glab: a connector or app (codex's GitHub one) can stop to ask a person to sign in, and bb gives
- * a plugin no way to start a thread without them.
- */
 export const ALONE_RULE =
   "Nobody answers you: anything you ask a person, or ask them to approve, is declined at once. For GitHub or GitLab use its CLI, `gh` or `glab`, in the shell, never a connector or app.";
 
-/**
- * A handoff's verifier's: the commit the agent claims, in the agent's own environment, with what its
- * review covered (`scope`), the blocking defects an earlier verifier found (`earlier`), the
- * issue's decisions as they stand as it starts, and the regional manager's CREW.md (null: none).
- */
 export function verifierBrief(
   issue: Pick<Issue, "id" | "title"> & { brief: string; decisions: readonly IssueDecision[] },
   check: Pick<HandoffCheck, "criteria" | "subject" | "review">,
@@ -54,23 +37,9 @@ export function verifierBrief(
   ].join("\n\n");
 }
 
-/**
- * What a defect a verifier finds itself outside the done-criteria does, as when creed-qa's checks of
- * the surrounding code turn one up (CREW.md's Verifiers section): one that meets a blocking anchor
- * goes in issue_verdict's blocking, and fails the verdict (verdict.ts failureReasons); any other
- * goes in its findings, which never do.
- */
 export const QA_RULE =
   "When you run creed-qa, a defect its checks of the surrounding code turn up outside the done-criteria fails the verdict only if it meets a blocking anchor. Report one that does in issue_verdict's blocking, with its anchor and, for a bug, the normal-use steps that reach it: each one fails the verdict, as a failed criterion does. Report every other one in findings, with the severity CREW.md's Reviewers section gives it: findings never fail the verdict. A defect that meets no anchor, as a REVIEW.md or principle violation or a bug that needs a contrived setup, never fails a criterion and never makes your verdict NOT_VERIFIED.";
 
-/**
- * A final check's verifier's: the parent's own criteria, on the default branch as origin has it,
- * in a fresh worktree of its own, with the blocking defects an earlier final check's verifier
- * found (`earlier`), the parent's brief, if it has one, and its decisions as they stand as it
- * starts, against which a carried requirement is rechecked, and the regional manager's CREW.md
- * (null: none). No commit is named: the plugin reads
- * the worktree as the verifier returns, and judges the commit it holds then.
- */
 export function finalCheckBrief(
   issue: Pick<Issue, "id" | "title" | "description" | "brief"> & { decisions: readonly IssueDecision[] },
   check: Pick<FinalCheck, "criteria" | "subject">,
@@ -92,13 +61,6 @@ export function finalCheckBrief(
   ].join("\n\n");
 }
 
-/**
- * What the handoff's reviewer found, numbered as issue_verdict's triage takes them (rounds/delta.ts
- * triageList), with what it covered and each finding's origin; or that none was had and why, with,
- * after a reviewed round, that round's blocking findings to triage as unfixed. Nothing for a check
- * with no review stage. why throw while it is still to come: no verifier starts before its review
- * is in (verify.ts requestFor).
- */
 function reviewPart(review: Review, scope: Scope): string[] {
   const list = triageList(review, scope);
   switch (review.state) {
@@ -122,36 +84,26 @@ function reviewPart(review: Review, scope: Scope): string[] {
   }
 }
 
-/**
- * What the reviewer was asked to read, and what it reported (`reported`, "claims these"): the whole
- * diff on a first round; after a reviewed round, only the change since its commit, or the whole diff
- * when that commit isn't in this environment. why both, unsaid which: the plugin doesn't see which
- * the reviewer ran.
- */
 function coveredText(scope: Scope, reported: string): string {
   if (scope.kind === "first") return `A reviewer read the diff before you and ${reported}.`;
   return `A reviewer read the diff before you and ${reported}. It was asked to review only the change since round ${scope.round}, the last round reviewed, at \`${scope.base.subject.headSha}\`, in the files this branch changes; or, when that commit isn't in this environment, the whole diff, marking every finding new.`;
 }
 
-/** After a reviewed round, what each finding's origin means; nothing on a first round, whose findings are all new. */
 const originsText = (scope: Scope): string =>
   scope.kind === "first"
     ? ""
     : ` A finding marked unfixed is one of round ${scope.round}'s blocking findings the reviewer says this diff doesn't fix; one marked missed sits on code round ${scope.round} reviewed unchanged; every other one is new, on code changed since, or anywhere when it reviewed the whole diff. ${MISSED_RULE}`;
 
-/** After a reviewed round, the blocking findings the reviewer answered fixed, with its note, as context: they are not triaged. */
 function fixedPart(review: Extract<Review, { state: "reported" }>, scope: Scope): string {
   if (scope.kind === "first") return "";
   const fixed = review.earlier.flatMap(({ fixed, note }, i) => {
     const finding = scope.blocking[i];
-    // why throw: issue_review stores one answer per blocking finding, in their order (review.ts reportOf).
     if (finding === undefined) throw new Error(`Round ${scope.round} has no blocking finding ${i + 1} to answer.`);
     return fixed ? [`- ${findingText(finding, "  ")}\n  The reviewer: ${note}`] : [];
   });
   return fixed.length === 0 ? "" : `\n\nRound ${scope.round}'s blocking findings the reviewer answered fixed, for context; they are not yours to triage:\n\n${fixed.join("\n")}`;
 }
 
-/** The blocking defects an earlier verifier found, numbered as issue_verdict's earlierDefects takes them; nothing when there are none. */
 function earlierPart(earlier: readonly BlockingDefect[]): string[] {
   if (earlier.length === 0) return [];
   const list = earlier.map((defect, i) => `${i + 1}. ${defectText(defect, "   ")}`).join("\n");
@@ -162,7 +114,6 @@ function earlierPart(earlier: readonly BlockingDefect[]): string[] {
 
 const criteriaPart = (criteria: readonly string[]): string => `## Done-criteria\n\n${criteria.map((criterion, i) => `${i + 1}. ${criterion}`).join("\n")}`;
 
-/** What the verifier does with the plugin's read: never judge it again, and check every criterion either way. */
 function checkoutNote(agentId: AgentId, claimed: string, checkout: Checkout): string {
   const own = `The plugin judges the commit and the tree itself, from this read: don't check them, and don't fail a criterion over them. Your shell may show files ${agentId}'s tree doesn't have.`;
   return checkoutProblems(claimed, checkout).length === 0 ? own : `${own} This already fails the verdict, whatever you find; check every criterion anyway, so ${agentId} learns all there is to fix at once.`;

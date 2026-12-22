@@ -1,6 +1,3 @@
-// An issue's feed as its tab reads it: what the tab shows beyond the issue's board row, and its
-// entries; and the body of a round the reader opened. From the store, and bb's listing for which
-// agents' threads can still be opened.
 import type { IssueFeed } from "../../contract.ts";
 import { feedOf } from "../../model/feed/feed.ts";
 import { bodyOf, roundTarget, type RoundBody, type RoundKey } from "../../model/feed/round.ts";
@@ -17,7 +14,6 @@ type FeedStore = Pick<Store, "issue" | "issues" | "agents" | "record" | "finalCh
 export type FeedReader = ReturnType<typeof createFeedReader>;
 
 export function createFeedReader(bb: ListBb<{ id: string; deletedAt: number | null }>, store: FeedStore) {
-  /** The follow-ups the issue's passes or its accept filed: each one its record's checks name, once, with how (rounds/follow-up.ts filedWhen). why throw: an issue is kept while its regional manager is. */
   function followUpsOf(coordinatorId: CoordinatorId, handed: readonly Handed[]): (Issue & { when: FiledWhen })[] {
     const checks = handed.flatMap(({ check }) => (check === null ? [] : [check]));
     const ids = new Set(checks.flatMap(({ followUpId }) => (followUpId === null ? [] : [followUpId])));
@@ -29,11 +25,9 @@ export function createFeedReader(bb: ListBb<{ id: string; deletedAt: number | nu
   }
 
   return {
-    /** The issue's feed, or null when the regional manager has no such issue. */
     async feed(coordinatorId: CoordinatorId, issueId: IssueId): Promise<IssueFeed | null> {
       const issue = store.issue(coordinatorId, issueId);
       if (issue === null) return null;
-      // why every store read before the await: one response from one moment of the store, so an agent started meanwhile can't bring its round without itself.
       const agents = store.agents(coordinatorId).filter((agent) => agent.issueId === issueId);
       const handed = store.record(coordinatorId, issueId);
       const entries = feedOf({
@@ -49,7 +43,6 @@ export function createFeedReader(bb: ListBb<{ id: string; deletedAt: number | nu
         followUpOf: store.originOf(coordinatorId, issueId),
       });
       const blocks = dependentsOf(store.issues(coordinatorId), issueId);
-      // why bb's listing, not how the agent ended: a thread archived or kept when its agent ended may be deleted since, and the agent's row never says so.
       const threads = await threadsById(bb, agents.flatMap(({ threadId }) => (threadId === null ? [] : [threadId])));
       const openable = (threadId: string | null): string | null => (threadId !== null && threads.get(threadId)?.deletedAt === null ? threadId : null);
       return {
@@ -63,7 +56,6 @@ export function createFeedReader(bb: ListBb<{ id: string; deletedAt: number | nu
       };
     },
 
-    /** What a round of the issue opens to; null when the key names no round of it. */
     body(coordinatorId: CoordinatorId, issueId: IssueId, key: RoundKey): RoundBody | null {
       const target = roundTarget(key);
       switch (target.kind) {

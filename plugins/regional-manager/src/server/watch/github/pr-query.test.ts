@@ -4,12 +4,9 @@ import { test } from "node:test";
 import type { Cli } from "../host-command.ts";
 import { parsePrHead, parsePrUrl, prHeadQueryArgs, readGitHub } from "./pr-query.ts";
 
-// gh's answer to this exact query, run read-only against ivan-anchev/bb-plugins for three branches
-// with merged pull requests and one with none (gh 2.97.0, 2026-11-16).
 const RECORDED = readFileSync(new URL("./fixtures/bb-plugins-prs.json", import.meta.url), "utf8");
 const RECORDED_BRANCHES = ["fix-pr-reviews-sticky-gap", "release-pr-reviews-0.2.6", "pr-reviews/tooltip-popover-roles", "no-such-branch-08"];
 
-/** gh answering every run with `stdout`, and the arguments of each run it was given. */
 function ghAnswering(stdout: string) {
   const runs: [Cli, string[]][] = [];
   const run = async (cli: Cli, args: string[]) => {
@@ -19,7 +16,6 @@ function ghAnswering(stdout: string) {
   return { run, runs };
 }
 
-/** Each branch's pull request as readGitHub read them from gh's `stdout`; null when it couldn't. */
 async function parsed(stdout: string, branches: readonly string[]) {
   const read = await readGitHub(ghAnswering(stdout).run, "ivan-anchev/bb-plugins", branches);
   return read.kind === "read" ? read.prs : null;
@@ -135,7 +131,6 @@ test("an answer that isn't the pull requests asked for is not read as data, and 
   assert.deepEqual(await readGitHub(ghAnswering(answer({ state: "SOMETHING_ELSE" })).run, "o/r", ["feat"]), unreadable);
 });
 
-// gh's answer to prHeadQueryArgs for ivan-anchev/bb-plugins#142, run read-only (gh 2.97.0, 2026-11-26).
 const RECORDED_HEAD = readFileSync(new URL("./fixtures/bb-plugins-pr-head.json", import.meta.url), "utf8");
 
 test("a real answer names the branch a pull request is from; one naming none, or not an answer, names nothing", () => {

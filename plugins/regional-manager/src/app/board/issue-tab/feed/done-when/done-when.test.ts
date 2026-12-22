@@ -9,10 +9,6 @@ import type { Entry } from "../../../../../model/feed/entry.ts";
 import type { RoundBody } from "../../../../../model/feed/round.ts";
 import { bodyOf, CRITERIA, FEED, issue, opened, roundKey, SHOWS } from "../../../../testing/test-tab.ts";
 
-// An issue's Done when: folded as its Brief is, its head a square per round summing its verdict;
-// opened, each criterion whole as Markdown with a square per round, matched to the words that round
-// judged, each square named and opening a popover with the rest.
-
 afterEach(cleanup);
 afterEach(() => restoreMarkdown?.());
 
@@ -20,7 +16,6 @@ let restoreMarkdown: (() => void) | null = null;
 
 const WEB_1 = [issue("WEB-1", { status: "in-review", headline: "✓ Verified: Retries land" })];
 
-/** The tab's Done when section, and ways to open it and reach its squares. */
 async function doneWhenOf(feed: IssueFeed = FEED, bodies?: (key: string) => RoundBody | null) {
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => feed, ...(bodies === undefined ? {} : { bodies }) });
   const heading = tab().getByRole("heading", { name: "Done when" });
@@ -31,12 +26,6 @@ async function doneWhenOf(feed: IssueFeed = FEED, bodies?: (key: string) => Roun
   return { section, toggle, squares, names, unfold: () => fireEvent.click(toggle) };
 }
 
-/**
- * bb's Markdown for the rest of a test, in place of the test runtime's, which shows its source as
- * text: as bb's, a `[data-markdown-preview]` box with the class it is given, its paragraphs, lists,
- * inline code, bold and links as elements. why here: what reaches bb's renderer, and only that, is
- * what the tab owns; the live capture shows bb's own.
- */
 function withBbMarkdown(): void {
   const host = globalThis as { __bbPluginRuntime?: { pluginSdkApp: object } };
   const runtime = host.__bbPluginRuntime ?? assert.fail("no plugin runtime");
@@ -73,7 +62,6 @@ function element(node: RootContent, key: number = 0): ReactNode {
   }
 }
 
-/** FEED with its rounds' criteria and the issue's in `words`, as they read now and as each round judged them. */
 function judging(words: readonly string[], now: readonly string[] = words): IssueFeed {
   const entries = FEED.entries.map((entry): Entry => {
     if (entry.kind !== "round" || entry.round.verdict === null) return entry;
@@ -185,17 +173,14 @@ test("a popover shows the criterion's evidence from the round's body when it is 
   fireEvent.focus(squares("Criterion 1 by round")[1] ?? assert.fail("no square"));
   await within(section.getByRole("dialog")).findByText("Round 2, criterion 1: ok", {}, { timeout: 2_000 });
   fireEvent.keyDown(document.body, { key: "Escape" });
-  // why criterion 1 first: round 2's body is read once it shows, so criterion 2's popover has it at once.
   fireEvent.focus(squares("Criterion 2 by round")[1] ?? assert.fail("no square"));
   assert.ok(within(section.getByRole("dialog")).getByText(SHOWS.pass));
   assert.equal(section.getByRole("dialog").querySelector("pre"), null, "nine lines stay in the round");
 });
 
-/** FEED with its first criterion reworded after round 1 into `reworded` (named so, as a rewording, when `named`) and `inserted` added below it. */
 function editedAfterRound1(reworded: string, inserted: string, named: boolean): IssueFeed {
   const [first, tests, escape] = CRITERIA as [string, string, string];
   const feed = judging([first, tests, escape], [reworded, inserted, tests, escape]);
-  // why round 1 alone on the old words: rounds 2 and 3 judged the criteria as they read now.
   const entries = feed.entries.flatMap((entry): Entry[] => {
     if (entry.kind !== "round" || entry.round.verdict === null) return [entry];
     if (entry.round.number === 1) return named ? [entry, { kind: "logged", at: 3_900, event: { kind: "reworded", was: first, now: reworded } }] : [entry];
@@ -231,7 +216,6 @@ test("criteria edited with no rewording named show round 1's verdict on neither 
 test("a round whose check couldn't run keeps its column: couldn't check in the head, no verdict on each criterion, each popover saying why", async () => {
   const third = FEED.entries.find((entry) => entry.kind === "round" && entry.round.number === 3);
   if (third?.kind !== "round" || third.round.verdict === null) return assert.fail("no round 3");
-  // why this shape: a verifier that stopped without a verdict leaves its round so (model/feed/round.ts verdictOf).
   const stopped: Entry = { ...third, round: { ...third.round, key: roundKey(4), number: 4, verdict: { ...third.round.verdict, outcome: { kind: "could-not-run" }, criteria: [] }, inFlight: false } };
   const { section, squares, names, unfold } = await doneWhenOf({ ...FEED, entries: [...FEED.entries, stopped] });
   assert.equal(names("Rounds")[3], "Round 4: couldn't check, no verdict");
@@ -268,7 +252,6 @@ test("a popover opens below its strip when it fits there, and above it when the 
   const placed = (top: number) => {
     const rect = HTMLElement.prototype.getBoundingClientRect;
     const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
-    // why by hand: jsdom lays nothing out; the strip sits `top` px down a 768px window, and the popover is 150px tall.
     HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       return this === strip ? DOMRect.fromRect({ x: 300, y: top, width: 40, height: 18 }) : DOMRect.fromRect({ x: 0, y: 0, width: 1024, height: 768 });
     };
@@ -312,7 +295,6 @@ test("a pinned popover is placed again as the panel scrolls: it flips above its 
   let top = 20;
   const rect = HTMLElement.prototype.getBoundingClientRect;
   const height = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
-  // why by hand: jsdom lays nothing out; the strip sits `top` px down a 768px window, and the popover is 150px tall.
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     return this === strip ? DOMRect.fromRect({ x: 300, y: top, width: 40, height: 18 }) : DOMRect.fromRect({ x: 0, y: 0, width: 1024, height: 768 });
   };
@@ -324,7 +306,6 @@ test("a pinned popover is placed again as the panel scrolls: it flips above its 
     const side = () => section.getByRole("dialog").parentElement?.dataset.side;
     const scrolled = (to: number) => {
       top = to;
-      // why the list: the panel scrolls some element around the strip, and a scroll doesn't bubble.
       fireEvent.scroll(section.getAllByRole("list")[0] ?? assert.fail("no list"));
       return side();
     };

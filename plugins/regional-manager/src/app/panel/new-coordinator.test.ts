@@ -8,9 +8,6 @@ import type { NewProfile } from "../../model/profile/profile.ts";
 import { avatarSchema, HUE_NAMES, SHAPES } from "../../model/profile/avatar.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 
-// The New page as bb mounts it: the profile's fields under its heading, and Create, which saves the
-// regional manager through createCoordinator, with no thread, and opens its page.
-
 const { NewCoordinator } = await import("./new-coordinator.tsx");
 
 const CREATED = "6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10";
@@ -22,10 +19,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/**
- * The New page over a plugin that records every profile it is asked to create, and the pages it
- * opens, and lists one other manager, Scout, unless `read.failing`, when its list read fails.
- */
 function mount(read: { failing: boolean; others?: NotStarted[] } = { failing: false }) {
   const creates: NewProfile[] = [];
   const opened: CoordinatorId[] = [];
@@ -50,13 +43,11 @@ function mount(read: { failing: boolean; others?: NotStarted[] } = { failing: fa
     async create() {
       await act(async () => fireEvent.click(view.getByRole("button", { name: "Create" })));
     },
-    /** Shuffle, once the first read of the other managers' looks has answered, which enables it. */
     async listed() {
       const shuffle = await view.findByRole("button", { name: "Shuffle" });
       await waitFor(() => assert.equal(shuffle.getAttribute("aria-disabled"), "false"));
       return shuffle;
     },
-    /** The names of the radios checked: the look's shape and colour. */
     chosen: () => view.getAllByRole("radio").filter((radio) => radio.matches(":checked")).map((radio) => radio.getAttribute("aria-label")),
   };
 }
@@ -87,7 +78,6 @@ test("a create with no name is refused: the name field says so and takes the foc
 });
 
 test("a new manager's look the user didn't pick is a preview, which steps past the looks read, and Create asks the store to pick it", async (t) => {
-  // why 0: the preview then starts from the look Scout has, which it must step past.
   t.mock.method(Math, "random", () => 0);
   const page = mount();
   await page.named("Webhooks");
@@ -124,7 +114,6 @@ test("the form's submit, which Enter in a field sends, creates it", async () => 
 });
 
 test("the fields outlive the page", async (t) => {
-  // why 0: the page then gives a circle or a pebble, so the click on Cat below always picks a look.
   t.mock.method(Math, "random", () => 0);
   const page = mount();
   await page.named("Webhooks");
@@ -163,7 +152,6 @@ test("Shuffle waits while the other managers' looks can't be read, and says why;
 
   read.failing = false;
   const retry = page.view.getByRole("button", { name: "Retry" });
-  // why focus first: a click focuses the button in a browser, and jsdom's doesn't.
   retry.focus();
   await act(async () => fireEvent.click(retry));
   await waitFor(() => assert.equal(shuffle.getAttribute("aria-disabled"), "false"));
@@ -193,7 +181,6 @@ test("a later read of the managers that fails keeps their last list, but Shuffle
 });
 
 test("a later read that fails keeps a new manager's fields and its preview, and Shuffle waits", async (t) => {
-  // why 0: the preview then starts from the look Scout has, and the list read moves it to the next, pebble in white.
   t.mock.method(Math, "random", () => 0);
   const read = { failing: false };
   const page = mount(read);
@@ -227,7 +214,6 @@ test("a new manager's preview moves on when a later read shows another manager h
 });
 
 test("fields an earlier release kept, with an icon this one can't draw, keep their name and description, and Create asks the store to pick the look", async () => {
-  // why raw text with an icon: what 0.7.0 kept in the browser before avatars were blobs.
   localStorage.setItem("coordinator-new-profile", '{"name":"Half typed","description":"Moves webhooks","avatar":{"kind":"icon","icon":"Zap"}}');
   const page = mount();
 
@@ -240,7 +226,6 @@ test("fields an earlier release kept, with an icon this one can't draw, keep the
 });
 
 test("a new manager's preview moves on when a later read shows it taken, even after the name was typed; a look the user picked stays and Create sends it", async (t) => {
-  // why 0: the page then gives pebble in white, the first look after Scout's, so the look picked below (a bunny) is never the one given.
   t.mock.method(Math, "random", () => 0);
   const read: { failing: boolean; others: NotStarted[] } = { failing: false, others: [] };
   const page = mount(read);
@@ -268,7 +253,6 @@ test("Shuffle never lands on a look another manager has while one is free: with 
   const looks = HUE_NAMES.flatMap((hue) => SHAPES.map((shape) => avatarSchema.parse({ kind: "blob", shape, hue, expression: "neutral" })));
   const [free] = looks.slice(-1);
   assert.ok(free);
-  // why 229 more: with Scout's circle in white, every look but the last is taken.
   const others = looks.slice(1, -1).map((avatar, n) => ({ id: coordinatorIdSchema.parse(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`), name: `Manager ${n}`, description: null, avatar }));
   localStorage.setItem("coordinator-new-profile", JSON.stringify({ name: "Webhooks", description: "", avatar: free }));
   const page = mount({ failing: false, others });
@@ -291,8 +275,6 @@ test("every shape, every colour and Shuffle is sized as a finger's tap target, 4
     return label;
   });
 
-  // why sizing classes and inline styles, not boxes: jsdom lays nothing out. The live editor's script
-  // measures and hit-tests the laid-out boxes; this pins the classes that give them their size.
   assert.deepEqual(new Set(labels.map(sizing)), new Set(["size-11"]), "every label is a 44px cell, with nothing to cap it");
   assert.equal(sizing(shuffle), "min-h-11", "Shuffle is at least 44px tall, with nothing to cap it");
   assert.deepEqual(new Set(labels.map((label) => sizing(label.querySelector<HTMLElement>(":scope > span")!))), new Set(["size-8"]), "every tile is 32px");
@@ -305,13 +287,8 @@ test("every shape, every colour and Shuffle is sized as a finger's tap target, 4
   assert.equal(page.view.getByRole("radio", { name: "Cloud" }).matches(":checked"), true, "a tap anywhere on the label picks its shape");
 });
 
-/** The inline lengths that would compete with a sizing class. */
 const SIZING_STYLES = ["width", "height", "min-width", "min-height", "max-width", "max-height"];
 
-/**
- * An element's sizing: its width, height and size classes, minimum and maximum ones included, then
- * any inline length that would compete with them.
- */
 function sizing(element: HTMLElement): string {
   const classes = [...element.classList].filter((name) => /^(min-|max-)?(size|w|h)-/.test(name));
   const styles = SIZING_STYLES.filter((length) => element.style.getPropertyValue(length) !== "");

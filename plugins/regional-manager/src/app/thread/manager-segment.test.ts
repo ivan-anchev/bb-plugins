@@ -11,10 +11,6 @@ import { coordinatorIdSchema } from "../../model/role.ts";
 import { coordinating } from "../../server/testing/flows.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
-// The context row of a regional manager's thread names it: its icon and its name, never its
-// description. Pressing them opens its profile's editor below the row, as bb toggles a segment's
-// details; Save and Cancel close it, and the focus goes back to them.
-
 const { managerSegment } = await import("./manager-segment.tsx");
 
 afterEach(() => {
@@ -22,17 +18,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-/** bb's context row around the segment: its summary, then its details, expanded by its toggle. */
 function ContextRow({ threadId }: { threadId: string }) {
   const [isExpanded, setExpanded] = useState(false);
   const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded, onToggle: () => setExpanded((expanded) => !expanded), toggleRef: () => {}, collapseRef: () => {} };
   return createElement(Fragment, null, createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
 }
 
-/**
- * The row of a thread, over a plugin with one started regional manager, thr_1's, which keeps every
- * profile it is sent, as setProfile does but for the title, which bb keeps, once `saved` settles.
- */
 function mount(threadId: string, saved: Promise<void> = Promise.resolve(), avatar: Avatar = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" }) {
   let coordinator: Coordinator = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: "Moves webhooks off cron.", avatar };
   const saves: Profile[] = [];
@@ -68,7 +59,6 @@ test("any other thread shows nothing", async () => {
 test("pressing the blob and name opens the profile's editor on the name, and Save sends the changed profile, closes it and gives the focus back to them", async () => {
   const { view, saves } = mount("thr_1");
   const toggle = await view.findByRole("button", { name: "Webhooks, edit profile" });
-  // why focus first: a click focuses the button in a browser, and jsdom's doesn't.
   toggle.focus();
   fireEvent.click(toggle);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
@@ -160,13 +150,6 @@ test("an edit left open outlives the row, as when bb redraws it", async () => {
   assert.equal(description.value, "Half typed");
 });
 
-// ---- the Chat switch, in the editor as bb mounts it in the manager's thread ----------------------
-
-/**
- * The row of the manager's own thread thr_1, open on its editor, over a plugin whose setChat runs
- * `setChat`: on success the manager's thread is its chat thr_chat from then on, and bb invalidates
- * the managers' read, as the server's switch does before it answers.
- */
 async function switching(setChat: () => void) {
   let coordinator: Coordinator = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "bear", hue: "green", expression: "neutral" } };
   const invalidated: { view: ReturnType<typeof renderSlot> | null } = { view: null };
@@ -208,7 +191,6 @@ test("a switch on refused as bb can't spawn the chat says why, and once bb recov
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   kit.spawns.answer = "refused";
   const rpc = {
-    // As server.ts answers the read.
     coordinators: () => ({ coordinators: kit.store.coordinators(), notStarted: kit.store.notStarted() }),
     setChat: (input: unknown) => kit.rpc.setChat(contract.setChat.input.parse(input)),
   };

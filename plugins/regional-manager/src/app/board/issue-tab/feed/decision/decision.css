@@ -1,9 +1,3 @@
-/* A question in its card (decision-card.tsx): its context, under the question, and what shows under
-   its options once it settles (settled.tsx); its rows are options/options.css. Theme tokens only;
-   every class carries the `rmi-` prefix, since bb does not scope a plugin's stylesheet. */
-
-/* The context given with a question, as Markdown in the card's own ink; long, its first eight lines
-   and More (question-context.tsx), which opens it as an option's details open (unfold.css). */
 .rmi-q-context {
   display: flex;
   flex-direction: column;
@@ -47,7 +41,6 @@
   transform: rotate(90deg);
 }
 
-/* An answer in the user's own words, once, under the options. */
 .rmi-q-reply {
   display: flex;
   flex-direction: column;
@@ -57,9 +50,6 @@
   border-top: 1px solid var(--border);
 }
 
-/* Shown from its issue's row under Needs you (decision-card.tsx): a ring around the card that fades
-   out over 1.4s; under Reduce motion it holds still for that time, then goes. The ring sits outside
-   the card's own 1px edge, which it keeps. */
 .rmi-decision[data-revealed] {
   animation: rmi-q-revealed 1.4s cubic-bezier(0.23, 1, 0.32, 1);
 }
@@ -77,9 +67,6 @@
   }
 }
 
-/* An image in a question's context or an option's details (kept-images.ts): bb's Markdown draws
-   it, and opens it larger on a press; here it takes the card's width, as far as its own allows. why:
-   bb caps a chat image's height, which draws a tall capture, as a UI direction's, too narrow to read. */
 .rmi-decision img[data-markdown-image] {
   max-height: none;
 }

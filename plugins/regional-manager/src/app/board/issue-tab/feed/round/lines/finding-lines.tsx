@@ -1,9 +1,3 @@
-// An open round's findings, a line each (fold-line.tsx): its mark (mark.tsx), its severity, its title
-// and, muted, its place. The reviewer's come first, each with the verifier's triage once its verdict
-// returned, then the verifier's own. Hovered or focused, a line's card shows its title, severity,
-// origin, place, and the verifier's word and reason; pressed, the line opens to its claim, that word
-// and reason, a bug's steps, and its full path. A blocking defect the verifier found is a line of the
-// same kind, among what failed the round (verdict-lines.tsx).
 import { useEffect, useId, type ReactNode } from "react";
 import { ownEffect, type Effect, type RoundBody } from "../../../../../../model/feed/round.ts";
 import { blocksWord, severityNow, triageWord, type BlockingDefect, type Severity } from "../../../../../../model/verdict/review.ts";
@@ -19,7 +13,6 @@ import { Mark } from "./mark.tsx";
 type Finding = RoundBody["findings"][number];
 type Place = Pick<Finding, "file" | "line">;
 
-/** `cards`: the open round's one card intent, so one card shows at a time across its lines. */
 export function FindingLines({ findings, own, cards }: { findings: readonly Finding[]; own: readonly VerifierFinding[]; cards: HoverCards }) {
   if (findings.length === 0 && own.length === 0) return null;
   return (
@@ -34,7 +27,6 @@ export function FindingLines({ findings, own, cards }: { findings: readonly Find
   );
 }
 
-/** A blocking defect the verifier found itself: it blocks the work, as what it breaks says. */
 export function DefectLine({ cardKey, defect, cards }: { cardKey: string; defect: BlockingDefect; cards: HoverCards }) {
   const said = <Said word={blocksWord(defect)} reason={null} effect="blocks" />;
   return (
@@ -57,8 +49,6 @@ export function DefectLine({ cardKey, defect, cards }: { cardKey: string; defect
     />
   );
 }
-
-// ------------------------------------------------------------------ layer 2
 
 const VERIFIERS_OWN = "the verifier's own";
 
@@ -90,7 +80,6 @@ function ReviewFindingLine({ cardKey, finding, cards }: { cardKey: string; findi
   );
 }
 
-/** A finding the verifier made itself: it never blocks, so it goes to the follow-up, or stays a nit (round.ts ownEffect). */
 function OwnFindingLine({ cardKey, finding, cards }: { cardKey: string; finding: VerifierFinding; cards: HoverCards }) {
   const facts = `${finding.severity} · ${VERIFIERS_OWN}`;
   return (
@@ -116,14 +105,11 @@ function OwnFindingLine({ cardKey, finding, cards }: { cardKey: string; finding:
 type FindingLineProps = {
   cardKey: string;
   cards: HoverCards;
-  /** How much it matters now: a downgraded finding's new severity. */
   severity: Severity;
   effect: Effect | null;
   title: string;
   place: Place | null;
-  /** Its severity as found and its origin, in a line: "must-fix · new". */
   facts: string;
-  /** The verifier's word on it, and why (null: none to give). */
   said: ReactNode;
   detail: ReactNode;
 };
@@ -136,7 +122,6 @@ function FindingLine({ cardKey, cards, severity, effect, title, place, facts, sa
       line={
         <>
           <Mark severity={severity} effect={effect} />
-          {/* why hidden: the mark's label names the severity, with what it does. */}
           <span className="rmi-line-severity" aria-hidden>
             {severity}
           </span>
@@ -161,14 +146,6 @@ function FindingLine({ cardKey, cards, severity, effect, title, place, facts, sa
   );
 }
 
-/**
- * A finding's hover card, Activity Sidebar's (hover-card.css): its title whole, its severity and
- * origin, its full place, and the verifier's word. Placed as a board row's card is (placement.ts):
- * under its line, or above it where the panel has no room below, capped and scrolling when it fits
- * on neither side; placed again as the panel scrolls or the window resizes, and put away once its
- * line can't be seen. Escape puts it away, wherever focus is. why no tab stop when capped: its line
- * opens on press to the same words, whole.
- */
 function FindingCard({ id, presence, title, facts, place, said }: { id: string; presence: CardPresence; title: string; facts: string; place: Place | null; said: ReactNode }) {
   useEffect(() => presence.mounted(), [presence]);
   useEscapeToClose(true, presence.close);
@@ -189,7 +166,6 @@ function FindingCard({ id, presence, title, facts, place, said }: { id: string; 
   );
 }
 
-/** The verifier's word on a finding, in the colour of what it does, then why. */
 const Said = ({ word, reason, effect }: { word: string; reason: string | null; effect: Effect | null }) => (
   <p className="rmi-said">
     <b data-effect={effect ?? undefined}>{word}.</b>
@@ -197,7 +173,6 @@ const Said = ({ word, reason, effect }: { word: string; reason: string | null; e
   </p>
 );
 
-/** A bug's normal-use steps, numbered. */
 const Steps = ({ steps }: { steps: readonly string[] }) => (
   <ol className="rmi-fold-steps" aria-label="Steps">
     {steps.map((step, i) => (
@@ -206,14 +181,8 @@ const Steps = ({ steps }: { steps: readonly string[] }) => (
   </ol>
 );
 
-/** A place on the line: its file's name and its line, the rest of its path in its card and detail. why the whole path when it ends in a slash: its name would be empty. */
 const placeName = ({ file, line }: Place): string => `${file.slice(file.lastIndexOf("/") + 1) || file}${line === null ? "" : `:${line}`}`;
 
-/**
- * A finding's path exactly as the reviewer wrote it, then its line. why the path in an isolate of
- * its own: a bidi mark or an unclosed override inside it ends there, so it can't reorder the line
- * after it.
- */
 function PlaceText({ file, line }: Place) {
   return (
     <bdi dir="ltr" className="rmi-fold-place">

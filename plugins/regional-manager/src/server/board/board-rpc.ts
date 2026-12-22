@@ -1,5 +1,3 @@
-// The Board's RPC, for a started regional manager: its read, what of it needs the user, its verification
-// switch, and the user's answers to its decisions; and its open work, published to other plugins.
 import { experimental_PluginRpcRefusal as Refusal, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract, publishedContract } from "../../contract.ts";
 import { openIssues } from "../../model/board/open-issues.ts";
@@ -13,15 +11,12 @@ type Deps = {
   store: Pick<Store, "startOf">;
   board: Pick<BoardReader, "read" | "needsYou" | "openIssues">;
   inbox: Pick<Inbox, "setVerify">;
-  /** Stores the user's answer from a question's card (answer.ts). */
   answer: Answer;
 };
 
 type BoardMethods = "board" | "needsYou" | "setVerify" | "answerDecision";
 
 export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
-  // why refuse an unknown id, or one not started: it would read as a board with no issues, and one not started has no board.
-  // why started, not running: a manager started in a chat has its Board before its first message starts its work thread.
   const started = (id: CoordinatorId): boolean => store.startOf(id)?.kind === "started";
   function known(id: CoordinatorId): CoordinatorId {
     if (!started(id)) throw new Refusal({ code: "not_found", message: `There is no started regional manager ${id}.` });
@@ -31,7 +26,6 @@ export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcH
   return {
     board: ({ coordinatorId }) => board.read(known(coordinatorId)),
 
-    // why no issue needs the user for an unknown id, or one not started, rather than a refusal: the keys come from the coordinators read, and one refusal would fail every key read with it.
     needsYou: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, started(id) ? await board.needsYou(id) : 0] as const))),
 
     setVerify: ({ coordinatorId, verify }) => {
@@ -59,7 +53,6 @@ export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcH
   };
 }
 
-/** Each board's open work, for another plugin. why none for an unknown id, or one not started, as needsYou: one refusal would fail every key read with it. */
 export function openIssuesHandler({ store, board }: Pick<Deps, "store" | "board">): PluginRpcHandlers<Pick<typeof publishedContract, "openIssues">> {
   return {
     openIssues: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, store.startOf(id)?.kind === "started" ? await board.openIssues(id) : openIssues([], [])] as const))),

@@ -11,7 +11,6 @@ const DONE = { status: "done", summary: "Retries land with backoff", did: [], ev
 const PASS = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "# pass 1" }], findings: [], triage: [] };
 const NEXT = "fedcba9876543210fedcba9876543210fedcba98";
 
-/** A regional manager whose agent a1 holds WEB-1, the manager idle so a doorbell starts its turn. */
 async function holding() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { agentThreadId } = await startedAgent(kit, threadId);
@@ -51,17 +50,15 @@ test("a done handoff places the issue while the turn it was made in still runs, 
   await kit.call("agent_handoff", DONE, agentThreadId);
   assert.equal(kit.thread(agentThreadId).status, "active", "its turn still runs");
   assert.deepEqual([(await row()).status, (await row()).headline], ["reviewing", "Reviewing: Retries land with backoff"]);
-  kit.thread(agentThreadId).status = "stopping"; // someone stops it, and bb waits for the provider to end the turn
+  kit.thread(agentThreadId).status = "stopping";
   await kit.threadNow(agentThreadId);
   assert.deepEqual([(await row()).status, (await row()).headline], ["reviewing", "Reviewing: Retries land with backoff"], "while it stops");
   await kit.idle(agentThreadId, "Handed off.");
   assert.equal((await row()).status, "reviewing", "after it ends");
 });
 
-/** Where a done handoff of WEB-1 is left before its agent's later turn: its review running, its verifier running, or its verdict passed. */
 type Stage = Extract<IssueStatus, "reviewing" | "verifying" | "in-review">;
 
-/** A regional manager whose agent a1 handed off done on WEB-1 and ended that turn, the check then driven to `stage`. */
 async function handedOff(stage: Stage) {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
@@ -90,7 +87,7 @@ for (const stage of ["reviewing", "verifying", "in-review"] as const) {
     const checked = () => kit.store.record(coordinatorId, issueIdSchema.parse(issue)).flatMap(({ check }) => (check === null ? [] : [check.id]));
     const before = { checks: checked(), verdict: check().verdict, review: check().review, threads: kit.spawned() };
 
-    await kit.startTurn(agentThreadId); // the user types into the agent's thread
+    await kit.startTurn(agentThreadId);
     assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", "Working"], "while the turn runs");
     await kit.idle(agentThreadId, "Answered the user's question.");
     await settled();
@@ -109,9 +106,9 @@ test("a later run reads In progress by its thread's state before bb writes its t
   const { kit, agentThreadId, row } = await handedOff("in-review");
   const turns = kit.thread(agentThreadId).turns.length;
   const cases = [
-    ["starting", "Starting"], // bb provisions the environment, as while a sandbox wakes
-    ["active", "Working"], // bb dispatched the message, and the provider hasn't started the turn yet
-    ["stopping", "Stopping"], // someone stopped it while bb provisioned
+    ["starting", "Starting"],
+    ["active", "Working"],
+    ["stopping", "Stopping"],
   ] as const;
 
   for (const [status, headline] of cases) {
@@ -120,7 +117,7 @@ test("a later run reads In progress by its thread's state before bb writes its t
     assert.deepEqual([(await row()).status, (await row()).headline], ["in-progress", headline], status);
   }
   assert.equal(kit.thread(agentThreadId).turns.length, turns, "no turn started");
-  kit.thread(agentThreadId).status = "idle"; // the run never started a turn, as when it is cancelled while bb provisions
+  kit.thread(agentThreadId).status = "idle";
   assert.equal((await row()).status, "in-review");
 });
 
@@ -165,7 +162,7 @@ test("a later turn whose end the plugin never heard of is judged by the tick: th
   const handedTurn = standsThrough();
 
   await kit.startTurn(agentThreadId);
-  kit.thread(agentThreadId).status = "idle"; // its idle is missed, as during a reload
+  kit.thread(agentThreadId).status = "idle";
   const later = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
   assert.notEqual(later, handedTurn);
   await kit.tick();
@@ -214,7 +211,7 @@ test("the same unchanged turn asked for by another thread's message tells the ma
 test("an errand whose end went unheard across a reload is told when agent_stop judges it first, with the errand's own answer, and WEB-1 stays In review", async () => {
   const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
   await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId);
-  kit.endsUnheard(agentThreadId, "Reran the flaky CI job: run 812 passes."); // its turn ended while no plugin heard it
+  kit.endsUnheard(agentThreadId, "Reran the flaky CI job: run 812 passes.");
   kit.reload();
 
   assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped; it no longer holds WEB-1\./);
@@ -232,7 +229,7 @@ test("an errand whose end went unheard across a reload is told when agent_stop j
 test("the manager's errand stopped before the agent answered reaches the manager as ended without an answer, never as answered", async () => {
   const { kit, threadId, agentThreadId, row, events } = await handedOff("in-review");
   await kit.call("agent_message", { agent: "a1", text: "Put the rollout notes in the PR description." }, threadId);
-  await kit.idle(agentThreadId, null); // the user stops the turn in bb before a1 answers, so bb holds no answer for it
+  await kit.idle(agentThreadId, null);
   await settled();
 
   assert.equal(events("answered").length, 1);
@@ -248,7 +245,7 @@ test("an errand whose end went unheard, then another thread's turn, tells the ma
   const { verdict } = check();
   const verifierThreadId = verdict.state === "returned" ? verdict.verifierThreadId : assert.fail(`the verdict is ${verdict.state}`);
   await kit.call("agent_message", { agent: "a1", text: "Rerun the flaky CI job." }, threadId);
-  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.thread(agentThreadId).status = "idle";
   kit.reload();
 
   await kit.messagedBy(agentThreadId, verifierThreadId, "One more thing about the backoff.");

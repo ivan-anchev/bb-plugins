@@ -1,9 +1,3 @@
-/* The board's lanes and what its rows share with the issue's tab, from Activity Sidebar's app.css: its
-   state glyphs; the row itself is row/issue-row.css, its badges badges/badges.css, the lane header
-   ui/lane-header/lane-header.css. Every colour is a bb theme token
-   (the user's theme sets them), never a literal. bb does not scope a plugin's stylesheet, so every
-   class carries the `rmi-` prefix. */
-
 .rmi-board {
   display: flex;
   flex-direction: column;
@@ -20,7 +14,6 @@
   list-style: none;
 }
 
-/* An id and a kind as the issue's tab names them (issue-tab/), quiet beside its words. */
 .rmi-id {
   flex: 0 0 auto;
   font-family: var(--font-mono);
@@ -34,7 +27,6 @@
   color: var(--subtle-foreground);
 }
 
-/* --- A thread named in an issue's tab: quiet words and an arrow, brighter under the pointer ------- */
 .rmi-thread-link {
   all: unset;
   display: inline-flex;
@@ -57,7 +49,6 @@ button.rmi-thread-link {
   box-shadow: 0 0 0 1.5px var(--ring);
 }
 
-/* --- A status's glyph in its token: 14 in a 16 box ----------------------------------------------- */
 .rmi-state {
   flex: 0 0 16px;
   display: flex;
@@ -69,9 +60,7 @@ button.rmi-thread-link {
 .rmi-state[data-state="backlog"],
 .rmi-state[data-state="canceled"] { color: var(--subtle-foreground); }
 .rmi-state[data-state="todo"] { color: var(--muted-foreground); }
-/* why light-dark: bb's blue scale, one step per scheme so the glyph holds 3:1 on either canvas, as Activity Sidebar's working blue does. */
 .rmi-state[data-state="in-progress"] { color: light-dark(var(--color-blue-600), var(--color-blue-400)); }
-/* why cyan, by the same light-dark steps: a step past In progress's blue on the way to Verifying, apart from In review's green and Done's purple. */
 .rmi-state[data-state="reviewing"] { color: light-dark(var(--color-cyan-600), var(--color-cyan-400)); }
 .rmi-state[data-state="verifying"] { color: var(--warning-text); }
 .rmi-state[data-state="in-review"] { color: var(--success); }

@@ -1,32 +1,13 @@
-// What the memory tools say to an agent. Every file shown whole comes with the version a write must
-// name to replace it; a file not shown is named without one, so no write can replace text the
-// manager hasn't read: a version only travels with its text.
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import type { MemoryFile, MemoryText, WriteOutcome } from "../../model/memory-file.ts";
 import { CORE_FILES, GOAL_FILE, RULES_FILE, type Memory } from "../memory/memory-files.ts";
 import { isReportFile } from "../memory/report-file.ts";
 
-/** The most a catch-up shows whole; a file past it is named, for reading on its own. */
 const CATCH_UP_BUDGET_CHARS = 40_000;
-/** The most one file read returns. */
 const READ_BUDGET_CHARS = 60_000;
 
-/**
- * The files every catch-up shows whole. why these two: the goal and the user's standing rules
- * govern every turn, and a rule the manager can't see is one it breaks without knowing. NOTES.md
- * and CREW.md are the manager's own writing, read when it plans or briefs.
- */
 const ALWAYS_WHOLE: readonly MemoryFile[] = [GOAL_FILE, RULES_FILE];
 
-/**
- * The memory section of a catch-up (`text`) and the files it shows whole (`shown`): GOAL.md and
- * RULES.md, then each file the user edited since the last catch-up (`edited`, from this catch-up's
- * updates), each once and with its version, as much as the budget allows; then the other core
- * files by name and size, other files by name, and reports counted.
- *
- * why the user's edits whole: they are the only change to a file the manager didn't make itself,
- * and each update is returned once, so this is the one time the manager is shown it.
- */
 export function catchUpText(memory: Pick<Memory, "read" | "list">, edited: readonly MemoryFile[]): { text: string; shown: ReadonlySet<MemoryFile> } {
   const whole = [...new Set([...ALWAYS_WHOLE, ...edited])];
   const sections: string[] = [];
@@ -56,22 +37,15 @@ export function catchUpText(memory: Pick<Memory, "read" | "list">, edited: reado
 
 const sizeOf = (memory: Pick<Memory, "read">, file: MemoryFile): string => (memory.read(file).text?.content.length ?? 0).toLocaleString("en");
 
-/**
- * why "the latest text" and not a version: a file not shown changes only by the manager's own
- * writes, or the user's, which a catch-up shows whole once. So this conversation holds its latest
- * text unless it never did or lost it; the manager reads it then.
- */
 const notShownText = (named: readonly string[]): string =>
   `Not shown: ${named.join(", ")}. Read one with crew_memory_read before you rely on it or write it, unless this conversation already holds its latest text: what you last wrote or read of it.`;
 
-/** One file whole, or as much as the budget allows. */
 export function readText(file: MemoryFile, text: MemoryText): string {
   if (text.content.length <= READ_BUDGET_CHARS) return sectionOf(file, text);
   const shown = { ...text, content: text.content.slice(0, READ_BUDGET_CHARS) };
   return `${sectionOf(file, shown)}\n\n[${file} is cut here: it has ${text.content.length} characters, and one read returns ${READ_BUDGET_CHARS}. Don't write it back whole from this read.]`;
 }
 
-/** A write's outcome; a refused write carries the file as it is now, to merge into. */
 export function writeResult(file: MemoryFile, outcome: WriteOutcome): PluginAgentToolResult {
   switch (outcome.outcome) {
     case "saved":

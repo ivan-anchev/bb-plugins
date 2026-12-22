@@ -1,5 +1,3 @@
-// Tests only: the steps many tests take through the harness: a manager started, an agent on an
-// issue, a verdict failed, an issue at its cap, bb's thread reads held.
 import assert from "node:assert/strict";
 import type { CoordinatorId } from "../../model/role.ts";
 import { deltaOf } from "../../model/verdict/rounds/delta.ts";
@@ -8,7 +6,6 @@ import { harness, type Storage } from "./harness.ts";
 import type { SpawnBehaviour, StopBehaviour } from "./fake-bb/thread-api.ts";
 import { ISSUE, issueIn, MUST_FIX, settled, textOf, threadIn, turnsUntil } from "./helpers.ts";
 
-/** A harness with one coordinating thread started, verifying its agents' done handoffs unless `verify` is false; its thread and its id. */
 export async function coordinating({ verify = true, spawns, stops, storage, turnWaitMs }: { verify?: boolean; spawns?: SpawnBehaviour; stops?: StopBehaviour; storage?: Storage; turnWaitMs?: number } = {}) {
   const kit = harness(spawns, stops, storage, turnWaitMs);
   const { threadId } = await kit.startManager("Migrate the webhook service", { verify });
@@ -17,11 +14,6 @@ export async function coordinating({ verify = true, spawns, stops, storage, turn
   return { kit, threadId, coordinatorId: role.coordinatorId };
 }
 
-/**
- * Runs `start` with every read of bb's threads held, once `reads` of them are held: what it
- * started, and the release of every read, held then or later. why bounded: a change that never
- * reads bb fails here instead of stalling the run.
- */
 export async function holdingThreadLists<T>(kit: ReturnType<typeof harness>, reads: number, start: () => T): Promise<{ started: T; release(): void }> {
   kit.threadLists.holding = true;
   const started = start();
@@ -35,21 +27,11 @@ export async function holdingThreadLists<T>(kit: ReturnType<typeof harness>, rea
   };
 }
 
-/**
- * The regional manager `threadId` files an issue (ISSUE, with `fields` over it) and starts an agent
- * on it (with `start` added to agent_start's input); returns the issue's id and the agent's thread.
- */
 export async function startedAgent(kit: ReturnType<typeof harness>, threadId: string, fields: object = {}, start: object = {}): Promise<{ issue: string; agentThreadId: string }> {
   const issue = issueIn(textOf(await kit.call("issue_create", { ...ISSUE, ...fields }, threadId)));
   return { issue, agentThreadId: threadIn(textOf(await kit.call("agent_start", { issue, ...start }, threadId))) };
 }
 
-/**
- * The agent in `agentThreadId` hands off done (its summary "Retries land with backoff", naming
- * `prUrl` when given) and ends its turn, and the verdict fails: `on` "criterion", as its verifier fails the first criterion and
- * passes the rest; `on` "review", as its reviewer reports MUST_FIX and its verifier passes every
- * criterion and anchors that finding to the brief, a failure on review findings alone.
- */
 export async function failsVerification(kit: ReturnType<typeof harness>, coordinatorId: CoordinatorId, agentThreadId: string, on: "criterion" | "review" = "criterion", prUrl: string | null = null): Promise<void> {
   const done = { status: "done", summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD, ...(prUrl === null ? {} : { prUrl }) };
   kit.reviewers.reportAtOnce = on === "criterion";
@@ -58,7 +40,6 @@ export async function failsVerification(kit: ReturnType<typeof harness>, coordin
   await settled();
   const agent = kit.store.agents(coordinatorId).find(({ threadId }) => threadId === agentThreadId) ?? assert.fail(`no agent in ${agentThreadId}`);
   const check = () => kit.store.latestHandoff(coordinatorId, agent.id)?.check ?? assert.fail("no check");
-  // why answered as not fixed on a later round: the reviewer is asked about each earlier blocking finding, and one not fixed goes to the verifier again (rounds/delta.ts).
   const blocking = (): number => {
     const delta = deltaOf(kit.store.record(coordinatorId, agent.issueId).flatMap(({ check: made }) => (made === null || made.id === check().id ? [] : [made])));
     return delta.kind === "after" ? delta.blocking.length : 0;
@@ -84,12 +65,6 @@ export async function failsVerification(kit: ReturnType<typeof harness>, coordin
   await settled();
 }
 
-/**
- * Drives `issue` to its cap of failed verdicts, each failing `on` its first criterion or its review
- * (failsVerification): its agent `agentThreadId` fails verification twice, the first going back to
- * it as its fix round, then the regional manager `threadId` hands the issue to a fresh agent, which
- * fails once more, and the plugin asks the user. Returns the fresh agent's thread.
- */
 export async function toCap(kit: ReturnType<typeof harness>, threadId: string, coordinatorId: CoordinatorId, issue: string, agentThreadId: string, on: "criterion" | "review" = "criterion"): Promise<string> {
   await failsVerification(kit, coordinatorId, agentThreadId, on);
   await failsVerification(kit, coordinatorId, agentThreadId, on);

@@ -1,10 +1,3 @@
-// One option of a question in its card: its row, then its details, if it has any, as Markdown that
-// opens and closes under it (unfold.tsx). Asked, the row is numbered and a press on it answers with
-// the option at once; an option with details has a chevron at the row's end, its own button, that
-// opens and closes them and answers nothing. Settled, the row is marked ✓ if it was the answer, and
-// with details it opens them again, a chevron at its end. Details that close around focus, as when
-// the answer lands, hand it to their row. The item stays as the question settles, so its details
-// close in place; only its row changes.
 import { useId, useRef } from "react";
 import type { Option } from "../../../../../../model/decision.ts";
 import { handFocusTo } from "../../../../../ui/focus-hand-off.ts";
@@ -15,16 +8,12 @@ import { DiscloseGlyph } from "../../../detail/disclose-glyph.tsx";
 import { When } from "../../byline.tsx";
 import { ResultGlyph } from "../../round/result-glyph.tsx";
 
-/** The option an answer chose, by its place among the options, and when it was chosen. */
 export type Chosen = { index: number; at: number };
 
-/** Asked: the option's number, whether it is the one recommended, whether an answer is on its way and whether it is this one's, and the send. Settled: when it was chosen, null: it wasn't. */
 type Asked = { kind: "asking"; number: number; recommended: boolean; busy: boolean; sending: boolean; answer(): void } | { kind: "settled"; chosen: Chosen | null };
 
-/** `open`: its details show; `toggle` opens or closes them. */
 type OptionItemProps = { option: Option; open: boolean; toggle(): void; asked: Asked };
 
-// why a module constant: a stable ref runs its cleanup only as what it holds leaves, while focus is still in it.
 export const handFocusToCard = handFocusTo((leaving) => leaving.closest<HTMLElement>(".rmi-decision"));
 
 export function OptionItem({ option, open, toggle, asked }: OptionItemProps) {
@@ -46,7 +35,6 @@ export function OptionItem({ option, open, toggle, asked }: OptionItemProps) {
   );
 }
 
-/** A row's details: the id of the part that holds them, whether it is open, and the press that opens or closes it. null: the option has none. */
 type Details = { id: string; open: boolean; toggle(): void } | null;
 
 type AskingRowProps = { label: string; asked: Extract<Asked, { kind: "asking" }> };
@@ -54,7 +42,6 @@ type AskingRowProps = { label: string; asked: Extract<Asked, { kind: "asking" }>
 function AskingRow({ label, asked }: AskingRowProps) {
   const { number, recommended, busy, sending, answer } = asked;
   return (
-    // why aria-disabled, not disabled: a disabled button drops focus to the page while the answer sends.
     <button ref={handFocusToCard} type="button" className="rmi-q-row" aria-keyshortcuts={String(number)} aria-disabled={busy} data-sending={sending || undefined} onClick={answer}>
       <NumberKey number={number} sending={sending} />
       <span className="rmi-q-label">{label}</span>
@@ -63,11 +50,6 @@ function AskingRow({ label, asked }: AskingRowProps) {
   );
 }
 
-/**
- * An asked option's chevron, at its row's end: it opens or closes the option's details, and never
- * answers. why its own button: a press on the row answers, so opening the details needs a target of
- * its own. why the card's focus hand-off: it leaves as the question settles, maybe holding focus.
- */
 function DetailsToggle({ label, details }: { label: string; details: NonNullable<Details> }) {
   return (
     <button ref={handFocusToCard} type="button" className="rmi-q-chevron" aria-label={`Show details for ${label}`} aria-expanded={details.open} aria-controls={details.id} onClick={details.toggle}>
@@ -76,7 +58,6 @@ function DetailsToggle({ label, details }: { label: string; details: NonNullable
   );
 }
 
-/** A settled row: the one chosen (null: not it) marked ✓, with when on hover and in its name; with details, a press opens them. */
 function SettledRow({ label, chosen, details }: { label: string; chosen: Chosen | null; details: Details }) {
   const content = (
     <>
@@ -105,11 +86,9 @@ function SettledRow({ label, chosen, details }: { label: string; chosen: Chosen 
   );
 }
 
-/** An asked row's number, or a spinner while its answer sends. */
 export function NumberKey({ number, sending }: { number: number; sending: boolean }) {
   return (
     <span className="rmi-q-key" aria-hidden>
-      {/* why motion-safe: under Reduce motion the ring stands still, and the row's Sending… says it. */}
       {sending ? <span className="rmi-q-spin motion-safe:animate-spin" /> : number}
     </span>
   );

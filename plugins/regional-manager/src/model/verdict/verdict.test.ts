@@ -6,10 +6,8 @@ import { ciOf, type PrSnapshot } from "./pr.ts";
 import type { BlockingDefect, ReviewFinding } from "./review.ts";
 import { acceptableAsIs, failedOnReviewOnly, failureReasons, judge, outcome, shownVerdict, storedVerdictSchema, withReview, type CriterionResult, type StoredVerdict, type Verdict } from "./verdict.ts";
 
-/** The claimed commit, on a clean tree, as bb's git plugin read it. */
 const CLEAN = { headSha: "a".repeat(40), changedFiles: [], changedFileCount: 0 };
 
-/** A returned verdict as the plugin holds it, with no review findings. */
 const returned = (results: CriterionResult[], settlement: Settlement = { kind: "checked", refused: null, ci: { kind: "none" } }): Extract<Verdict, { state: "returned" }> => ({
   state: "returned",
   attachments: [],
@@ -48,11 +46,9 @@ test("a criterion the verifier couldn't check is not a pass", () => {
   assert.equal(outcome(returned(["unverifiable"])), "fail");
 });
 
-/** A finding of the given severity, as the reviewer reported it. */
 const finding = (severity: Severity): ReviewFinding => ({ title: "The backoff never caps", file: "src/retry.ts", line: 4, severity, claim: "The backoff never caps.", origin: "new" });
 type Severity = ReviewFinding["severity"];
 
-/** A verdict that passed both its criteria, as the store reads it with the findings its verifier triaged: each finding of `severity` triaged as `triage`. */
 function readWith(triaged: [Severity, Triage][], mustFixFails = true): Extract<Verdict, { state: "returned" }> {
   const { triage: _none, ...stored } = returned(["pass", "pass"]);
   const verdict = withReview({ ...stored, mustFixFails, triage: triaged.map(([, triage]) => triage) }, triaged.map(([severity]) => finding(severity)));
@@ -75,7 +71,6 @@ test("a verdict whose criteria all pass fails only when the verifier anchored a 
 });
 
 test("a stored verdict from before the anchor rule, with a confirmed must-fix, keeps the outcome mustFixFails gave it", () => {
-  // As the store holds it: the verifier's word on each finding was confirmed or rejected, with no anchor.
   const { triage: _none, ...rest } = returned(["pass", "pass"]);
   const stored = storedVerdictSchema.parse({ ...rest, triage: [{ result: "confirmed", reason: "Seen." }] });
   assert.deepEqual(stored.state === "returned" && stored.triage, [{ result: "confirmed", reason: "Seen." }], "it parses as it is");
@@ -154,7 +149,6 @@ test("a verdict stored before headlines parses once at the boundary: free-prose 
 });
 
 test("a verdict stored before settlements existed reads as settled", () => {
-  // As migrations.ts left it: no settlement and no triage, and mustFixFails false, as it settled before that rule.
   const stored = storedVerdictSchema.parse({ state: "returned", at: 5_000, verifierThreadId: "thr_v", headSha: "a".repeat(40), checkout: CLEAN, criteria: [{ criterion: "npm test passes", result: "pass", evidence: "ran it" }], blocking: [], findings: [], mustFixFails: false, model: { providerId: "codex", model: "gpt-default" }, sameModel: false });
   assert.equal(outcome(withReview(stored, [])), "pass");
 });
@@ -165,9 +159,7 @@ type GitHubPr = Extract<PrSnapshot, { forge: "github" }>;
 const passed = () => returned(["pass", "pass"], { kind: "pending" });
 const snapshot = (fields: Partial<GitHubPr>): PrSnapshot => ({ forge: "github", number: 12, url: PR_URL, state: "open", draft: false, review: "none", ci: "pending", headSha: HEAD, failedChecks: [], ...fields });
 const HANDOFF = handoffIdSchema.parse("6f1c2a54-0b8e-4c3e-9d7a-2f5e8b1c4d90");
-/** The done handoff CI is judged for: its commit is HEAD, and it names this pull request (null: none). */
 const claim = (prUrl: string | null) => ({ id: HANDOFF, headSha: HEAD, prUrl });
-/** A PR status whose latest read that found the pull request came since the handoff, a minute after a read first saw its head. */
 const seen = (fields: Partial<GitHubPr>) => ({ snapshot: snapshot(fields), headSeenAt: 0, readAt: 60_000, handoffAtRead: HANDOFF, unavailable: null });
 
 test("a handoff that names a pull request with no snapshot yet is waiting-for-ci, not a pass", () => {

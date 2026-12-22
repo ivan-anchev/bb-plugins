@@ -7,11 +7,6 @@ import { boardTag, coordinatorContract } from "../../../../contract.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../../test-sidebar.ts";
 
-// The Board's verification chip as bb mounts the Board: the state it reads from the board, the menu
-// the chip opens, and the switch in it saving through setVerify, which the server answers by marking
-// the board's read stale, as the plugin's server does.
-
-// why: jsdom has none; the rows measure their titles, and the menu's placement watches its size.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -30,11 +25,9 @@ const OFF_MEANS = "New done handoffs skip review and verification.";
 afterEach(cleanup);
 
 type Server = {
-  /** What a save does: stores the value and marks the board stale (the default), or what the test makes it. */
   save?(verify: boolean, store: () => Promise<void>): Promise<void>;
 };
 
-/** The Board reading `verify`, each setVerify call's input in `saves`, what the server holds in `stored`, and the chip once drawn. */
 async function mount(verify: boolean, server: Server = {}) {
   let stored = verify;
   const saves: { coordinatorId: string; verify: boolean }[] = [];
@@ -68,7 +61,6 @@ async function mount(verify: boolean, server: Server = {}) {
   return { view, chip, menu, toggle, saves, stored: () => stored };
 }
 
-/** The text an element's aria-describedby points at. */
 const description = (element: HTMLElement) =>
   (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
@@ -130,7 +122,6 @@ test("a failed save puts the chip and the switch back to the stored value and sa
 
   fails = false;
   fireEvent.click(toggle());
-  // why wait for the switch: it takes input again only once the save has settled.
   await waitFor(() => assert.equal(toggle().getAttribute("aria-disabled"), "false"));
   assert.equal(stored(), false, "the retry saved");
   assert.equal(chip().textContent, "Verification off");
@@ -167,8 +158,6 @@ test("a save that fails after the menu closed says why under the chip, and in th
 });
 
 test("a save that fails with the menu open, then Escape: one alert while the menu animates out, under the chip", async () => {
-  // why a stylesheet: the menu stays mounted while its close animation runs, as in bb; jsdom runs no
-  // animation, so the menu stays in its closing state for the rest of the test.
   const closing = document.head.appendChild(document.createElement("style"));
   closing.textContent = '.rmi-verify-menu[data-state="closed"] { animation-name: rmi-verify-menu-out; }';
   try {

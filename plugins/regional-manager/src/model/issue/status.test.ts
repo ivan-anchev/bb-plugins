@@ -81,11 +81,9 @@ const pr = (state: PrSnapshot["state"]): PrSnapshot => ({ forge: "github", numbe
 
 const thread = (status: HolderThread["status"], hasPendingInteraction = false): HolderThread => ({ status, hasPendingInteraction });
 const facts = (over: Partial<IssueFacts>): IssueFacts => ({ issue, holder: null, ended: null, accepted: null, pr: null, openDecisions: [], finalCheck: null, verifierAsks: false, ...over });
-/** WEB-1 named by one unanswered question: the plugin's at its cap when `cap` is a count, else the regional manager's. */
 const asking = (cap: number | null): Partial<IssueFacts> => ({ openDecisions: [question(cap)] });
 const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", context: null, details: null, options: [], recommended: null, askedAt: 1_000, outcome: null, cap });
 const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current: current === null ? null : { handed: current, overtaken: false } } });
-/** WEB-1 held by an agent whose thread runs a later turn than the one its done handoff `handed` stands through, that turn's end not judged yet. */
 const overtaken = (handed: Handed): Partial<IssueFacts> => ({ holder: { agent, thread: thread("active"), current: { handed, overtaken: true } } });
 const view = (over: Partial<IssueFacts>) => {
   const [placed] = issueViews([facts(over)]);
@@ -124,7 +122,6 @@ test("an agent bb never confirmed a thread for flags its issue, saying what to d
 });
 
 test("a thread status newer than this plugin's SDK reads as idle, never throws", () => {
-  // why the cast: it stands in for a status a newer bb sends, which this SDK's type can't name.
   const fromNewerHost = { status: "hibernating", hasPendingInteraction: false } as unknown as HolderThread;
   assert.deepEqual(view(held(fromNewerHost)), at("in-progress", "Its turn ended without a handoff"));
 });
@@ -158,7 +155,7 @@ test("a later turn after a done handoff reads In progress by its thread's state,
     { state: "waived" },
     returned(["fail"]),
     { state: "could-not-run", at: 5_000, verifierThreadId: null, reason: "unread" },
-    { state: "superseded" }, // In progress with nothing for the user, as a fix round reads, but nothing went back
+    { state: "superseded" },
   ];
   for (const verdict of placed) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
   const fixing = returned(["fail"], { kind: "sent-back", round: 1, ci: { kind: "none" } });
@@ -225,7 +222,6 @@ test("an issue whose cap question is open Needs you with a reason that leads wit
   assert.deepEqual(view({ ...blocking, openDecisions: [question(3), manager] }).needsYou, "At its cap of 3 failed verifications: Split the retry budget out?", "a question of the manager's is the reason the cap leads");
 });
 
-/** A parent WEB-1 of `kind` and its sub-issues WEB-2, WEB-3…, each placed by the facts given, viewed together; `own`, the parent's facts beside its issue. */
 function family(kind: Issue["kind"], subIssues: Partial<IssueFacts>[], parent: Partial<Issue> = {}, own: Partial<IssueFacts> = {}) {
   const parentFacts = facts({ ...own, issue: { ...issue, kind, ...parent } });
   const subFacts = subIssues.map((over, i) => facts({ ...over, issue: { ...issue, kind: "build", ...over.issue, id: issueIdSchema.parse(`WEB-${i + 2}`), parentId: issue.id } }));
@@ -285,7 +281,6 @@ test("once every sub-issue is closed and one is Done: a research parent is Done,
   assert.deepEqual(rolled("build", [closedAs("accepted")], { closed: { as: "accepted", at: 9_100 } }), at("done", "Accepted"), "the manager accepted it");
 });
 
-/** A final check of WEB-1 on main, judging the work of `merged`, with `verdict`. */
 const finalCheck = (merged: string[], verdict: Verdict): FinalCheck => ({
   ...checkOf(verdict),
   id: checkIdSchema.parse("7a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d"),

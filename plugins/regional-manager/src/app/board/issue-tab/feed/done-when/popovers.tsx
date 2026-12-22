@@ -1,6 +1,3 @@
-// What a square in Done when says, as its name and in its popover: a round's verdict on one
-// criterion (the result, the round, the verifier's one line, the earlier words it judged, and its
-// evidence when short, read with the round's body), or a round's verdict on its criteria in sum.
 import type { Column, Mark } from "../../../../../model/feed/done-when.ts";
 import type { IssueId } from "../../../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../../../model/role.ts";
@@ -10,10 +7,8 @@ import { RESULT_WORD } from "../round/result-glyph.tsx";
 import { useRoundBody } from "../round/round-body.tsx";
 import { SquareGlyph, type Look } from "./square.tsx";
 
-/** What a square says: its button's name, how it draws, and its popover's title. */
 type Said = { name: string; look: Look; title: string };
 
-/** What a round's mark on criterion `n` says. */
 export function markSays(mark: Mark, round: number): Said {
   switch (mark.kind) {
     case "judged": {
@@ -32,12 +27,10 @@ export function markSays(mark: Mark, round: number): Said {
   }
 }
 
-/** What a round's own square in the head says: its verdict on its criteria in sum. */
 export function roundSays({ number, sum }: Column): Said {
   switch (sum.kind) {
     case "verifying":
       return VERIFYING(number);
-    // why couldn't check: a round with no verdict on its criteria passed none and failed none, and the user's rule sums the rest so.
     case "no-verdict":
       return { name: `Round ${number}: ${RESULT_WORD.unverifiable}, no verdict`, look: { mark: "unverifiable", earlier: false }, title: titleOf(RESULT_WORD.unverifiable) };
     case "judged": {
@@ -51,7 +44,6 @@ export function roundSays({ number, sum }: Column): Said {
 
 export type Where = { coordinatorId: CoordinatorId; issueId: IssueId };
 
-/** A round's verdict on one criterion, in its square's popover. */
 export function MarkPopover({ where, column, mark }: { where: Where; column: Column; mark: Mark }) {
   const said = markSays(mark, column.number);
   return (
@@ -78,7 +70,6 @@ export function MarkPopover({ where, column, mark }: { where: Where; column: Col
   );
 }
 
-/** A round's verdict on its criteria in sum, in its head square's popover. */
 export function RoundPopover({ column }: { column: Column }) {
   const { sum } = column;
   return (
@@ -99,7 +90,6 @@ function PopoverHead({ said, round }: { said: Said; round: number }) {
   );
 }
 
-/** The evidence the round's verifier gave for the criterion at `at` of its check, when it is short enough for the popover; the round's body has it. */
 function ShortEvidence({ where, column, at }: { where: Where; column: Column; at: number }) {
   const { body, error, retry } = useRoundBody(where, column.key);
   if (error !== null) {
@@ -114,7 +104,6 @@ function ShortEvidence({ where, column, at }: { where: Where; column: Column; at
   return evidence !== null && isShort(evidence) ? <pre className="rmi-evidence rmi-dw-pop-evidence">{evidence}</pre> : null;
 }
 
-/** Evidence short enough for a popover: four lines or fewer, of the popover's width. */
 const isShort = (evidence: string): boolean => evidence.split("\n").length <= 4 && evidence.length <= 220;
 
 function sumText(sum: Column["sum"]): string {
@@ -130,7 +119,6 @@ function sumText(sum: Column["sum"]): string {
   }
 }
 
-/** Why a round has no verdict on its criteria, by its outcome (round.ts). */
 function noVerdictText(outcome: Extract<Column["sum"], { kind: "no-verdict" }>["outcome"]): string {
   switch (outcome) {
     case "could-not-run":
@@ -145,7 +133,6 @@ function noVerdictText(outcome: Extract<Column["sum"], { kind: "no-verdict" }>["
     case "waiting-for-ci":
       return "Its verdict judged no criterion.";
     default:
-      // why a neutral line: the server may be newer than this bundle for a moment after an update.
       outcome satisfies never;
       return "Its verdict judged no criterion.";
   }

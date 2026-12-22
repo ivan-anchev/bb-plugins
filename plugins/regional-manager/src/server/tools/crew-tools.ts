@@ -1,8 +1,3 @@
-// The regional manager's tools that are about the whole crew rather than one issue or agent:
-// catching up, its memory, its reminders, its questions to the user, their answers given in its
-// thread or a comment, and its withdrawal of one that's moot, and ending a quiet turn. Every call resolves the
-// caller's role from the plugin's database by its thread id, never from the thread's metadata, which
-// any client, plugin or the thread's own agent can write.
 import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
@@ -37,14 +32,11 @@ const REMIND = "crew_remind";
 const ASK_USER = "crew_ask_user";
 const RECORD_ANSWER = "crew_record_answer";
 const WITHDRAW_QUESTION = "crew_withdraw_question";
-/** What crew_ask_user adds for a question on an issue from a manager with a chat. */
 const POINTED = " The plugin posts one line in your chat pointing the user to it, so don't repeat it in crew_reply.";
 const END_TURN = "crew_end_turn";
 
-/** The most images one question shows. */
 const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context, details and options' details together", others: "refuse", relativePaths: "refuse" } as const;
 
-/** What configure offers a regional manager of these tools. */
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
 type Deps = {
@@ -52,15 +44,10 @@ type Deps = {
   inbox: Pick<Inbox, "unread" | "markRead" | "settleDecision">;
   memory: MemoryRoot;
   board: Pick<BoardReader, "issues">;
-  /** Stores an answer the user gave elsewhere, as one from its card is (board/answer.ts). */
   answer: Answer;
-  /** Runs after a decision is asked, to show it on the regional manager's board. */
   onChange(id: CoordinatorId): void;
-  /** Copies in the images a question shows (copy-in.ts imageCopier). */
   copyImages: CopyImages;
-  /** Runs as the manager speaks to the user other than with crew_reply, ending a turn quietly or asking in its chat: its chat then posts none of that turn's words (chat/relay/reply.ts). */
   spoke(id: CoordinatorId): Promise<void>;
-  /** Shows a question asked on no issue as a card in the manager's chat. */
   chatQuestions: Pick<ChatQuestions, "present">;
 };
 
@@ -72,18 +59,13 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     presentation: { label: { pending: "Catching up", completed: "Caught up" }, icon: { glyph: "Workflow" } },
     parameters: z.object({}),
     execute: forManager(store, CATCH_UP, async (id, _, { signal }) => {
-      // why read before the board is: every event returned is then older than the read, so what is said of it (a failure's cap question, what locks its issue) is in the read. One recorded during the read waits for the next catch-up, whose doorbell it rings.
       const before = new Set(inbox.unread(id).map((event) => event.id));
-      // why caught: the updates and the memory are still worth reading when bb's thread list can't be.
       const read = await board.issues(id).catch((error: unknown) => ({ error: messageOf(error) }));
-      // why read again: a catch-up overlapping this one may have returned some of them during the read, and each is returned once. Nothing is awaited from here to markRead.
       const unread = inbox.unread(id).filter((event) => before.has(event.id));
       const issues = "error" in read ? read : read.reads;
       const readOf = (issueId: IssueId) => ("error" in issues ? null : (issues.find(({ view }) => view.issue.id === issueId) ?? null));
-      // why the board's own read when there is one: its decisions and its issues are one snapshot. Without it, closed issues can't be told, so every unanswered decision is listed.
       const decisions = "error" in read ? store.decisions(id) : read.decisions;
       const waiting = "error" in read ? decisions.filter(isOpen) : waitingDecisions(decisions, read.reads.map(({ view }) => ({ id: view.issue.id, status: view.status })));
-      // why from this catch-up's updates: a file the user edited is shown whole when its update is returned, once, as every update is.
       const memoryText = catchUpText(memory.of(id), unread.flatMap(({ event }) => (event.kind === "memory-edited" ? [event.file] : [])));
       const updates = updatesText(unread, {
         titles: new Map(store.issues(id).map((issue) => [issue.id, issue.title])),
@@ -92,7 +74,6 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
         agents: () => store.agents(id),
         decision: store.decision,
         comment: store.comment,
-        // why the store when bb's thread list couldn't be read: there is no view for the record to agree with.
         record: (issueId) => readOf(issueId)?.record ?? store.record(id, issueId),
         view: (issueId) => readOf(issueId)?.view ?? null,
         capQuestions: (issueId) => capQuestionsOf(decisions, issueId),
@@ -100,7 +81,6 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
         shown: (file) => memoryText.shown.has(file),
       });
       const text = `${updates}\n\n${boardText(issues, bb.pluginId)}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${memoryText.text}`;
-      // why marked read only now, and not once the call was aborted: an answer nobody receives must leave its updates for the next catch-up.
       if (!signal.aborted) inbox.markRead(id, unread);
       return text;
     }),
@@ -163,7 +143,6 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
       question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
-      // why no limit here: a question on an issue is held to contextSchema's, and one in the chat to a summary's, each with its own refusal (askedRefusal).
       context: z
         .string()
         .trim()
@@ -193,10 +172,8 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       if (unshown !== null) return failed(unshown);
       const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
       if (refusal !== null) return failed(refusal);
-      // why nothing read before this await is read again after it: an issue is never deleted, and the rest is this call's own input.
       const images = await keptImages(copyImages, threadId, id, [context ?? null, details ?? null, ...options.map((option) => option.details)], QUESTION_IMAGES);
       if ("refused" in images) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${images.refused}`);
-      // why before it is stored: the question speaks for this turn, so its words aren't posted too; a read that fails asks nothing, and the manager asks again.
       if (issue === undefined) await spoke(id);
       const kept = {
         context: context === undefined ? null : images.kept(context),
@@ -205,9 +182,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       };
       const decision = store.insertDecision(id, { question, ...kept, recommended: recommended ?? null, issueId: issue ?? null }, images.files, Date.now());
       onChange(id);
-      // why read as the question is kept, with no await between: the store marked it for a pointer then, from the same chat (decision-rows.ts insertDecision).
       if (issue !== undefined) return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer.${store.speaksInChat(id) ? POINTED : ""} Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
-      // why not waited for: the card waits for the user, and the manager is never held by it.
       chatQuestions.present(id, decision.id);
       return `Asked the user ${decision.id} in their chat, as a question card after any you asked before; it also waits under Needs you on their board until they answer. Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it. Don't repeat the question in crew_reply.`;
     }),
@@ -269,9 +244,6 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
     }),
   });
 
-  // why no other side effect: the turn ends when the provider stops writing. Codex stops by itself; on
-  // Claude Code a PostToolUse hook returning {"continue": false} for this tool ends it (BBP-20).
-  // Stopping the thread instead would leave a "Stopped manually" row and cold-start the next wake.
   bb.agents.registerTool({
     name: END_TURN,
     description:
@@ -285,46 +257,30 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
   });
 }
 
-/** Why `recommended` can't be the question's recommended option, or null when it can: it must be one of the options, as written. */
 function recommendedRefusal(options: readonly Option[], recommended: string): string | null {
   if (labelsOf(options).includes(recommended)) return null;
   if (options.length === 0) return `${ASK_USER} is refused: recommended "${recommended}" names no option, and the question offers none. Give options, or leave recommended out.`;
   return `${ASK_USER} is refused: recommended "${recommended}" is not one of the options, ${quotedLabels(options)}. Give one of them as written, or leave recommended out.`;
 }
 
-/**
- * Why a question on no issue can't be asked: the manager has no chat to show it in, or bb's card
- * can't show it, which bb is never asked to try. null when it can.
- */
 function chatRefusal(hasChat: boolean, asked: Parameters<typeof cardOf>[0]): string | null {
   if (!hasChat) return `${ASK_USER} is refused and nothing was asked: you have no chat, so every question goes into the feed of the issue it is about. Name that issue in issue, or file one for it with issue_create first and name it.`;
   const card = cardOf(asked);
   return "refused" in card ? `${ASK_USER} is refused and nothing was asked: the question card in the user's chat can't show it.\n${card.refused}` : null;
 }
 
-/**
- * Why a question in the chat can't show as asked; null: it can. Its context is the one line the
- * user reads above the card, checked as crew_reply's summary is, and the rest folds under it: its
- * details and its options' details, which need that line above them.
- */
 function contextRefusal(context: string | undefined, details: string | undefined, options: readonly Option[]): string | null {
   if (context === undefined) return details === undefined && options.every((option) => option.details === null) ? null : `${ASK_USER} is refused and nothing was asked: in your chat, details and each option's details fold under context, the one line the user reads above the card. Write context.`;
-  // why its references written inline first: a link's definition is a block of its own, and the chat shows the context with each written inline (question-card.ts contextNote).
   const note = parsedWritten({ summary: inlinedReferences(context), visual: null, details: details ?? null }, "context");
   return "refused" in note ? `${ASK_USER} is refused and nothing was asked:\n${note.refused}` : null;
 }
 
-/**
- * Why a question on an issue can't be asked as written; null: it can. Its feed shows the context
- * whole, so nothing folds: details are refused, and the context is held to its own limits.
- */
 function issueContextRefusal(context: string | undefined, details: string | undefined): string | null {
   if (details !== undefined) return `${ASK_USER} is refused and nothing was asked: details fold under context only in your chat, for a question on no issue. On an issue, put them in context, which its feed shows whole.`;
   const parsed = context === undefined ? null : contextSchema.safeParse(context);
   return parsed?.success === false ? `${ASK_USER} is refused and nothing was asked: ${parsed.error.issues.map(({ message }) => message).join("; ")}.` : null;
 }
 
-/** Whose memory a role reads. why the return type: a new role kind fails to compile here until it is given one. */
 function memoryOwner(role: Role): CoordinatorId {
   switch (role.kind) {
     case "coordinator":
@@ -336,20 +292,14 @@ function memoryOwner(role: Role): CoordinatorId {
   }
 }
 
-/** Where an answer came from, as crew_record_answer takes it: "chat", or the id of the user's comment. */
 const answerFromSchema = z.union([z.literal("chat"), commentIdSchema]);
 
-/** Why `tool` can't settle `asked`: it was answered or withdrawn already, and stays so; null while it is open. */
 function settledRefusal(tool: string, { id, outcome }: Decision): string | null {
   if (outcome === null) return null;
   const how = outcome.kind === "answered" ? `already answered ${sourceText(outcome.source)}` : `withdrawn (${outcome.reason})`;
   return `${tool} is refused: ${id} was ${how}, and that can't be changed.`;
 }
 
-/**
- * Why the answer can't be recorded from `source`: a comment must be the user's, on the question's
- * issue. null when it can, as from chat always.
- */
 function sourceRefusal({ id, issueId }: Decision, source: AnswerSource, comments: (issueId: IssueId) => readonly Comment[]): string | null {
   if (source.kind !== "comment") return null;
   const refused = `${RECORD_ANSWER} is refused: `;
@@ -360,13 +310,11 @@ function sourceRefusal({ id, issueId }: Decision, source: AnswerSource, comments
   return null;
 }
 
-/** Why `text` can't answer the plugin's question at a cap: it names none of its choices as written (cap-choice.ts choiceOf). null when it does, or for any other question. */
 function capAnswerRefusal({ id, cap, issueId, options }: Decision, text: string): string | null {
   if (cap === null || choiceOf(options, text) !== null) return null;
   return `${RECORD_ANSWER} is refused: ${id} is the plugin's question at ${issueId ?? "its issue"}'s cap, and the plugin reads an answer to it only as one of its choices, as written: ${quotedLabels(options)}. Give the one the user chose; if their words choose none, reply to them instead.`;
 }
 
-/** What recording the answer to `asked` from `source` did, and, for the plugin's question at a cap, what their choice leaves to do (`capStep`, inbox-text.ts capNextStep). */
 function recordedText(asked: Decision, source: AnswerSource, capStep: (question: CapQuestion) => string, decision: (id: DecisionId) => Decision | null): string {
   const { id, issueId } = asked;
   const where = sourceText(source);

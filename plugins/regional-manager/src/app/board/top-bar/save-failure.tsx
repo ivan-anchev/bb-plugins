@@ -1,5 +1,3 @@
-// Why a setting's change didn't save, said by the top bar's menus (verify-chip/, settings/): in the
-// menu while it is open, and on its own line under the bar once it closed.
 import type { ReactNode } from "react";
 
 export function SaveFailure({ place, children }: { place: "menu" | "bar"; children: ReactNode }) {

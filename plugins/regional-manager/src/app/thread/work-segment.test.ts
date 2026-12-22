@@ -8,9 +8,6 @@ import { coordinatorContract as contract, type Coordinator } from "../../contrac
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
-// A manager's chat names its work thread above the composer: Work thread opens it in a split on
-// the right. Its work thread, and a manager's own thread when it has no chat, show no such button.
-
 const { workSegment } = await import("./work-segment.tsx");
 
 afterEach(cleanup);
@@ -24,7 +21,6 @@ const manager = (threadId: string, workThreadId: string): Coordinator => ({
   avatar: { kind: "blob", shape: "bear", hue: "green", expression: "neutral" },
 });
 
-/** The segment as bb mounts it in `threadId`'s context row, when its useVisible says so; over a plugin with one started manager. */
 function mount(threadId: string, coordinator: Coordinator) {
   function Row() {
     const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded: false, onToggle: () => {}, toggleRef: () => {}, collapseRef: () => {} };

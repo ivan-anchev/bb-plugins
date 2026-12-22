@@ -12,7 +12,7 @@ import type { Round } from "../../model/feed/round.ts";
 import type { Review } from "../../model/verdict/review.ts";
 import type { Verdict } from "../../model/verdict/verdict.ts";
 import { memoryStorage } from "../testing/memory-storage.ts";
-import { MIGRATIONS } from "../store/migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../store/migrations.ts";
 import { failWrites } from "../testing/test-store.ts";
 import { levels } from "../testing/fake-bb/catalog.ts";
 import { HEAD } from "../testing/fake-bb/environments.ts";
@@ -34,14 +34,12 @@ const FINDINGS = [
   { title: "A dead endpoint is retried forever", file: "src/retry.ts", line: 42, severity: "must-fix", claim: "The backoff never caps, so a dead endpoint is retried every 2^n ms forever." },
   { title: "The retry helper's name hides its backoff", file: "src/retry.ts", line: null, severity: "nit", claim: "The retry helper's name says nothing about backoff." },
 ];
-/** The verdict `stored` of a handoff that passed both its criteria, as the board shows it in its round, settled as `settlement`: no model, triage or rule's flag. */
 function shownPassing(stored: Verdict, settlement: object) {
   if (stored.state !== "returned") return assert.fail("not returned");
   const criteria = PASSES.criteria.map(({ criterion, result, shows, evidence }) => ({ criterion: CRITERIA[criterion - 1], result, shows, evidence }));
   return { state: "returned", verifierThreadId: stored.verifierThreadId, headSha: HEAD, checkout: { headSha: HEAD, changedFiles: [], changedFileCount: 0 }, criteria, findings: [], blocking: [], sameModel: false, attachments: [], settlement };
 }
 
-/** What a round's verdict says it judged: its outcome, its criteria's results and its fix round (its step's time and status are the feed's, feed.test.ts). */
 const judged = ({ verdict }: { verdict: Pick<NonNullable<Round["verdict"]>, "outcome" | "criteria" | "fixRound"> | null }) => {
   const { outcome, criteria, fixRound } = verdict ?? assert.fail("no verdict");
   return { outcome, results: criteria.map(({ result }) => result), fixRound };
@@ -49,7 +47,6 @@ const judged = ({ verdict }: { verdict: Pick<NonNullable<Round["verdict"]>, "out
 
 const CREW = "# Crew rules\n\n- Reviewers: run the house review against REVIEW.md and report what it finds.\n- Keep every folder at nine files or fewer.\n";
 
-/** A regional manager with one agent on WEB-1, both idle, whose reviewers the test drives (`reportAtOnce` off). */
 async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
   const { kit, threadId, coordinatorId } = await coordinating(options);
   kit.reviewers.reportAtOnce = false;
@@ -69,26 +66,22 @@ async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
     const now = check().verdict;
     return now.state === "running" ? now.verifierThreadId : assert.fail(`the verdict is ${now.state}`);
   };
-  /** The agent hands off as done and ends its turn. */
   async function handOff(input: object = DONE): Promise<void> {
     await kit.call("agent_handoff", input, agentThreadId);
     await kit.idle(agentThreadId, "Handed off.");
   }
-  /** The running reviewer reports `findings` and ends its turn; returns issue_review's answer. */
   async function reported(findings: readonly object[]): Promise<string> {
     const threadId = reviewer();
     const answer = textOf(await kit.call("issue_review", { findings }, threadId));
     await kit.idle(threadId, "Reviewed.");
     return answer;
   }
-  /** The running verifier returns `report` and ends its turn. */
   async function returned(report: object): Promise<void> {
     const threadId = verifier();
     assert.match(textOf(await kit.call("issue_verdict", report, threadId)), /^Verdict recorded/);
     await kit.idle(threadId, "Verdict returned.");
   }
   const catchUp = async () => textOf(await kit.call("crew_catch_up", {}, threadId));
-  /** The round of the agent's latest handoff as the board opens it: its line and its body. */
   const opened = async () => (await kit.opened(coordinatorId, check().issueId)).rounds.at(-1) ?? assert.fail("no round");
   return { kit, threadId, coordinatorId, agentThreadId, row, check, review, reviewer, verifier, handOff, reported, returned, catchUp, opened };
 }
@@ -141,7 +134,6 @@ test("a reviewer is a hidden, read-only child of the agent in its environment, a
   assert.equal(diff, `## The diff\n\nThe commits up to \`${HEAD}\`, checked out in this environment, that \`origin/main\` doesn't have (\`git diff origin/main...${HEAD}\`). Its pull request: https://github.com/acme/webhooks/pull/7.`);
   assert.equal(brief, "## The issue's brief\n\nRetry failed deliveries with backoff.");
   assert.equal(criteria, "## Done-criteria\n\n1. npm test passes\n2. npm run lint prints no errors");
-  // why the title nested: CREW.md sits under the message's own section, as it does in an agent's first message.
   assert.equal(crew, `## CREW.md: the rules every agent follows\n\n${CREW.replace("# Crew rules", "### Crew rules").trimEnd()}`);
   assert.equal(rest, undefined, "nothing else: no review the plugin names, no decisions, and none of the agent's report");
   assert.doesNotMatch(prompt, /trust me|Retries land with backoff/);
@@ -216,7 +208,6 @@ test("a reviewer's first message holds the issue's decisions under a Decisions h
 
 test("an issue_update that changes the brief and records a decision while a reviewer's or a verifier's setup reads bb reaches its first message whole: the new brief beside the new decision, never the old brief", async () => {
   const { kit, threadId, reviewer, verifier, handOff, reported } = await withAgent();
-  /** While bb is slow to list the models a checker can run on, the manager rewrites WEB-1's brief and records a decision in one issue_update. */
   async function editedDuringSetup(start: () => Promise<void>, brief: string, decision: string): Promise<void> {
     kit.providers.holding = true;
     await start();
@@ -259,7 +250,6 @@ test("with no reviewer named, a reviewer runs on neither the agent's model nor t
   assert.equal(onlyOther(alone.verifier()), "claude-code/sonnet", "the verifier on the one model that isn't the agent's, as the reviewer is");
 });
 
-/** `providerId/model at level` of the thread `threadId` as bb runs it. */
 const ranAtOf = (kit: Awaited<ReturnType<typeof withAgent>>["kit"]) => (threadId: string) =>
   `${kit.thread(threadId).providerId}/${kit.thread(threadId).execution?.model} at ${kit.thread(threadId).execution?.reasoningLevel}`;
 
@@ -300,7 +290,6 @@ test("a reviewer named on the verifier's model reviews on exactly that, and the 
 test("a reviewer named that bb can't run where the review runs starts no review: the review is missed with bb's refusal, listing what it can run there, and the verifier starts", async () => {
   const { kit, threadId, agentThreadId, review, verifier, handOff, returned, catchUp } = await withAgent();
   assert.match(textOf(await kit.call("issue_update", { id: "WEB-1", reviewer: { providerId: "codex", model: "gpt-default" } }, threadId)), /^Updated WEB-1\./);
-  // why after naming it: the agent's environment lists codex then, and stops before the review, as a machine whose Codex sign-in lapsed.
   kit.providers.inEnvironment.set(kit.thread(agentThreadId).environmentId ?? assert.fail("no environment"), kit.providers.list.filter(({ id }) => id === "claude-code"));
   const spawned = kit.spawned();
   await handOff();
@@ -435,7 +424,7 @@ test("a verdict that passes every criterion but anchors a must-fix finding fails
   assert.doesNotMatch(sent, /helper's name|Taste/, "a rejected finding never reaches the agent");
   assert.doesNotMatch(sent, /nothing to fix/, "the must-fix finding is what there is to fix");
 
-  await kit.idle(agentThreadId, "Looking at it."); // the doorbell for a sent-back verdict waits for the agent's fix turn to end
+  await kit.idle(agentThreadId, "Looking at it.");
   await settled();
   assert.match(kit.doorbellsSent(threadId).at(-1) ?? "", /handed off: done, failed verification, a must-fix review finding upheld, findings sent back to it \(fix round 1\)$/m, "the doorbell names the cause");
   const update = await catchUp();
@@ -530,7 +519,6 @@ test("a reviewer that ends its turn without reporting, or that bb won't start, n
 
   const refused = await withAgent();
   let refusals = 1;
-  // why one refusal: bb refuses the reviewer's spawn and takes the verifier's after it.
   Object.defineProperty(refused.kit.spawns, "answer", { get: () => (refusals-- > 0 ? "refused" : "thread") });
   await refused.handOff();
   assert.deepEqual(refused.review(), { state: "missed", at: refused.kit.clock.now, reviewerThreadId: null, reason: "bb did not start a reviewer: HTTP 400: Invalid environment" });
@@ -582,7 +570,6 @@ test("issue_review refuses a finding with no title, a title over 80 characters o
   const tool = kit.tools().find(({ name }) => name === "issue_review") ?? assert.fail("no issue_review");
   const [finding] = FINDINGS;
   const { title, ...untitled } = finding;
-  /** What issue_review's parameters say about `input`: the path and message of each problem, or "taken". */
   const refusal = (input: object) => {
     const parsed = tool.parameters.safeParse(input);
     return parsed.success ? "taken" : parsed.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`).join("; ");
@@ -590,7 +577,6 @@ test("issue_review refuses a finding with no title, a title over 80 characters o
   const one = (changed: object) => refusal({ findings: [{ ...finding, ...changed }] });
   assert.match(refusal({ findings: [untitled] }), /^findings\.0\.title: /, "no title");
   assert.match(one({ title: "   " }), /^findings\.0\.title: Too small/, "a blank title");
-  // why a space as the 81st, 1,201st and 301st character too: a cap counts what the reviewer passed, before it is trimmed.
   for (const extra of ["x", " "]) {
     assert.match(one({ title: `${"x".repeat(80)}${extra}` }), /^findings\.0\.title: Too big/, `81 characters, the last ${JSON.stringify(extra)}`);
     assert.match(one({ claim: `${"x".repeat(1_200)}${extra}` }), /^findings\.0\.claim: Too big/, `a claim of 1,201 characters, the last ${JSON.stringify(extra)}`);
@@ -612,10 +598,6 @@ test("issue_review refuses a finding with no title, a title over 80 characters o
   assert.deepEqual(stored.state === "reported" && stored.findings, [{ ...capped, origin: "new" }, { ...finding, origin: "new" }], "within its caps, a title or claim is stored trimmed");
 });
 
-/**
- * A storage whose migrations the test can roll back by one statement count, as a database the
- * release before reviews wrote: bb runs only the statements past the count it has recorded.
- */
 function rollbackableStorage() {
   const { db } = memoryStorage();
   const migrated = { applied: 0 };
@@ -641,22 +623,22 @@ test("issues stored before reviews, in every status, load with the same status, 
   };
   const verdictOf = (issue: string) => kit.store.record(coordinatorId, issueIdSchema.parse(issue)).at(-1)?.check?.verdict;
 
-  await filed({ status: "backlog" }); // WEB-1
-  await filed({}); // WEB-2, Todo
-  kit.thread(await started(await filed({}))).status = "active"; // WEB-3, In progress
-  const verifying = await started(await filed({})); // WEB-4, Verifying: its verifier runs
+  await filed({ status: "backlog" });
+  await filed({});
+  kit.thread(await started(await filed({}))).status = "active";
+  const verifying = await started(await filed({}));
   await handedOff(verifying);
-  const reviewed = await started(await filed({})); // WEB-5, In review: verified
+  const reviewed = await started(await filed({}));
   await handedOff(reviewed);
   const passed = verdictOf("WEB-5");
   await kit.call("issue_verdict", { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "ok" }], findings: [] }, passed?.state === "running" ? passed.verifierThreadId : assert.fail());
   await settled();
-  await kit.call("issue_create", { kind: "research", title: "Pick a vault", description: "Which vault?", brief: "Compare two.", doneCriteria: [] }, threadId); // WEB-6
+  await kit.call("issue_create", { kind: "research", title: "Pick a vault", description: "Which vault?", brief: "Compare two.", doneCriteria: [] }, threadId);
   const researcher = await started("WEB-6");
   await kit.call("agent_handoff", { status: "done", summary: "Vault picked", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], report: "# Vault\n\nPick A." }, researcher);
   await kit.idle(researcher, "Reported.");
-  await call("issue_update", { id: await filed({}), status: "canceled" }); // WEB-7
-  const queued = await started(await filed({})); // WEB-8, Reviewing: its check queued while its agent's turn still runs
+  await call("issue_update", { id: await filed({}), status: "canceled" });
+  const queued = await started(await filed({}));
   await kit.call("agent_handoff", { ...DONE, summary: "Done" }, queued);
 
   const statuses = async () => (await kit.rpc.board({ coordinatorId })).issues.map(({ id, status }) => [id, status]);
@@ -672,8 +654,6 @@ test("issues stored before reviews, in every status, load with the same status, 
     ["WEB-8", "reviewing"],
   ]);
 
-  // As the release before reviews left it: no review column, no triage or time on a verdict, none of the
-  // issue feed's tables, no recommended option or context on a question, no named reviewer, and every migration from the review column on still to run.
   for (const { name } of z.array(z.object({ name: z.string() })).parse(db.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%issue_writes%'").all())) db.exec(`DROP TRIGGER ${name}`);
   db.exec("DROP TABLE issue_writes");
   db.exec("DROP TABLE issue_log");
@@ -706,10 +686,9 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("DROP TABLE chat_replies");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
-  migrated.applied = MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
+  migrated.applied = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
   kit.reload();
 
-  // why WEB-8 alone moves: its check, queued while its agent's turn ran, loads with no review stage, so it is Verifying.
   assert.deepEqual(await statuses(), before.map(([id, status]) => [id, id === "WEB-8" ? "verifying" : status]));
   assert.deepEqual(
     kit.store.record(coordinatorId, issueIdSchema.parse("WEB-4")).map(({ check }) => check?.review),
@@ -736,9 +715,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
     { result: "confirmed", reason: "A fair point." },
   ], "the verdict stores only the verifier's triage");
 
-  // As the release before this rule left a verdict that passed with the must-fix finding confirmed: settled, and its last migration still to run.
   db.exec(`UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0].result', 'confirmed'), '$.mustFixFails')`);
-  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction, and the questions' context dropped too: they came after this rule, and their migrations run again.
   db.exec("DROP TABLE issue_log");
   db.exec("DROP TABLE comments");
   db.exec("DROP TABLE attachment_files");
@@ -779,7 +756,6 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.match(update, /\n- A dead endpoint is retried forever\n {2}`src\/retry\.ts:42` \(must-fix\)[^\n]*\n {2}Confirmed: It caps at 5 minutes\./, "the confirmed must-fix finding is listed as confirmed");
   assert.doesNotMatch(update, /must-fix review finding upheld/, "never as failing a verdict it didn't fail");
 
-  // One still to settle settles by the rule: failed, its finding sent back as the fix round, and the manager told.
   const settles = await releasedWith("waiting-for-ci");
   const sentBefore = settles.kit.delivered(settles.agentThreadId).length;
   await settles.kit.tick();
@@ -790,7 +766,6 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.match(settles.kit.delivered(settles.agentThreadId).at(-1) ?? "", /^## Verifier findings: a must-fix review finding upheld[\s\S]*The verifier: Confirmed\. It never caps\./);
   assert.match(await settles.catchUp(), /Failed verification: a must-fix review finding upheld\. 2 of 2 criteria passed/);
 
-  // One whose must-fix finding was rejected waits for CI again, and nothing goes back.
   const stillWaits = await releasedWith("waiting-for-ci", "rejected");
   const before = stillWaits.kit.delivered(stillWaits.agentThreadId).length;
   await stillWaits.kit.tick();
@@ -799,7 +774,6 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.deepEqual(waitsAgain.state === "returned" && [waitsAgain.mustFixFails, waitsAgain.settlement], [true, { kind: "waiting-for-ci" }]);
   assert.equal(stillWaits.kit.delivered(stillWaits.agentThreadId).length, before);
 
-  // One left pending, as when the plugin stopped before settling it, settles by the rule too.
   const stopped = await releasedWith("pending");
   await stopped.kit.tick();
   await settled();
@@ -807,7 +781,6 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.deepEqual(pendingSettles.state === "returned" && [pendingSettles.mustFixFails, pendingSettles.settlement.kind], [true, "sent-back"]);
   assert.match(stopped.kit.delivered(stopped.agentThreadId).at(-1) ?? "", /^## Verifier findings: a must-fix review finding upheld[\s\S]*The verifier: Confirmed\. It never caps\./);
 
-  // A handover before the plugin's first tick leaves it to settle as failed, never superseded unjudged.
   const replaced = await releasedWith("waiting-for-ci");
   const old = replaced.check().id;
   assert.match(textOf(await replaced.kit.call("agent_start", { issue: "WEB-1" }, replaced.threadId)), /a2/);
@@ -817,7 +790,6 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.deepEqual(checked?.state === "returned" && checked.settlement.kind, "checked", "its agent was replaced, so it is the manager's");
   assert.match(await replaced.catchUp(), /Failed verification: a must-fix review finding upheld\. 2 of 2 criteria passed/);
 
-  // One that still passes, handed over before the first tick, is superseded as it would have been while it waited: nobody is told, even once CI passes.
   const moot = await releasedWith("waiting-for-ci", "rejected");
   const mootCheck = moot.check().id;
   const toldBefore = await moot.catchUp();
@@ -834,15 +806,8 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.doesNotMatch(toldBefore, /\(a1\) handed off: done/);
 });
 
-/** The last migration statement the release before this rule ran: the next makes a confirmed must-fix finding fail a verdict. */
-const BEFORE_MUST_FIX = MIGRATIONS.findIndex((statement) => statement.includes("'$.mustFixFails'"));
+const BEFORE_MUST_FIX = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("'$.mustFixFails'"));
 
-/**
- * An agent whose done handoff, as the release before this rule left it, passed every criterion with its must-fix finding
- * `triaged` (by default confirmed), and was `left`: waiting for CI still to finish on its pull
- * request, or pending, its settlement's write failed as when the plugin stops before settling it;
- * then the plugin upgrades.
- */
 async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confirmed" | "rejected" = "confirmed") {
   const before = rollbackableStorage();
   const agent = await withAgent({ storage: before.storage });
@@ -858,9 +823,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   restore();
   const stored = agent.check().verdict;
   assert.equal(stored.state === "returned" && stored.settlement.kind, left, "as the release before this rule left it");
-  // The release before this rule let a confirmed must-fix finding pass, and stored no mustFixFails.
   before.db.prepare("UPDATE checks SET verdict = json_remove(json_set(verdict, '$.triage[0]', json(?)), '$.mustFixFails')").run(JSON.stringify({ result: triaged, reason: "It never caps." }));
-  // why the issue log, comments, the decisions' cap, recommended option and outcome, the events' doorbell, the checks' follow-up and accept, the named reviewers and the managers' compaction threshold and use after compaction, and the questions' context dropped too: they came after this rule, and their migrations run again.
   before.db.exec("DROP TABLE issue_log");
   before.db.exec("DROP TABLE comments");
   before.db.exec("DROP TABLE attachment_files");
@@ -914,7 +877,6 @@ test("a verdict that fails only on anchored must-fix findings after the agent's 
 const ROUND_2 = "fedcba9876543210fedcba9876543210fedcba98";
 const JITTER = { title: "The jitter is computed twice", file: "src/retry.ts", line: 7, severity: "should-fix", claim: "The jitter is computed twice." };
 
-/** WEB-1 after round 1 failed on its anchored must-fix, its jitter confirmed beside it, and its agent's second done handoff at ROUND_2, whose reviewer now runs. */
 async function secondRound() {
   const agent = await withAgent();
   const { kit, agentThreadId, handOff, reported, returned } = agent;
@@ -982,7 +944,6 @@ test("issue_review refuses an earlier that misses one of the earlier round's blo
   assert.equal(first.review().state, "running");
 });
 
-/** `n` must-fix findings, each at its own line of src/retry.ts. */
 const mustFixes = (n: number, from = 1) => Array.from({ length: n }, (_, i) => ({ title: `Blocker ${from + i}`, file: "src/retry.ts", line: from + i, severity: "must-fix", claim: `Blocker ${from + i}.` }));
 const anchoredAll = (n: number) => Array.from({ length: n }, (_, i) => ({ finding: i + 1, result: "anchored", anchor: "brief", reason: "Seen." }));
 
@@ -1055,7 +1016,6 @@ test("a reviewer started before scopes, on a later round whose verdict failed on
   await settled();
   kit.git.heads.set(kit.thread(agentThreadId).environmentId ?? assert.fail("no environment"), ROUND_2);
   await handOff({ ...DONE, headSha: ROUND_2 });
-  // As a release before scopes left it: its reviewer runs, given the whole diff, and the review records no scope.
   db.prepare("UPDATE checks SET review = json_remove(review, '$.scoped') WHERE id = ?").run(check().id);
   assert.deepEqual(review(), { state: "running", reviewerThreadId: reviewer(), scoped: false });
 

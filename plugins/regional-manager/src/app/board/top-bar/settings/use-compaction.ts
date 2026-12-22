@@ -1,6 +1,3 @@
-// One regional manager's compaction threshold as its Settings menu holds it: from its settings,
-// which the Board reads as it opens, read again each time the menu opens, and set from the Compaction submenu, showing what was asked while it saves and the stored
-// value once the read gives it back or the save fails, with the failure until the next change.
 import { experimental_useRpcMutation, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { useState } from "react";
 import { coordinatorContract as contract, type Settings } from "../../../../contract.ts";
@@ -16,23 +13,19 @@ export function useCompaction(coordinatorId: CoordinatorId) {
   const [asked, setAsked] = useState<{ compactAt: CompactAt | null } | null>(null);
   const [askedText, setAskedText] = useState("");
   const stored = read.data;
-  // why during render: once the read gives back what was asked, the stored value takes over.
   if (asked !== null && stored !== undefined && sameCompactAt(asked.compactAt, stored.compactAt)) setAsked(null);
 
   return {
-    /** The threshold to show (what was asked, while it saves) and the window, once read. */
     shown: stored === undefined ? undefined : ({ compactAt: asked === null ? stored.compactAt : asked.compactAt, modelContextWindow: stored.modelContextWindow } satisfies Pick<Settings, "compactAt" | "modelContextWindow">),
     readError: read.error,
     pending: save.isPending,
     failure: save.error === null ? null : `Couldn't set compaction to ${askedText}: ${save.error.message}`,
-    /** Reads the threshold again as the menu opens, a failed read's included. why again: the window is bb's, and changes with the manager's model. */
     readOnOpen() {
       void read.refetch();
     },
     retry() {
       void read.refetch();
     },
-    /** Saves `compactAt`, which the menu calls `text` ("55%", "Default (40%)"). */
     set(compactAt: CompactAt | null, text: string) {
       setAsked({ compactAt });
       setAskedText(text);

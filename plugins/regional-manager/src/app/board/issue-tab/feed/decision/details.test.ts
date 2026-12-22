@@ -7,13 +7,6 @@ import { createPortal } from "react-dom";
 import { COORDINATOR } from "../../../../testing/test-tab.ts";
 import { openQuestion, press, watchFocusDrops, type GivenOption } from "../../../../testing/test-question.ts";
 
-// A question's options with details, and its context. A press on an option's row, or its number,
-// answers with it at once, with or without details. An option with details has a chevron at its row's
-// end, its own button, that opens and closes them under the row, as Markdown, and answers nothing; →
-// from the row reaches it, and Esc closes the details, focus going back to their row. Answered, the
-// chosen row keeps its ✓, and a row with details opens them again from its chevron. The context shows
-// as Markdown between the question and its options, folded past eight lines.
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -22,11 +15,6 @@ afterEach(() => {
 
 let restoreMarkdown: (() => void) | null = null;
 
-/**
- * bb's Markdown for the rest of a test, as it draws a diagram: in place of the test runtime's, its
- * source as text with a Copy button in the details, as a diagram's card has, and a viewer opened from
- * it, a Zoom out button that bb renders in a portal on the page, outside the card.
- */
 function withDiagramViewer(): void {
   const host = globalThis as { __bbPluginRuntime?: { pluginSdkApp: object } };
   const runtime = host.__bbPluginRuntime ?? assert.fail("no plugin runtime");
@@ -46,23 +34,19 @@ const DETAILED: GivenOption[] = [{ label: "Three", details: THREE }, { label: "F
 
 const answer = (text: string) => ({ coordinatorId: COORDINATOR.id, decisionId: "d9", answer: text });
 
-/** The part that `opener`, an option's chevron or a settled row, opens: its details. */
 function detailsOf(opener: HTMLElement): HTMLElement {
   const id = opener.getAttribute("aria-controls") ?? assert.fail(`${opener.textContent} opens nothing`);
   return document.getElementById(id) ?? assert.fail(`no part ${id}`);
 }
 
-/** Whether the details `opener` opens show: it says so, and they can be reached. */
 const shows = (opener: HTMLElement): boolean => {
   const expanded = opener.getAttribute("aria-expanded") === "true";
   assert.equal(detailsOf(opener).hasAttribute("inert"), !expanded, "shut details are inert, open ones aren't");
   return expanded;
 };
 
-/** The Markdown handed to bb's renderer in `part`, as the test runtime shows it: its source. */
 const markdownIn = (part: HTMLElement) => within(part).getByTestId("bb-markdown").textContent;
 
-/** An asked option's chevron, which opens its details: named for its option, and nothing else in its item. */
 const chevronOf = (row: HTMLElement): HTMLElement => within(row.closest("li") ?? assert.fail("no item")).getByRole("button", { name: `Show details for ${labelOf(row)}` });
 
 const labelOf = (row: HTMLElement): string => row.querySelector(".rmi-q-label")?.textContent ?? assert.fail("no label");
@@ -135,7 +119,6 @@ test("Enter or Space on a row answers with it: the row is a native button, and n
   assert.ok(three instanceof HTMLButtonElement && three.type === "button", "a native button, which the browser presses on Enter and Space");
   assert.equal(three.hasAttribute("aria-expanded"), false, "the row opens nothing");
   three.focus();
-  // why the keydown's own result: false means a handler prevented the browser's press.
   assert.deepEqual([fireEvent.keyDown(three, { key: "Enter" }), fireEvent.keyDown(three, { key: " " })], [true, true], "the browser presses the row");
 });
 
@@ -271,9 +254,6 @@ test("answered, the chosen row keeps its ✓, and each row with details opens th
   assert.equal(shows(three), false);
 });
 
-// ------------------------------------------------------------------ context
-
-/** Has every element in a question's context stand `height` px tall, as the browser would lay it out; returns the undo. */
 function contextStands(height: number): () => void {
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
     configurable: true,
@@ -319,7 +299,6 @@ test("a context past eight lines folds behind More, which opens the rest and fol
   }
 });
 
-/** Lays the context out as the browser would: the fold 160px tall, the text from its top, and every element in the text ending `bottom` px below it; returns the undo. */
 function textEndsAt(bottom: number): () => void {
   const rect = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
@@ -339,7 +318,6 @@ test("focus reaching what a folded context hides opens it; focus on what it show
     withDiagramViewer();
     const more = within(card()).getByRole("button", { name: "More" });
     const fold = document.getElementById(more.getAttribute("aria-controls") ?? "") ?? assert.fail("More opens nothing");
-    // why twice: the context draws again, now with bb's renderer, and is folded as before.
     fireEvent.click(more);
     fireEvent.click(more);
     const copy = within(fold).getByRole("button", { name: "Copy Mermaid source" });

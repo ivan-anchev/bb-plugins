@@ -14,36 +14,27 @@ import type { PrBadgeFacts, PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { shortTime } from "../../../ui/time.ts";
 import { COORDINATOR, FEED, id, issue, MANAGER_NAME, opened, SHA } from "../../../testing/test-tab.ts";
 
-// An issue's Activity: every entry of its feed in order, each drawn by its kind, under a filter; and
-// an open question answered from its card.
-
 afterEach(() => {
   cleanup();
-  // why: the composer keeps its draft in the browser, by issue.
   localStorage.clear();
 });
 
-/** When FEED's moments happened, as a row shows it: all of them fall in the epoch's first minute. */
 const EARLY = shortTime(1_000);
 
 const WEB_1 = [issue("WEB-1", { status: "in-review", headline: "✓ Verified: Retries land" })];
 
-/** The Activity section: its entries, each by its own text, its quiet rows', and its runs of rows, each by its press. */
 function activity(tab: ReturnType<typeof within>) {
   const element: HTMLElement = tab.getByRole("heading", { name: "Activity" }).closest("section") ?? assert.fail("no Activity");
   const section = within(element);
   const items = () => section.queryAllByRole("listitem").filter((item) => item.parentElement?.classList.contains("rmi-entries"));
   const lines = () => [...element.querySelectorAll<HTMLElement>(".rmi-line")];
   const runs = () => section.queryAllByRole("button", { name: /^\d+ updates$/ });
-  /** Opens every folded run, so each of its rows draws as it does alone. */
   const unfold = () => runs().forEach((run) => run.getAttribute("aria-expanded") === "false" && fireEvent.click(run));
   return { section, items, lines, runs, unfold, texts: () => items().map(spoken), rows: () => lines().map(spoken) };
 }
 
-/** An element's words and times, as read aloud. */
 const spoken = (element: HTMLElement) => element.textContent?.replace(/\s+/g, " ").trim();
 
-/** The options a question's card marks as the user's answer, each by its words. */
 function marked(card: HTMLElement): string[] {
   return within(card)
     .queryAllByRole("listitem")
@@ -96,7 +87,6 @@ test("the filter shows All, only Rounds, or only the Discussion, each pressed as
   assert.equal(items().length, 10);
 });
 
-/** A run's press, its head's words, and the rows it opens to, each by its words. */
 function runOf(section: ReturnType<typeof within>, name: string) {
   const press = section.getByRole("button", { name });
   const head: HTMLElement = press.closest(".rmi-run-head") ?? assert.fail("no run head");
@@ -136,7 +126,6 @@ test("a row that joins a folded run is a new preview: the text the reader opened
   await withLongText(async () => {
     const { tab, refeed } = await opened("WEB-1", WEB_1, { feedOf: () => ({ ...FEED, entries: tail }) });
     const { section } = activity(tab());
-    /** The folded run's latest row's text, by its words. */
     const preview = (run: string, words: RegExp) => within(section.getByRole("button", { name: run }).closest<HTMLElement>(".rmi-run-head") ?? assert.fail("no run head")).getByRole("button", { name: words });
     fireEvent.click(preview("4 updates", /^Push the retry fix/));
     assert.equal(cutText(preview("4 updates", /^Push the retry fix/)).open, "true", "the reader opened the first question");
@@ -174,13 +163,11 @@ test("once the answer lands the question shows it answered, and focus on the opt
   assert.equal(document.activeElement, card());
 });
 
-/** FEED with a question d9 asking "How many retries?" with these options, answered with `answer`. */
 function answeredWith(options: string[], answer: string) {
   const asked: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d9"), question: "How many retries?", context: null, options: options.map((label) => ({ label, details: null })), recommended: null, at: 6_400, outcome: { kind: "answered", text: answer, source: { kind: "feed" }, at: 6_500 }, cap: null } };
   return { feedOf: () => ({ ...FEED, entries: [...FEED.entries, asked] }) };
 }
 
-/** How many times `text` appears in a card, its words for assistive tech included. */
 const timesIn = (card: HTMLElement, text: string): number => (card.textContent ?? "").split(text).length - 1;
 
 test("a question answered with one of its options shows that option marked, with when on hover, and the answer nowhere else", async () => {
@@ -258,7 +245,6 @@ test("a row says what happened and when, never the status it moved the issue to:
     `Moved to Reviewing ${EARLY}`,
   ]);
   for (const line of rowElements()) {
-    // why those two allowed: the pull request's badge and an agent's link draw their own glyph, part of what they open.
     const icons = [...line.querySelectorAll("svg, img")].filter((icon) => icon.closest(".rmi-pr, .rmi-thread-link") === null).map((icon) => icon.outerHTML);
     assert.deepEqual(icons, [], `no status glyph or icon, hidden from assistive tech or not, on "${line.textContent}"`);
     for (const label of Object.values(STATUS_LABELS)) assert.ok((line.textContent ?? "").split(label).length <= 2, `"${line.textContent}" says ${label} once at most`);
@@ -300,9 +286,7 @@ test("a pull request's row leads with its badge as that moment found it, linking
   assert.deepEqual(activity(tab()).rows(), [`219 opened ${EARLY}`, `219 CI passed, merged ${EARLY}`]);
 });
 
-/** What the tab posted, without each post's submission, which the browser makes up. */
 const postedOf = (comments: readonly unknown[]) => comments.map((input) => coordinatorContract.commentIssue.input.omit({ submission: true }).parse(input));
-/** The submission each post was sent with. */
 const submissionsOf = (comments: readonly unknown[]) => comments.map((input) => coordinatorContract.commentIssue.input.parse(input).submission);
 
 const comment = (n: number, at: number, author: Comment["author"], text: string, replyTo: number | null): Entry => ({
@@ -311,10 +295,6 @@ const comment = (n: number, at: number, author: Comment["author"], text: string,
 });
 const COMMENTED = { ...FEED, entries: [...FEED.entries, comment(1, 6_400, { kind: "user" }, "Cap retries at five.\nAnd log each.", null), comment(2, 6_500, { kind: "manager" }, "Capped at five.", 1), comment(3, 6_600, { kind: "agent", agentId: agentIdSchema.parse("a2") }, "Done in retry.ts.", 1)] };
 
-/**
- * Runs `body` with every cut-able text in the feed running past its lines while shut, as long words
- * do in a narrow tab. why by hand: jsdom lays nothing out, so nothing in it ever runs over.
- */
 async function withLongText(body: () => Promise<void>) {
   const cut = (element: HTMLElement) => element.classList.contains("rmi-clamp") && element.dataset.open === undefined;
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: function (this: HTMLElement) { return cut(this) ? 54 : 18; } });
@@ -327,7 +307,6 @@ async function withLongText(body: () => Promise<void>) {
   }
 }
 
-/** A cut text's control: whether it is open, and how many lines it is cut to while shut. */
 function cutText(button: HTMLElement) {
   const text = button.querySelector<HTMLElement>(".rmi-clamp") ?? assert.fail("no text in the button");
   return { open: button.getAttribute("aria-expanded"), lines: text.style.getPropertyValue("--rmi-lines"), drawnWhole: text.dataset.open !== undefined };
@@ -363,7 +342,6 @@ test("a decision and a comment are cut to three lines and a row to one; each ope
   });
 });
 
-// why no cut here: jsdom lays nothing out, so the list's cut is proven live, in bb's own browser.
 test("a decision goes to bb's Markdown whole, as one document: a reference link with its definition paragraphs later, a five-item list, and code indented after its first paragraph", async () => {
   const decisions = [
     "See [the retry guide][guide] first. Then cap at five.\n\nMore detail.\n\n[guide]: https://example.com/retries",
@@ -371,7 +349,6 @@ test("a decision goes to bb's Markdown whole, as one document: a reference link 
     "Run the suite before merging.\n\n    npm test\n\nThen merge.",
   ];
   const entries: Entry[] = decisions.map((text, n) => ({ kind: "decision", decision: { kind: "recorded", text, at: 6_400 + n } }));
-  // why WEB-4: a comment sent on WEB-1 by an earlier test stays on its way, which its card shows.
   const { tab } = await opened("WEB-4", [issue("WEB-4", {})], { feedOf: () => ({ ...FEED, entries }) });
   const cards = activity(tab()).section.getAllByRole("article", { name: "Decision" });
   const drawn = cards.map((card) => within(card).getAllByTestId("bb-markdown").map((markdown) => markdown.textContent));
@@ -386,7 +363,6 @@ test("text that fits its lines is plain text, with nothing to press", async () =
   assert.deepEqual(lines().flatMap((line) => within(line).queryAllByRole("button").map((button) => button.textContent)), ["a1", "a1", "a2", "a2"], "only the agents named, which open their threads");
 });
 
-/** The comment field at the foot of Activity, and its form's controls. */
 function composer(tab: ReturnType<typeof within>) {
   const form = within(tab.getByRole("form", { name: "Comment on WEB-1" }));
   return { form, field: form.getByRole("textbox", { name: "Comment on WEB-1" }) as HTMLTextAreaElement, send: form.getByRole("button", { name: "Comment" }) };
@@ -408,7 +384,6 @@ test("comments are cards in Activity and the Discussion: the user's says where i
   assert.deepEqual(section.getAllByRole("article").map((article) => article.getAttribute("aria-label")), ["Question d1", "Decision", "Question d2", "Comment m1", "Comment m2", "Comment m3"]);
 });
 
-/** Who the head of comment m2, the manager's reply, names: by its avatar, as the hue it is drawn in (null: none), and by the name beside it. */
 async function managerReplyByline(options: { managerListed: boolean }) {
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => COMMENTED, ...options });
   const head = within(activity(tab()).section.getByRole("article", { name: "Comment m2" })).getAllByRole("paragraph")[0] ?? assert.fail("no head");
@@ -436,7 +411,6 @@ test("⌘↵ or Ctrl+↵ sends the comment and Enter breaks the line; the field 
   fireEvent.change(field, { target: { value: "Cap retries at five." } });
   assert.equal(fireEvent.keyDown(field, { key: "Enter" }), true, "Enter alone is left to the browser, which breaks the line");
   assert.deepEqual(comments, [], "and sends nothing");
-  // As the browser leaves the field once it broke the line and the user typed on.
   fireEvent.change(field, { target: { value: "Cap retries at five.\nAnd log each." } });
 
   assert.equal(fireEvent.keyDown(field, { key: "Enter", metaKey: true }), false, "⌘↵ is the composer's, never a line break");
@@ -466,7 +440,6 @@ test("⌘↵ or Ctrl+↵ sends the comment and Enter breaks the line; the field 
 });
 
 test("a draft the browser kept fills the field, and a send that fails keeps it, beside its error", async () => {
-  // As a reload finds it: the draft typed before, kept in the browser by issue.
   localStorage.setItem(`coordinator-issue-comment:${COORDINATOR.id}:WEB-1`, JSON.stringify("Cap retries at five."));
   const { tab, comments } = await opened("WEB-1", WEB_1, {
     comment: () => {
@@ -489,7 +462,6 @@ test("a send the server takes drops only the draft it sent: one typed since, aft
   await waitFor(() => assert.equal(first.comments.length, 1));
   first.view.unmount();
 
-  // As the remounted tab finds it once the user typed another draft there.
   localStorage.setItem(key, JSON.stringify("A different draft."));
   const second = await opened("WEB-1", WEB_1);
   assert.equal(composer(second.tab()).field.value, "A different draft.");
@@ -603,7 +575,6 @@ test("the description, the brief, comments, decisions and an answer in the user'
   const answered: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d3"), question: "Cap at five?", context: null, options: [{ label: "Yes", details: null }, { label: "No", details: null }], recommended: null, at: 6_600, outcome: { kind: "answered", text: md("Cap at three, see"), source: { kind: "feed" }, at: 6_700 }, cap: null } };
   const decided: Entry = { kind: "decision", decision: { kind: "recorded", text: `Cap at three. ${md("Rest, see")}`, at: 6_800 } };
   const feed = { ...FEED, description: md("Lost, see"), brief: md("Retry, see"), entries: [answered, decided, comment(1, 6_900, { kind: "user" }, md("Comment, see"), null)] };
-  // why WEB-4: a comment sent on WEB-1 by an earlier test stays on its way, which its card shows.
   const { tab } = await opened("WEB-4", [issue("WEB-4", {})], { feedOf: () => feed });
   const drawn = tab().getAllByTestId("bb-markdown").map((markdown) => markdown.textContent);
   assert.deepEqual(drawn, [md("Lost, see"), md("Retry, see"), md("Cap at three, see"), `Cap at three. ${md("Rest, see")}`, md("Comment, see")]);
@@ -611,10 +582,8 @@ test("the description, the brief, comments, decisions and an answer in the user'
 
 test("raw HTML in a comment reaches bb's Markdown as code, never as HTML", async () => {
   const raw = 'Raw: <img src=x onerror="window.hit=1"> and <script>window.hit=2</script> end.';
-  // why WEB-4: a comment sent on WEB-1 by an earlier test stays on its way, which its card shows.
   const { tab } = await opened("WEB-4", [issue("WEB-4", {})], { feedOf: () => ({ ...FEED, entries: [comment(1, 6_900, { kind: "user" }, raw, null)] }) });
   const drawn = within(tab().getByRole("article", { name: "Comment m1" })).getAllByTestId("bb-markdown").map((markdown) => markdown.textContent);
-  // why `window\.hit`: the writer escapes a dot after a w, which GFM could read as a www. link's start; it reads back as written.
   assert.deepEqual(drawn, ['Raw: `<img src=x onerror="window.hit=1">` and `<script>`window\\.hit=2`</script>` end.\n'], "each tag as code, the words around them as written");
 });
 

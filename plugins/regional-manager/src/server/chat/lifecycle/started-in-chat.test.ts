@@ -7,24 +7,17 @@ import { harness } from "../../testing/harness.ts";
 import { bbHttpError, newThreadRequest, settled, textOf } from "../../testing/helpers.ts";
 import { asShown } from "../../testing/fake-bb/desk.ts";
 
-// A manager started in a chat: its goal is the chat's first message, which starts its work thread
-// as the chat passes it on, at once or when scheduled, against a fake bb as strict as bb 0.52.
-
 const GOAL = "Migrate the webhook service";
 
-/** The chat's turns as bb shows them, each message as written. */
 const shown = (kit: ReturnType<typeof harness>, chatThreadId: string) => kit.desks.turns(chatThreadId).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
 const COMPLETED = { status: "completed", error: null } as const;
-/** The work thread the manager runs in; fails when none has started. */
 const workOf = (kit: ReturnType<typeof harness>, coordinatorId: Parameters<ReturnType<typeof harness>["store"]["coordinator"]>[0]) => kit.store.coordinator(coordinatorId)?.workThreadId ?? assert.fail("no work thread started");
 
-/** The panel starts a manager from its page on Claude Code, its goal sent from the chat at once, or scheduled for later (`sendAt`): its chat. */
 async function startedInChat({ sendAt }: { sendAt?: number } = {}) {
   const kit = harness();
   const coordinatorId = await kit.createManager("Webhooks");
   const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: { ...newThreadRequest(GOAL), ...(sendAt === undefined ? {} : { sendAt }) } });
   await settled();
-  /** bb sends the chat's scheduled goal from its queue: as its time comes, or Send now. */
   const sendScheduled = async () => {
     for (const row of kit.queued(chatThreadId)) await kit.dispatch(row);
     await settled();
@@ -106,7 +99,6 @@ test("a work thread bb refuses to spawn as the chat passes on the goal ends the 
   assert.deepEqual([kit.store.coordinator(coordinatorId), kit.spawned()], [null, 1], "no tick starts it: only the chat exists");
   assert.deepEqual(await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest("Again") }), { threadId: chatThreadId }, "a start sent again answers with the chat");
 
-  // why a pick before Continue: bb retries a failed request on what it ran on, not on what the picker holds now (retryExecution, bb 0.52).
   await kit.desks.pick(chatThreadId, { model: "sonnet", reasoningLevel: "medium" });
   await kit.desks.retry(chatThreadId);
   await settled();
@@ -139,7 +131,6 @@ test("after a refused start, the user's next message starts the work thread with
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-/** A manager on Claude Code whose chat passed its goal on to a work thread bb refused to spawn: the chat's turn failed. */
 async function refusedStart() {
   const kit = harness();
   kit.desks.firstTurns.holding = true;
@@ -294,7 +285,6 @@ test("a chat deleted as it passes its goal on never leaves a work thread running
   kit.desks.firstTurns.holding = true;
   const coordinatorId = await kit.createManager("Webhooks");
   const { threadId: chatThreadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
-  // why a hook on the read: the tick's removal reads the chat while the chat passes its goal on, and the user deletes it meanwhile.
   kit.threadReads.read = async (threadId) => {
     if (threadId !== chatThreadId) return;
     kit.threadReads.read = null;
@@ -315,11 +305,9 @@ test("a chat deleted as it passes its goal on never leaves a work thread running
 
 test("a chat deleted after a refused start is forgotten by the relay at the next tick, its session included", async () => {
   const { kit, chatThreadId } = await refusedStart();
-  // why a spy on Set: the relay's sessions show nowhere but its memory, which a deleted chat must not keep.
   const holding = new Set<Set<unknown>>();
   const add = Set.prototype.add;
   Set.prototype.add = function (this: Set<unknown>, value: unknown) {
-    // why only the relay's own adds: a set the tick builds to walk them (new Set) calls add too, and goes with the tick.
     if (value === chatThreadId && /chat\/relay\/state\.ts/.test(new Error().stack?.split("\n")[2] ?? "")) add.call(holding, this);
     return add.call(this, value);
   };

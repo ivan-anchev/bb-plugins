@@ -1,9 +1,3 @@
-/* A note under its summary (notes.tsx): its picture, then a quiet, muted "Details" row drawn like
-   bb's own "Worked for" row, 13px with a chevron, not a button or a card; opened, the details
-   unfold in place under a hairline rail that shows where they end, with Copy at their foot. A batch
-   of news (news-rows.tsx): a quiet line of facts, then one hairline card with a row per subject,
-   Activity Sidebar's row in shape: chevron, the subject's chip, the summary cut to one line, its
-   time; opened, the update whole, then Earlier. At 360px the summary drops under the chip. */
 .rmi-notes {
   display: flex;
   flex-direction: column;
@@ -11,15 +5,11 @@
   max-width: 100%;
 }
 
-/* why bb's wide-block width pinned to the row: bb widens an inline-vis page past a message's text
-   column, which the folded details would clip and their rail would misalign; here a page fits the
-   row it is in, the details' or the note's. */
 .rmi-notes-markdown {
   --md-wide-block-max: 100%;
   --md-wide-block-start-offset: 0px;
 }
 
-/* why min-width 0 down the column: a wide table or page scrolls inside the message, never past it. */
 .rmi-notes-markdown,
 .rmi-notes-details,
 .rmi-notes-open,
@@ -77,7 +67,6 @@
   transform: none;
 }
 
-/* The facts above a batch's rows, or one piece of news' subject and time: plugin words, as quiet as the row's meta. */
 .rmi-notes-facts {
   display: flex;
   flex-wrap: wrap;
@@ -90,7 +79,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* why one card: a batch reads as one thing, its rows a list inside it, not loose paragraphs. */
 .rmi-news-rows {
   display: flex;
   flex-direction: column;
@@ -108,10 +96,6 @@
   border-top: 1px solid var(--border-seam, var(--border));
 }
 
-/* A batch's row, the shared Activity row (board/issue/row/row-box.css), which gives it its wash,
-   press and focus ring: chevron, chip, the summary cut to one line, its time. Its button is the
-   summary; why stretched over the box: the whole row presses it, but for the chip, whose issue link
-   is its own press. */
 .rmi-rowbox.rmi-news-rowbox {
   display: grid;
   grid-template-columns: 14px auto minmax(0, 1fr) auto;
@@ -124,13 +108,10 @@
   font-size: 13px;
   line-height: 20px;
 }
-/* why its own columns: with no chip, the line takes the chip's place and its gap. */
 .rmi-rowbox.rmi-news-rowbox:not(:has(> .rmi-subject)) {
   grid-template-columns: 14px minmax(0, 1fr) auto;
   grid-template-areas: "chev line when";
 }
-/* why a display and a width: the Board's issue row lays its button out as a grid of its own
-   (issue-row.css), and a button, unlike a box, doesn't stretch across its grid area. */
 .rmi-news-rowbox > .rmi-row {
   grid-area: line;
   display: block;
@@ -173,7 +154,6 @@
   text-overflow: ellipsis;
   color: var(--foreground);
 }
-/* why hidden, not gone: opened, the summary shows whole below, and the row keeps its height. */
 .rmi-row[aria-expanded="true"] > .rmi-news-line {
   visibility: hidden;
 }
@@ -182,14 +162,10 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-/* An opened news row: its update under the row's summary column. why its own class, not
-   .rmi-notes-open in a row: an earlier update's Details opens inside it, and keeps the rail any
-   Details body has. */
 .rmi-news-open {
   padding: 0 14px 12px 34px;
 }
 
-/* A subject: an issue's live glyph, id and status in words, or the manager's short name for it, in a quiet pill. */
 .rmi-subject {
   display: inline-flex;
   align-items: center;
@@ -205,7 +181,6 @@
   line-height: 16px;
   white-space: nowrap;
 }
-/* why everything bb's Markdown draws inline: the link is one word in the pill, not a paragraph. */
 .rmi-subject-link,
 .rmi-subject-link * {
   display: inline;
@@ -226,7 +201,6 @@
   color: var(--muted-foreground);
 }
 
-/* Earlier, inside an opened row: the updates its latest replaced, each dated in a left column. */
 .rmi-earlier {
   margin-top: 14px;
   padding-top: 10px;
@@ -262,7 +236,6 @@
   min-width: 0;
   color: var(--muted-foreground);
 }
-/* why negative margins: the 26px button sits on the update's first 20px line, its icon level with the time. */
 .rmi-earlier-action {
   grid-area: action;
   margin: -3px -6px -3px 0;

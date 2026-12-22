@@ -5,11 +5,6 @@ import { harness } from "../testing/harness.ts";
 import { bbHttpError, newThreadRequest, settled } from "../testing/helpers.ts";
 import { asShown } from "../testing/fake-bb/desk.ts";
 
-/**
- * Each provider's catalog in bb for these tests: Claude Code with a model that lists only Low (as
- * Haiku 4.5 does) and an alias bb shows only once selected; Codex with a second model, each of whose
- * own default is low, as bb lists Codex models.
- */
 const CATALOG = [
   {
     id: "claude-code",
@@ -37,23 +32,19 @@ const PROVIDERS = [
   { providerId: "codex", model: "gpt-default", reasoningLevel: "xhigh", deskId: "rm-chat-codex", pick: { model: "gpt-mini", reasoningLevel: "medium" } },
 ] as const;
 
-/** A manager started on `providerId`'s `model` at `reasoningLevel`, with its chat on and idle. */
 async function chatting({ providerId, model, reasoningLevel }: (typeof PROVIDERS)[number]) {
   const kit = harness();
   kit.providers.list = structuredClone(CATALOG);
   const { coordinatorId, threadId: workThreadId } = await kit.startManager("Webhooks", { verify: false, request: { ...newThreadRequest("Webhooks"), providerId, model, reasoningLevel } });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  /** The user sends `text` in the chat, and whatever the relay does with it has run. */
   const send = async (text: string) => {
     await kit.desks.send(chatThreadId, [{ type: "text", text, mentions: [] }]);
     await settled();
   };
-  /** The work thread's turn ends, and the relay has run on it. */
   const workEnds = async () => {
     await kit.idle(workThreadId, "ok");
     await settled();
   };
-  /** The model and level of the work thread's latest turn, as its provider's session records it. */
   const lastRanOn = () => kit.thread(workThreadId).ranOn.at(-1);
   return { kit, coordinatorId, workThreadId, chatThreadId, send, workEnds, lastRanOn };
 }
@@ -214,12 +205,6 @@ test("a message bb refuses while the chat's turn is open is said at once, and th
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-/**
- * The verifier's sequence on a Claude Code manager whose work thread can't run sonnet: a first
- * message; a steer on sonnet, which bb refuses; a corrected steer on opus; both answered, so the
- * chat's turn ends failed on the refused one. `deliveries`: what has reached the work thread since,
- * each message bb took for it and each request it retried.
- */
 async function refusedThenCorrected() {
   const chat = await chatting(PROVIDERS[0]);
   const { kit, workThreadId, chatThreadId, send, workEnds } = chat;
@@ -242,7 +227,6 @@ async function refusedThenCorrected() {
   return { ...chat, deliveries: deliveriesSince(kit, workThreadId) };
 }
 
-/** What reaches the work thread from now on: each message bb takes for it, by its text, and each request bb retries in it. */
 function deliveriesSince(kit: Awaited<ReturnType<typeof chatting>>["kit"], workThreadId: string) {
   const [sent, retried] = [kit.sent().length, kit.retried().length];
   return () => ({
@@ -253,7 +237,6 @@ function deliveriesSince(kit: Awaited<ReturnType<typeof chatting>>["kit"], workT
 
 const said = (text: string) => [{ type: "text" as const, text, mentions: [] }];
 
-/** The chat's last turn: what it says, and how it ended. */
 const lastTurn = (kit: Awaited<ReturnType<typeof chatting>>["kit"], chatThreadId: string) => {
   const last = kit.desks.turns(chatThreadId).at(-1);
   return [last?.messages.map(({ text }) => asShown(text)), last?.end];
@@ -294,7 +277,6 @@ test("Continue after a wake failed with the user's message queued behind it, and
   assert.deepEqual(deliveries(), { sent: [], retried: [] });
   const line = kit.desks.turns(chatThreadId).at(-1)?.messages.at(-1)?.text ?? "";
 
-  // The user follows the line: where it says to look first, they find C6 in the work thread's queue and don't send it again.
   const looksFirst = line.includes("if your message isn't there or queued");
   if (!looksFirst || kit.queued(workThreadId).length === 0) await send("C6: queued behind the wake");
   for (const row of kit.queued(workThreadId)) {
@@ -325,7 +307,6 @@ test("Continue whose retry of a failed work turn bb fails (503) records no refus
   await kit.turnFailed(workThreadId, "Overloaded");
   await settled();
 
-  // why the second read: the first reads the Continue's own request in the chat, the second the work thread as the retry begins.
   kit.turnEvents.failNext.push(null, bbHttpError(503, "service_unavailable", "bb is busy"));
   await kit.desks.retry(chatThreadId);
   await settled();
@@ -344,11 +325,9 @@ test("Continue whose retry of a failed work turn bb fails (503) records no refus
 for (const replaced of [false, true]) {
   test(`a chat whose last turn failed, then ${replaced ? "replaced by a new one" : "turned off"}, is forgotten at the next tick`, async () => {
     const { kit, coordinatorId, workThreadId, chatThreadId, send } = await chatting(PROVIDERS[0]);
-    // why a spy on Set: what the relay holds of a failed turn shows nowhere but its memory, which a closed chat must not keep.
     const holding = new Set<Set<unknown>>();
     const add = Set.prototype.add;
     Set.prototype.add = function (this: Set<unknown>, value: unknown) {
-      // why only what keep() adds: it marks a turn closed failed; the tick's own passing sets come and go.
       if (value === chatThreadId && /\bkeep \(.*chat\/relay\/state\.ts/.test(new Error().stack ?? "")) add.call(holding, this);
       return add.call(this, value);
     };

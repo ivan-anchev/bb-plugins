@@ -1,9 +1,3 @@
-/* The lines of an open round (fold-line.tsx): one row each, Activity Sidebar's 28px row with its
-   hover wash and focus ring, opening on press to a detail under it. A finding's row is its mark, its
-   severity, its title and, muted, its place, which drops when the feed is narrower than 420px.
-   Every colour is a bb theme token; every class carries the `rmi-` prefix. Text that says what a
-   finding does uses the theme's text tokens (--destructive-text, --warning-text), which read on --card
-   and --popover. */
 .rmi-lines {
   display: flex;
   flex-direction: column;
@@ -39,13 +33,11 @@
 .rmi-fold-row[aria-expanded="true"] {
   background: var(--state-hover);
 }
-/* A note with nothing more to say than its row: no press, so no wash. */
 .rmi-fold-row[data-static] {
   cursor: default;
   background: none;
 }
 
-/* A finding's mark: a 8px square in what the finding does; before its triage, its severity's colour. */
 .rmi-mark {
   flex: 0 0 8px;
   width: 8px;
@@ -73,7 +65,6 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* why it gives way first: the mark and severity say what the finding does; the title ends in an ellipsis, whole in the card. */
 .rmi-line-title {
   flex: 0 1 auto;
   min-width: 0;
@@ -85,7 +76,6 @@
 .rmi-line-title[data-effect="rejected"] {
   color: var(--muted-foreground);
 }
-/* A note on the round: muted, or in its tone's text colour, which reads on --card. */
 .rmi-note-text {
   color: var(--muted-foreground);
 }
@@ -105,7 +95,6 @@
   margin-top: 0;
 }
 @container rmi-feed (max-width: 420px) {
-  /* A note on the round: muted, or in its tone's text colour, which reads on --card. */
 .rmi-note-text {
   color: var(--muted-foreground);
 }
@@ -116,7 +105,6 @@
   }
 }
 
-/* What a line opens to: under its title, on a hairline. */
 .rmi-fold-detail {
   display: flex;
   flex-direction: column;
@@ -140,10 +128,8 @@
   font-weight: 500;
   color: var(--foreground);
 }
-/* why only what blocks in red and what goes to the follow-up in amber: the word says what the mark does. */
 .rmi-said b[data-effect="blocks"] { color: var(--destructive-text); }
 .rmi-said b[data-effect="follow-up"] { color: var(--warning-text); }
-/* why list-style: Tailwind's preflight, which bb's build adds, takes every list's markers away. */
 .rmi-fold-steps {
   display: flex;
   flex-direction: column;
@@ -161,7 +147,6 @@
   line-height: 15px;
   color: var(--subtle-foreground);
 }
-/* A path whole, left to right, wrapping anywhere, its spaces kept. */
 .rmi-fold-place {
   font-family: var(--font-mono);
   white-space: pre-wrap;
@@ -182,7 +167,6 @@
   margin: 0;
 }
 
-/* A finding's hover card: the board's (hover-card.css), under its line. */
 .rmi-finding-card {
   left: 0;
   width: min(284px, 100%);

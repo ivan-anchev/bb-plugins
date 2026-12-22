@@ -7,12 +7,6 @@ import { coordinatorContract, settingsTag, type Settings } from "../../../../con
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../../test-sidebar.ts";
 
-// The Board's Settings as bb mounts the Board: the gear beside the verification chip, the menu it
-// opens with Compaction and its value, the submenu of presets, and each choice saving through
-// setCompactAt, which the server answers by marking the threshold's read stale, as the plugin's
-// server does.
-
-// why: jsdom has none; the rows measure their titles, and the menus' placement watches their size.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -30,15 +24,11 @@ const CODEX_WINDOW = 258_400;
 afterEach(cleanup);
 
 type Server = {
-  /** What a save does: stores the value and marks the read stale (the default), or what the test makes it. */
   save?(store: () => Promise<void>): Promise<void>;
-  /** What a read answers: the stored settings (the default), or what the test makes it. */
   read?(stored: Settings): Settings;
-  /** What showing or hiding the empty statuses does: stores it and marks the read stale (the default), or what the test makes it. */
   toggle?(store: () => Promise<void>): Promise<void>;
 };
 
-/** The Board on a manager whose model's window is `window`, with `compactAt` stored and empty statuses hidden; each setCompactAt in `saves`, each setShowEmptyStatuses in `toggles`, each settings read counted in `reads`. */
 async function mount(threshold: Pick<Settings, "compactAt" | "modelContextWindow">, server: Server = {}) {
   let stored: Settings = { ...threshold, showEmptyStatuses: false };
   const saves: Settings["compactAt"][] = [];
@@ -78,12 +68,10 @@ async function mount(threshold: Pick<Settings, "compactAt" | "modelContextWindow
     sidebarThreads: { status: "ready", threads: [sidebarThread(MANAGER.threadId, "Webhook retries")], projects: [PROJECT] },
   });
   const gear = await view.findByRole("button", { name: "Settings" });
-  /** Waits for every setShowEmptyStatuses so far to land or fail, so none outlives its test. */
   const toggled = async () => void (await Promise.all(toggling));
   return { view, gear, saves, toggles, toggled, reads: () => reads };
 }
 
-/** Opens the Settings menu from its gear, as a key press does, and waits for Compaction to show its value. */
 async function openSettings(gear: HTMLElement, value: RegExp | string) {
   await act(async () => fireEvent.keyDown(gear, { key: "Enter" }));
   const entry = await waitFor(() => {
@@ -94,13 +82,11 @@ async function openSettings(gear: HTMLElement, value: RegExp | string) {
   return entry;
 }
 
-/** Opens Compaction's submenu with ArrowRight, as bb's submenus open from the keyboard. */
 async function openCompaction(entry: HTMLElement) {
   await act(async () => fireEvent.keyDown(entry, { key: "ArrowRight" }));
   return await waitFor(() => document.querySelector<HTMLElement>("[role=menu][aria-label=Compaction]") ?? assert.fail("the submenu is open"));
 }
 
-/** Each row of the submenu: what it reads and whether it is checked. */
 const rows = (submenu: HTMLElement) =>
   Array.from(submenu.querySelectorAll<HTMLElement>("[role=menuitemradio]"), (row) => ({
     row: row.querySelector(".rmi-settings-label")?.textContent,
@@ -272,10 +258,8 @@ test("a read that fails says why in the submenu with Retry, which reads again an
   assert.ok(reads() > before);
 });
 
-/** Show empty statuses in the open Settings menu, a checkbox. */
 const showEmpty = () => document.querySelector<HTMLElement>("[role=menu][aria-label=Settings] [role=menuitemcheckbox]") ?? assert.fail("Show empty statuses");
 
-/** The Board's lane headers, as they read. */
 const lanes = () => Array.from(document.querySelectorAll("h2"), (heading) => heading.textContent);
 
 test("Show empty statuses starts off; picking it closes the menu and shows every status at once, before the save lands; it reads checked when the menu opens again, and picking it again hides them", async () => {

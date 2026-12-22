@@ -13,7 +13,6 @@ import { checkIdSchema, type StoredCheck } from "../../model/verdict/check.ts";
 import { deltaOf, readInOrder } from "../../model/verdict/rounds/delta.ts";
 import { reviewerBrief } from "./reviewer-brief.ts";
 
-/** A git repository in a fresh folder on `main` (or `defaultBranch`), with origin's copy of it as a ref, and ways to run git and the shell in it. */
 function repository(defaultBranch = "main") {
   const dir = mkdtempSync(join(tmpdir(), "reviewer-brief-"));
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
@@ -25,7 +24,6 @@ function repository(defaultBranch = "main") {
     git("commit", "-qm", message);
     return git("rev-parse", "HEAD");
   };
-  /** origin's copy of the default branch, at its tip now. */
   const pushed = () => git("update-ref", `refs/remotes/origin/${defaultBranch}`, git("rev-parse", defaultBranch));
   git("init", "-q", "-b", defaultBranch);
   return { dir, git, sh, write, commit, pushed };
@@ -33,10 +31,6 @@ function repository(defaultBranch = "main") {
 
 const LINES = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`);
 
-/**
- * The commands a later round's reviewer is told to run (deltaText), as its brief gives them: the
- * two-tree diff, the file lists now and at the reviewed round, and the default branch's net change.
- */
 function commandsOf(brief: string) {
   const diff = brief.split("\n\n## ").find((part) => part.startsWith("The diff")) ?? assert.fail("no diff section");
   const all = [...diff.matchAll(/`(git [^`]+)`/g)].map(([, command]) => command ?? "");
@@ -48,7 +42,6 @@ function commandsOf(brief: string) {
   };
 }
 
-/** The brief of round 2 at `head`, after round 1 at `base`. */
 function briefOf(base: string, head: string, defaultBranch = "main"): string {
   const delta = deltaOf(readInOrder([roundOne(base)]));
   if (delta.kind !== "after") return assert.fail("no base");
@@ -56,11 +49,9 @@ function briefOf(base: string, head: string, defaultBranch = "main"): string {
   return reviewerBrief(issue, { headSha: head, prUrl: null, defaultBranch }, { ...delta, round: 1 }, null);
 }
 
-/** The files the brief's lists name, as git prints them in --stat. */
 const filesIn = (sh: (command: string) => string, lists: readonly string[]): string[] =>
   [...new Set(lists.flatMap((list) => sh(`${list} --name-only`).split("\n").filter((line) => line !== "")))].sort();
 
-/** Round 1 at `sha`: reviewed and judged, with nothing blocking, as the base of the next round. */
 function roundOne(sha: string): StoredCheck {
   return {
     id: checkIdSchema.parse(randomUUID()),

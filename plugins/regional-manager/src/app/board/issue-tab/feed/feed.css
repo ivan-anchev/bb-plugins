@@ -1,9 +1,3 @@
-/* An issue's feed in its tab: the Activity head with its filter, round
-   cards, decision cards and quiet lines. Every colour is a bb theme token, never a literal; every
-   class carries the `rmi-` prefix, since bb does not scope a plugin's stylesheet. Result text uses
-   the theme's text tokens (--destructive-text, --warning-text), which read on the page and on --card. */
-
-/* --- A section's head: its title, a count, and controls at its end ---------------------------- */
 .rmi-section-head {
   display: flex;
   align-items: center;
@@ -48,10 +42,6 @@
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
-/* --- Activity: entries in time order ------------------------------------------------------------ */
-/* why a container: a round's lines drop their places when the feed is narrow, whatever the window.
-   why the feed's, not each round's: a container is a stacking context, and a finding's card must
-   paint over the entries after its round. */
 .rmi-entries {
   container: rmi-feed / inline-size;
   display: flex;
@@ -71,9 +61,6 @@
   font-weight: 500;
   color: var(--foreground);
 }
-/* The regional manager as its thread's row draws it (thread/manager-segment.tsx): its avatar, then its
-   name, 6px apart. why one line's height, top-aligned: the avatar overhangs it a little rather than
-   making the manager's lines taller than the rest. */
 .rmi-manager {
   display: inline-flex;
   align-items: center;
@@ -88,7 +75,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A status an entry moved the issue to, mid-line: the Board's glyph (issue-board.css `.rmi-state`) and its name, kept together. */
 .rmi-status {
   white-space: nowrap;
 }
@@ -96,7 +82,6 @@
   display: inline-flex;
   vertical-align: -3px;
 }
-/* Text cut to --rmi-lines lines (clamp.tsx), whole once opened; cut, it sits in a button that opens it. */
 .rmi-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -115,8 +100,6 @@
   border-radius: 4px;
   cursor: pointer;
 }
-/* A quiet row: a machine moment's words, then its time at the row's end. why baseline: opened, the
-   words wrap, and the time stays on their first line. */
 .rmi-line {
   display: flex;
   align-items: baseline;
@@ -124,7 +107,6 @@
   padding: 4px 0;
   color: var(--muted-foreground);
 }
-/* why it gives way only after the text: the head names the agent or the pull request the row is about. */
 .rmi-line-head {
   flex: 0 1 auto;
   min-width: 0;
@@ -147,7 +129,6 @@
   }
 }
 
-/* --- Cards: a round, a decision, a comment ----------------------------------------------------- */
 .rmi-round,
 .rmi-decision {
   margin: 4px 0;
@@ -181,7 +162,6 @@
   font-size: 12px;
   color: var(--destructive-text);
 }
-/* A comment's line of what it answers, quoted. */
 .rmi-comment-quote {
   padding-left: 8px;
   border-left: 2px solid var(--border);
@@ -191,7 +171,6 @@
   white-space: nowrap;
 }
 
-/* --- The composer, at the foot of Activity ------------------------------------------------------ */
 .rmi-composer {
   display: flex;
   flex-direction: column;
@@ -218,7 +197,6 @@
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
-/* On touch: 16px text, so iOS doesn't zoom, and a 44px target to send. why the field's sizing copy too: it sets the field's height only while its text metrics match. */
 @media (pointer: coarse) {
   .rmi-composer textarea,
   .rmi-composer textarea + span {
@@ -231,7 +209,6 @@
   }
 }
 
-/* A round: its head a button, one line, its number, its summary, its findings and its score. */
 .rmi-round-head {
   all: unset;
   box-sizing: border-box;
@@ -261,9 +238,6 @@
   font-weight: 500;
   color: var(--foreground);
 }
-/* why a zero basis: the summary takes what the number and the score leave, and gives way first. */
-/* why a floor: what was handed off is the folded line's point, so the score and the time give way to it
-   first, down to a third of the line. */
 .rmi-round-summary {
   flex: 1 1 0;
   min-width: 33%;
@@ -272,35 +246,29 @@
   white-space: nowrap;
   color: var(--muted-foreground);
 }
-/* Open, the summary and the findings are the steps': the head keeps its number and score. */
 .rmi-round[data-open] .rmi-round-summary {
   visibility: hidden;
 }
 .rmi-round[data-open] .rmi-round-found {
   display: none;
 }
-/* why it never shrinks: the summary gives way first, then the score's reason; the count stays whole. */
 .rmi-round-found {
   flex: none;
   white-space: nowrap;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
-/* When it was handed off, at the head's end. why it may shrink, last: a time from another day carries its date. */
 .rmi-round-head > .rmi-when {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A narrow feed: the count goes, so the summary keeps its room; the round's lines count the findings open. */
 @container rmi-feed (max-width: 420px) {
   .rmi-round-found {
     display: none;
   }
 }
-/* why it may shrink: a reason as long as "Not the claimed commit on a clean tree" ends in an ellipsis at
-   a 360px panel, its whole words in its title and in the open round's verifier step. */
 .rmi-score {
   flex: 0 1 auto;
   min-width: 0;
@@ -316,7 +284,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The round's head only: what its failure did at the issue's cap, beside its score, in the failure's colour. */
 .rmi-score-asked {
   flex: 0 1 auto;
   min-width: 0;
@@ -333,8 +300,6 @@
   margin-top: 0;
 }
 
-/* An open round: what was handed off, its lines (round/lines/lines.css), what became of it, and its
-   report. */
 .rmi-round-body {
   display: flex;
   flex-direction: column;
@@ -347,10 +312,6 @@
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-/* The handoff's attachments (round/attachments.tsx): one wrapping strip under its headline, 48×32
-   thumbnails cropped to their top, then chips holding only a file's name. No label, size or glyph:
-   what each shows is on its card and in its accessible name. A hairline gives a dark capture an
-   edge on the dark card; washes only where a pointer hovers; a 44px target on touch. */
 .rmi-attachments {
   position: relative;
 }
@@ -414,9 +375,6 @@
     color: var(--foreground);
   }
 }
-/* On touch each item gets a 44px row of its own, so a wrapped row's targets never overlap the next:
-   the thumbnail and chip keep their size, centred in it, and their ::before fills it (32 + 2×6 and
-   24 + 2×10), reaching 3px into the 6px gap on each side. */
 @media (pointer: coarse) {
   .rmi-strip {
     row-gap: 0;
@@ -436,8 +394,6 @@
     inset: -10px -3px;
   }
 }
-/* Its card: the hover card's surface, as wide as what it says up to the strip's width. Nothing on it
-   to press, so the pointer passes through to the strip. */
 .rmi-attachment-card {
   left: 0;
   width: max-content;
@@ -468,7 +424,6 @@
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
-/* What became of it: a quiet row, its words wrapping within themselves, its time after them. */
 .rmi-outcome {
   display: flex;
   flex-wrap: wrap;
@@ -481,7 +436,6 @@
   color: var(--muted-foreground);
 }
 
-/* The handoff's report, folded at the end of an open round. */
 .rmi-report-fold > summary {
   display: flex;
   align-items: center;
@@ -524,7 +478,6 @@
   font-weight: 500;
   color: var(--muted-foreground);
 }
-/* why list-style: Tailwind's preflight, which bb's build adds, takes every list's markers away. */
 .rmi-reported ul {
   display: flex;
   flex-direction: column;
@@ -558,7 +511,6 @@
   overflow: auto;
 }
 
-/* A research handoff's report: its file beside its title, then the report in a box that scrolls. */
 .rmi-report-head {
   display: flex;
   align-items: baseline;

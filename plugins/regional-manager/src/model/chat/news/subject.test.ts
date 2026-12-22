@@ -3,9 +3,6 @@ import { test } from "node:test";
 import { issueIdSchema } from "../../issue/issue.ts";
 import { parsedSubject, subjectKey, type Subject } from "./subject.ts";
 
-// What news is about, as the manager writes it: an issue id in any case is that issue, in capitals;
-// anything else is a short name, kept as written and compared with case set aside.
-
 const BBP_12: Subject = { kind: "issue", issueId: issueIdSchema.parse("BBP-12") };
 
 const CASES: [string, Subject][] = [

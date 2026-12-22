@@ -16,7 +16,6 @@ import { commentIdSchema } from "./comment-id.ts";
 import type { Comment } from "./comment.ts";
 import { feedOf } from "./feed.ts";
 
-/** What feedOf is made of. */
 type FeedFacts = Parameters<typeof feedOf>[0];
 import type { Logged } from "./log-event.ts";
 import { roundOf, scoreOf, type Round, type Step } from "./round.ts";
@@ -27,7 +26,6 @@ const [A1, A2] = [agentIdSchema.parse("a1"), agentIdSchema.parse("a2")];
 const CRITERIA = ["npm run check passes", "the card shows the row's facts when its read fails", "Escape closes the card"];
 const SHA = "a".repeat(40);
 
-/** A uuid whose last digits are `n`, so a fixture's ids read in order. */
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 function handoff(n: number, agentId: AgentId, at: number, status: Handoff["status"] = "done"): Handoff {
@@ -65,7 +63,6 @@ const stored = (events: [number, InboxEvent][]): StoredEvent[] => events.map(([a
 const pr = (state: PrSnapshot["state"], ci: PrSnapshot["ci"]): PrSnapshot => ({ forge: "github", number: 219, url: "https://github.com/ivan-anchev/bb-plugins/pull/219", state, draft: false, review: "none", ci, headSha: SHA, failedChecks: [] });
 const agent = (id: AgentId, startedAt: number, ended: Agent["ended"]): FeedFacts["agents"][number] => ({ id, startedAt, ended });
 
-/** BBP-19 as it went: a1 failed twice, the manager handed it to a2, which failed once and then passed; #219 opened, passed CI and merged. */
 function bbp19(): FeedFacts {
   const one = handed(handoff(1, A1, 3_000), returned(["pass", "fail", "fail"], 3_500, { kind: "sent-back", round: 1, ci: { kind: "none" } }, [
     { title: "The spinner stays", file: "src/card.tsx", line: 4, severity: "must-fix", claim: "The spinner stays.", origin: "new", result: "anchored", anchor: "criterion", steps: null, reason: "Seen." },
@@ -227,10 +224,8 @@ test("a verdict failed by its checkout and a criterion names its checkout first,
   assert.deepEqual([round.verdict?.outcome, scoreOf(round)], [{ kind: "fail", by: "checkout" }, { kind: "failed", by: "checkout" }]);
 });
 
-/** The issue's log: each status as the plugin observed it, at its time. */
 const observed = (statuses: [number, IssueStatus][]): Logged[] => statuses.map(([at, status]) => ({ at, event: { kind: "status", status } }));
 
-/** Every round step shown with the status it moved the issue to, as [step, its time, the status]. */
 function glyphsOf(entries: readonly Entry[]): [string, number, IssueStatus][] {
   return entries.flatMap((entry): [string, number, IssueStatus][] => {
     if (entry.kind !== "round") return [];
@@ -240,7 +235,6 @@ function glyphsOf(entries: readonly Entry[]): [string, number, IssueStatus][] {
   });
 }
 
-/** The statuses no moment explains, each a line of its own, as [its time, the status]. */
 const movesOf = (entries: readonly Entry[]): [number, IssueStatus][] => entries.flatMap((entry): [number, IssueStatus][] => (entry.kind === "moved" ? [[entry.at, entry.status]] : []));
 
 test("each observed status belongs to the latest moment before it since the status before: a round's handed, review, verdict or outcome step shows it, any other moment says it in its words", () => {
@@ -344,7 +338,6 @@ test("a status belongs only to what was written before it, even when the clock s
   ]);
 });
 
-/** A feed of an issue filed at 1,000 whose log is `log`, and nothing else. */
 const loggedOnly = (log: Logged[]) => feedOf({ issue: { createdAt: 1_000 }, agents: [], handed: [], finalChecks: [], decisions: [], events: [], log, comments: [], followUps: [], followUpOf: null });
 
 test("a status the moment before it doesn't say is a row of its own: a parent's title edited, then its sub-issue starting, reads Moved to In progress", () => {

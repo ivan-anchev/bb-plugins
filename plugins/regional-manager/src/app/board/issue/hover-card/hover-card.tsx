@@ -1,14 +1,3 @@
-// An issue's hover card (card-intent.ts says when it shows), Activity Sidebar's card by the row
-// (src/ui/card/card-body.tsx): the issue's title whole, up to three lines; its status, its agent and
-// its Jira key, as plain text (the row's badge is the link); what it waits on the user for, or else
-// its headline, which the row leaves out; its pills spelled out; and its sub-issues as a tree on
-// the board's rails, or what blocks it and what it blocks, each the other issue's glyph, id and title. A board row's card opens under its row, or above it where
-// the panel has no room below; an issue link's card in chat floats by the link, fixed in the window
-// (placement.ts). Display only: the row's label, or the link, names the issue, and pressing either
-// opens the issue's tab, which holds the rest, so the card is hidden from a screen reader, unless it
-// is capped: then its body scrolls, and is a labelled tab stop the keyboard reaches and scrolls
-// (REVIEW.md). Focus in the card goes back to its row, or its link, as the card goes, however it is
-// put away.
 import "./hover-card.css";
 import { useCallback, useEffect, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
 import type { IssueRow as Row } from "../../../../contract.ts";
@@ -23,40 +12,29 @@ import { useRowPlacement, type FloatingPlacement, type Side } from "./placement.
 
 export type HoverCardProps = {
   issue: Row;
-  /** Every issue on the board, which its sub-issues and blockers are. */
   issues: readonly Row[];
-  /** Its line to the intent that shows it: Escape puts it away, wherever focus is, and it is on screen while mounted. */
   presence: CardPresence;
-  /** Why the latest read of the board failed while the card shows what an earlier one read; left out: it didn't. */
   failure?: string;
 };
 
-/** A board row's card, in the row's box. */
 export function HoverCard(props: HoverCardProps) {
   const { ref, placement } = useRowPlacement();
   const attach = useCallback((element: HTMLDivElement | null) => void (ref.current = element), [ref]);
   return <Card {...props} attach={attach} place={{ kind: "row", placement }} className="rmi-card" trigger={rowOf} />;
 }
 
-// ------------------------------------------------------------------ layer 2
-
 type CardProps = HoverCardProps & {
-  /** Gives the card's element to its placement, which measures it; stable. */
   attach(element: HTMLDivElement | null): void;
-  /** Where the card sits: in its row's box, by the side its placement picked; or floating in the window by a link, where its placement also measures its body. */
   place: { kind: "row"; placement: Side } | { kind: "floating"; placement: FloatingPlacement; body: RefObject<HTMLDivElement | null> };
   className: string;
-  /** What focus in the card goes back to as it goes or loses its cap, so it never drops to the page or into a hidden card (REVIEW.md): its row's button, or its link. */
   trigger(card: HTMLElement): HTMLElement | null;
 };
 
-/** The card a row's and a link's (chat-links/card) share: Escape and its presence, focus handed back, and the issue's details. */
 export function Card({ issue, issues, presence, failure, attach, place, className, trigger }: CardProps) {
   const { placement } = place;
   useEscapeCloses(presence.close);
   useEffect(() => presence.mounted(), [presence]);
   const own = useRef<HTMLDivElement>(null);
-  // why one callback: the card hands focus back as it unmounts; a ref that changed per render would hand it back on every render.
   const cardRef = useCallback(
     (element: HTMLDivElement | null) => {
       own.current = element;
@@ -67,7 +45,6 @@ export function Card({ issue, issues, presence, failure, attach, place, classNam
   );
   const pick = (ids: readonly IssueId[]) => issues.filter(({ id }) => ids.includes(id));
   const capped = placement.cap !== null;
-  // why: a card that no longer needs its cap has no tab stop and is hidden from a screen reader, so focus in it goes back to its row or link (REVIEW.md).
   useLayoutEffect(() => {
     const element = own.current;
     if (!capped && element !== null) handBack(element, trigger);
@@ -103,23 +80,10 @@ export function Card({ issue, issues, presence, failure, attach, place, classNam
   );
 }
 
-// ------------------------------------------------------------------ layer 2
-
-/**
- * Gives focus in the card back to its trigger. why not scrolling to it: a card goes as its link
- * scrolls out of sight, and focus going back must not pull the message list back to the link the
- * user scrolled away from.
- */
 function handBack(card: HTMLElement, trigger: (card: HTMLElement) => HTMLElement | null): void {
   if (card.contains(document.activeElement)) trigger(card)?.focus({ preventScroll: true });
 }
 
-/**
- * Escape, wherever focus is, puts the card away and holds bb's own Escape, which would leave the page,
- * only while the card is mounted, so nothing hidden ever swallows it. why the document, bubbling: what
- * has focus acts on Escape first, and bb's, on the window, after; it skips an Escape whose default was
- * prevented.
- */
 function useEscapeCloses(onClose: () => void): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -132,13 +96,10 @@ function useEscapeCloses(onClose: () => void): void {
   }, [onClose]);
 }
 
-/** A row's card's trigger: its row's button. */
 const rowOf = (card: HTMLElement): HTMLElement | null => card.closest(".rmi-rowbox")?.querySelector<HTMLElement>(".rmi-row") ?? null;
 
-/** A card's height cap when its side of its anchor has too little room (hover-card.css `.rmi-card-body`). */
 export const capStyle = ({ cap }: Side): CSSProperties & Partial<Record<"--rmi-card-cap", string>> => (cap === null ? {} : { "--rmi-card-cap": `${cap}px` });
 
-/** The parent's sub-issues, hung from its heading on the rails, as on the board; none when it has none. */
 function SubIssues({ rows }: { rows: readonly Row[] }) {
   if (rows.length === 0) return null;
   return (
@@ -156,12 +117,9 @@ function SubIssues({ rows }: { rows: readonly Row[] }) {
   );
 }
 
-/** A card line is 22 tall; the trunk runs under the heading's first letter, and the elbow ends short of the line's glyph (hover-card.css `.rmi-card-tree > li`). */
 const CARD_RAILS: RailShape = { line: 22, trunk: 4.5, tip: 14 };
-/** How far the first rail reaches up to the heading: the gap under it. */
 const HEADING_REACH = 2;
 
-/** A section of related issues, each a line of its own; none when there are none. */
 function Related({ title, rows }: { title: string; rows: readonly Row[] }) {
   if (rows.length === 0) return null;
   return (
@@ -174,7 +132,6 @@ function Related({ title, rows }: { title: string; rows: readonly Row[] }) {
   );
 }
 
-/** Another issue as the card names it: its glyph, its id and its title. */
 function Line({ row }: { row: Row }) {
   return (
     <div className="rmi-card-line">

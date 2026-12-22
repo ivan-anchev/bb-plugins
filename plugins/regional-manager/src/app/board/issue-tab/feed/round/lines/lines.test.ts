@@ -8,16 +8,10 @@ import { reviewSchema } from "../../../../../../model/verdict/review.ts";
 import { storedVerdictSchema, withReview, type ShownVerdict } from "../../../../../../model/verdict/verdict.ts";
 import { agent, bodyOf, COORDINATOR, id, issue, opened, SHA } from "../../../../../testing/test-tab.ts";
 
-// An open round's findings, a line each: its mark, labelled with its severity and what it does to
-// the work, its severity, its title and its place; a card on hover and focus; its claim, the
-// verifier's word and reason, a bug's steps and its full path on press. A round stored before
-// findings had titles shows each by the title its claim gives it.
-
 afterEach(cleanup);
 
 const WEB_1 = [issue("WEB-1", { status: "in-review", headline: "✓ Verified: Retries land" })];
 
-/** BBP-93's round 1 in short: a must-fix the verifier anchored as a bug, with its steps, and a should-fix it confirmed, which goes to the follow-up. */
 const PATH = "plugins/regional-manager/src/server/verify/verifier-brief.ts";
 const ANCHORED: RoundBody["findings"][number] = {
   title: "A final check re-applies a decision blocker the user has since changed",
@@ -144,7 +138,6 @@ test("the verifier's own findings follow the reviewer's, marked by what their se
   assert.deepEqual([...detailOf(lines()[1] ?? assert.fail("no line")).children].map((part) => part.textContent), ["Only Escape closes it.", "should-fix · the verifier's own"]);
 });
 
-/** A check as stored before findings had titles and origins, criteria a `shows` line and verifier findings a shape, and a bug's steps were one numbered line: parsed as the store parses it. */
 function legacyCheck(): Check {
   const review = reviewSchema.parse({
     state: "reported",
@@ -189,7 +182,6 @@ test("a round stored before findings had titles renders through the titles deriv
   assert.deepEqual(failed.map((line) => line.querySelector(".rmi-line-title")?.textContent), ["1 failing: caps the backoff."]);
 });
 
-/** The feed laid out as the browser would, in a window `window.innerHeight` tall: each line's box at `line` (as it is when measured, so a test moves it by changing it), a finding card's content `height` tall. why stubs: jsdom lays nothing out. */
 function laidOut(line: { top: number; bottom: number }, height: number): () => void {
   const rect = (top: number, bottom: number) => DOMRect.fromRect({ x: 0, y: top, width: 549, height: bottom - top });
   const boxOf = HTMLElement.prototype.getBoundingClientRect;

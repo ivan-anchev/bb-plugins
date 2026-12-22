@@ -1,7 +1,3 @@
-// An issue's pull request or merge request, Activity Sidebar's badge (src/ui/row/pr-badge.tsx): its
-// glyph and number in its state's token on a 10% wash of it (badges.css `.rmi-pr`), then a dot
-// for CI on its head commit, as the plugin last read them. It links to the change request. A
-// GitLab number reads `!41`, as GitLab writes it; GitHub's stays bare, as Activity Sidebar's does.
 import "./badges.css";
 import type { ReactNode } from "react";
 import { FORGE, prRef, type PrBadgeFacts } from "../../../../model/verdict/pr.ts";
@@ -14,7 +10,6 @@ export function PrBadge({ pr }: { pr: PrBadgeFacts }) {
   const state: BadgeState = pr.state === "open" && pr.draft ? "draft" : pr.state;
   const ci = CI_NAME[pr.ci];
   const noun = FORGE[pr.forge].noun;
-  // why the same in its label: a screen reader and a tooltip read the number as the badge shows it.
   const number = pr.forge === "gitlab" ? prRef(pr) : String(pr.number);
   const said = [`${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${number}, ${state}`, ci, pr.failedChecks.length > 0 ? `failed: ${pr.failedChecks.join(", ")}` : null].filter((part) => part !== null).join(", ");
   return (
@@ -33,7 +28,6 @@ const GLYPH: Record<BadgeState, ReactNode> = {
   closed: <ClosedGlyph />,
 };
 
-/** Zeron's `pull-request` icon at 11. */
 function PullRequestGlyph() {
   return (
     <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -45,7 +39,6 @@ function PullRequestGlyph() {
   );
 }
 
-/** Zeron's `git-merge` icon at 11. */
 function MergedGlyph() {
   return (
     <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -57,7 +50,6 @@ function MergedGlyph() {
   );
 }
 
-/** Zeron's `pull-request-closed` icon at 11. */
 function ClosedGlyph() {
   return (
     <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -69,7 +61,6 @@ function ClosedGlyph() {
   );
 }
 
-/** Zeron's `pull-request-draft` icon at 11. */
 function DraftGlyph() {
   return (
     <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>

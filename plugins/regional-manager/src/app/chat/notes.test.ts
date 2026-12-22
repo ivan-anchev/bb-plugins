@@ -11,11 +11,6 @@ import { decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
-// A manager's note in its chat, under the summary bb draws as the message: its picture shown open,
-// then a closed, muted "Details" row that opens the details in place, as bb's Markdown draws
-// them, with Copy for their Markdown at their foot; a press on a local file link in them opens bb's
-// preview; a read that fails says so beside Retry.
-
 const { notesDirective } = await import("./notes.tsx");
 
 afterEach(() => {
@@ -31,24 +26,17 @@ const WORK: ChatNotes["work"] = { threadId: "thr_work", projectId: "prj_1", host
 const DETAILS = `## Why\n\n${"word ".repeat(460)}\n\n| check | state |\n| - | - |\n| CI | green |`;
 const VISUAL = "```mermaid\ngraph TD; a-->b\n```";
 
-/** The manager's board as its read answers, which a test changes as the board does, then says so with bb's invalidation. */
 const board: { issues: IssueRow[] } = { issues: [] };
 const issueRow = (raw: string, fields: Partial<IssueRow>): IssueRow => ({ id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, jira: null, ...fields });
 
-/** The manager as the plugin lists it: its chat, the thread the message is in, before its work thread. */
 const CHAT_ROW: Coordinator = { ...MANAGER_ROW, threadId: "thr_chat", workThreadId: "thr_work" };
 
-/**
- * The directive as bb mounts it in a chat message of thr_chat naming the notes `ids`, over an RPC
- * answering `answer` for them, the manager's board read, and the managers' list (by default with thr_chat its chat).
- */
 function mount(answer: () => ChatNotes | null | Promise<ChatNotes | null>, clipboard: () => Promise<boolean> = async () => true, managers: Coordinator[] = [CHAT_ROW], ids: readonly string[] = [ID]) {
   const props = { attributes: { ids: ids.join(",") }, source: `::rm-notes{ids="${ids.join(",")}"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
   const read = (): Board => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: board.issues });
   return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read, coordinators: () => ({ coordinators: managers, notStarted: [] }) }, experimental_copyToClipboard: clipboard });
 }
 
-/** The details open, with a local link bb's Markdown would draw for `href` in them. why added here: the test's Markdown draws text, and bb's draws a local link as a file:// anchor (BBP-262). */
 async function withLink(href: string) {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: "See the report." }, news: null } }));
   fireEvent.click(await view.findByRole("button", { name: /Details/ }));
@@ -57,18 +45,12 @@ async function withLink(href: string) {
   return { view, link };
 }
 
-/** What bb's Markdown draws of the manager's words, a subject's issue link aside. */
 const drawn = (view: ReturnType<typeof mount>) =>
   view
     .queryAllByTestId("bb-markdown")
     .filter((element) => element.closest(".rmi-subject") === null)
     .map((element) => element.textContent);
-/** An issue's chat link, as the manager writes it and bb's Markdown draws it, so the chat-links overlay gives it its glyph, card and press. */
 const LINK = (id: string) => `[${id}](/plugins/regional-manager/regional-managers/issue/${MANAGER}/${id})`;
-/**
- * The chip's link as bb's Markdown draws it in a message: an anchor in its Markdown preview. why
- * drawn here: the test's Markdown draws text (BBP-28, BBP-262).
- */
 function renderedLink(box: Element): HTMLAnchorElement {
   const markdown = box.querySelector(".rmi-subject-link [data-testid=bb-markdown]") ?? assert.fail("no chip link");
   markdown.setAttribute("data-markdown-preview", "");
@@ -77,7 +59,6 @@ function renderedLink(box: Element): HTMLAnchorElement {
   markdown.replaceChildren(anchor);
   return anchor;
 }
-/** A batch row's box: its chevron, chip, button and time. */
 const boxOf = (button: HTMLElement | undefined) => button?.closest(".rmi-rowbox") ?? assert.fail("no row box");
 
 test("a note with details shows a closed row that reads just Details, and nothing of the details until it opens; it opens in place and folds again", async () => {
@@ -156,9 +137,6 @@ test("Copy that bb's clipboard refuses says it couldn't copy", async () => {
 test("opening and closing a row leaves the chat's scroll to bb: it writes no scroll of its own, whatever bb does as the details grow", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: DETAILS }, news: null } }));
   const row = await view.findByRole("button", { name: /Details/ });
-  // why stubbed: jsdom lays nothing out, so the test plays bb's scroller, held at the chat's latest message, and where the row sits in it.
-  // why no write may land: bb holds a chat at its latest message and undoes, as it next lays out, any scroll it didn't make, so a plugin
-  // that kept the row in place fought it every frame, and the chat jumped (BBP-327).
   const scroller = view.container;
   scroller.style.overflowY = "auto";
   const page = { scrollTop: 3_000, rowTop: 357 };
@@ -167,10 +145,10 @@ test("opening and closing a row leaves the chat's scroll to bb: it writes no scr
   row.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: page.rowTop - (page.scrollTop - 3_000), width: 100, height: 26 });
 
   fireEvent.click(row);
-  page.scrollTop += 2_809; // bb follows the details down as they grow under the row
+  page.scrollTop += 2_809;
   fireEvent.scroll(scroller);
   fireEvent.click(row);
-  page.scrollTop -= 2_809; // and back up as they fold
+  page.scrollTop -= 2_809;
   fireEvent.scroll(scroller);
 
   assert.deepEqual(writes, []);
@@ -198,12 +176,6 @@ test("a note whose manager is gone draws nothing", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(view.container.textContent, "");
 });
-
-// News: one note shows what it is about and when it was written above its picture and details; a
-// batch shows a line of facts counting its updates, then a card with a row per subject: its chip,
-// its latest summary on one line, its time and how many it replaced; each opens on its own to the
-// summary whole, its picture and its details, then Earlier, each replaced update dated with its own
-// Details row. An issue's chip is its live status, which changes as the board does.
 
 const ID_2 = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b11");
 const ID_3 = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b12");
@@ -319,7 +291,6 @@ test("a question and an update on one issue draw one row for it: the question's 
   board.issues = [issueRow("BBP-14", { status: "in-progress", needsYou: "Ship the prototype as is?" })];
   const question = pointerOf("regional-manager", MANAGER, { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-14"), question: "Ship the prototype as is?", askedAt: TODAY_1410 }, ID);
   const ready: News = { id: ID_2, coordinatorId: MANAGER, summary: "The Details prototype is ready.", visual: null, details: null, urgency: "news", at: TODAY_1414, about: BBP_14, asks: null };
-  // The row 0.65 drew for them (server/chat/reply/history-rows.ts): the question leads its issue's row, the update under it.
   const row0 = { about: question.about, latest: update(question.id, question.summary, question.at), earlier: [update(ready.id, ready.summary, ready.at)] };
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [row0] } }), undefined, [CHAT_ROW], [ID, ID_2]);
 
@@ -358,7 +329,6 @@ test("pressing a row's issue link opens the issue's tab and leaves the row folde
   const opened: string[] = [];
   const message = { id: "msg_1", threadId: MANAGER_THREAD, turnId: "turn_1", projectId: null };
   const answer = (): ChatNotes => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [{ about: BBP_14, latest: update(ID_2, "Green.", TODAY_1414), earlier: [update(ID_3, "Running.", TODAY_1410)] }] } });
-  // why the overlay and a pane: the press is the chat-links overlay's, which opens the tab in the manager's pane, as in bb.
   const Window = () =>
     h(
       Fragment,
@@ -398,10 +368,6 @@ test("a batch spanning days shows the date of a time that isn't today's", async 
   const dated = new Date(yesterday).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   assert.equal(view.container.querySelector(".rmi-notes-facts")?.textContent, `2 updates · ${dated} to ${shown(TODAY_1538)}`);
 });
-
-// Show in work thread on a batch's rows: each opened row's latest update, and each update under
-// Earlier, that the work thread can show the turn of opens it there in a split on the right; one
-// with no turn offers none. A note with nothing beyond its summary draws nothing, and reads nothing.
 
 test("an opened row offers Show in work thread beside Copy, and each earlier update its own, each opening the work thread at the turn that wrote it; an update with no turn offers none", async () => {
   const view = mount(() => ({

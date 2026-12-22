@@ -19,10 +19,8 @@ type Node = {
   pipeline?: { status: string; jobs?: { name: string; allowFailure: boolean }[] } | null;
 };
 
-/** The fields a merge request's review feedback is read from, as GitLab names them. */
 const FEEDBACK = ["detailedMergeStatus", "resolvableDiscussionsCount", "resolvedDiscussionsCount"];
 
-/** GitLab's merge request node, as GitLab's GraphQL answers the watch's selection: iid a string, the state lower case, the feedback fields only when `asked`. */
 const node = ({ iid = "41", state = "opened", draft = false, approved = false, approvers = 0, mergeStatus = "MERGEABLE", discussions = { resolvable: 0, resolved: 0 }, pipeline = null }: Node, asked: boolean) => ({
   iid,
   webUrl: `https://${HOST}/frontend/station-ws/-/merge_requests/${iid}`,
@@ -35,11 +33,6 @@ const node = ({ iid = "41", state = "opened", draft = false, approved = false, a
   headPipeline: pipeline === null ? null : { status: pipeline.status, jobs: { nodes: pipeline.jobs ?? [] } },
 });
 
-/**
- * glab answering each `api graphql` run with each aliased branch's node from `nodes` (absent: no
- * merge request), on a GitLab whose schema lacks the fields in `lacks`, refused as glab prints
- * GitLab's errors; every run's arguments.
- */
 function glabAnswering(nodes: ReadonlyMap<string, Node>, lacks: readonly string[] = []) {
   const runs: string[][] = [];
   const run = async (cli: Cli, args: string[]) => {
@@ -58,10 +51,8 @@ function glabAnswering(nodes: ReadonlyMap<string, Node>, lacks: readonly string[
   return { run, runs };
 }
 
-/** A fresh plugin instance's GitLab read of these branches, glab run as `run`. */
 const readGitLab = (run: (cli: Cli, args: string[]) => Promise<string>, repo: typeof REPO, branches: readonly string[]) => createGitLabReader(run)(repo, branches);
 
-/** The merge request a GitLab read found for one branch whose node is `fields`. */
 async function one(fields: Node): Promise<PrSnapshot | null> {
   const read = await readGitLab(glabAnswering(new Map([["feat", fields]])).run, REPO, ["feat"]);
   return read.kind === "read" ? (read.prs.get("feat") ?? null) : assert.fail(read.unavailable.reason);
@@ -165,7 +156,6 @@ test("discussions: GitLab's query names detailedMergeStatus and both discussion 
   }
 });
 
-/** What a glab run that exited 1 with this on stderr (and stdout) makes the read say. */
 async function failedWith(failure: object) {
   const run = async () => {
     throw Object.assign(new Error("Command failed: glab api graphql"), failure);

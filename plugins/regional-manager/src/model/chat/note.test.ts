@@ -2,9 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fallbackNote, idsInMessage, idsOfDirective, messageMarkdown, noteIdSchema, noteOfRefused, parsedWritten, type Written } from "./note.ts";
 
-// A note as crew_reply takes it: a summary of one paragraph of at most 300 characters as a reader
-// sees them, at most one picture shown open, and details of up to 20,000 characters, folded.
-
 const ID = noteIdSchema.parse("reply-6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 const LINK = "/plugins/regional-manager/regional-managers/issue/6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10/BBP-14";
 const note = (summary: string, more: Partial<Written> = {}): Written => ({ summary, visual: null, details: null, ...more });
@@ -90,21 +87,16 @@ test("parsedWritten names crew_ask_user's context where crew_reply names its sum
   assert.deepEqual(parsedWritten(note("- a"), "context"), { refused: "context is one paragraph of plain words, links, bold and code. Lists, headings, tables, diagrams, pictures and pages go in details." });
 });
 
-// The fallback: a user's turn that ended with no reply posts the manager's words as a note, its
-// summary their lead sentence, all of them under Details. It writes no word of its own.
-
 const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
 const FILLER = "\n\nThe canary is starting, and the rollout follows it once its checks pass. ".repeat(4);
 const LONG_URL = `https://example.com/${"reports/".repeat(60)}r`;
 const fallbacks: [string, string, Written][] = [
-  // A short answer: one that passes as a summary, its references inline, is posted exactly as written.
   ["one short sentence is the whole message, with no Details row", "BBP-5's review is next.", note("BBP-5's review is next.")],
   ["a short answer wrapped by hand is posted as written", "BBP-5's review\nis next.", note("BBP-5's review\nis next.")],
   ["a short answer keeps its link, bold and code", "**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.", note("**[BBP-12](/x/BBP-12)** merged with `npm test` green. Next up: BBP-14.")],
   ["a short answer whose bold runs over its first sentence is posted whole", "This is **important. Update today.**", note("This is **important. Update today.**")],
   ["a reference link's definition is written inline: one short sentence, still a link, no Details row", "Read [the report][r].\n\n[r]: https://example.com/r", note("Read [the report](<https://example.com/r>).")],
   ["a reference link with a long address stays one linked sentence, with no Details row", `Read [the report][r].\n\n[r]: ${LONG_URL}`, note(`Read [the report](<${LONG_URL}>).`)],
-  // Anything else: the first sentence a reader sees, as plain text, with all of the words under Details.
   ["900 characters: the first sentence, with all 900 under Details", NINE_HUNDRED, note("BBP-12 merged and its agent is archived.", { details: NINE_HUNDRED })],
   ["a bold first sentence leads as plain words", `**It passed.** Deploy tomorrow.${FILLER}`, note("It passed.", { details: `**It passed.** Deploy tomorrow.${FILLER}` })],
   ["a heading first: its words lead", "## Status\n\nAll green. Two left.", note("Status", { details: "## Status\n\nAll green. Two left." })],

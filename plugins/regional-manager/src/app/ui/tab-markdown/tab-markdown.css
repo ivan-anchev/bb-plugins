@@ -1,9 +1,3 @@
-/* Markdown in an issue's tab (tab-markdown.tsx), at the size of the text it stands in for, its
-   headings a step above it and below the issue's title (15px). why over bb's Markdown: it sizes a
-   chat message (14px, 16px headings), louder than the issue's own title. why bb's own attribute
-   with the class: bb merges the class onto its `[data-markdown-preview]` box beside its own
-   utilities, and this must outrank them. why normal white-space: the text it stands in for keeps a
-   plain text's line breaks, which in Markdown are the renderer's to draw. */
 [data-markdown-preview].rmi-markdown {
   font-size: inherit;
   line-height: inherit;
@@ -16,11 +10,6 @@
   line-height: 20px;
 }
 
-/* Tables, framed as Zeron frames them in chat (its theme.css scopes the frame to chat's message
-   column, so a tab's tables get none): a 12px rounded frame, the header in the muted ink, rows on
-   the theme's seams. bb sets a table in a band that may grow past the text; here it keeps to the
-   text's width, and a wider table scrolls inside its frame. why !important: bb sets the band's width
-   and margins inline. */
 [data-markdown-preview].rmi-markdown div:has(> div > table) {
   width: 100% !important;
   margin-inline: 0 !important;

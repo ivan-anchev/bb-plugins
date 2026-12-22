@@ -1,5 +1,3 @@
-/* The rails that hang a sub-issue from its parent (rails.tsx): the theme's own hairline, laid over
-   the line's left edge, never in the pointer's way. Every class carries the `rmi-` prefix. */
 .rmi-rails {
   position: absolute;
   top: 0;

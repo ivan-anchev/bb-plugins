@@ -7,13 +7,10 @@ import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 import type { Chat } from "./chat-store.ts";
-
-// A note is its work turn's one reply: what it says and the images it shows are kept with that reply
-// in one transaction, so a failed write keeps none of them, and the same note can then be kept.
 
 const CHAT: Chat = { coordinatorId: MANAGER, threadId: "thr_chat", workThreadId: "thr_manager_1", deskId: "rm-chat-claude-code" };
 const IMAGE = attachmentIdSchema.parse("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed");
@@ -79,9 +76,6 @@ test("removing a manager removes its notes, and leaves another's", () => {
   assert.deepEqual(store.notes([mine.id, theirs.id]), [theirs]);
 });
 
-// A note no reply row stands for, a turn's fallback or a question's context, is kept on its own,
-// all of one settle's notes in one transaction.
-
 test("notes no reply stands for are kept and read back, each opening the work thread where it was kept to; a failed write of one keeps none of them, and the retry keeps both", () => {
   const { db, store } = freshStore();
   const [fallback, context] = [noteOf(1, "All 900 characters."), noteOf(2, null)];
@@ -121,7 +115,7 @@ test("a reply kept unanchored is anchored once its turn ends; a failed write of 
 
 test("a reply's anchor kept on its reply before the upgrade is its note's after it", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_seq"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_seq"))));
   const [anchored, searching] = [noteOf(1, null), noteOf(2, null)];
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
@@ -139,10 +133,9 @@ test("a reply's anchor kept on its reply before the upgrade is its note's after 
 
 test("a reply's note kept before the upgrade reads back after it, and a note with no reply can then be kept", () => {
   const { db, storage } = memoryStorage();
-  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_unbound"));
-  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const before = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_unbound"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, before));
   const reply = noteOf(1, "Kept before.");
-  // why off for these rows alone: they stand for a manager's whole history, of which the test needs its reply.
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
   db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, at) VALUES (?, ?, ?, ?, ?, ?)").run(MANAGER, reply.id, CHAT.threadId, CHAT.workThreadId, 10, 2_000);
@@ -156,10 +149,6 @@ test("a reply's note kept before the upgrade reads back after it, and a note wit
   assert.deepEqual(store.notes([reply.id, fallback.id]), [reply, fallback]);
 });
 
-// News waits unposted until it is due; posting it shows its message and stamps it in one
-// transaction, and turning the chat off drops what still waits with the switch.
-
-/** Odd notes are about an issue, even ones about a release in the manager's words. */
 const newsOf = (n: number, urgency: "news" | "now", at: number): Extract<News, { asks: null }> => {
   const { id, coordinatorId, summary, visual, details } = noteOf(n, null);
   return { id, coordinatorId, summary, visual, details, urgency, at, about: n % 2 === 0 ? RELEASE : ISSUE, asks: null };
@@ -228,7 +217,6 @@ test("a message 0.65 posted with rows reads back whole: the notes its directive 
   const { db, store } = freshStore();
   const [first, second, joined, later] = [newsOf(1, "news", 3_000), newsOf(2, "news", 3_100), newsOf(3, "news", 5_000), newsOf(4, "news", 6_000)];
   for (const [note, seq] of [[first, 10], [second, 12], [joined, 14], [later, 16]] as const) store.recordNote({ ...posted(note, seq), files: [] });
-  // As 0.65 stamped a batch and a row that joined it later: every note under the message's first.
   const stamp = db.prepare("UPDATE chat_notes SET posted_at = ?, message_id = ? WHERE id = ?");
   for (const [note, at] of [[first, 4_000], [second, 4_000], [joined, 5_100]] as const) stamp.run(at, first.id, note.id);
 
@@ -279,10 +267,9 @@ test("a chat ticket no thread bound is taken back with its role; a failed delete
 
 test("news kept before subjects reads back about none; a note that is half answer, half news can't be kept", () => {
   const { db, storage } = memoryStorage();
-  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));
-  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const before = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, before));
   const kept: News = { ...newsOf(1, "news", 3_000), about: null };
-  // why off for these rows alone: they stand for a manager's whole history, of which the test needs its note.
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
   db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency, at) VALUES (?, ?, ?, 'news', ?)").run(kept.id, MANAGER, kept.summary, 3_000);
@@ -298,10 +285,6 @@ test("news kept before subjects reads back about none; a note that is half answe
   assert.throws(() => insert.run("d", MANAGER, "later", 3_000, null, null), /CHECK/);
 });
 
-// A question on an issue asked while the manager's chat is bound owes the chat one line pointing to
-// it (model/chat/news/pointer.ts), for as long as it is open; the line is kept only as it posts.
-
-/** MANAGER with its chat bound, and an issue on its board; `chat` false: no chat. */
 function withIssue({ chat }: { chat: boolean }) {
   const fresh = freshStore();
   if (chat) fresh.store.bindTicket(fresh.store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);

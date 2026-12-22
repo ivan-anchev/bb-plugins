@@ -19,7 +19,6 @@ const SHA = "a".repeat(40);
 type Settlement = Extract<Verdict, { state: "returned" }>["settlement"];
 const CHECKED: Settlement = { kind: "checked", refused: null, ci: { kind: "none" } };
 
-/** A verdict its verifier returned, settled as `settlement`, failing one of two criteria or passing both. */
 const returned = (passed: boolean, settlement: Settlement = CHECKED): Verdict => ({
   state: "returned",
   attachments: [],
@@ -43,7 +42,6 @@ const FAILED = returned(false);
 
 const handoffBy = (agentId: typeof A1): CheckSubject => ({ kind: "handoff", agentId, handoffId: handoffIdSchema.parse(randomUUID()), headSha: SHA, prUrl: null, branch: null });
 
-/** One entry of an issue's record: a check of `subject` with this verdict, as the store reads it. */
 function handed(verdict: Verdict, subject: CheckSubject = handoffBy(A1)): { check: Check } {
   return {
     check: {
@@ -63,7 +61,6 @@ function handed(verdict: Verdict, subject: CheckSubject = handoffBy(A1)): { chec
   };
 }
 
-/** A cap question about WEB-1, asked at `cap` with the options questions had before the merge choice, answered "One more round" or not. */
 const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   id: decisionIdSchema.parse(`d${n}`),
   issueId: ISSUE,
@@ -77,22 +74,18 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   cap,
 });
 
-/** A cap question about WEB-1, asked at `cap` with `options` (today's by default), answered `text`, or unanswered (null). */
 const answeredAs = (n: number, cap: number, text: string | null, options: readonly Option[] = CAP_OPTIONS): CapQuestion => ({
   ...question(n, cap, false),
   options: [...options],
   outcome: text === null ? null : { kind: "answered", text, source: { kind: "feed" }, at: 7_000 },
 });
 
-/** The options questions offered while the cap's first choice was to merge as is. */
 const MERGE_ERA = labelled("Merge as is, file follow-ups", "One more round", "Cancel the issue");
 
-/** Options with these labels and no details, as every cap question offers them. */
 function labelled(...labels: string[]): Option[] {
   return labels.map((label) => ({ label, details: null }));
 }
 
-/** What settling one more failure on this record asks at (null: nothing), as the settle transaction counts it, the failure included. */
 const asksAfter = (record: readonly { check: Check | null }[], questions: readonly CapQuestion[]): number | null => capAsks(countedFailures([...record, handed(FAILED)]).length, questions);
 
 test("three failed handoff verdicts across two agents ask at 3, and nothing before; a handover doesn't reset the count", () => {

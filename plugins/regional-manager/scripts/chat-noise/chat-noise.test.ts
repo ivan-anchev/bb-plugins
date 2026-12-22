@@ -5,19 +5,13 @@ import { noiseOf } from "./noise.ts";
 import { reportLines } from "./report.ts";
 import { turnsOf, type Event, type Role } from "./turns.ts";
 
-// The measure reads logs the way bb writes them: a turn's requests come before its turn/started, and
-// its items after. A chat's messages are read at a glance by their first paragraph; a one-thread
-// manager's whole. Who started a turn depends on what the thread is to its manager.
-
 const HOUR = 3_600_000;
 const T0 = 1_795_000_000_000 - (1_795_000_000_000 % HOUR);
 
-/** A log written in order, each event a second after the last, from `start`. */
 function logOf(start: number, steps: readonly Step[]): Event[] {
   return steps.map((step, n) => ({ seq: n + 1, createdAt: start + n * 1_000, ...step }));
 }
 type Step = Pick<Event, "type" | "data">;
-/** Logs written one after another, as one log. */
 const joined = (...logs: Event[][]): Event[] => logs.flat().map((event, n) => ({ ...event, seq: n + 1 }));
 
 const request = (initiator: "user" | "agent", originPluginId: string | null, visibility?: "agent-only"): Step => ({
@@ -117,7 +111,6 @@ test("an answer 0.65 posted with news under it counts as one answer, read at a g
 });
 
 test("the report holds every glance to the summary's 300 limit, with no median target, and counts as fitting a push only messages within its 180", () => {
-  /** The noise of wakes that each posted one message whose first paragraph shows `length` characters. */
   const glancing = (...lengths: number[]) =>
     noiseOf(chatActivity(turnsOf(logOf(T0, lengths.flatMap((length, i) => [started, said(`${"a".repeat(length)}\n\n${notes(i + 1)}`)])), "chat"), [], () => ({ kind: "note" }), ALWAYS));
   const glanceLine = (lines: string[]) => lines.find((line) => line.startsWith("Glance, unprompted message")) ?? assert.fail("no glance line");
@@ -230,7 +223,6 @@ test("one unread news message and a question on an issue leave one unread news m
 });
 
 test("a question's pointer that waited for the user's turn to close is a now message but no push, and the report counts only now messages' pushes on the now line", () => {
-  // The user writes at T0 + 60 s; their turn starts a second later and is answered at T0 + 70 s.
   const userTurn = T0 + 60_000;
   const answeredAt = T0 + 70_000;
   const chat = turnsOf(
@@ -242,7 +234,6 @@ test("a question's pointer that waited for the user's turn to close is a now mes
     ),
     "chat",
   );
-  // why asked at T0 + 65 s: mid-turn, between the turn's start and its answer, so the pointer waited for the turn to close.
   const askedAt = T0 + 65_000;
   const shown = ({ at, text }: { at: number; text: string }): Shown => {
     if (text.startsWith("Answer.")) return { kind: "note" };

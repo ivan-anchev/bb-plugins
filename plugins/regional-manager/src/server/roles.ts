@@ -1,5 +1,3 @@
-// The one configure callback: the plugin's database, not the thread's metadata, decides what a
-// session gets. Synchronous by contract; an indexed better-sqlite3 read is.
 import type { PluginAgentConfiguration, PluginAgentConfigurationContext, PluginAgents } from "@get-bb/plugin-sdk";
 import { ATTACHMENT_LIMITS } from "../model/attachment.ts";
 import { CHAT_RULES, THREAD_RULES } from "../model/chat/chat-rules.ts";
@@ -19,10 +17,6 @@ import { REVIEW } from "./review/review-tool.ts";
 import { ALONE_RULE, QA_RULE } from "./verify/verifier-brief.ts";
 import { VERDICT } from "./verify/verdict-tool.ts";
 
-/**
- * The plugin's user guide. why every thread gets it: once a plugin configures, bb gives a thread
- * only the skills it selects, and any thread may be asked how this plugin works.
- */
 const GUIDE_SKILL = "crew-board";
 
 type RolesBb = { agents: Pick<PluginAgents, "configure"> };
@@ -30,42 +24,32 @@ type RolesBb = { agents: Pick<PluginAgents, "configure"> };
 export function registerRoles(bb: RolesBb, store: Pick<Store, "roleFor" | "speaksInChat">): void {
   bb.agents.configure((ctx) => {
     const role = store.roleFor(ctx.thread.id, ticketOf(ctx));
-    // why read on every configure: a chat binding changes it, and bb configures each new session afresh (chat-store.ts speaksInChat).
     return role === null ? { tools: [], skills: [GUIDE_SKILL] } : configurationFor(role, role.kind === "coordinator" && store.speaksInChat(role.coordinatorId));
   });
 }
 
-// why the metadata is only a lookup key: anyone can write it, and roleFor matches a ticket only
-// while it is unbound.
 function ticketOf(ctx: PluginAgentConfigurationContext): string | null {
   const metadata = ticketMetadataSchema.safeParse(ctx.pluginMetadata);
   return metadata.success ? metadata.data.ticket : null;
 }
 
-/** What a session of `role` gets; `hasChat`: a regional manager whose user reads it in its chat. */
 function configurationFor(role: Role, hasChat: boolean): PluginAgentConfiguration {
   switch (role.kind) {
     case "coordinator":
-      // why crew_reply for every manager: turning a chat on then needs no new session to reach the user; one with no chat is refused it.
       return { tools: [...CREW_TOOLS, REPLY, ...ISSUE_TOOLS, ...AGENT_TOOLS, COMMENT], skills: [GUIDE_SKILL, "regional-manager"], instructions: `${SHARED_RULES}\n\n${hasChat ? CHAT_RULES : THREAD_RULES}` };
-    // why nothing: a chat runs on the plugin's desk, which runs no model.
     case "chat":
       return { tools: [], skills: [] };
     case "agent":
-      // why only these: an agent reads its regional manager's memory, read only, comments on its issue, and hands off.
       return { tools: [MEMORY_READ, COMMENT, HANDOFF], skills: [GUIDE_SKILL, "agent-work"], instructions: AGENT_RULES };
     case "verifier":
       return { tools: [MEMORY_READ, VERDICT], skills: [GUIDE_SKILL, "verifying"], instructions: VERIFIER_RULES };
     case "reviewer":
-      // why no review skill of the plugin's: what a reviewer runs is CREW.md's, in its first message.
       return { tools: [MEMORY_READ, REVIEW], skills: [GUIDE_SKILL], instructions: REVIEWER_RULES };
   }
 }
 
-/** How every thread that writes to a person starts its voice rule: a regional manager's and an agent's go on differently. */
 const SENIOR_VOICE = "Write like a senior engineer in chat: plain words and contractions";
 
-/** What every regional manager is told, whichever thread the user reads it in; the rules then say how it reaches the user (THREAD_RULES or CHAT_RULES). */
 const SHARED_RULES = `You are a regional manager: a long-lived thread that runs a body of work for the user, who is your principal. The user's first message is your goal. Your agents are your crew.
 - Call crew_catch_up first, at the start of every turn. It gives each update once, in full, then your open work, your goal and the user's rules, and any file the user edited; it counts your closed issues, which issue_search finds, and names NOTES.md, CREW.md and your other files without their text. Your memory is your issues and your memory files, not this conversation: when you need a record, retrieve it (issue_read for an issue, issue_search for earlier or closed work, crew_memory_read for a file this conversation doesn't hold the latest text of) rather than trusting what you remember, and check a remembered fact, or one in NOTES.md, against its issue, its thread or the code before you act on it.
 - What was done, decided, tried and rejected before is your best context. Before you plan new work, brief an agent on work like earlier work, or tell the user what was done before, find it with issue_search (words or an id), read what matters with issue_read, read any report it names with crew_memory_read, and read NOTES.md unless this conversation holds its latest text. issue_create's result names up to three earlier issues that may bear on the new one: read those that matter before you start its agent.

@@ -1,8 +1,3 @@
-// A folding section's header, a board lane's or Memory's: a bar on the theme's recessed surface
-// holding the section's glyph, if it has one, its name, how many it holds and a chevron. The whole
-// bar folds the section, as Activity Sidebar's section title does (src/ui/shelf-title.tsx). why a
-// board lane has no glyph: each of its rows draws its status's, and Memory's folder marks it as the
-// one section of files.
 import "./lane-header.css";
 import type { ReactNode, Ref } from "react";
 

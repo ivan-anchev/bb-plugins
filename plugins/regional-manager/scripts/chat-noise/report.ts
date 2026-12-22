@@ -1,11 +1,6 @@
-// The noise as a person reads it: one line per measure, its median, p90 and max where it has them,
-// and the chat design's target beside it, marked met (✓) or missed (✗), per UTC hour with a turn.
-// Targets the log can't show (no push while the user reads; waiting news within a second of the
-// read) are left to a live check: the log holds no reads, so a chat's pushes are an estimate.
 import { MAX_SUMMARY, PUSH_SHOWN } from "../../src/model/chat/note.ts";
 import type { Noise, Spread } from "./noise.ts";
 
-/** The report's lines, under a heading naming the thread and the window measured. */
 export function reportLines(heading: string, noise: Noise): string[] {
   const { unprompted, answers, pushes, wakes, calls } = noise;
   const quiet = wakes.count - wakes.spoke;
@@ -32,8 +27,6 @@ export function reportLines(heading: string, noise: Noise): string[] {
     ...(noise.kind === "chat" ? callLines(calls) : []),
   ];
 }
-
-// ------------------------------------------------------------------ layer 2
 
 const PUSH_ESTIMATE = ", an estimate: every unprompted message but news that waited for the user's message, as if they were away whenever one was sent";
 const LABEL = 32;

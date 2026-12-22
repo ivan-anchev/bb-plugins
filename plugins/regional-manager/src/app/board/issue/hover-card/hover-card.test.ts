@@ -10,11 +10,6 @@ import { issueIdSchema } from "../../../../model/issue/issue.ts";
 import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../../model/role.ts";
 
-// A row's hover card on the board, driven as the user drives it: keyboard focus opens it at once and
-// Escape closes it wherever focus is; the pointer resting on a row opens it after half a second, and
-// on the next row at once; leaving, or a press, puts it away. It shows what the row leaves out.
-
-// why: jsdom has none; the rows measure their titles.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -38,7 +33,6 @@ function issue(raw: string, fields: Partial<IssueRow>): IssueRow {
 
 const ASK = "Blocked: Slack or email for the daily digest? I need one before I wire the sender.";
 
-/** A parent at 1 of 2 with a flagged sub-issue; WEB-4 in review, blocking WEB-5. */
 const ISSUES: IssueRow[] = [
   issue("WEB-1", { title: "Regional manager 0.7", status: "in-progress", subIssues: { done: 1, total: 2 }, headline: null }),
   issue("WEB-2", { parentId: id("WEB-1"), status: "done", headline: "Merged #12" }),
@@ -50,7 +44,6 @@ const ISSUES: IssueRow[] = [
 function mount(issues: readonly IssueRow[] = ISSUES) {
   const view = renderSlot({ component: IssueBoard }, { decisions: [], issues, coordinatorId: COORDINATOR, showEmptyStatuses: false }, { experimental_panel: { openTab: () => true } });
   const row = (raw: string, lane: RegExp) => within(view.getByRole("region", { name: lane })).getByRole("button", { name: new RegExp(`^${raw}:`) });
-  /** The card shown, as its lines read; null: none. */
   const card = () => {
     const shown = view.container.querySelectorAll<HTMLElement>(".rmi-card");
     assert.ok(shown.length <= 1, "one card at a time");
@@ -189,11 +182,6 @@ test("a press puts the card away, and the focus the press gives the row opens no
   assert.equal(card(), null);
 });
 
-/**
- * The board laid out as the browser would: the panel it scrolls in (`data-panel`, overflow auto)
- * stands at `panel`, the row's box at `row`, and the card's content is `height` tall. why stubs:
- * jsdom lays nothing out.
- */
 function laidOut({ panel, row, height }: { panel: { top: number; bottom: number }; row: { top: number; bottom: number }; height: number }): () => void {
   const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 360, x: 0, y: top, width: 360, height: bottom - top, toJSON: () => ({}) });
   const boxOf = HTMLElement.prototype.getBoundingClientRect;
@@ -210,7 +198,6 @@ function laidOut({ panel, row, height }: { panel: { top: number; bottom: number 
   };
 }
 
-/** The board inside a panel that scrolls, as the Board tab mounts it. */
 function mountInPanel() {
   const Panel = () => createElement("div", { "data-panel": "", style: { overflowY: "auto" } }, createElement(IssueBoard, { decisions: [], issues: ISSUES, coordinatorId: COORDINATOR, showEmptyStatuses: false }));
   const view = renderSlot({ component: Panel }, {}, { experimental_panel: { openTab: () => true } });

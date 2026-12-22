@@ -113,7 +113,6 @@ test("a check's leftovers are what it held without failing it: an anchored must-
   assert.deepEqual(leftoversOf({ verdict: { state: "queued", checkout: null }, acceptedAt: null }), []);
 });
 
-/** A returned verdict on one criterion, `result`, triaging `triage`, settled as checked. */
 const verdictOf = (result: "pass" | "fail", triage: Triaged[]): Extract<Verdict, { state: "returned" }> => ({
   state: "returned",
   attachments: [],
@@ -150,10 +149,8 @@ test("only nits is every leftover a nit as triaged: a should-fix downgraded to a
 
 const defect: BlockingDefect = { title: "Retries drop the payload", claim: "A retried delivery sends an empty body.", anchor: "bug", steps: ["Send a webhook", "Fail its first delivery"] };
 
-/** The filing of round 3's accept, its verdict `verdict`. */
 const acceptedAs = (verdict: Extract<Verdict, { state: "returned" }>): Filing => ({ when: "accepted", unmet: unmetOf({ subject: HANDOFF, verdict }, 3, () => null) });
 
-/** The follow-up plan of an accept of `verdict`, round 3 holding its triage as leftovers. */
 const acceptPlan = (verdict: Extract<Verdict, { state: "returned" }>) =>
   followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [{ round: 3, leftovers: leftoversOf({ verdict, acceptedAt: 9_000 }), own: [] }], acceptedAs(verdict));
 

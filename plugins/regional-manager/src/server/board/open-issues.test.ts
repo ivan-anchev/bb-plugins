@@ -1,5 +1,3 @@
-// What another plugin reads of a board's open work (`openIssues`) agrees with the board it is read
-// beside: the same issues, with the same statuses and reasons, under Needs you and under way.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorIdSchema } from "../../model/role.ts";
@@ -11,11 +9,6 @@ import { ISSUE, settled, textOf } from "../testing/helpers.ts";
 
 const REPORT = { summary: "Done", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 
-/**
- * A manager with an issue in each place the open work reads, and in places it leaves out: working,
- * reviewing, verifying, blocked, a parent in Todo with a sub-issue asked about, a decision on no
- * issue; in review, and in Todo.
- */
 async function busyBoard() {
   const { storage } = memoryStorage();
   const started = await coordinating({ storage });
@@ -27,26 +20,25 @@ async function busyBoard() {
     await kit.idle(agentThreadId, "Handed off.");
     await settled();
   };
-  await startedAgent(kit, threadId, { title: "Retry budget" }); // WEB-1: working
+  await startedAgent(kit, threadId, { title: "Retry budget" });
   kit.reviewers.reportAtOnce = false;
-  await handedOff("Retry queue", "done"); // WEB-2: its review running
+  await handedOff("Retry queue", "done");
   kit.reviewers.reportAtOnce = true;
-  await handedOff("Retry jitter", "done"); // WEB-3: reviewed, its verifier running
-  await handedOff("Dead letters", "blocked"); // WEB-4
-  await file({ title: "Webhook schema" }); // WEB-5: todo, its sub-issue asked about
-  await file({ title: "Schema version", parent: "WEB-5" }); // WEB-6
+  await handedOff("Retry jitter", "done");
+  await handedOff("Dead letters", "blocked");
+  await file({ title: "Webhook schema" });
+  await file({ title: "Schema version", parent: "WEB-5" });
   await kit.call("crew_ask_user", { question: "Keep v1 fields?", options: [], issue: "WEB-6" }, threadId);
   askedOnNoIssue(storage, coordinatorId, "Ship on Friday?", [], 1_000);
   await kit.rpc.setVerify({ coordinatorId, verify: false });
-  await handedOff("Retry metrics", "done"); // WEB-7: in review, unverified
-  await file({ title: "Backoff docs" }); // WEB-8: todo
+  await handedOff("Retry metrics", "done");
+  await file({ title: "Backoff docs" });
   return started;
 }
 
 test("openIssues lists the board's Needs you and its work under way, with the board's own statuses and reasons", async () => {
   const { kit, coordinatorId } = await busyBoard();
   const board = await kit.rpc.board({ coordinatorId });
-  // why unparsed: the contract's schema would drop a field the handler sends and the card never reads.
   const work = (await kit.rpc.openIssues({ keys: [coordinatorId] }))[coordinatorId] ?? assert.fail("no open work read");
   const rows = new Map(board.issues.map((row) => [row.id, row]));
   const keysOf = (items: readonly object[]) => [...new Set(items.map((item) => Object.keys(item).sort().join(",")))];

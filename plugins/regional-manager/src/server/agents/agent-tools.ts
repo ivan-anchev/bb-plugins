@@ -1,5 +1,3 @@
-// The regional manager's agent tools: agent_start, agent_message and agent_stop. An agent is one
-// child thread holding one issue for its whole life.
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { agentIdSchema, requestedPlacementSchema, startFromSchema, type Agent, type AgentId } from "../../model/agent/agent.ts";
@@ -15,13 +13,11 @@ const START = "agent_start";
 const MESSAGE = "agent_message";
 const STOP = "agent_stop";
 
-/** What configure offers a regional manager of these tools. */
 export const AGENT_TOOLS = [START, MESSAGE, STOP];
 
 type Deps = { store: Pick<Store, "roleOfThread" | "agent">; agents: Pick<Agents, "start" | "message" | "stop"> };
 
 export function registerAgentTools(bb: ToolsBb, { store, agents }: Deps): void {
-  /** The tool runs on one of the caller's agents; an id it has none by is refused. */
   function forAgent<Input extends { agent: AgentId }>(tool: string, run: (agent: Agent, input: Input) => PluginAgentToolResult | Promise<PluginAgentToolResult>) {
     return forManager<Input>(store, tool, (id, input) => {
       const agent = store.agent(id, input.agent);
@@ -108,9 +104,4 @@ export function registerAgentTools(bb: ToolsBb, { store, agents }: Deps): void {
   });
 }
 
-/**
- * The regional manager's message as its agent gets it: under bb's `[bb message from thread:…]`
- * header, which names the manager's thread its first message names, a line saying whose it is and
- * what it is, so even a model that doubts the header follows it (QA Q20).
- */
 const managerMessage = (agent: Agent, text: string): string => `Your regional manager's next instruction, on ${agent.issueId}:\n\n${text}`;

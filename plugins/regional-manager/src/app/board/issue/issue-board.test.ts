@@ -13,12 +13,6 @@ import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
 import { coordinatorIdSchema } from "../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
 
-// The board's lanes and rows, driven as the user drives them: what a row shows, folding lanes,
-// opening an issue's tab from its row, sub-issues on their rails, and a focused row keeping its focus
-// when its issue moves to another lane. board.test.ts reads the board through the plugin's RPC,
-// hover-card/hover-card.test.ts opens a row's card, and issue-tab.test.ts the issue's tab.
-
-// why: jsdom has none; the rows measure their titles.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -37,12 +31,9 @@ function issue(id: string, fields: Partial<IssueRow>): IssueRow {
 }
 
 const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_manager", workThreadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
-/** COORDINATOR with its chat on: the thread the user opens is its chat. */
 const IN_CHAT = { ...COORDINATOR, threadId: "thr_chat", workThreadId: "thr_manager" } as const;
-/** The name bb shows COORDINATOR's thread by, which names the regional manager. */
 const MANAGER_NAME = "Webhook retries";
 
-/** A question on no issue: one a manager asked in its chat, or before every question had to name an issue. */
 const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, details: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null };
 
 const ISSUES: IssueRow[] = [
@@ -60,13 +51,10 @@ const ISSUES: IssueRow[] = [
   issue("WEB-7", { status: "done", headline: "Merged #39" }),
 ];
 
-/** The board in the root it scrolls in, as the Board tab draws it: a tab stop. */
 const Page = (props: ComponentProps<typeof IssueBoard>) => createElement("div", { tabIndex: 0, "aria-label": "Board tab" }, createElement(IssueBoard, props));
 
-/** The board of COORDINATOR in a side panel that accepts every tab it is asked to open, in the regional manager's thread as bb lists it. */
 function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QUESTION], { showEmptyStatuses = false, coordinator = COORDINATOR }: { showEmptyStatuses?: boolean; coordinator?: typeof COORDINATOR | typeof IN_CHAT } = {}) {
   const props = (rows: readonly IssueRow[], shown: readonly Decision[]) => ({ coordinatorId: COORDINATOR.id, decisions: shown, issues: rows, showEmptyStatuses });
-  /** Every question the board asked the plugin to show in its chat again. */
   const shownAgain: unknown[] = [];
   const view = renderSlot({ component: Page }, props(issues, decisions), {
     experimental_panel: { openTab: () => true },
@@ -83,16 +71,13 @@ function mount(issues: readonly IssueRow[], decisions: readonly Decision[] = [QU
   return { view, shownAgain, reread: (rows: readonly IssueRow[], next: readonly Decision[] = decisions) => view.rerender(createElement(Page, props(rows, next))) };
 }
 
-/** The issue tab bb is asked to open, as the side panel's `openTab` gets it: its address, the params bb keys it by, and its title. */
 const issueTab = (id: string, title: string) => ({ method: "openTab", options: { tab: { id: "issue", context: { kind: "thread" }, availability: "action" }, params: { issueId: id }, title: `${id} ${title}` } });
 
 type View = ReturnType<typeof mount>["view"];
 const laneHeader = (view: View, name: RegExp) => view.getByRole("button", { name });
 const row = (view: View, id: string) => view.getByRole("button", { name: new RegExp(`^${id}:`) });
 const lane = (view: View, name: RegExp) => within(view.getByRole("region", { name }));
-/** A row's box: its button, its pills and its pull request. */
 const boxOf = (button: HTMLElement): HTMLElement => button.closest<HTMLElement>(".rmi-rowbox") ?? assert.fail("no row box");
-/** What a row shows, part by part: its glyph's name, id, title, pills, pull request and ask (null: none). */
 function shown(button: HTMLElement) {
   const box = boxOf(button);
   const text = (selector: string) => box.querySelector(selector)?.textContent ?? null;
@@ -162,7 +147,6 @@ test("a row is one line: its status's glyph, its id apart from its title, its ti
 test("the open stages fill one ring clockwise from 12 o'clock, Todo empty, In progress a quarter, Verifying a half, In review three quarters; Done keeps its check", () => {
   const { view } = mount(ISSUES);
   fireEvent.click(laneHeader(view, /^Done/));
-  /** The ring's pie: its path, or null for an empty ring. */
   const pie = (id: string) => {
     const svg = boxOf(row(view, id)).querySelector(".rmi-slot svg") ?? assert.fail(`no glyph on ${id}`);
     return { ring: svg.querySelector("circle")?.getAttribute("r"), fill: svg.querySelector("path[fill=currentColor]")?.getAttribute("d") ?? null };
@@ -231,7 +215,6 @@ test("a row opens its issue in its own tab, titled with its id and title, and pr
   fireEvent.click(row(view, "WEB-4"));
   fireEvent.click(todo);
 
-  // why the same call twice: bb keys an action tab by its params, so opening the same params again selects the tab open for them.
   assert.deepEqual(view.experimental_panelCalls, [issueTab("WEB-5", "Issue WEB-5"), issueTab("WEB-4", "Issue WEB-4"), issueTab("WEB-5", "Issue WEB-5")]);
   assert.equal(view.queryByRole("region", { name: "WEB-5" }), null, "and draws no detail on the board");
 });
@@ -296,7 +279,6 @@ test("focus on a row's pull request moves with the issue, to its row where it la
 const I1 = issueIdSchema.parse("WEB-1");
 const STAGING = "Blocked: Needs a staging key";
 
-/** A parent In progress, WEB-1, with three sub-issues: one Done, one flagged by its agent's blocked handoff, one blocked by a dependency; and a top-level Todo that blocks it. */
 const SPLIT: IssueRow[] = [
   issue("WEB-1", { title: "Card vault", status: "in-progress", subIssues: { done: 1, total: 3 }, headline: null }),
   issue("WEB-2", { parentId: I1, status: "done", headline: "Merged #12" }),
@@ -305,22 +287,17 @@ const SPLIT: IssueRow[] = [
   issue("WEB-5", { status: "todo", headline: "Not started", blocks: [issueIdSchema.parse("WEB-4")] }),
 ];
 
-/** The rows in a list, top level only, each with the rows hung under it: an issue's by its id, the completed row by its words. */
 const rowsIn = (list: HTMLElement): string[][] =>
   [...list.children].map((item) => [...item.querySelectorAll<HTMLElement>(".rmi-row")].map((button) => /^WEB-\d+/.exec(button.getAttribute("aria-label") ?? "")?.[0] ?? button.textContent ?? "?"));
 
-/** The user's pointer and keys. why no hover on the way to a click: resting on a row opens its card after a beat, whose timers outlive the test. */
 const pressing = () => userEvent.setup({ skipHover: true });
 
-/** A parent's count, the button that folds its sub-issues. */
 const countOf = (view: View, id: string): HTMLElement => within(boxOf(row(view, id))).getByRole("button", { name: /^Sub-issues,/ });
-/** The ids of the issue rows under a parent, its own first; null when its sub-issues are folded away. */
 const underParent = (view: View, id: string): string[] | null => {
   const item = boxOf(row(view, id)).parentElement ?? assert.fail("no item");
   return item.querySelector(".rmi-sub-issues") === null ? null : rowsIn(item.parentElement ?? assert.fail("no list")).find(([first]) => first === id) ?? null;
 };
 
-/** A parent's sub-issues unfolded by a click on its count, as a reader opens them: they start folded. */
 const unfold = (view: View, id: string) => fireEvent.click(countOf(view, id));
 
 test("a parent's sub-issues hang under it in its lane on elbow rails, each with its own glyph, its Done ones behind a completed row while it is In progress, the parent counting them Done in a pill; a lane counts its top-level rows", () => {
@@ -341,7 +318,6 @@ test("a parent's sub-issues hang under it in its lane on elbow rails, each with 
     ],
     "one line each: a flagged one asks under Needs you, not here",
   );
-  // why the path: the trunk comes down from the parent's glyph (above the tree's top) into the first, bends into each, and stops at the last.
   const rails = items.map((item) => item.querySelector(".rmi-rails path")?.getAttribute("d") ?? assert.fail("no rails"));
   assert.match(rails[0] ?? "", /^M14\.5 -8V11A4 4 0 0 0 18\.5 15H26M14\.5 11V30$/, "the first reaches up to the parent's glyph and runs on");
   assert.match(rails[1] ?? "", /^M14\.5 0V11A4 4 0 0 0 18\.5 15H26M14\.5 11V30$/);

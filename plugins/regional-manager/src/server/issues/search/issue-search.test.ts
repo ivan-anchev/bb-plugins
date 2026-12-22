@@ -1,5 +1,3 @@
-// issue_search and the earlier issues issue_create names, through the tools as a regional manager,
-// its agents and its verifiers call them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HEAD } from "../../testing/fake-bb/environments.ts";
@@ -9,15 +7,12 @@ import { isRefusal, issueIn, settled, textOf, threadIn } from "../../testing/hel
 const HANDED = { did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 const PR_URL = "https://github.com/acme/webhooks/pull/41";
 
-/** A regional manager, with helpers to file issues and search them as it does. */
 async function managing({ verify = true } = {}) {
   const { kit, threadId, coordinatorId } = await coordinating({ verify });
   const call = async (tool: string, input: object) => textOf(await kit.call(tool, input, threadId));
-  /** Files a build issue titled `title` (its description `description`); its id. */
   const file = async (title: string, description = "Plain words.", fields: object = {}) =>
     issueIn(await call("issue_create", { kind: "build", title, description, brief: "Do it.", doneCriteria: ["npm test passes"], ...fields }));
   const search = (query: string) => call("issue_search", { query });
-  /** The ids issue_search lists for `query`, in its order. */
   const idsFound = async (query: string) => [...(await search(query)).matchAll(/^- ([A-Z]+-\d+) /gm)].map(([, id]) => id);
   return { kit, threadId, coordinatorId, call, file, search, idsFound };
 }

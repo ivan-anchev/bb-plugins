@@ -8,26 +8,16 @@ import { COORDINATOR } from "../../../../testing/test-tab.ts";
 import type { PageStep } from "../../../../testing/reloaded-page.ts";
 import { OPTIONS, openQuestion, press, watchFocusDrops } from "../../../../testing/test-question.ts";
 
-// An open question answered from its card in the issue's feed: by an option's row, pressed or by its
-// number, or in the user's own words, which the browser keeps until the answer lands. Focus stays in
-// the card throughout, never dropping to the page.
-
 afterEach(() => {
   cleanup();
-  // why: the own-words field keeps its draft in the browser, by decision.
   localStorage.clear();
 });
 
-/**
- * Each settled row as drawn: whether a check glyph sits in it, anywhere, and whether it has the
- * selected look, each read on its own so an extra check or an extra selected row shows.
- */
 const drawn = (card: HTMLElement) =>
   within(card)
     .getAllByRole("listitem")
     .map((row) => ({ check: row.querySelector(".rmi-result-glyph[data-result='pass']") !== null, selected: row.hasAttribute("data-chosen") }));
 
-/** The rows drawn with option `n` (1-based) chosen, among OPTIONS. */
 const chosen = (n: number) => OPTIONS.map((_, i) => ({ check: i === n - 1, selected: i === n - 1 }));
 const NONE_CHOSEN = OPTIONS.map(() => ({ check: false, selected: false }));
 
@@ -137,7 +127,6 @@ test("focus on Send is on the last row: ↑ goes to the last option and ↓ goes
   assert.equal(document.activeElement, rows()[2]);
 });
 
-/** Plays `step` in a page of its own, as a reload makes one: its own document and modules, and the storage given. */
 function inPage(step: PageStep): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const page = new Worker(new URL("../../../../testing/reloaded-page.ts", import.meta.url), { workerData: step });

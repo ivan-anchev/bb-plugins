@@ -1,10 +1,3 @@
-// The doorbell: the short message that wakes a regional manager. It is sent agent-only, so bb shows
-// the user no message for it, only the turn it starts. The model still reads it as a user-role
-// message, so it holds only facts the plugin derived (an issue's and an agent's id, a
-// handoff's status, a memory file's name) and text the regional manager itself wrote: the titles it
-// gave its issues, the notes of its reminders and the questions it asked the user. Anything an agent
-// or a verifier wrote, and the user's answers, are read through crew_catch_up, as a tool result,
-// never here; but for an answer at an issue's cap, the choice it makes, in the plugin's own words.
 import type { AgentId } from "../agent/agent.ts";
 import { compactAtText } from "../compaction/compact-at.ts";
 import type { Decision, DecisionId } from "../decision.ts";
@@ -19,7 +12,6 @@ import type { InboxEvent, StoredEvent } from "./inbox-event.ts";
 import { filesText } from "./own-tree.ts";
 
 type Lookups = {
-  /** Each issue's title, as the regional manager gave it. */
   titles: ReadonlyMap<IssueId, string>;
   check(id: CheckId): Check | null;
   decision(id: DecisionId): Decision | null;
@@ -31,7 +23,6 @@ export function doorbellText(events: readonly StoredEvent[], lookups: Lookups): 
   return [`[${DISPLAY_NAME}] ${count}. Call crew_catch_up to read ${events.length === 1 ? "it" : "them"} in full.`, ...lines].join("\n");
 }
 
-/** The doorbell of a wake the plugin compacted the manager's context before: it lost what it had read, so it reads it again before acting. */
 export const compactedDoorbellText = (doorbell: string): string => `[${DISPLAY_NAME}] Your context was compacted before this wake: catch up first.\n${doorbell}`;
 
 function line(event: InboxEvent, lookups: Lookups): string {
@@ -72,11 +63,6 @@ function line(event: InboxEvent, lookups: Lookups): string {
   }
 }
 
-/**
- * A question the user answered: the manager's own, with its words; one the plugin asked at an
- * issue's cap, with the choice the answer makes (cap-choice.ts), or as the question when they
- * answered in their own words, which only crew_catch_up gives.
- */
 function answeredLine(decision: Decision): string {
   const asWords = `The user answered your question ${decision.id}: ${decision.question}`;
   if (!isCapQuestion(decision)) return asWords;
@@ -84,37 +70,25 @@ function answeredLine(decision: Decision): string {
   return choice === null ? asWords : `The user answered ${decision.id}, the plugin's question at ${decision.issueId}'s cap: ${choicePhrase(choice)}`;
 }
 
-/**
- * How the turn its regional manager's message asked for ended, by the agent's answer in it (null:
- * bb holds none, as when the turn was stopped before the agent answered).
- */
 export const errandEnd = (lastAnswer: string | null): string => (lastAnswer === null ? "ended the turn your message started without an answer" : "answered your message");
 
-/** An issue as a wake line names it: its id, its title, and the agent the line is about, as `BBP-1 "Add retries" (a1)`. */
 export const issueName = (issueId: IssueId, titles: ReadonlyMap<IssueId, string>, agentId: AgentId): string => `${titled(issueId, titles)} (${agentId})`;
 
-/** An issue by its id and its title, as `BBP-1 "Add retries"`. */
 export function titled(issueId: IssueId, titles: ReadonlyMap<IssueId, string>): string {
   const title = titles.get(issueId);
   return title === undefined ? issueId : `${issueId} "${title}"`;
 }
 
-/** The check a `checked` event names. why throw: the event is inserted with its check, in one transaction. */
 export function checkedOf(check: Check | null): Check {
   if (check === null) throw new Error("A checked check is missing.");
   return check;
 }
 
-/** The decision an event names. why throw: its event is inserted as it is answered, in one transaction. */
 export function askedOf(decision: Decision | null): Decision {
   if (decision === null) throw new Error("An answered decision is missing.");
   return decision;
 }
 
-/**
- * A check made final, by what it judged: `BBP-1 "Add retries" (a1) handed off: done, verified`, `BBP-1 "Card vault" final check: failed`;
- * a failure whose settling asked the user at the issue's cap (`asked`, null: none) says so, with the question's id.
- */
 function checkedLine(check: Check, asked: CapQuestion | null, titles: ReadonlyMap<IssueId, string>): string {
   const { subject, issueId } = check;
   switch (subject.kind) {
@@ -127,7 +101,6 @@ function checkedLine(check: Check, asked: CapQuestion | null, titles: ReadonlyMa
   }
 }
 
-/** What a final check found, in words derived from its verdict alone. */
 function finalCheckedAs({ verdict }: Check): string {
   const result = outcome(verdict);
   switch (result) {
@@ -142,24 +115,17 @@ function finalCheckedAs({ verdict }: Check): string {
     case "pending":
     case "waiting-for-ci":
     case "superseded":
-      // why: a checked event is recorded once the verdict is final, which none of these is.
       return "not checked yet";
     default:
       return result satisfies never;
   }
 }
 
-/**
- * A failed done handoff's verdict in a phrase: "failed verification", then what failed it besides
- * its criteria, as "failed verification" already says those. One wording for every update that
- * announces it: sent back as the fix round, or checked.
- */
 export function failedVerification({ verdict }: Pick<Check, "verdict">): string {
   const because = verdict.state === "returned" ? failurePhrases(failureReasons(verdict), "handoff") : [];
   return ["failed verification", ...because].join(", ");
 }
 
-/** What the plugin's check of a done handoff found, in words derived from its verdict alone. */
 function checkedAs({ verdict }: Check): string {
   const result = outcome(verdict);
   const ci = verdict.state === "returned" ? ciVerdictOf(verdict) : null;
@@ -178,7 +144,6 @@ function checkedAs({ verdict }: Check): string {
     case "pending":
     case "waiting-for-ci":
     case "superseded":
-      // why: a checked event is recorded once the verdict is final, which neither of these is.
       return "not checked yet";
     default:
       return result satisfies never;

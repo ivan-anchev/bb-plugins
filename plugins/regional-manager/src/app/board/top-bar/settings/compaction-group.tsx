@@ -1,6 +1,3 @@
-// The Settings menu's Compaction entry: when the regional manager's context is compacted, as its
-// value, opening a submenu of presets (compaction-choices.ts), each beside the tokens it comes to,
-// then Custom…, which turns into a field in its row: Enter sets what it holds, Escape backs out.
 import { experimental_Icon as Icon } from "@get-bb/plugin-sdk/app";
 import { Item, Label, RadioGroup, RadioItem } from "@radix-ui/react-dropdown-menu";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
@@ -12,7 +9,6 @@ import type { CompactionSetting } from "./use-compaction.ts";
 
 const CUSTOM = "custom";
 
-/** `onSet` saves a choice and closes the menu, as picking any menu item does. */
 export function CompactionGroup({ setting, onSet }: { setting: CompactionSetting; onSet(compactAt: CompactAt | null, text: string): void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const customRef = useRef<HTMLDivElement>(null);
@@ -27,7 +23,6 @@ export function CompactionGroup({ setting, onSet }: { setting: CompactionSetting
   }
 
   const choices = compactionChoices(shown.compactAt, shown.modelContextWindow);
-  // why here: the submenu closes on Escape before the field sees it, so a field backing out of an edit stops it at the submenu.
   function backOut(event: globalThis.KeyboardEvent) {
     if (draft === null) return;
     event.preventDefault();
@@ -55,7 +50,6 @@ export function CompactionGroup({ setting, onSet }: { setting: CompactionSetting
             value={CUSTOM}
             className="rmi-settings-item"
             disabled={setting.pending}
-            // why prevent: Custom turns into a field in place, with the menu still open.
             onSelect={(event) => {
               event.preventDefault();
               setDraft(choices.custom === null ? "" : choices.custom.draft);
@@ -81,9 +75,6 @@ export function CompactionGroup({ setting, onSet }: { setting: CompactionSetting
   );
 }
 
-// ------------------------------------------------------------------ layer 2
-
-/** Saves the preset picked by its label; Custom, picked, turns into its field instead (its onSelect). */
 function pick(choices: Choices, label: string, onSet: (compactAt: CompactAt | null, text: string) => void) {
   const preset = choices.presets.find((row) => row.label === label);
   if (preset !== undefined) onSet(preset.compactAt, preset.label);
@@ -96,13 +87,11 @@ type CustomFieldProps = {
   onSet(compactAt: CompactAt | null, text: string): void;
 };
 
-/** Custom as a field in its row: Enter sets a percent or tokens, or says why it can't. */
 function CustomField({ draft, onDraft, window, onSet }: CustomFieldProps) {
   const ids = useId();
   const [refusal, setRefusal] = useState<string | null>(null);
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
-    // why: the menu's typeahead and arrow keys would take focus from the field, and ArrowLeft would close the submenu.
     event.stopPropagation();
     if (event.key !== "Enter") return;
     event.preventDefault();
@@ -119,7 +108,6 @@ function CustomField({ draft, onDraft, window, onSet }: CustomFieldProps) {
         </label>
         <input
           id={`${ids}-field`}
-          // why a ref callback: the field takes focus as Custom turns into it.
           ref={(field) => field?.focus()}
           className="rmi-settings-field"
           type="text"
@@ -148,7 +136,6 @@ function CustomField({ draft, onDraft, window, onSet }: CustomFieldProps) {
   );
 }
 
-/** Why the threshold couldn't be read, and Retry, which reads it again. */
 function ReadFailed({ message, onRetry }: { message: string; onRetry(): void }) {
   return (
     <>
@@ -157,7 +144,6 @@ function ReadFailed({ message, onRetry }: { message: string; onRetry(): void }) 
       </p>
       <Item
         className="rmi-settings-item"
-        // why prevent: Retry reads again with the submenu open, where the result shows.
         onSelect={(event) => {
           event.preventDefault();
           onRetry();

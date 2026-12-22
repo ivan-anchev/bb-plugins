@@ -1,5 +1,3 @@
-// The statuses an issue moves to, as the view watch observes them through the tools, the threads'
-// turns and the tick: each logged once as it is seen, on a read no change overtook, never replayed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Coordinator } from "../../../contract.ts";
@@ -18,7 +16,6 @@ const A1 = agentIdSchema.parse("a1");
 const DONE = { status: "done", summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 const PASSES = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "$ npm test\n# pass 13" }], findings: [] };
 
-/** A regional manager with one agent on WEB-1, and the statuses WEB-1's log holds, in order. */
 async function watched() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { agentThreadId } = await startedAgent(kit, threadId, { doneCriteria: ["npm test passes"] });
@@ -62,12 +59,9 @@ test("a read a change overtook logs nothing on its pass; the next read no change
   const verifierThreadId = verifier();
   kit.threadLists.holding = true;
   const verdict = kit.call("issue_verdict", PASSES, verifierThreadId);
-  // why release until it answers: the tool reads bb itself before it writes; the watch's read, started by its write, is held after.
   while (!(await Promise.race([verdict.then(() => true), settled().then(() => false)]))) kit.threadLists.held.splice(0).forEach((release) => release());
   assert.match(textOf(await verdict), /^Verdict recorded/);
   await settled();
-  // Each read of bb answers only after the manager changed the plan again: a write between the read
-  // and the act. why until none is held: a pass makes so many reads before it gives up (current-views.ts READS).
   let rounds = 0;
   for (; kit.threadLists.held.length > 0; rounds++) {
     assert.match(textOf(await kit.call("issue_update", { id: "WEB-1", title: `Add retries, round ${rounds}` }, threadId)), /^Updated WEB-1/);
@@ -128,7 +122,6 @@ test("a review reported while its reviewer still runs logs Verifying as the repo
   assert.deepEqual(statuses(), ["todo", "in-progress", "reviewing", "verifying"]);
 });
 
-/** A watch over one regional manager whose reads the test answers, in `reads`, with views or an error; each act is counted in `logged`, then runs `onAct`. */
 function heldWatch(tickWaitMs = 50) {
   const reads: ((views: IssueView[] | Error) => void)[] = [];
   const warnings: string[] = [];
@@ -165,7 +158,6 @@ test("a change told as a read's pass acts is read again, not left for the tick",
   const { watch, reads, logged, acting } = heldWatch();
   watch.changed(MANAGER);
   await settled();
-  // why in the act: the pass has recorded what it read, and has yet to return.
   acting.onAct = () => {
     acting.onAct = () => {};
     watch.changed(MANAGER);

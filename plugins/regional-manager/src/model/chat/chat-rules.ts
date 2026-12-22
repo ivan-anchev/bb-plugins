@@ -1,7 +1,3 @@
-// How a regional manager reaches the user: the part of its rules that differs between a manager with
-// a chat and one whose own thread is where the user reads it (server/roles.ts). The chat-switched
-// update carries the rules of the way the switch went, so a manager whose chat was turned on or off
-// mid-session reads them before its next session.
 import { PUSH_SHOWN, SUMMARY_RULE } from "./note.ts";
 
 export const CHAT_RULES = `## How you reach the user
@@ -23,7 +19,6 @@ export const CHAT_RULES = `## How you reach the user
 - A message of theirs that needs no answer ("thanks") gets no crew_reply either: end that turn with crew_end_turn too.
 - After crew_reply or crew_end_turn your turn's words are done: anything more you write here costs tokens and reaches no one.`;
 
-/** How a regional manager with no chat writes to the user, who reads it in its own thread. */
 export const THREAD_RULES = `## How you write to the user
 - Lead with the answer: the verdict and its main caveat first, then the reasoning.
 - Keep length in proportion to the question. A yes/no question gets a few sentences; only a genuinely multi-part question gets a long answer. Before you send, cut every paragraph that doesn't change what the user would do next.

@@ -9,13 +9,6 @@ import { boardTag, coordinatorContract as contract, type Board, type Coordinator
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
-// Issue links in chat, driven as bb renders them and as the user meets them: a message whose Markdown
-// holds a link to an issue shows the issue's live glyph and id, mid-sentence; hovering or focusing it
-// shows the Board's card for the issue, floating in the window by the link; pressing it opens the
-// issue's tab in its regional manager's thread. The message here is React's, as bb's is, so a
-// re-render does to the link what bb's does.
-
-// why: jsdom has none; the card's lines measure their titles.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -26,7 +19,6 @@ Object.assign(globalThis, {
 const { issueLinks } = await import("./issue-links.tsx");
 const { paneMarker } = await import("./panes.tsx");
 
-/** Ends each board read a test left unanswered. why: bb's read waits 75 seconds for an answer, and keeps the file's process alive that long. */
 const unanswered: (() => void)[] = [];
 
 afterEach(() => {
@@ -47,14 +39,6 @@ function issue(raw: string, fields: Partial<IssueRow>): IssueRow {
 
 type Chat = { panes: readonly string[]; linkKey?: string; label?: string; href?: string };
 
-/**
- * bb's window, as the overlay sees it: the overlay, and a pane per thread, each with its header row's
- * marker and one assistant message. `linkKey`, `label` and `href`: the first link's key, text and
- * href, which a re-render changes. `focused`: the thread the app has focused, as bb's route says it;
- * given, the side panel declines an open while that isn't the manager's thread, as bb does for a
- * pane it hasn't focused. `board`: whether the board reads, fails, or never answers. Counts the
- * message's renders.
- */
 function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: string; board?: "reads" | "fails" | "pending" } = {}) {
   let issues = [issue("BBP-24", { title: "Inline issue links", status: "in-progress", headline: "Working", blocks: [issueIdSchema.parse("BBP-27")] }), issue("BBP-27", { title: "Avatars", blockedBy: [issueIdSchema.parse("BBP-24")] })];
   const renders = { count: 0 };
@@ -66,9 +50,7 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
       h("p", null, "Status check: ", h("a", { key: linkKey, href }, label), " is waiting on ", h("a", { href: HREF("BBP-27") }, "BBP-27"), ". In code: ", h("code", null, `[BBP-24](${HREF("BBP-24")})`), ", and bare: BBP-24.", " Elsewhere: ", h("a", { href: "https://example.com/BBP-24" }, "a page")),
     );
   };
-  /** Shows the window as `chat` says now: a test changes it as bb would, by rendering again. */
   const shown: { set(chat: Chat): void; now: Chat } = { set: () => assert.fail("not mounted"), now: chat };
-  /** The fake's selection, the one object its useBbContext gives every render: a test moves its focus by changing it, as bb's route does. */
   const context: { current: BbContext | null } = { current: null };
   const Selection = () => {
     context.current = useBbContext();
@@ -80,7 +62,6 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
     return h(Fragment, null, h(Selection), h(issueLinks.component, {}), ...panes.map((threadId) => h("section", { key: threadId, "data-thread": threadId }, h(paneMarker.component, { threadId, projectId: "prj_1", environment: null }), h(Message, message))));
   };
   const boardState = { reading };
-  /** The tabs the side panel opened, by title: the opens it accepted. */
   const opened: string[] = [];
   const board = (): Board | Promise<Board> => {
     if (boardState.reading === "fails") throw new Error("bb is restarting");
@@ -92,7 +73,6 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
     experimental_rpcContract: contract,
     rpc: { coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }), board },
     ...(focused === undefined ? {} : { context: { threadId: focused } }),
-    // why it can decline: bb declines an open in a pane it hasn't focused yet, as a split it just added as it mounts.
     experimental_panel: {
       openTab: ({ title }) => {
         const accepted = focused === undefined || context.current?.threadId === MANAGER_THREAD;
@@ -103,7 +83,6 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
   });
   const pane = (threadId: string) => view.container.querySelector<HTMLElement>(`[data-thread="${threadId}"]`) ?? assert.fail(`no pane ${threadId}`);
   const link = (threadId: string, id = "BBP-24") => pane(threadId).querySelector<HTMLAnchorElement>(`a[href="${HREF(id)}"]`) ?? assert.fail(`no link to ${id}`);
-  /** The glyph drawn in the link, by what it says. */
   const glyphOf = (anchor: HTMLAnchorElement) => anchor.querySelector(".rmi-issue-glyph [role=img]")?.getAttribute("aria-label") ?? null;
   const card = () => document.body.querySelector<HTMLElement>(".rmi-card-floating");
   const setStatus = async (id: string, fields: Partial<IssueRow>) => {
@@ -114,7 +93,6 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
     shown.now = next;
     act(() => shown.set(next));
   };
-  /** Renders `next` as Chrome removes a focused element: it fires focusout on `focused` first, while it is still in the page, in the same task. why by hand: jsdom fires no focusout on removal. */
   const showAsChromeRemoves = (focused: HTMLElement, next: Chat) => {
     shown.now = next;
     act(() => {
@@ -122,13 +100,11 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
       shown.set(next);
     });
   };
-  /** bb focuses another thread: the selection changes and the window renders again, nothing else. */
   const focusThread = (threadId: string) => {
     const selection = context.current ?? assert.fail("no selection read");
     selection.threadId = threadId;
     act(() => shown.set({ ...shown.now }));
   };
-  /** The board's next read fails, as when bb restarts. */
   const failBoard = async () => {
     boardState.reading = "fails";
     await view.behavior.experimental_invalidateRpc([boardTag(COORDINATOR_ID)]);
@@ -140,7 +116,6 @@ test("an issue link in a message shows its issue's glyph before its id, mid-sent
   const { view, link, glyphOf } = mount({ panes: [MANAGER_THREAD] });
   await waitFor(() => assert.equal(glyphOf(link(MANAGER_THREAD)), "In progress"));
   assert.equal(glyphOf(link(MANAGER_THREAD, "BBP-27")), "Todo");
-  // why the space optional: jsdom's name trims each element's text, the space after the glyph included, where Chrome keeps it.
   assert.equal(view.getByRole("link", { name: /^In progress ?BBP-24$/ }), link(MANAGER_THREAD), "the link says the issue's status, then its id");
 
   const message = view.container.querySelector("[data-markdown-preview] p") ?? assert.fail("no message");
@@ -235,7 +210,6 @@ test("a link that keeps focus while the window loses it, as when the user switch
   await waitFor(() => assert.equal(glyphOf(link(MANAGER_THREAD)), "In progress"));
   const first = link(MANAGER_THREAD);
   act(() => first.focus());
-  // why by hand: the window's blur fires focusout with no relatedTarget and leaves the link focused, which jsdom can't do itself.
   act(() => void first.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })));
   assert.ok(document.activeElement === first);
 
@@ -501,10 +475,8 @@ test("the card follows its link as bb lays the message out again around it, with
     await waitFor(() => assert.equal(glyphOf(link(MANAGER_THREAD)), "In progress"));
     act(() => link(MANAGER_THREAD).focus());
     await waitFor(() => assert.equal(card()?.style.top, "120px"));
-    // why: the page's reads all in, so nothing renders the card again but what moves it.
     await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
 
-    // why no event: bb moving the link it kept, a line down, sends none, and the overlay renders nothing for it.
     Object.assign(box, { top: 160, bottom: 176, left: 12 });
     await aFrame();
     assert.deepEqual([card()?.style.top, card()?.style.left], ["180px", "12px"], "under the link where it is now");
@@ -522,9 +494,7 @@ test("a focused link scrolled out of sight takes its card with it, capped or not
       await waitFor(() => assert.equal(glyphOf(link(MANAGER_THREAD)), "In progress"));
       act(() => link(MANAGER_THREAD).focus());
       await waitFor(() => assert.ok(card() !== null));
-      // why: a card taller than the window is capped, and its body is a tab stop focus can be in.
       if (height > 768) act(() => (card()?.querySelector<HTMLElement>('.rmi-card-body[tabindex="0"]') ?? assert.fail("no tab stop")).focus());
-      // why a spy: jsdom scrolls nothing, so whether focus going back would scroll the list is in how the link is focused.
       const focusedWith: (FocusOptions | undefined)[] = [];
       const anchor = link(MANAGER_THREAD);
       anchor.focus = (options) => {
@@ -614,10 +584,8 @@ test("a capped card that no longer needs its cap gives focus in its body back to
   }
 });
 
-/** Two frames of the page's: the card's measure, once a frame, has seen what changed before. */
 const aFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
-/** The count `count` gives once it holds still for a few turns of the event loop: a read the page started is in. */
 async function settledReads(count: () => number): Promise<number> {
   let last = -1;
   for (let still = 0; still < 5; still = count() === last ? still + 1 : 0) {
@@ -627,7 +595,6 @@ async function settledReads(count: () => number): Promise<number> {
   return last;
 }
 
-/** Every issue link's box at `link`, and the card `card` big, in a 1024 by 768 window; a test changes them by changing the objects. why stubs: jsdom lays nothing out. */
 function laidOut(link: { top: number; bottom: number; left: number }, card: { height: number; width: number }): () => void {
   const boxOf = HTMLElement.prototype.getBoundingClientRect;
   const sizes = ["scrollHeight", "offsetWidth"] as const;
@@ -637,7 +604,6 @@ function laidOut(link: { top: number; bottom: number; left: number }, card: { he
     return { top, bottom, left, right: left + 60, x: left, y: top, width: 60, height: bottom - top, toJSON: () => ({}) };
   };
   const isCard = (el: HTMLElement) => el.classList.contains("rmi-card");
-  // why the body too: a capped card's body scrolls, so its scroll height is the card's whole content.
   Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return isCard(this) || this.classList.contains("rmi-card-body") ? card.height : 0; } });
   Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get(this: HTMLElement) { return isCard(this) ? card.width : 0; } });
   Object.assign(window, { innerWidth: 1024, innerHeight: 768 });
@@ -670,7 +636,6 @@ test("pressing an issue link in another thread opens the manager's thread in a s
   show({ panes: [AGENT_THREAD, MANAGER_THREAD] });
   await waitFor(() => assert.ok(asked() > 0, "the new pane asks"));
   assert.deepEqual(opened, [], "and bb declines: the pane isn't focused");
-  // why wait: the new pane's board read may still be on its way; only reads after this one count against the focus.
   const reads = await settledReads(boardReads);
 
   focusThread(MANAGER_THREAD);
@@ -711,7 +676,6 @@ test("a press with ⌘ or Ctrl in the manager's own pane opens the issue's tab t
 
 test("a link to an issue its manager's board has none of still opens the issue's tab, by its id, where the tab says so", async () => {
   const { view, link } = mount({ panes: [MANAGER_THREAD], href: HREF("BBP-999"), label: "BBP-999" });
-  // why: with no glyph to wait for, the press is made until the plugin knows the link's manager; bb's own handling (here a stand-in, as jsdom can't follow a link) has the presses before that.
   let reachedBb = false;
   const bbs = (event: Event) => {
     reachedBb = true;
@@ -733,7 +697,6 @@ test("a link to an issue its manager's board has none of still opens the issue's
 test("while the board can't be read, or hasn't answered yet, a press still opens the issue's tab at once, by its id, where the tab shows the failure and Retry, or the loading", async () => {
   for (const board of ["fails", "pending"] as const) {
     const { view, link } = mount({ panes: [MANAGER_THREAD] }, { board });
-    // why: with no glyph to wait for, the press is made until the plugin knows the link's manager; bb's own handling (here a stand-in, as jsdom can't follow a link) has the presses before that.
     let reachedBb = false;
     const bbs = (event: Event) => {
       reachedBb = true;

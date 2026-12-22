@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Issue } from "../../../model/issue/issue.ts";
 import type { IssueStatus } from "../../../model/issue/status.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 
@@ -11,8 +11,8 @@ const seen = (...views: [Issue, IssueStatus][]) => views.map(([issue, status]) =
 
 test("an issue filed before the log has one log-began row where it began, as the plugin upgrades; one filed since has none", () => {
   const { db, storage } = memoryStorage();
-  const log = MIGRATIONS.findIndex((statement) => statement.startsWith("CREATE TABLE issue_log"));
-  storage.migrate(db, MIGRATIONS.slice(0, log));
+  const log = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.startsWith("CREATE TABLE issue_log"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, log));
   for (const [n, id] of [[1, MANAGER], [2, OTHER_MANAGER]] as const) {
     db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES (?, ?, ?, 1000)").run(`ticket-${n}`, `thr_${n}`, JSON.stringify({ kind: "coordinator", coordinatorId: id }));
     db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, ?, 'prj_1', 1, 1000, 'WEB')").run(id, `ticket-${n}`);
@@ -71,7 +71,6 @@ test("a row this version can't read is left out of the log, and a status it does
   const { db, store } = freshStore();
   const one = filedIssue(store, MANAGER, newIssue(), 2_000);
   store.observeStatuses(MANAGER, seen([one, "todo"]), 3_000);
-  // why raw rows: they stand in for what a newer version of the plugin logged, a kind and a status this one doesn't know, a row JSON.parse can't decode, which SQLite stores as JSON5, and columns of other types than the plugin writes, which SQLite's loose typing keeps.
   const insert = db.prepare("INSERT INTO issue_log (coordinator_id, issue_id, at, event) VALUES (?, ?, ?, ?)");
   insert.run(MANAGER, one.id, 3_100, JSON.stringify({ kind: "commented", text: "Looks right" }));
   insert.run(MANAGER, one.id, 3_200, '{kind:"edited",fields:["title"],}');

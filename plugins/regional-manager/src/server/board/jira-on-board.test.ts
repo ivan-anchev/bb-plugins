@@ -1,4 +1,3 @@
-// What the board's read sends of an issue's Jira ticket: exactly its key and link, or null.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinating } from "../testing/flows.ts";

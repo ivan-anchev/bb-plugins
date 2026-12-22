@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { knownCloses, rememberCloses, type IssueEdit } from "./issues-store.ts";
 import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../../testing/test-store.ts";
@@ -23,7 +23,6 @@ test("issues are numbered WEB-1, WEB-2… within their regional manager, and rea
 test("an issue id is never reused: one filed after a gap is numbered after the highest", () => {
   const { db, store } = freshStore();
   for (const at of [2_000, 2_100, 2_200]) filedIssue(store, MANAGER, newIssue(), at);
-  // why a raw delete: the store never deletes an issue, but whatever does must not free its id.
   db.prepare("DELETE FROM issues WHERE id = 'WEB-1'").run();
   assert.equal(filedIssue(store, MANAGER, newIssue(), 2_300).id, "WEB-4");
 });
@@ -64,7 +63,6 @@ test("an issue's dependencies are stored in the order added, changed by what is 
   assert.deepEqual(store.issue(MANAGER, filed.id)?.dependsOn, [i1, i2]);
   assert.deepEqual(store.issue(MANAGER, i1)?.dependsOn, []);
 
-  // why the close known: a kept relation that moves keeps what the manager was told of it.
   rememberCloses(() => db, MANAGER, new Map([[filed.id, new Map([[i1, "merged #41"]])]]));
   const moved = store.updateIssue(MANAGER, filed.id, { dependsOn: { add: [i1], remove: [i1] } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   assert.deepEqual("issue" in moved && moved.issue.dependsOn, [i2, i1]);
@@ -232,7 +230,7 @@ const TICKET = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atla
 
 test("an issue filed before the Jira column reads no ticket once it is added; a ticket filed or set survives a re-read, and null clears it", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE issues ADD COLUMN jira TEXT")));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.indexOf("ALTER TABLE issues ADD COLUMN jira TEXT")));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);

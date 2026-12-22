@@ -1,18 +1,3 @@
-/* A question's options in its card (option-rows.tsx, option-item.tsx): each an item of a row, a key
-   slot then the option's words, and under it the option's details. Asked, the slot holds the row's
-   number, the row answers at a press, and an option with details has a chevron at its end; settled, the rows keep that shape, the chosen one on the theme's
-   selected surface with a ✓ in its slot, the rest receded. Theme tokens only; every class carries the
-   `rmi-` prefix, since bb does not scope a plugin's stylesheet.
-
-   Motion, all of it ease-out, 150 to 260ms, by opacity, scale and clip alone (the details' height is
-   unfold.css), and none of it under Reduce motion: the open item's tint settles in around its row and
-   details as they open; while an answer sends, the other rows recede, their number and tag fading out
-   as their words take the muted ink; as it lands, the chosen row's surface fades in and its ✓ draws in
-   from the left. A colour changes at once, as a row's hover does, so nothing repaints frame by frame. */
-
-/* why the negative inset: the key slots line up with the question's words above them. why under the
-   card: the tab's own reset of a list's margin (issue-tab.css) would otherwise win. why a container:
-   details narrow their indent when the card is narrow. */
 .rmi-decision .rmi-q-rows {
   display: flex;
   flex-direction: column;
@@ -23,9 +8,6 @@
   container: rmi-q-rows / inline-size;
 }
 
-/* An item, its row, an asked option's chevron at the row's end, and its details under both; open,
-   one tint around them all. why a layer under them: its tint fades in and out by opacity alone. why a
-   grid: the row takes what the chevron leaves, and a row without one takes the whole width. */
 .rmi-q-item {
   position: relative;
   isolation: isolate;
@@ -67,7 +49,6 @@
   line-height: 20px;
   color: var(--foreground);
 }
-/* An asked option's chevron: a square at its row's end, the row's height, that opens its details. */
 .rmi-q-chevron {
   all: unset;
   box-sizing: border-box;
@@ -81,7 +62,6 @@
   color: var(--subtle-foreground);
   cursor: pointer;
 }
-/* why center: .rmi-disclose sits at the top of a text row (issue-tab.css); here the square centres it. */
 .rmi-q-chevron > .rmi-disclose {
   align-self: center;
   margin: 0;
@@ -105,7 +85,6 @@ button.rmi-q-row {
   .rmi-q-chevron:hover {
     color: var(--foreground);
   }
-  /* why: the open item's tint already holds the row. */
   .rmi-q-item[data-open] > button.rmi-q-row:hover {
     background: transparent;
   }
@@ -141,7 +120,6 @@ button.rmi-q-row:focus-visible,
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-/* The option the regional manager recommended: a quiet tag at the row's end, never a louder row. */
 .rmi-q-tag {
   display: inline-flex;
   flex: none;
@@ -172,7 +150,6 @@ button.rmi-q-row:focus-visible,
   border-top-color: var(--foreground);
   border-radius: 50%;
 }
-/* A settled row's chevron, at its end: it opens the option's details again. */
 .rmi-q-row > .rmi-disclose {
   margin-top: 4px;
 }
@@ -180,7 +157,6 @@ button.rmi-q-row:focus-visible,
   transform: rotate(90deg);
 }
 
-/* An option's details, under its words. Narrow, they take the row's width. */
 .rmi-q-details {
   padding: 0 6px 10px 34px;
   font-size: 13px;
@@ -193,7 +169,6 @@ button.rmi-q-row:focus-visible,
   }
 }
 
-/* While an answer sends, every row but its own recedes: its words to the muted ink, its number and tag out. */
 .rmi-q-rows[data-busy] > .rmi-q-item:not(:has(> [data-sending])) > .rmi-q-row .rmi-q-label {
   color: var(--muted-foreground);
 }
@@ -202,8 +177,6 @@ button.rmi-q-row:focus-visible,
   scale: 0.8;
 }
 
-/* The user's own words: a borderless field in the row, its words where an option's sit. why the
-   field's sizing copy too: it sets the field's height only while its box and text metrics match. */
 .rmi-q-own textarea,
 .rmi-q-own textarea + span {
   padding: 0;
@@ -214,8 +187,6 @@ button.rmi-q-row:focus-visible,
 .rmi-q-own textarea:focus-visible {
   box-shadow: none;
 }
-/* why no transition: the field's own eases its ink as it turns read-only while the answer sends, a
-   repaint every frame; it changes at once, as the other rows' words do. */
 .rmi-q-own textarea[readonly] {
   color: var(--muted-foreground);
   transition: none;
@@ -223,7 +194,6 @@ button.rmi-q-row:focus-visible,
 .rmi-q-own > button {
   margin-block: -2px;
 }
-/* On touch: 16px text, so iOS doesn't zoom, and a larger target to send. */
 @media (pointer: coarse) {
   .rmi-q-own textarea,
   .rmi-q-own textarea + span {
@@ -239,9 +209,6 @@ button.rmi-q-row:focus-visible,
   }
 }
 
-/* Settled: the chosen row is the selected row, as a list draws one: the theme's selected surface and
-   edge, its words at full contrast and a ✓ in its slot; the rest recede, an open one's words back at
-   full contrast while it shows its details. */
 .rmi-q-rows[data-settled] .rmi-q-key {
   background: transparent;
 }
@@ -264,8 +231,6 @@ button.rmi-q-row:focus-visible,
   margin-top: 0;
 }
 
-/* The answer this card sent, landing: the chosen row's surface fades in, and its ✓ draws in from the
-   left as it grows to size. Only then: a card read already answered shows them still. */
 .rmi-q-rows[data-landed] > .rmi-q-item[data-chosen] > .rmi-q-row::before {
   animation: rmi-q-surface 200ms ease-out both;
 }

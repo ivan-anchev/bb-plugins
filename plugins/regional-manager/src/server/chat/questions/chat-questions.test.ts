@@ -8,10 +8,6 @@ import { doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../testing/hel
 import { asShown } from "../../testing/fake-bb/desk.ts";
 import { QUESTION, CONTEXT, d1, chatting, idsShown, open, leads, ended } from "../../testing/chat/questions.ts";
 
-// A question on no issue, asked by a manager with a chat: the card bb shows there, its answer, and
-// what becomes of it as the user stops it, the manager settles it elsewhere, or the plugin reloads.
-// bb's side is the fake desk, as strict as bb 0.52 measured live (testing/fake-bb/desk.ts).
-
 const d2 = decisionIdSchema.parse("d2");
 
 test("crew_ask_user with no issue returns at once; the chat shows the context's line with each option's details under its Details row, then bb's card holding its turn; the question waits under Needs you", async () => {
@@ -156,7 +152,6 @@ test("a question answered in words or withdrawn closes its card, saying how, and
 test("an answer to a card whose question was withdrawn meanwhile isn't stored, and the chat says so", async () => {
   const { kit, workThreadId, chatThreadId, ask, turns, outcome } = await chatting();
   await ask({ options: ["09:00", "17:00"] });
-  // why: bb refuses the plugin's close, so the user answers the card after the withdrawal.
   kit.askAnswers.refusal = new Error("HTTP 503");
   await kit.call("crew_withdraw_question", { decision: d1, reason: "Moot now" }, workThreadId);
   await settled();

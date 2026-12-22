@@ -1,5 +1,3 @@
-// What every tool module shares: the part of bb that registers a tool, the shape of a refusal, and
-// the refusal of numbered entries that don't take each numbered thing once.
 import type { PluginAgentToolContext, PluginAgentToolRegistrationBase, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
 import type { Agent } from "../../model/agent/agent.ts";
@@ -7,7 +5,6 @@ import type { CoordinatorId, Role } from "../../model/role.ts";
 import type { Busy } from "../issues/issue-turns.ts";
 import type { Store } from "../store/store.ts";
 
-/** The part of bb the tools use: registering a tool whose parameters are a zod schema. */
 export type ToolsBb = {
   agents: {
     registerTool<Schema extends z.ZodType>(
@@ -19,16 +16,10 @@ export type ToolsBb = {
   };
 };
 
-/** A result the agent reads as a failure: nothing was done, and the text says why. */
 export const failed = (text: string): PluginAgentToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-/** The tool's refusal when its issue's turn stayed taken (issue-turns.ts): nothing was done, and the call can be made again. */
 export const refusedBusy = (tool: string, { busy }: Busy): PluginAgentToolResult => failed(`${tool} is refused: ${busy}. Call ${tool} again in a minute.`);
 
-/**
- * Runs the tool only for a regional manager, by the role the plugin's database holds for the
- * calling thread, never its metadata; any other caller is refused.
- */
 export function forManager<Input>(
   store: { roleOfThread(threadId: string): Role | null },
   tool: string,
@@ -41,14 +32,12 @@ export function forManager<Input>(
   };
 }
 
-/** An agent thread's agent as stored now. why throw: an agent's role is inserted with its agent, in one transaction. */
 export function agentOf(store: Pick<Store, "agent">, role: Extract<Role, { kind: "agent" }>): Agent {
   const agent = store.agent(role.coordinatorId, role.agentId);
   if (agent === null) throw new Error(`The agent ${role.agentId} of ${role.coordinatorId} is missing.`);
   return agent;
 }
 
-/** Why the numbers given don't take each of `count` things once, in words (`words`); null when they do. */
 export function numbersRefusal(numbers: readonly number[], count: number, words: { verb: string; each: string; all: string }): string | null {
   const missing = Array.from({ length: count }, (_, i) => i + 1).filter((number) => !numbers.includes(number));
   const unknown = numbers.filter((number) => number > count);

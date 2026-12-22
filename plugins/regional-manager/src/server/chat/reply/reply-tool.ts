@@ -1,13 +1,3 @@
-// crew_reply: the only way a manager with a chat speaks to the user. Offered to every manager, so a
-// chat turned on mid-session needs no new session; a manager with no chat is refused it, since its
-// own thread is where the user reads it. The manager writes the note whole (model/chat/note.ts): a
-// summary the user reads at a glance, one picture shown open, and details folded. The plugin writes
-// none of its words: it checks them, refusing what won't show as written with what to move where,
-// copies in the images they show, and the relay posts it: an answer to the user's message at once,
-// and news from a wake as a message of its own (reply/news.ts), as it is sent unless a message of the
-// user's waits on the manager's answer, then after that answer. A refused
-// note is remembered for its turn: if that turn ends with no reply accepted, the relay's fallback
-// posts it, folded, not the turn's last words.
 import { z } from "zod";
 import { MAX_DETAILS, SUMMARY_RULE, parsedWritten, type Written } from "../../../model/chat/note.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
@@ -18,14 +8,8 @@ import type { Relay } from "../relay/relay.ts";
 
 export const REPLY = "crew_reply";
 
-/**
- * The most local images one note copies in, in its visual and details together, a path that isn't
- * absolute read from this thread's storage, as bb's Markdown resolves it; a web or data: image is
- * kept as written, for bb to draw.
- */
 const NOTE_IMAGES = { max: 12, scope: "one reply", counted: "its visual and details together", others: "keep", relativePaths: "thread-storage" } as const;
 
-/** Details kept exactly as written, which must show something. why not trimmed: an indented code block at their start would lose its indent and become a paragraph. */
 const written = (field: string) => z.string().refine((text) => text.trim() !== "", `${field} is empty: leave it out, or write it.`);
 
 type Deps = { store: Pick<Store, "roleOfThread">; relay: Pick<Relay, "reply" | "tried">; copyImages: CopyImages };
@@ -36,7 +20,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
     description: DESCRIPTION,
     presentation: { label: { pending: "Replying to the user", completed: "Replied to the user" }, icon: { glyph: "MessageCircle" } },
     parameters: z.object({
-      // why no length here: parsedWritten refuses a summary too long to show, or as written, and the call is then remembered for its turn's fallback, which a schema refusal never reaches.
       summary: z
         .string()
         .trim()
@@ -47,7 +30,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
         .describe(
           `Everything else, folded under the summary until the user opens it: reasoning, options, lists, tables, \`\`\`mermaid diagrams, images as ![what it shows](/absolute/path.png), inline-vis pages as a fence or a file in your thread storage, and issue links. Markdown of up to ${MAX_DETAILS.toLocaleString("en")} characters, drawn as the chat draws a message, files resolved from this thread. Leave it out when the summary says it all.`,
         ),
-      // why trimmed, unlike details: a visual is one picture, never code, so what parsedWritten checks is what draws; four leading spaces would draw it as code.
       visual: z
         .string()
         .trim()
@@ -82,7 +64,6 @@ export function registerReplyTool(bb: ToolsBb, { store, relay, copyImages }: Dep
     }),
   });
 
-  /** The refusal `why`, once the relay remembers what the manager tried to send for its turn's fallback. */
   async function refused(id: CoordinatorId, written: Written, why: string) {
     await relay.tried(id, written);
     return failed(why);

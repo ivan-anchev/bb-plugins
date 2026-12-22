@@ -21,7 +21,6 @@ const REJECTED: Triage = { result: "rejected", reason: "It caps at 5 minutes." }
 
 const sha = (n: number): string => String(n).repeat(40);
 
-/** A check of a1's done handoff at commit `n`, as its row stores it, with `review` and `verdict`. */
 function stored(n: number, review: Review, verdict: StoredVerdict): StoredCheck {
   return {
     id: checkIdSchema.parse(randomUUID()),
@@ -39,7 +38,6 @@ function stored(n: number, review: Review, verdict: StoredVerdict): StoredCheck 
   };
 }
 
-/** A verdict on commit `n` that passed its criterion, with `triage`, settled. */
 const returned = (n: number, triage: Triage[]): StoredVerdict => ({
   state: "returned",
   attachments: [],
@@ -60,7 +58,6 @@ const returned = (n: number, triage: Triage[]): StoredVerdict => ({
 const reported = (findings: ReviewFinding[]): Review => ({ state: "reported", at: 4_000, reviewerThreadId: "thr_r", findings, earlier: [], model: { providerId: "claude-code", model: "sonnet" } });
 const MISSED: Review = { state: "missed", at: 4_000, reviewerThreadId: null, reason: "its reviewer stalled" };
 
-/** A round whose review reported `findings` and whose verdict triaged them as `triage`. */
 const reviewed = (n: number, findings: [ReviewFinding, Triage][]): StoredCheck =>
   stored(
     n,
@@ -71,7 +68,6 @@ const reviewed = (n: number, findings: [ReviewFinding, Triage][]): StoredCheck =
     ),
   );
 
-/** The issue's checks as the store reads them, each joined on the delta of the ones before it. */
 const read = (...checks: StoredCheck[]): Check[] => readInOrder(checks);
 
 test("deltaOf is first while no earlier round was both reviewed and judged: none at all, a missed review, or a reported one whose verdict hasn't returned", () => {

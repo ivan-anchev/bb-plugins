@@ -19,7 +19,6 @@ async function managing(options: Parameters<typeof coordinating>[0] = {}) {
   const call = (tool: string, input: object) => kit.call(tool, input, threadId);
   const update = async (input: object) => {
     const result = await call("issue_update", { id: "WEB-1", ...input });
-    // why without links: the update's links are the link test's; here, what it changed.
     return { refused: isRefusal(result), text: withoutLinks(textOf(result)) };
   };
   const statuses = async () => (await kit.rpc.board({ coordinatorId })).issues.map((issue) => [issue.id, laneOf(issue)]);
@@ -109,7 +108,6 @@ test("issue_update with only a decision records it on the issue, changing nothin
   assert.match(prompt, /## Decisions on WEB-1\n\n[^\n]*part of your work, as your brief is\.\n\nOldest first; where two disagree, the later one wins\.\n\n- \S+: Retries cap at 5: the provider rate-limits beyond that\.\n- \S+: Cap at 3 instead\.\n  The user's SLA/);
 });
 
-/** The decisions recorded on WEB-1, as its feed sends them. */
 async function recorded(kit: Awaited<ReturnType<typeof managing>>["kit"], coordinatorId: CoordinatorId): Promise<string[]> {
   const { entries } = await kit.rpc.issueFeed({ coordinatorId, issueId: ISSUE_ID });
   return entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "recorded" ? [entry.decision.text] : []));
@@ -166,7 +164,6 @@ test("an issue no agent holds is canceled, and reopened into Todo, ready again; 
   assert.deepEqual(await update({ status: "canceled" }), { refused: false, text: "Updated WEB-1." });
   assert.deepEqual(await statuses(), [["WEB-1", "canceled"]]);
   const closed = kit.store.issue(coordinatorId, ISSUE_ID)?.closed;
-  // why a wait: an edit is timed by the wall clock, and a cancel retried a moment later must not close it again.
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(await update({ status: "canceled" }), { refused: false, text: "Updated WEB-1." }, "the same cancel again, as a retried call");
   assert.deepEqual(kit.store.issue(coordinatorId, ISSUE_ID)?.closed, closed, "keeps its close and its time");
@@ -305,7 +302,6 @@ test("a verifier on the model of the agent holding the issue is refused naming t
   assert.equal(kit.store.issue(coordinatorId, ISSUE_ID)?.verifier, null);
 });
 
-/** WEB-1 with its agent a1, after `on` failed its first verdict (failsVerification), which went back to a1 as its fix round; the board's row and helpers to read what an accept wrote. */
 async function failedOnce(on: "criterion" | "review" = "review", options: Parameters<typeof coordinating>[0] = {}) {
   const managed = await managing(options);
   const { kit, threadId, coordinatorId } = managed;
@@ -315,7 +311,6 @@ async function failedOnce(on: "criterion" | "review" = "review", options: Parame
     const issue = (await kit.rpc.board({ coordinatorId })).issues.find(({ id }) => id === "WEB-1") ?? assert.fail("no row");
     return { lane: laneOf(issue), headline: issue.headline };
   };
-  /** The issue's latest check, as the store reads it. */
   const latest = () => kit.store.record(coordinatorId, ISSUE_ID).flatMap(({ check }) => (check === null ? [] : [check])).at(-1) ?? assert.fail("no check");
   return { ...managed, agentThreadId, row, latest };
 }
@@ -443,18 +438,10 @@ test("an accept is refused when CI failed on the checked commit's own pull reque
   assert.deepEqual(kit.store.issues(coordinatorId).map(({ id }) => id), ["WEB-1"], "no follow-up filed");
 });
 
-/** The branch an agent publishes its work on: named apart from the one bb made its environment on. */
 const PUBLISHED = "work/published";
 
-/** Pull request #41 from PUBLISHED, at HEAD, its CI rolled up as `rollup` says. */
 const published = (state: FakePr["state"], rollup: FakePr["rollup"]): FakePr => ({ number: 41, state, isDraft: false, reviewDecision: null, head: HEAD, rollup, failed: rollup === "FAILURE" ? ["test"] : [] });
 
-/**
- * As failedOnce, but its agent publishes its work on PUBLISHED as #41 (`pr`), then hands off done
- * with HEAD detached at that commit, so the done handoff's read of its checkout names no branch.
- * What names PUBLISHED: `named` "earlier handoff", a blocked handoff before it with PUBLISHED
- * checked out; "pull request", only #41's URL in the done handoff.
- */
 async function failedDetachedOnPublished(named: "earlier handoff" | "pull request", pr: FakePr) {
   const managed = await managing();
   const { kit, threadId, coordinatorId } = managed;
@@ -577,7 +564,6 @@ test("an accept succeeds while the agent's thread works on its fix round, and af
   assert.deepEqual(await recorded(raced.kit, raced.coordinatorId), [], "no decision recorded");
 });
 
-/** a1 hands off done again on WEB-1, written straight to the store, as a handoff that lands while the manager's views are read. */
 function newerHandoff(store: Awaited<ReturnType<typeof managing>>["kit"]["store"], coordinatorId: CoordinatorId): void {
   const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: agentIdSchema.parse("a1"), at: Date.now(), turnSeq: 99, ...REPORT };
   store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha: HEAD, prUrl: null } }, { kind: "read", branch: null, checkout: { headSha: HEAD, changedFiles: [], changedFileCount: 0 } }, null);
@@ -656,7 +642,6 @@ test("issue_create files the Jira ticket the work came from, issue_read prints i
   assert.deepEqual(await update({ jira: { key: "OPS-7", url: "https://acme.atlassian.net/browse/OPS-7" } }), { refused: false, text: "Updated WEB-1. Its Jira ticket is OPS-7, https://acme.atlassian.net/browse/OPS-7: the Board shows it as a badge that opens the link." });
 });
 
-/** Files an issue, and updates one, with `jira` over TICKET: both tools must refuse it with a reason matching `reason`, filing nothing. */
 async function refusesTicket(jira: object, reason: RegExp): Promise<void> {
   const { call, statuses } = await managing();
   await assert.rejects(call("issue_create", { ...ISSUE, jira: { ...TICKET, ...jira } }), reason);

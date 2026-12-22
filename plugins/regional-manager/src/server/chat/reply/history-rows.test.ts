@@ -8,11 +8,6 @@ import type { Subject } from "../../../model/chat/news/subject.ts";
 import { coordinatorIdSchema } from "../../../model/role.ts";
 import { historyRows, type HistoryRow } from "./history-rows.ts";
 
-// A message 0.61 to 0.65 posted with rows draws them as it did then: one row per subject, case set
-// aside, rows with a now update first, then newest first; in a row, the latest update, and the ones
-// it replaced, newest first. A note about nothing is a row of its own. A pointer to a question leads
-// its issue's row, first, in the order asked, the issue's other notes under it, newest first.
-
 const issue = (id: string): Subject => ({ kind: "issue", issueId: issueIdSchema.parse(id) });
 const words = (text: string): Subject => ({ kind: "words", words: text });
 
