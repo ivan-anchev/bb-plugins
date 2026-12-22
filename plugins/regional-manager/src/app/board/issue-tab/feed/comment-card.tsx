@@ -2,6 +2,7 @@ import type { CommentId } from "../../../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../../../model/feed/comment.ts";
 import type { Entry } from "../../../../model/feed/entry.ts";
 import type { CoordinatorId } from "../../../../model/role.ts";
+import { AVATAR_HOST } from "../../../profile/avatar/avatar-host.ts";
 import { useManagerName } from "../../../profile/use-manager.ts";
 import { TabMarkdown } from "../../../ui/tab-markdown/tab-markdown.tsx";
 import { When, Who, type FeedAgents } from "./byline.tsx";
@@ -18,7 +19,7 @@ export function CommentCard({ coordinatorId, entry, answered, agents }: CommentC
   const { comment } = entry;
   return (
     <article className="rmi-decision" aria-label={`Comment ${comment.id}`}>
-      <p className="rmi-decision-head">
+      <p {...AVATAR_HOST} className="rmi-decision-head">
         <Who author={comment.author} coordinatorId={coordinatorId} agents={agents} />
         {comment.replyTo === null ? "commented" : `replied to ${comment.replyTo}`} <When at={comment.at} />
         <span className="rmi-decision-id">{comment.id}</span>

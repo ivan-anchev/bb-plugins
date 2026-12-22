@@ -2,7 +2,8 @@ import { experimental_THREAD_CONTEXT_SEGMENT_GROUPS as GROUPS, type Experimental
 import { useCallback, useMemo } from "react";
 import type { Profile } from "../../model/profile/profile.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { AvatarBlob } from "../profile/avatar.tsx";
+import { ManagerAvatar } from "../profile/avatar/manager-avatar.tsx";
+import { AVATAR_HOST } from "../profile/avatar/avatar-host.ts";
 import { draftOf, profileEditKeyOf, storedDraftSchema, withLook } from "../profile/profile-draft.ts";
 import { ProfileEditor } from "../profile/profile-editor.tsx";
 import { useCoordinatorOfThread, useManager } from "../profile/use-manager.ts";
@@ -34,6 +35,7 @@ function ManagerToggle({ threadId, isExpanded, onToggle }: ExperimentalThreadCon
   );
   return manager === null ? null : (
     <button
+      {...AVATAR_HOST}
       ref={toggleRef}
       type="button"
       aria-expanded={isExpanded}
@@ -41,7 +43,7 @@ function ManagerToggle({ threadId, isExpanded, onToggle }: ExperimentalThreadCon
       onClick={onToggle}
       className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
-      <AvatarBlob avatar={manager.profile.avatar} size="xs" />
+      <ManagerAvatar avatar={manager.profile.avatar} size="xs" />
       <span className="truncate">{manager.profile.name}</span>
     </button>
   );

@@ -2,7 +2,8 @@ import { experimental_Icon as Icon, useBbNavigate } from "@get-bb/plugin-sdk/app
 import { useCallback, useEffect, useRef, type Ref } from "react";
 import type { Profile } from "../../../model/profile/profile.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
-import { AvatarBlob } from "../../profile/avatar.tsx";
+import { ManagerAvatar } from "../../profile/avatar/manager-avatar.tsx";
+import { AVATAR_HOST } from "../../profile/avatar/avatar-host.ts";
 import { DeleteManager } from "../../profile/delete-manager.tsx";
 import { draftOf, profileEditKeyOf, storedDraftSchema, withLook } from "../../profile/profile-draft.ts";
 import { ProfileEditor } from "../../profile/profile-editor.tsx";
@@ -90,8 +91,8 @@ function useOpenThreadOnce(): (threadId: string) => void {
 
 function Identity({ profile: { name, description, avatar } }: { profile: Profile }) {
   return (
-    <div className="flex items-start gap-3 px-3">
-      <AvatarBlob avatar={avatar} size="lg" />
+    <div {...AVATAR_HOST} className="flex items-start gap-3 px-3">
+      <ManagerAvatar avatar={avatar} size="lg" />
       <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
         <h1 className="text-base font-medium text-pretty [overflow-wrap:anywhere]">{name}</h1>
         {description !== null && <p className="text-sm whitespace-pre-wrap text-pretty text-muted-foreground [overflow-wrap:anywhere]">{description}</p>}

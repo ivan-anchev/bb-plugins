@@ -9,7 +9,8 @@ This plugin turns one ordinary bb thread into a long-lived **regional
 manager**: it holds a goal, keeps its memory in files, and plans the work as
 **issues**. It starts an **agent**, a child thread, on each issue to do the
 work; all of one manager's agents are its **crew**. It has no CLI commands
-and no plugin settings. Its settings belong to each regional manager: the
+and one plugin setting, **Blob avatars** (see [Profile](#profile)). Its other
+settings belong to each regional manager: the
 **Verify done handoffs** switch, in the menu of the chip at the top right of
 its board (see [Verification](#verification)), and **Compaction** and **Show
 empty statuses**, in the Settings menu of the gear beside it (see [The
@@ -77,12 +78,23 @@ a started manager's page opens it there too. An archived or deleted thread drops
 ## Profile
 
 Each regional manager has a profile: a **name**, up to 80 characters, an
-optional **description**, up to 500, and an **avatar**: a still blob, one of
-21 shapes in one of 11 colours, with a neutral face. A new manager starts
+optional **description**, up to 500, and an **avatar**: one of 21 robots in
+one of 11 colours. A new manager starts
 with a look no other manager has while one of the 231 is free,
 picked as Create saves it, so it can differ from the preview New shows;
 **Shuffle** picks another such look, and the **Shape** and **Colour** pickers
 choose one by hand, even one another manager has.
+
+- **An avatar makes one small gesture** as the pointer enters it or the row,
+  heading, byline or composer label it sits in, and once on a tap. Scrolling
+  and keyboard focus play nothing, and Reduce motion keeps it still. Where a
+  robot is drawn too small for its gesture, only its lamps brighten.
+- **Blob avatars** draws every manager as the still blob it was before the
+  robots, at once and with no restart. Turn it on in bb's Settings, under
+  Regional Manager, or with `bb plugin config regional-manager set
+  blobAvatars true`; turn it off, or run `bb plugin config regional-manager
+  unset blobAvatars`, and the same robots are back. It changes only the
+  drawing: each manager keeps its stored shape and colour.
 
 - **Once it starts, the name is the thread's title.** bb keeps it; the
   plugin stores the description and the avatar. Renaming the thread in bb's
@@ -1609,7 +1621,8 @@ method, input, outputSchema })`.
 - **Open managers only?** The read doesn't filter by the thread's state: a
   reader that shows open managers keeps the `threadId`s bb's thread list
   returns as unarchived (the Activity Sidebar does).
-- **`avatar`:** `shape` is one of blob-avatar's 21 shapes, `hue` one of the
+- **`avatar`:** `shape` is one of blob-avatar's 21 shapes, each of which this
+  plugin draws as one robot (or as that blob, under **Blob avatars**), `hue` one of the
   11 hues (white, brown, red, orange, amber, green, teal, blue, purple, pink,
   gray), and `expression` always neutral.
 - **Freshness:** the read is one-shot, so another plugin isn't told when a

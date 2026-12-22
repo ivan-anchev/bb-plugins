@@ -1,12 +1,14 @@
-import "../../testing/test-browser.ts";
+import { gestures } from "../../testing/gestures.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { COORDINATORS_TAG, coordinatorContract as contract, type Coordinator, type NotStarted } from "../../../contract.ts";
 import type { Profile } from "../../../model/profile/profile.ts";
 import { coordinatorIdSchema } from "../../../model/role.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
+import { lookLabelled } from "../../testing/look-labels.ts";
 
 const { ManagerPage } = await import("./manager-page.tsx");
 
@@ -14,6 +16,7 @@ const COORDINATOR = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9
 
 afterEach(() => {
   cleanup();
+  gestures.reset();
   localStorage.clear();
 });
 
@@ -61,6 +64,12 @@ test("the page's heading is the regional manager's name, with its description", 
   assert.ok(view.getByText("Moves webhooks off cron."));
 });
 
+test("a pointer entering the heading plays its avatar's gesture", async () => {
+  const { view } = mount();
+  await userEvent.setup().hover(await view.findByText("Moves webhooks off cron."));
+  assert.deepEqual([...new Set(gestures.taken().map(({ mark }) => mark))], ["Antenna"]);
+});
+
 test("Edit opens the profile in place on the name, and Save sends the changed name, description and avatar, then closes it with the focus back on Edit", async () => {
   const { view, saves } = mount();
   const edit = await view.findByRole("button", { name: "Edit" });
@@ -71,7 +80,7 @@ test("Edit opens the profile in place on the name, and Save sends the changed na
 
   fireEvent.change(name, { target: { value: "Scout v2" } });
   fireEvent.change(view.getByRole("textbox", { name: "Description" }), { target: { value: "Retries too." } });
-  fireEvent.click(view.getByRole("radio", { name: "Cat" }));
+  fireEvent.click(view.getByRole("radio", { name: "Periscope" }));
   fireEvent.click(view.getByRole("radio", { name: "Teal" }));
   view.getByRole("button", { name: "Save" }).focus();
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Save" })));
@@ -92,7 +101,7 @@ test("the editor pictures it with Shuffle, which never picks a look a manager ha
   const radios = (group: HTMLElement) => within(group).getAllByRole("radio");
   const chosen = (group: HTMLElement) => radios(group).filter((radio) => radio.matches(":checked")).map((radio) => radio.getAttribute("aria-label"));
 
-  assert.deepEqual(radios(shapes).map((radio) => radio.getAttribute("aria-label")), ["Circle", "Pebble", "Squircle", "Capsule", "Triangle", "Diamond", "Hexagon", "Star", "Cloud", "Droplet", "Heart", "Ghost", "Cat", "Bear", "Bunny", "Amoeba", "Flower", "Clover", "Leaf", "Gem", "Bubble"]);
+  assert.deepEqual(radios(shapes).map((radio) => radio.getAttribute("aria-label")), ["Antenna", "Boss", "Diver", "Headset", "Lantern", "Strider", "Telly", "Guard", "Arm", "Dish", "Sitter", "Quad", "Periscope", "Umbrella", "Satellite", "Drum", "Stilts", "Mole", "Bolts", "Brute", "Lifter"]);
   assert.deepEqual(radios(colours).map((radio) => radio.getAttribute("aria-label")), ["White", "Brown", "Red", "Orange", "Amber", "Green", "Teal", "Blue", "Purple", "Pink", "Gray"]);
   const swatches = radios(colours).map((radio) => radio.parentElement?.querySelector("span > span"));
   assert.deepEqual(
@@ -100,16 +109,16 @@ test("the editor pictures it with Shuffle, which never picks a look a manager ha
     ["rgb(255, 255, 255)", "rgb(153, 110, 66)", "rgb(232, 68, 71)", "rgb(232, 112, 49)", "rgb(233, 153, 58)", "rgb(90, 192, 120)", "rgb(85, 181, 164)", "rgb(62, 130, 244)", "rgb(137, 93, 243)", "rgb(231, 72, 151)", "rgb(119, 119, 119)"],
   );
   for (const group of [shapes, colours]) assert.equal(new Set(radios(group).map((radio) => radio.getAttribute("name"))).size, 1);
-  assert.deepEqual([chosen(shapes), chosen(colours)], [["Circle"], ["Purple"]]);
+  assert.deepEqual([chosen(shapes), chosen(colours)], [["Antenna"], ["Purple"]]);
 
   fireEvent.click(view.getByRole("button", { name: "Shuffle" }));
   const shuffled = [...chosen(shapes), ...chosen(colours)];
-  assert.notDeepEqual(shuffled, ["Circle", "Purple"], "Shuffle never picks a look a manager has");
+  assert.notDeepEqual(shuffled, ["Antenna", "Purple"], "Shuffle never picks a look a manager has");
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Save" })));
 
   const [saved] = saves;
   assert.ok(saved);
-  assert.deepEqual([saved.avatar.shape, saved.avatar.hue], shuffled.map((label) => label?.toLowerCase()));
+  assert.deepEqual(saved.avatar, lookLabelled(shuffled));
 });
 
 test("an edit with no name is not sent, and the name field says why", async () => {

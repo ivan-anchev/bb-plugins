@@ -2,11 +2,12 @@ import "../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { COORDINATORS_TAG, coordinatorContract as contract, type NotStarted } from "../../contract.ts";
 import type { NewProfile } from "../../model/profile/profile.ts";
 import { avatarSchema, HUE_NAMES, SHAPES } from "../../model/profile/avatar.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
+import { lookLabelled } from "../testing/look-labels.ts";
 
 const { NewCoordinator } = await import("./new-coordinator.tsx");
 
@@ -19,7 +20,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function mount(read: { failing: boolean; others?: NotStarted[] } = { failing: false }) {
+function mount(read: { failing: boolean; others?: NotStarted[] } = { failing: false }, settings: Record<string, boolean> = {}) {
   const creates: NewProfile[] = [];
   const opened: CoordinatorId[] = [];
   const rpc = {
@@ -32,7 +33,7 @@ function mount(read: { failing: boolean; others?: NotStarted[] } = { failing: fa
       return { coordinatorId: CREATED };
     },
   };
-  const view = renderSlot({ component: NewCoordinator }, { ref: null, onBack: () => {}, onCreated: (id: CoordinatorId) => void opened.push(id) }, { experimental_rpcContract: contract, rpc });
+  const view = renderSlot({ component: NewCoordinator }, { ref: null, onBack: () => {}, onCreated: (id: CoordinatorId) => void opened.push(id) }, { experimental_rpcContract: contract, rpc, settings });
   return {
     view,
     creates,
@@ -77,11 +78,18 @@ test("a create with no name is refused: the name field says so and takes the foc
   assert.deepEqual(page.creates, []);
 });
 
+test("with Blob avatars on, the shapes are the blobs, by their own names", async () => {
+  const { view } = mount({ failing: false }, { blobAvatars: true });
+  const shapes = within(await view.findByRole("group", { name: "Shape" }));
+  assert.deepEqual(shapes.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label")?.toLowerCase()), [...SHAPES]);
+  assert.equal(view.container.querySelector("svg[data-mark]"), null);
+});
+
 test("a new manager's look the user didn't pick is a preview, which steps past the looks read, and Create asks the store to pick it", async (t) => {
   t.mock.method(Math, "random", () => 0);
   const page = mount();
   await page.named("Webhooks");
-  await waitFor(() => assert.notDeepEqual(page.chosen(), ["Circle", "White"]));
+  await waitFor(() => assert.notDeepEqual(page.chosen(), ["Antenna", "White"]));
 
   await page.create();
 
@@ -93,7 +101,7 @@ test("Create sends the profile as typed, opens the new regional manager's page, 
   const page = mount();
   await page.named("  Webhooks ");
   fireEvent.change(page.view.getByRole("textbox", { name: "Description" }), { target: { value: " " } });
-  fireEvent.click(page.view.getByRole("radio", { name: "Cloud" }));
+  fireEvent.click(page.view.getByRole("radio", { name: "Arm" }));
   fireEvent.click(page.view.getByRole("radio", { name: "Amber" }));
 
   await page.create();
@@ -117,14 +125,14 @@ test("the fields outlive the page", async (t) => {
   t.mock.method(Math, "random", () => 0);
   const page = mount();
   await page.named("Webhooks");
-  fireEvent.click(page.view.getByRole("radio", { name: "Cat" }));
+  fireEvent.click(page.view.getByRole("radio", { name: "Periscope" }));
   cleanup();
 
   const again = mount();
   const name = await again.view.findByRole("textbox", { name: "Name" });
   assert.ok(name instanceof HTMLInputElement);
   assert.equal(name.value, "Webhooks");
-  assert.equal(again.view.getByRole("radio", { name: "Cat" }).matches(":checked"), true);
+  assert.equal(again.view.getByRole("radio", { name: "Periscope" }).matches(":checked"), true);
 });
 
 test("while the other managers can't be read, a new one can still be created, its look picked by the store, and Shuffle waits and says why", async () => {
@@ -148,7 +156,7 @@ test("Shuffle waits while the other managers' looks can't be read, and says why;
   assert.match((await page.view.findByRole("alert")).textContent ?? "", /Could not read the other regional managers' looks, so Shuffle waits: .*bb is restarting/);
   assert.equal(shuffle.getAttribute("aria-disabled"), "true");
   fireEvent.click(shuffle);
-  assert.deepEqual(page.chosen(), ["Circle", "White"], "a Shuffle that can't know the taken looks picks none");
+  assert.deepEqual(page.chosen(), ["Antenna", "White"], "a Shuffle that can't know the taken looks picks none");
 
   read.failing = false;
   const retry = page.view.getByRole("button", { name: "Retry" });
@@ -158,7 +166,7 @@ test("Shuffle waits while the other managers' looks can't be read, and says why;
   assert.ok(document.activeElement === shuffle, "the focus Retry had is on Shuffle");
   fireEvent.click(shuffle);
 
-  assert.notDeepEqual(page.chosen(), ["Circle", "White"], "Shuffle steps past Scout's look");
+  assert.notDeepEqual(page.chosen(), ["Antenna", "White"], "Shuffle steps past Scout's look");
   assert.equal(page.view.queryByRole("alert"), null);
 });
 
@@ -174,7 +182,7 @@ test("a later read of the managers that fails keeps their last list, but Shuffle
   assert.match((await page.view.findByRole("alert")).textContent ?? "", /so Shuffle waits: .*bb is restarting/);
   assert.equal(shuffle.getAttribute("aria-disabled"), "true");
   fireEvent.click(shuffle);
-  assert.equal(page.view.getByRole("radio", { name: "Circle" }).matches(":checked"), true, "Shuffle picked nothing");
+  assert.equal(page.view.getByRole("radio", { name: "Antenna" }).matches(":checked"), true, "Shuffle picked nothing");
   const name = page.view.getByRole("textbox", { name: "Name" });
   assert.ok(name instanceof HTMLInputElement);
   assert.equal(name.value, "Webhooks", "the fields stay");
@@ -185,14 +193,14 @@ test("a later read that fails keeps a new manager's fields and its preview, and 
   const read = { failing: false };
   const page = mount(read);
   await page.named("Webhooks");
-  await waitFor(() => assert.deepEqual(page.chosen(), ["Pebble", "White"], "the preview steps past Scout's look"));
+  await waitFor(() => assert.deepEqual(page.chosen(), ["Boss", "White"], "the preview steps past Scout's look"));
 
   read.failing = true;
   await act(() => page.view.experimental_invalidateRpc([COORDINATORS_TAG]));
 
   assert.match((await page.view.findByRole("alert")).textContent ?? "", /so Shuffle waits: .*bb is restarting/);
   assert.equal(page.view.getByRole("button", { name: "Shuffle" }).getAttribute("aria-disabled"), "true");
-  assert.deepEqual(page.chosen(), ["Pebble", "White"], "the preview stays the one from the last list read");
+  assert.deepEqual(page.chosen(), ["Boss", "White"], "the preview stays the one from the last list read");
   await page.create();
   assert.deepEqual(page.creates, [{ name: "Webhooks", description: null, avatar: { kind: "auto" } }], "the name typed before the failure is sent");
 });
@@ -201,13 +209,12 @@ test("a new manager's preview moves on when a later read shows another manager h
   const read: { failing: boolean; others: NotStarted[] } = { failing: false, others: [] };
   const page = mount(read);
   await page.listed();
-  const [shape, hue] = page.chosen().map((label) => label?.toLowerCase());
-  const given = avatarSchema.parse({ kind: "blob", shape, hue, expression: "neutral" });
+  const given = lookLabelled(page.chosen());
 
   read.others = [{ id: coordinatorIdSchema.parse("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"), name: "Docs", description: null, avatar: given }];
   await act(() => page.view.experimental_invalidateRpc([COORDINATORS_TAG]));
 
-  await waitFor(() => assert.notDeepEqual(page.chosen().map((label) => label?.toLowerCase()), [given.shape, given.hue]));
+  await waitFor(() => assert.notDeepEqual(lookLabelled(page.chosen()), given));
   await page.named("Webhooks");
   await page.create();
   assert.deepEqual(page.creates.map(({ avatar }) => avatar), [{ kind: "auto" }]);
@@ -231,21 +238,20 @@ test("a new manager's preview moves on when a later read shows it taken, even af
   const page = mount(read);
   await page.named("Webhooks");
   await page.listed();
-  const [shape, hue] = page.chosen().map((label) => label?.toLowerCase());
-  const given = avatarSchema.parse({ kind: "blob", shape, hue, expression: "neutral" });
+  const given = lookLabelled(page.chosen());
 
   read.others = [{ id: coordinatorIdSchema.parse("1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"), name: "Docs", description: null, avatar: given }];
   await act(() => page.view.experimental_invalidateRpc([COORDINATORS_TAG]));
-  await waitFor(() => assert.notDeepEqual(page.chosen().map((label) => label?.toLowerCase()), [given.shape, given.hue]));
+  await waitFor(() => assert.notDeepEqual(lookLabelled(page.chosen()), given));
 
-  fireEvent.click(page.view.getByRole("radio", { name: "Bunny" }));
-  const picked = page.chosen().map((label) => label?.toLowerCase());
-  read.others = [...read.others, { id: coordinatorIdSchema.parse("2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"), name: "Ops", description: null, avatar: avatarSchema.parse({ kind: "blob", shape: picked[0], hue: picked[1], expression: "neutral" }) }];
+  fireEvent.click(page.view.getByRole("radio", { name: "Satellite" }));
+  const picked = lookLabelled(page.chosen());
+  read.others = [...read.others, { id: coordinatorIdSchema.parse("2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"), name: "Ops", description: null, avatar: picked }];
   await act(() => page.view.experimental_invalidateRpc([COORDINATORS_TAG]));
-  assert.deepEqual(page.chosen().map((label) => label?.toLowerCase()), picked, "a look the user picked stays, though another manager has it");
+  assert.deepEqual(lookLabelled(page.chosen()), picked, "a look the user picked stays, though another manager has it");
 
   await page.create();
-  assert.deepEqual(page.creates.map(({ name, avatar }) => [name, avatar.kind === "blob" ? [avatar.shape, avatar.hue] : avatar.kind]), [["Webhooks", picked]]);
+  assert.deepEqual(page.creates.map(({ name, avatar }) => [name, avatar]), [["Webhooks", picked]]);
 });
 
 test("Shuffle never lands on a look another manager has while one is free: with 230 taken and its own the one free, it keeps it", async (t) => {
@@ -280,11 +286,11 @@ test("every shape, every colour and Shuffle is sized as a finger's tap target, 4
   assert.deepEqual(new Set(labels.map((label) => sizing(label.querySelector<HTMLElement>(":scope > span")!))), new Set(["size-8"]), "every tile is 32px");
   const swatches = labels.slice(SHAPES.length).map((label) => label.querySelector<HTMLElement>(":scope > span > span")!);
   assert.deepEqual(new Set(swatches.map(sizing)), new Set(["size-4"]), "every colour's swatch is 16px");
-  const blobs = labels.slice(0, SHAPES.length).map((label) => label.querySelector<HTMLElement>("[role=img]")!.style);
-  assert.deepEqual(new Set(blobs.map((style) => parseFloat(style.width) + 2 * parseFloat(style.margin))), new Set([20]), "every shape's blob is 20px");
+  const marks = labels.slice(0, SHAPES.length).map((label) => label.querySelector("svg")!);
+  assert.deepEqual(new Set(marks.map((mark) => mark.getAttribute("width"))), new Set(["20"]), "every shape's mark is 20px");
 
   fireEvent.click(labels[SHAPES.indexOf("cloud")]!);
-  assert.equal(page.view.getByRole("radio", { name: "Cloud" }).matches(":checked"), true, "a tap anywhere on the label picks its shape");
+  assert.equal(page.view.getByRole("radio", { name: "Arm" }).matches(":checked"), true, "a tap anywhere on the label picks its shape");
 });
 
 const SIZING_STYLES = ["width", "height", "min-width", "min-height", "max-width", "max-height"];
