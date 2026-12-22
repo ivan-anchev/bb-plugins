@@ -173,7 +173,7 @@ export function createSpawner(bb: SpawnBb, store: SpawnStore, memory: MemoryRoot
     /**
      * Spawns the regional manager's chat under its chat ticket, on its desk, titled `title`, on the
      * model and reasoning level of its work thread: a top-level thread the user opens, whose first
-     * message is `input`, which the relay answers and never passes on (chat/relay.ts): the goal the
+     * message is `input`, which the relay answers and never passes on (chat/relay/forward.ts): the goal the
      * user started the manager with, or the plugin's own line, shown to nobody. A chat an earlier call
      * spawned but never bound is bound and answered with instead. Returns its thread; rejects as bb's
      * spawn does. `sendAt`: bb holds that first message until then, as a start scheduled for later.

@@ -125,7 +125,7 @@ export function chatStore(db: Db) {
      * was told it had one), its chat-switched update says so, at `at`, and its refusal goes.
      * Together or not at all; a manager with no chat is left as it is. Its chat roles stay, so an old
      * chat's thread still resolves to its manager, and the relay answers there that the chat is
-     * closed. Its waiting news was posted in the chat just before (relay.ts closeChat).
+     * closed. Its waiting news was posted in the chat just before (relay/news.ts closeChat).
      */
     dropChat(id: CoordinatorId, at: number): void {
       db().transaction(() => {

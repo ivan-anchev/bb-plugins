@@ -67,7 +67,7 @@ import type { PromptInputs } from "../model/chat/prompt-input.ts";
 import { registerDesks } from "./chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./chat/questions/chat-questions.ts";
 import { fakeDesks } from "./chat/fake-desk.ts";
-import { createRelay } from "./chat/relay.ts";
+import { createRelay } from "./chat/relay/relay.ts";
 import { registerReplyTool } from "./chat/reply/reply-tool.ts";
 import { answerWorkThreadQuestions } from "./chat/work-asks.ts";
 import { createFinalChecks } from "./verify/final-check/final-checks.ts";

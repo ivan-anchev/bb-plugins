@@ -1,6 +1,6 @@
 // One serial path per key: operations on one thing run one after another, in the order they were
 // asked for, while operations on different things run side by side. A manager's record and its chat
-// each run through one (manager-rpc.ts, chat/relay.ts), so an operation reads what it acts on only
+// each run through one (manager-rpc.ts, chat/relay/state.ts), so an operation reads what it acts on only
 // once it holds the path, and two never interleave their awaits.
 
 /** Runs each key's operations one after another, in the order they were asked for. */

@@ -4,7 +4,7 @@
 // manager answered; the failed work turn Continue retries; whether a failure row stands for the
 // work thread's failing streak; and a question's card that holds the turn open. Pure: the relay feeds it what the user and the manager do, what
 // bb announces of the queue rows, and what bb reads of the work thread, and carries out what it
-// decides (server/chat/relay.ts). In memory only, but for a refusal, which the relay keeps in the
+// decides (server/chat/relay/settle.ts). In memory only, but for a refusal, which the relay keeps in the
 // store: a restart ends an open chat turn as interrupted.
 //
 // The two rules the rest rests on. A queue row's fate is only what bb says of it: sent

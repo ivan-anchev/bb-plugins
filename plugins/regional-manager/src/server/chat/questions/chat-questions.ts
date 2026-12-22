@@ -14,7 +14,7 @@ import type { InteractionPayload } from "../../../model/interaction.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Answer } from "../../board/answer.ts";
 import type { Store } from "../../store/store.ts";
-import type { Relay } from "../relay.ts";
+import type { Relay } from "../relay/relay.ts";
 import { answerText, cardOf, closingAnswer, contextNote, isCardOf } from "./question-card.ts";
 
 type QuestionsBb = {

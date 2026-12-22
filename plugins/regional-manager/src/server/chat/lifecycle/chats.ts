@@ -1,6 +1,6 @@
 // A manager's two threads, and its crew, kept together. A manager started on a provider with a desk
 // starts in a chat, and its work thread starts hidden behind it as the chat passes on its first
-// message (chat/relay.ts); the Chat switch records what the user wants of any manager after (a chat
+// message (chat/relay/forward.ts); the Chat switch records what the user wants of any manager after (a chat
 // ticket, or none); and one converge brings bb to match it, the chat leading: on, the chat is
 // spawned, the work thread hidden behind it, the agents nested under the chat, the work thread
 // archived exactly when the chat is, and deleted once the chat is; off, the work thread is visible
@@ -23,7 +23,7 @@ import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-
 import { serialBy } from "../../manager/in-turn.ts";
 import { DISPLAY_NAME } from "../../../name.ts";
 import { spawnRefused, type Spawner } from "../../spawn.ts";
-import type { Relay } from "../relay.ts";
+import type { Relay } from "../relay/relay.ts";
 import type { Chat } from "../../store/chat/chat-store.ts";
 import type { Store } from "../../store/store.ts";
 
@@ -88,7 +88,7 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
    * Starts a manager not started yet, as its goal arrives from its page, in its serial path. On a
    * provider with a desk: in a chat alone, the goal its first message, at the time it is scheduled
    * for if any; the relay starts the work thread as the chat passes on its first message
-   * (chat/relay.ts), on the composer's choices kept here. A chat bb refuses refuses the start and
+   * (chat/relay/forward.ts), on the composer's choices kept here. A chat bb refuses refuses the start and
    * leaves no ticket, so the manager is not started and its page keeps its goal; one whose answer is
    * lost leaves its ticket for a start sent again, which finds the chat bb made, or spawns it;
    * sent again on another provider, it deletes that chat first. Returns the chat.
@@ -361,7 +361,7 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
   };
 }
 
-/** The first message of a chat the switch gave a manager: the plugin's, shown to nobody; the relay answers it with the chat's first words (chat/relay.ts). */
+/** The first message of a chat the switch gave a manager: the plugin's, shown to nobody; the relay answers it with the chat's first words (chat/relay/forward.ts). */
 const OPENING: PromptInputs = [{ type: "text", text: `[${DISPLAY_NAME}] This chat now presents its regional manager.`, visibility: "agent-only", mentions: [] }];
 
 /** Why the chat can't close while bb holds `count` messages in it still to send. */
