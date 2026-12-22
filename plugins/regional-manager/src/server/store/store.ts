@@ -21,7 +21,7 @@ import { issuesStore } from "./issue/issues-store.ts";
 import { commentsStore } from "./feed/comments-store.ts";
 import { logStore } from "./feed/log-store.ts";
 import { prStore } from "./issue/pr-store.ts";
-import { MIGRATIONS } from "./migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "./migrations.ts";
 import { lookFor, withAvatar } from "./avatars.ts";
 import { jsonOrNull, nullableJson } from "./rows.ts";
 
@@ -29,7 +29,7 @@ export type Store = ReturnType<typeof openStore>;
 
 export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) {
   const db = () => storage.database();
-  storage.migrate(db(), [...MIGRATIONS]);
+  storage.migrate(db(), [...APPEND_ONLY_MIGRATIONS]);
 
   function coordinators(id: CoordinatorId | null): Coordinator[] {
     return db()

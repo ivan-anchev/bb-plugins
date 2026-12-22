@@ -7,7 +7,7 @@ import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 import type { Chat } from "./chat-store.ts";
@@ -115,7 +115,7 @@ test("a reply kept unanchored is anchored once its turn ends; a failed write of 
 
 test("a reply's anchor kept on its reply before the upgrade is its note's after it", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_seq"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_seq"))));
   const [anchored, searching] = [noteOf(1, null), noteOf(2, null)];
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
@@ -133,8 +133,8 @@ test("a reply's anchor kept on its reply before the upgrade is its note's after 
 
 test("a reply's note kept before the upgrade reads back after it, and a note with no reply can then be kept", () => {
   const { db, storage } = memoryStorage();
-  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_unbound"));
-  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const before = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_unbound"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, before));
   const reply = noteOf(1, "Kept before.");
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);
@@ -267,8 +267,8 @@ test("a chat ticket no thread bound is taken back with its role; a failed delete
 
 test("news kept before subjects reads back about none; a note that is half answer, half news can't be kept", () => {
   const { db, storage } = memoryStorage();
-  const before = MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));
-  storage.migrate(db, MIGRATIONS.slice(0, before));
+  const before = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("CREATE TABLE chat_notes_sum"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, before));
   const kept: News = { ...newsOf(1, "news", 3_000), about: null };
   db.pragma("foreign_keys = OFF");
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, ?, '', ?, ?, ?)").run(MANAGER, "manager-1", "Manager 1", "{}", 1_000);

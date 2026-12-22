@@ -4,7 +4,7 @@ import plugin from "../../../server.ts";
 import { settingsTag, coordinatorContract as contract } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { memoryStorage } from "../testing/memory-storage.ts";
-import { MIGRATIONS } from "../store/migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../store/migrations.ts";
 import { openStore } from "../store/store.ts";
 import { coordinating } from "../testing/flows.ts";
 import { doorbellOf, newThreadRequest, settled, textOf } from "../testing/helpers.ts";
@@ -143,7 +143,7 @@ test("empty statuses are hidden for every manager; showing them for one shows on
 
 test("a manager stored before empty statuses could be shown has them hidden once the store opens", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN show_empty_statuses"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN show_empty_statuses"))));
   const manager = coordinatorIdSchema.parse("0b7a4d2e-1c3f-4e5a-8b9c-d0e1f2a3b4c5");
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: manager }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at) VALUES (?, 'ticket-1', 'prj_1', 1, 1000)").run(manager);

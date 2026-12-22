@@ -26,7 +26,7 @@ export function createReplies(relay: RelayState, { apply, settle }: Pick<Settlin
     return relay.withChat(
       id,
       async (chat): Promise<Said> => {
-        if (!(await relay.canShow(chat))) return { kind: "not-open" };
+        if (!(await relay.hasProviderSession(chat))) return { kind: "not-open" };
         const workTurnSeq = await latestTurnSeq(bb, chat.workThreadId);
         if (workTurnSeq === null) throw new Error(`${chat.workThreadId} called crew_reply with no turn of its own listed.`);
         const { started, steered, readsUsers } = await requestsOfTurn(bb, chat.workThreadId, workTurnSeq, relay.stateOf(chat).retried);
@@ -66,7 +66,7 @@ export function createReplies(relay: RelayState, { apply, settle }: Pick<Settlin
     const shown = await relay.withChat<Chat | "set-aside" | "no-chat">(
       id,
       async (chat) => {
-        if (!(await relay.canShow(chat))) return "set-aside";
+        if (!(await relay.hasProviderSession(chat))) return "set-aside";
         const note = context === null ? null : noteOf(chat, context);
         if (note !== null) store.insertNotes([{ note, anchorSeq: null }]);
         apply(chat, { kind: "card-shown" });

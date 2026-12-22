@@ -18,7 +18,7 @@ import { memoryStorage } from "../testing/memory-storage.ts";
 import { newThreadRequest } from "../testing/helpers.ts";
 import type { Chat } from "./chat/chat-store.ts";
 import type { NewAgent } from "./issue/agents-store.ts";
-import { MIGRATIONS } from "./migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "./migrations.ts";
 import { openStore, type Store } from "./store.ts";
 import { AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../testing/test-store.ts";
 
@@ -339,8 +339,8 @@ test("every write to what an issue's feed reads counts for that issue as it comm
 
 test("a verdict and a review stored before they kept their time take their check's announcement's time as the plugin upgrades, else the check's own", () => {
   const { db, storage } = memoryStorage();
-  const times = MIGRATIONS.findIndex((statement) => statement.includes("json_set(verdict, '$.at'"));
-  storage.migrate(db, MIGRATIONS.slice(0, times));
+  const times = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_set(verdict, '$.at'"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, times));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -376,7 +376,7 @@ test("a verdict and a review stored before they kept their time take their check
 
 test("a reported review stored before findings had an origin, a title or earlier answers reads with every finding new, titled by its claim's first sentence clipped to 80 characters, and no earlier answers, its verdict's triage joined to them", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, [...MIGRATIONS]);
+  storage.migrate(db, [...APPEND_ONLY_MIGRATIONS]);
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -428,7 +428,7 @@ test("a reported review stored before findings had an origin, a title or earlier
 
 test("a check stored before checks kept their work's branch gets its agent's branch as last recorded when the store opens", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("json_set(subject, '$.branch'"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_set(subject, '$.branch'"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -452,7 +452,7 @@ test("a check stored before checks kept their work's branch gets its agent's bra
 
 test("a handoff stored before handoffs stood through later turns stands through its own turn when it is its agent's latest, and an earlier one of the same agent stands no more", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN stands_through"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN stands_through"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -509,7 +509,7 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
 
 test("answers stored before a question kept how it was settled read as answered in its card, a question naming no issue included; open ones stay open", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.indexOf("ALTER TABLE decisions ADD COLUMN outcome TEXT")));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -531,7 +531,7 @@ test("answers stored before a question kept how it was settled read as answered 
 
 test("a question stored before options had details reads each option as its label with no details, and no context; one with no options reads none", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("json_object('label', value, 'details', NULL)"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("json_object('label', value, 'details', NULL)"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);
@@ -832,7 +832,7 @@ test("a reply's anchor is searched for until settled: found, or its turn ended s
 
 test("a reply anchored before anchor searches were recorded is settled; one without an anchor is searched for again", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_searched"))));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN anchor_searched"))));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_work', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, created_at) VALUES (?, 'ticket-1', 'prj_1', 1000)").run(MANAGER);
   const insert = db.prepare("INSERT INTO chat_replies (coordinator_id, id, chat_thread_id, work_thread_id, work_turn_seq, anchor_seq, at) VALUES (?, ?, 'thr_chat', 'thr_work', ?, ?, 3000)");

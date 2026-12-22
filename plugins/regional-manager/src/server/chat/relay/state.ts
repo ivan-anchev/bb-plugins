@@ -71,7 +71,7 @@ export function createRelayState({ bb, store, bind, signal }: Deps) {
   const ownTurn = (deskId: string, threadId: string, before: readonly Delta[], text: string): void =>
     emit(deskId, threadId, [...before, { kind: "turn.open" }, ...said(newKey(), text), { kind: "turn.boundary", status: "completed" }]);
 
-  const canShow = async (chat: Chat): Promise<boolean> => sessions.has(chat.threadId) || (await latestTurnSeq(bb, chat.threadId)) !== null;
+  const hasProviderSession = async (chat: Chat): Promise<boolean> => sessions.has(chat.threadId) || (await latestTurnSeq(bb, chat.threadId)) !== null;
 
   const stateOf = (chat: Chat): ChatState => chats.get(chat.threadId) ?? { ...QUIET, refused: store.chatRefusal(chat.coordinatorId) };
   const isOpen = (chat: Chat): boolean => stateOf(chat).open;
@@ -141,7 +141,7 @@ export function createRelayState({ bb, store, bind, signal }: Deps) {
     emit,
     hostOf,
     ownTurn,
-    canShow,
+    hasProviderSession,
     stateOf,
     isOpen,
     turnOf,

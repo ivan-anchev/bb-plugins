@@ -123,9 +123,9 @@ test("a chip is a tab stop naming its id, provider and whether it works, and ope
 test("an agent bb runs a turn of has the ring and one at rest has none; an unknown status counts as at rest", async () => {
   reduce = false;
   frames = 0;
-  const newer = { ...live("thr_a3", "idle"), status: "compacting" } as unknown as PluginSidebarThread;
+  const statusFromNewerBb = { ...live("thr_a3", "idle"), status: "compacting" } as unknown as PluginSidebarThread;
   const agents = [assignee("a1", "claude-code", 1_000), assignee("a2", "claude-code", 2_000), assignee("a3", "claude-code", 3_000), assignee("a4", "claude-code", null)];
-  const { tab } = await opened("WEB-1", [issue("WEB-1", { status: "in-progress" })], { feedOf: quietFeedWith(agents), live: [live("thr_a4", "starting"), live("thr_a2", "idle"), live("thr_a1", "stopping"), newer] });
+  const { tab } = await opened("WEB-1", [issue("WEB-1", { status: "in-progress" })], { feedOf: quietFeedWith(agents), live: [live("thr_a4", "starting"), live("thr_a2", "idle"), live("thr_a1", "stopping"), statusFromNewerBb] });
   const ringed = chips(tab()).map((chip) => [chip.textContent, chip.querySelector("canvas.rmi-assignee-ring") !== null]);
   assert.deepEqual(ringed, [["a4", true], ["a3", false], ["a2", false], ["a1", true]]);
   await new Promise((resolve) => setTimeout(resolve, 100));

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Issue } from "../../../model/issue/issue.ts";
 import type { IssueStatus } from "../../../model/issue/status.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 
@@ -11,8 +11,8 @@ const seen = (...views: [Issue, IssueStatus][]) => views.map(([issue, status]) =
 
 test("an issue filed before the log has one log-began row where it began, as the plugin upgrades; one filed since has none", () => {
   const { db, storage } = memoryStorage();
-  const log = MIGRATIONS.findIndex((statement) => statement.startsWith("CREATE TABLE issue_log"));
-  storage.migrate(db, MIGRATIONS.slice(0, log));
+  const log = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.startsWith("CREATE TABLE issue_log"));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, log));
   for (const [n, id] of [[1, MANAGER], [2, OTHER_MANAGER]] as const) {
     db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES (?, ?, ?, 1000)").run(`ticket-${n}`, `thr_${n}`, JSON.stringify({ kind: "coordinator", coordinatorId: id }));
     db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, ?, 'prj_1', 1, 1000, 'WEB')").run(id, `ticket-${n}`);

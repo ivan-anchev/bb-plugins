@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
 import { memoryStorage } from "../../testing/memory-storage.ts";
-import { MIGRATIONS } from "../migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { knownCloses, rememberCloses, type IssueEdit } from "./issues-store.ts";
 import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../../testing/test-store.ts";
@@ -230,7 +230,7 @@ const TICKET = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atla
 
 test("an issue filed before the Jira column reads no ticket once it is added; a ticket filed or set survives a re-read, and null clears it", () => {
   const { db, storage } = memoryStorage();
-  storage.migrate(db, MIGRATIONS.slice(0, MIGRATIONS.indexOf("ALTER TABLE issues ADD COLUMN jira TEXT")));
+  storage.migrate(db, APPEND_ONLY_MIGRATIONS.slice(0, APPEND_ONLY_MIGRATIONS.indexOf("ALTER TABLE issues ADD COLUMN jira TEXT")));
   db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
   db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, created_at, issue_key) VALUES (?, 'ticket-1', 'prj_1', 1, 1000, 'WEB')").run(MANAGER);
   db.prepare("INSERT INTO issues (coordinator_id, id, kind, title, description, done_criteria, rest, created_at) VALUES (?, 'WEB-1', 'build', 'Retries', 'Lost deliveries.', '[\"npm test passes\"]', 'todo', 1000)").run(MANAGER);

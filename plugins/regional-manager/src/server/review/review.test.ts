@@ -12,7 +12,7 @@ import type { Round } from "../../model/feed/round.ts";
 import type { Review } from "../../model/verdict/review.ts";
 import type { Verdict } from "../../model/verdict/verdict.ts";
 import { memoryStorage } from "../testing/memory-storage.ts";
-import { MIGRATIONS } from "../store/migrations.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../store/migrations.ts";
 import { failWrites } from "../testing/test-store.ts";
 import { levels } from "../testing/fake-bb/catalog.ts";
 import { HEAD } from "../testing/fake-bb/environments.ts";
@@ -686,7 +686,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("DROP TABLE chat_replies");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
-  migrated.applied = MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
+  migrated.applied = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
   kit.reload();
 
   assert.deepEqual(await statuses(), before.map(([id, status]) => [id, id === "WEB-8" ? "verifying" : status]));
@@ -806,7 +806,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   assert.doesNotMatch(toldBefore, /\(a1\) handed off: done/);
 });
 
-const BEFORE_MUST_FIX = MIGRATIONS.findIndex((statement) => statement.includes("'$.mustFixFails'"));
+const BEFORE_MUST_FIX = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("'$.mustFixFails'"));
 
 async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confirmed" | "rejected" = "confirmed") {
   const before = rollbackableStorage();
