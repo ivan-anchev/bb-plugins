@@ -266,7 +266,7 @@ test("a message from the manager's thread that agent_message didn't send, as its
   assert.deepEqual([(await row()).status, kit.doorbellsSent(threadId).length], ["in-review", doorbells]);
 });
 
-test("the tick reads the handoffs only of agents that still hold an issue, not of the many on closed issues, and still raises every notice: a done handoff voided by an unheard turn, and an agent that ended its turn without one", async () => {
+test("the tick reads the handoffs only of agents that still hold an issue, not of the many on closed issues, and still raises every notice: a done handoff voided by an unheard turn, the manager's errand answered in an unheard turn, and an agent that ended its turn without one", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
   const agentOf = (agentThreadId: string) => kit.store.agents(coordinatorId).find((agent) => agent.threadId === agentThreadId)?.id ?? assert.fail(`no agent in ${agentThreadId}`);
   for (let finished = 0; finished < 10; finished++) {
@@ -279,20 +279,25 @@ test("the tick reads the handoffs only of agents that still hold an issue, not o
     const { agentThreadId } = await startedAgent(kit, threadId);
     await kit.call("agent_handoff", DONE, agentThreadId);
     await kit.idle(agentThreadId, "Handed off.");
-    await kit.startTurn(agentThreadId);
     return agentThreadId;
   };
   const committed = await handedOff();
+  await kit.startTurn(committed);
   const clean = await handedOff();
+  await kit.call("agent_message", { agent: agentOf(clean), text: "Put the rollout notes in the PR description." }, threadId);
   const { agentThreadId: silent } = await startedAgent(kit, threadId);
   await settled();
   kit.commit(committed, NEXT);
   kit.endsUnheard(committed, "Pushed a fix for the flaky test.");
-  kit.endsUnheard(clean, "Answered the user's question.");
+  kit.endsUnheard(clean, "Added the rollout notes to the PR description.");
   await kit.idle(silent, "I stopped halfway: the staging key is missing.");
   await settled();
 
-  const told = () => kit.store.unread(coordinatorId).flatMap(({ event }) => (event.kind === "idle-without-handoff" ? [`${event.agentId}${event.voided === null ? "" : " voided"}`] : []));
+  const told = () =>
+    kit.store.unread(coordinatorId).flatMap(({ event }) => {
+      if (event.kind === "answered") return [`${event.agentId} answered: ${event.lastAnswer}`];
+      return event.kind === "idle-without-handoff" ? [`${event.agentId}${event.voided === null ? "" : " voided"}`] : [];
+    });
   const toldBefore = told();
   assert.ok(toldBefore.includes(agentOf(silent)), "the agent that ended its turn without a handoff is told before the tick");
   const latestHandoff = kit.store.latestHandoff;
@@ -306,6 +311,10 @@ test("the tick reads the handoffs only of agents that still hold an issue, not o
 
   assert.equal(kit.store.agents(coordinatorId).length, 13);
   assert.deepEqual([...read].sort(), [agentOf(committed), agentOf(clean), agentOf(silent)].sort(), "only the three agents that still hold an issue");
-  assert.deepEqual(told(), [...toldBefore, `${agentOf(committed)} voided`], "the tick tells the voided handoff once, and the turn without a handoff not again");
+  assert.deepEqual(
+    told().sort(),
+    [...toldBefore, `${agentOf(committed)} voided`, `${agentOf(clean)} answered: Added the rollout notes to the PR description.`].sort(),
+    "the tick tells the voided handoff and the errand's answer once each, and the turn without a handoff not again",
+  );
   assert.equal(kit.store.latestHandoff(coordinatorId, agentOf(clean))?.handoff.standsThrough, kit.thread(clean).turns.at(-1), "the clean turn is judged to keep its handoff standing");
 });
