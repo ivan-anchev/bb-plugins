@@ -28,6 +28,18 @@ test("agents are numbered a1, a2… within their regional manager, across issues
   assert.deepEqual(store.roleOfThread("thr_agent-2"), { kind: "agent", coordinatorId: MANAGER, agentId: "a2" });
 });
 
+test("holders are the agents of every started regional manager that still hold an issue, never an ended one", () => {
+  const { store } = freshStore();
+  const [stopped, held, elsewhere] = [MANAGER, MANAGER, OTHER_MANAGER].map((coordinatorId) => ({ coordinatorId, issueId: filedIssue(store, coordinatorId, newIssue(), 2_000).id }));
+  const ids = [stopped, held, elsewhere].map(({ coordinatorId, issueId }, n) => startAgent(store, issueId, `agent-${n}`, coordinatorId));
+  store.endAgent({ ...stopped, id: ids[0]! }, "stopped", null, false, 3_000);
+
+  assert.deepEqual(store.holders().map(({ coordinatorId, id }) => [coordinatorId, id]), [
+    [MANAGER, ids[1]],
+    [OTHER_MANAGER, ids[2]],
+  ]);
+});
+
 test("an agent's thread is null until its ticket binds", () => {
   const { store } = freshStore();
   const { id } = filedIssue(store, MANAGER, newIssue(), 2_000);
