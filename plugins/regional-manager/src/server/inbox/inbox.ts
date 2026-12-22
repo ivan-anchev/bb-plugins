@@ -6,6 +6,7 @@ import type { CommentId } from "../../model/feed/comment-id.ts";
 import type { GivenHandoff, Handoff, HandoffId, NewHandoff } from "../../model/agent/handoff.ts";
 import type { Copied } from "../../model/attachment.ts";
 import { wakes, type InboxEvent, type StoredEvent } from "../../model/inbox/inbox-event.ts";
+import type { CaughtUp } from "../../model/compaction/caught-up.ts";
 import { compactionDue } from "../../model/compaction/compact-at.ts";
 import { compactedDoorbellText, doorbellText } from "../../model/inbox/wake-text.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
@@ -71,7 +72,7 @@ type InboxStore = Pick<
   | "coordinatorsToRing"
   | "announce"
   | "unread"
-  | "markRead"
+  | "markCaughtUp"
   | "announcesUnread"
   | "doorbell"
   | "doorbells"
@@ -313,8 +314,8 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
 
     unread: (id: CoordinatorId): StoredEvent[] => store.unread(id),
 
-    markRead(id: CoordinatorId, events: readonly StoredEvent[]): void {
-      store.markRead(id, events.map((event) => event.id), Date.now());
+    caughtUp(id: CoordinatorId, events: readonly StoredEvent[], caughtUp: CaughtUp | null): void {
+      store.markCaughtUp(id, events.map((event) => event.id), Date.now(), caughtUp);
       withdraw(id).catch((error: unknown) => bb.log.warn(`Could not take back the doorbell of ${id}: ${messageOf(error)}`));
     },
 

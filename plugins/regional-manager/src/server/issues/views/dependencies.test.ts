@@ -345,7 +345,7 @@ for (const how of ["deleted", "archived", "deleted unseen"] as const) {
 }
 
 test("a research agent the tick ends in its issue's turn, after the tick's own pass read nothing to announce, unblocks its dependent from that turn", async () => {
-  const { kit, text, unblocked, research } = await managing();
+  const { kit, coordinatorId, text, unblocked, research } = await managing();
   const { agentThreadId } = await research();
   await text("issue_create", { ...ISSUE, title: "Card vault schema", dependsOn: ["WEB-1"] });
   await settled();
@@ -354,7 +354,7 @@ test("a research agent the tick ends in its issue's turn, after the tick's own p
   let release = (): void => assert.fail("never held");
   kit.turnEvents.pending = new Promise<void>((resolve) => (release = resolve));
   await kit.tick();
-  assert.deepEqual(await unblocked(), [], "the tick's pass ran while a1 still held WEB-1");
+  assert.deepEqual(kit.store.unread(coordinatorId).filter(({ event }) => event.kind === "unblocked"), [], "the tick's pass ran while a1 still held WEB-1");
 
   kit.turnEvents.pending = null;
   release();

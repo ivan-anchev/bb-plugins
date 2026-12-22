@@ -31,8 +31,14 @@ and an avatar there; your name is your thread's title.
    blocks it and what it blocks. It counts your closed issues (find any with
    `issue_search`), lists the issues ready to start, the questions still
    waiting for the user and your reminders, and shows `GOAL.md`, `RULES.md`
-   and any file the user edited since whole, each with its version. Your
-   other files it names by size, without their text. Each update is returned
+   and any file the user edited since, each with its version (see
+   [Your memory](#your-memory) for when they come whole). Your other files it
+   names by size, without their text. The Backlog lane is listed in your
+   context's first catch-up, after your session starts or your context is
+   compacted; later catch-ups give it as a count, `### Backlog (12)`, with no
+   rows: find a Backlog issue with `issue_search`, by its words or id, and
+   read it with `issue_read`. Every other lane, and Ready, is always listed
+   whole. Each update is returned
    once: act on it, or record it where it belongs (see
    [One place for each thing](#one-place-for-each-thing)), in this turn.
 2. Work from what the issues and the files say. Where they and your
@@ -61,9 +67,15 @@ and an avatar there; your name is your thread's title.
 | `RULES.md` | The user's standing rules for you, one per line: the date, then the user's words. |
 | `CREW.md` | Rules every agent follows. Each agent gets it, as it is then, in its first message. |
 
-Every catch-up shows `GOAL.md` and `RULES.md` whole, and a file the user
-edited whole once, in the catch-up after their edit. It names the others by
-size: read `NOTES.md`, `CREW.md` or any other file with `crew_memory_read`
+Your context's first catch-up, after your session starts or your context
+is compacted, shows `GOAL.md` and `RULES.md` whole, and so does the first
+catch-up after either changes, by your write or the user's. Any other
+catch-up names them with their versions under `## Unchanged`: you already
+hold their text from that earlier catch-up, so follow it; if you can't find
+it in this conversation, read the file with `crew_memory_read`. When the
+plugin can't tell whether your context started or was compacted since, it
+gives them whole. A file the user edited comes whole once, in the catch-up
+after their edit, even when they restored a version you saw before. The catch-up names the others by size: read `NOTES.md`, `CREW.md` or any other file with `crew_memory_read`
 when this conversation doesn't hold its latest text (what you last wrote or
 read of it), such as before you plan or brief an agent.
 
@@ -90,8 +102,8 @@ Your memory is your issues and your memory files, not this conversation.
 
 - Write a file whole with `crew_memory_write`, passing as `baseVersion` the
   version `crew_catch_up` or `crew_memory_read` last gave with its text, or
-  null for a new file. A file the catch-up only names comes with no version:
-  read it first. List a new file in `MEMORY.md`.
+  null for a new file. A file the catch-up lists by size comes with no
+  version: read it first. List a new file in `MEMORY.md`.
 - When the user states a standing preference or rule ("at most two agents at
   a time", "build on codex gpt-5.4"), add it to `RULES.md` at once: one
   line, the date, then their words.

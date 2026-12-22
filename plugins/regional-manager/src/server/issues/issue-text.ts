@@ -22,7 +22,7 @@ const OUTPUT_BUDGET_CHARS = 12_000;
 
 const threadLink = (threadId: string | null): string => (threadId === null ? "no thread" : `@thread:${threadId}`);
 
-export function boardText(reads: readonly IssueRead[] | { error: string }, pluginId: string): string {
+export function boardText(reads: readonly IssueRead[] | { error: string }, pluginId: string, backlog: "listed" | "counted"): string {
   if ("error" in reads) return `## Board\n\nCould not read your agents' threads from bb: ${reads.error}. Call crew_catch_up again before relying on any issue's status.`;
   if (reads.length === 0) return "## Board\n\nNo issues yet. File one with issue_create.";
   const listed = reads.filter(({ view }) => !isClosed(view.status) || view.needsYou !== null);
@@ -30,10 +30,14 @@ export function boardText(reads: readonly IssueRead[] | { error: string }, plugi
   const placed = listed.map((read) => ({ ...read, id: read.view.issue.id, parentId: listedParent(read, ids), status: read.view.status, needsYou: read.view.needsYou }));
   const lanes = boardGroups([], placed, { showEmpty: false }).flatMap(({ lane, rows }) => {
     const listed = rows.filter(({ kind }) => kind !== "canceled-sub-issue");
-    return listed.length === 0 ? [] : [[`### ${LANE_LABELS[lane]} (${listed.length})`, ...listed.flatMap(laneLines)].join("\n")];
+    if (listed.length === 0) return [];
+    const heading = `### ${LANE_LABELS[lane]} (${listed.length})`;
+    return [lane === "backlog" && backlog === "counted" ? `${heading}\n${BACKLOG_COUNTED}` : [heading, ...listed.flatMap(laneLines)].join("\n")];
   });
   return ["## Board", linkForm(reads[0].view.issue, pluginId), ...lanes, closedLine(reads), readyLine(reads.map(({ view }) => view))].join("\n\n");
 }
+
+const BACKLOG_COUNTED = "Not listed, to keep catch-up short: your first catch-up after your context starts or is compacted lists them. Find one with issue_search, by its words or id, and read it whole with issue_read.";
 
 const listedParent = ({ view }: IssueRead, listed: ReadonlySet<IssueId>): IssueId | null => (view.issue.parentId !== null && listed.has(view.issue.parentId) ? view.issue.parentId : null);
 

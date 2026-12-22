@@ -78,6 +78,9 @@ export type FakeThread = HolderThread & {
   asks: FakeAsk[];
   usage: ContextUsage | null;
   compacts: boolean;
+  inSession: boolean;
+  contextStarts: number[];
+  compactionItems: number[];
   measurement: { seq: number; turnSeq: number; usedTokens: number } | null;
 };
 
@@ -216,12 +219,26 @@ export function fakeThreads({ clock, environments }: { clock: { now: number }; e
     if (thread.status !== "idle" && thread.status !== "error") throw bbHttpError(409, "invalid_request", "Context can only be compacted while the thread is idle or errored");
     requestTurn(thread.id, "/compact", null);
     startTurn(thread);
+    thread.contextStarts.push(next());
     delivered.push({ threadId: thread.id, text: "/compact" });
+  }
+
+  function compactContext(threadId: string, reported: "event" | "item" = "event"): void {
+    const thread = fakeThread(threadId);
+    (reported === "event" ? thread.contextStarts : thread.compactionItems).push(next());
+  }
+
+  const latestSeq = (): number => counts.sequence;
+
+  function endSession(threadId: string): void {
+    fakeThread(threadId).inSession = false;
   }
 
   function startTurn(thread: FakeThread): void {
     thread.status = "active";
     thread.activityAt = clock.now;
+    if (!thread.inSession) thread.contextStarts.push(next());
+    thread.inSession = true;
     thread.turns.push(next());
     if (thread.execution !== null) thread.ranOn.push({ model: thread.execution.model, reasoningLevel: thread.execution.reasoningLevel });
   }
@@ -354,6 +371,9 @@ export function fakeThreads({ clock, environments }: { clock: { now: number }; e
     endTurn,
     outputOf,
     compactFirst,
+    compactContext,
+    latestSeq,
+    endSession,
     settleAsk,
     deleteTree,
     archiveTree,

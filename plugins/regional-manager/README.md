@@ -55,7 +55,11 @@ its role.
   which compacts the manager's context first once it is past its threshold
   (`compactFirst`, falling back to a plain doorbell when bb refuses;
   `manager/compaction-watch.ts` reads what that compacted wake's own turn
-  ended at, the loop guard's figure), with the
+  ended at, the loop guard's figure, and `manager/context-start.ts` whether
+  the thread's session started, its context was compacted (a
+  `thread/compacted` event or, from Codex, a completed `contextCompaction`
+  item) or cleared since the last catch-up, which tells a catch-up whether its
+  context still holds what an earlier one gave), with the
   thread watch that turns an agent's idle, failure or question into an
   event, and the own-tree watch that reads the regional manager's working
   tree through `bb--git` when its turn ends; `spawn.ts` mints a ticket and
@@ -69,8 +73,9 @@ its role.
   agent's brief, and the thread events that end an agent or refresh the
   board; `execution/` reads bb's provider catalog and what a thread runs on;
   `tools/` the fleet-wide `crew_` tools, `agent_handoff`, and the catch-up
-  texts (its updates, and its memory: `GOAL.md` and `RULES.md` whole, a file
-  the user edited whole once, the rest by name); `verify/` the verify step (a verifier per done handoff, its brief,
+  texts (its updates, and its memory: `GOAL.md` and `RULES.md` whole in a
+  context's first catch-up and once they change, by version otherwise, a
+  file the user edited whole once, the rest by name); `verify/` the verify step (a verifier per done handoff, its brief,
   model and `issue_verdict`, and the one automatic fix round that sends a
   first failed verdict's findings back to the agent); `watch/` the PR watch
   through `gh`; `board/` the board's read and its rpc handlers (the

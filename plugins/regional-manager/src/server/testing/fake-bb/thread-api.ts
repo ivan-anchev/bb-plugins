@@ -125,6 +125,9 @@ export function fakeThreadsApi({ world, catalog, environments, clock, spawns, st
       asks: [],
       usage: null,
       compacts: false,
+      inSession: false,
+      contextStarts: [],
+      compactionItems: [],
       measurement: null,
     });
     const picked = { model: execution.model, reasoningLevel: execution.reasoningLevel };
@@ -170,6 +173,9 @@ export function fakeThreadsApi({ world, catalog, environments, clock, spawns, st
         asks: [],
         usage: null,
         compacts: true,
+        inSession: false,
+        contextStarts: [],
+        compactionItems: [],
         measurement: null,
       };
       byId.set(id, thread);
@@ -283,6 +289,7 @@ export function fakeThreadsApi({ world, catalog, environments, clock, spawns, st
           const all = [
             ...thread.messages.map(({ seq, text, nested }) => ({ seq, data: { item: { type: "agentMessage", text }, ...(nested ? { parentToolCallId: `call-${seq}` } : {}) } })),
             ...thread.tools.map((seq) => ({ seq, data: { item: { type: "commandExecution", command: "npm test" } } })),
+            ...thread.compactionItems.map((seq) => ({ seq, data: { item: { type: "contextCompaction", id: `compaction-${seq}` } } })),
           ].sort((a, b) => a.seq - b.seq);
           const items = all.filter(({ seq }) => seq > after && (beforeSeq === undefined || seq < Number(beforeSeq)));
           return upTo(order === "desc" ? items.reverse() : items).map(({ seq, data }) => ({ seq, scope: ofTurn(Math.max(...thread.turns.filter((turn) => turn < seq))), data, createdAt: thread.activityAt }));
@@ -302,6 +309,10 @@ export function fakeThreadsApi({ world, catalog, environments, clock, spawns, st
           const errors = thread.errors.filter(({ seq }) => seq > after);
           return upTo(order === "desc" ? errors.reverse() : errors).map(({ seq, detail }) => ({ seq, scope: { kind: "thread" as const }, data: { message: "Provider error", detail, providerThreadId: `provider-${threadId}` }, createdAt: thread.activityAt }));
         }
+        if (types?.[0] === "thread/identity") {
+          const starts = thread.contextStarts.filter((seq) => seq > after);
+          return upTo(order === "desc" ? starts.reverse() : starts).map((seq) => ({ seq, scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }));
+        }
         if (types?.[0] === "thread/contextWindowUsage/updated") {
           const { measurement } = thread;
           return measurement === null || measurement.seq <= after ? [] : [{ seq: measurement.seq, scope: ofTurn(measurement.turnSeq), data: { contextWindowUsage: { usedTokens: measurement.usedTokens } }, createdAt: thread.activityAt }];
@@ -309,7 +320,7 @@ export function fakeThreadsApi({ world, catalog, environments, clock, spawns, st
         if (types?.[0] === "turn/started" && order === "asc") {
           return upTo(thread.turns.filter((seq) => seq > after).map((seq) => ({ seq, scope: ofTurn(seq), data: null, createdAt: thread.activityAt })));
         }
-        if (types === undefined) return [{ seq: thread.turns.at(-1) ?? 0, scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }];
+        if (types === undefined) return [{ seq: world.latestSeq(), scope: { kind: "thread" as const }, data: null, createdAt: thread.activityAt }];
         const latest = thread.turns.at(-1);
         if (turnEvents.holding) await new Promise<void>((release) => turnEvents.held.push(release));
         return latest === undefined ? [] : [{ seq: latest, scope: ofTurn(latest), data: null, createdAt: thread.activityAt }];
