@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import Database from "better-sqlite3";
 import { coordinatorContract } from "../src/contract.ts";
@@ -118,7 +118,6 @@ async function seedInto(path: string): Promise<void> {
   for (const { status } of board.issues) statuses.set(status, (statuses.get(status) ?? 0) + 1);
   console.log(`Seeded ${board.issues.length} issues and ${board.decisions.length} decisions in ${((performance.now() - start) / 1000).toFixed(1)} s: ${[...statuses].map(([status, count]) => `${count} ${status}`).join(", ")}`);
   db.pragma(`user_version = ${APPEND_ONLY_MIGRATIONS.length}`);
-  rmSync(path, { force: true });
   db.prepare("VACUUM INTO ?").run(path);
 }
 

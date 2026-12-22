@@ -27,6 +27,17 @@ test("a decision names the issue it flags, its context, its options' details and
   assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "decision-answered", decisionId: named.id }]);
 });
 
+test("a stored decision reads back as stored, with the rules for asking one checked only when it was asked: a label past 80 characters, two diagrams in its context and a cap of 0 still read", () => {
+  const { db, store } = freshStore();
+  const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
+  const options = [{ label: "L".repeat(81), details: null }];
+  const context = "```mermaid\ngraph LR\n```\n\n```mermaid\ngraph TD\n```";
+  db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, context, options, asked_at, cap) VALUES (?, ?, 'Which?', ?, ?, 3_000, 0)").run(MANAGER, issueId, context, JSON.stringify(options));
+
+  assert.deepEqual(store.decisions(MANAGER), [{ id: "d1", issueId, question: "Which?", context, details: null, options, recommended: null, askedAt: 3_000, outcome: null, cap: 0 }]);
+  assert.deepEqual(store.issueDecisions(MANAGER, issueId).map((decision) => (decision.kind === "asked" ? [decision.options, decision.cap] : null)), [[options, 0]]);
+});
+
 test("a question is stored with the bytes of the images its Markdown shows in one transaction: a failed write of either stores neither, and a retry stores both", () => {
   const { db, store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);

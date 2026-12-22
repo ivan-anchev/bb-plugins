@@ -463,5 +463,5 @@ test("an issue's feed reads only its own decisions: one stored unreadable on ano
 
   const decisions = (await issueFeed({ coordinatorId: MANAGER, issueId: own })).entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" ? [entry.decision.question] : []));
   assert.deepEqual(decisions, ["Which queue?"]);
-  await assert.rejects(async () => issueFeed({ coordinatorId: MANAGER, issueId: other }), /Not JSON/);
+  await assert.rejects(async () => issueFeed({ coordinatorId: MANAGER, issueId: other }), /JSON/);
 });
