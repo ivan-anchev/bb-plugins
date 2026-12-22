@@ -1,24 +1,25 @@
 import { z } from "zod";
-import { contextSchema, decisionIdSchema, optionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
-import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
+import { decisionIdSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
+import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
-import { json, nullableJson, type Db } from "../rows.ts";
+import type { Db } from "../rows.ts";
 
 export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, context, details, options, recommended, issueId, cap }: NewDecision, at: number): Decision {
   const row = db()
-    .prepare(
+    .prepare<unknown[], DecisionRow>(
       `INSERT INTO decisions (coordinator_id, issue_id, question, context, details, options, recommended, asked_at, cap, chat_pointer)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ? IS NOT NULL AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = ? AND ch.thread_id IS NOT NULL))
          RETURNING ${DECISION_COLUMNS}`,
     )
     .get(coordinatorId, issueId, question, context, details, JSON.stringify(options), recommended, at, cap, issueId, coordinatorId);
+  if (row === undefined) throw new Error("Storing a decision returned no row");
   return toDecision(row);
 }
 
 export function owedPointersOf(db: Db, coordinatorId: CoordinatorId): (Decision & { issueId: IssueId })[] {
   return db()
-    .prepare(
-`SELECT ${DECISION_COLUMNS} FROM decisions d WHERE coordinator_id = ? AND ${OWES_POINTER} ORDER BY id`
+    .prepare<unknown[], DecisionRow>(
+`SELECT ${DECISION_COLUMNS} FROM decisions d WHERE coordinator_id = ? AND ${OWES_POINTER} ORDER BY rowid`
     )
     .all(coordinatorId)
     .map(toDecision)
@@ -40,11 +41,15 @@ export function managersOwingPointers(db: Db): CoordinatorId[] {
 }
 
 export function decisionsOf(db: Db, coordinatorId: CoordinatorId): Decision[] {
-  return db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY id`).all(coordinatorId).map(toDecision);
+  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY rowid`).all(coordinatorId).map(toDecision);
+}
+
+export function decisionsOfIssue(db: Db, coordinatorId: CoordinatorId, issueId: IssueId): Decision[] {
+  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? AND issue_id = ? ORDER BY rowid`).all(coordinatorId, issueId).map(toDecision);
 }
 
 export function decisionOf(db: Db, id: DecisionId): Decision | null {
-  const row = db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE id = ?`).get(decisionRowId(id));
+  const row = db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE id = ?`).get(decisionRowId(id));
   return row === undefined ? null : toDecision(row);
 }
 
@@ -61,18 +66,7 @@ const OWES_POINTER = `d.chat_pointer = 1 AND d.outcome IS NULL AND NOT EXISTS (S
   AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = d.coordinator_id AND ch.thread_id IS NOT NULL)`;
 export const decisionRowId = (id: DecisionId): number => Number(id.slice(1));
 export const decisionRowIdSchema = z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`));
-const DECISION_COLUMNS = "id, issue_id AS issueId, question, context, details, options, recommended, asked_at AS askedAt, outcome, cap";
-const decisionRowSchema = z.object({
-  id: decisionRowIdSchema,
-  issueId: issueIdSchema.nullable(),
-  question: z.string(),
-  context: contextSchema.nullable(),
-  details: z.string().nullable(),
-  options: json(z.array(optionSchema)),
-  recommended: z.string().nullable(),
-  askedAt: z.number(),
-  outcome: nullableJson(outcomeSchema),
-  cap: z.number().int().min(1).nullable(),
-});
-const toDecision = (row: unknown): Decision => decisionRowSchema.parse(row);
+const DECISION_COLUMNS = "'d' || id AS id, issue_id AS issueId, question, context, details, options, recommended, asked_at AS askedAt, outcome, cap";
+type DecisionRow = Omit<Decision, "options" | "outcome"> & { options: string; outcome: string | null };
+const toDecision = ({ options, outcome, ...stored }: DecisionRow): Decision => ({ ...stored, options: JSON.parse(options), outcome: outcome === null ? null : JSON.parse(outcome) });
 const onIssue = (decision: Decision): decision is Decision & { issueId: IssueId } => decision.issueId !== null;

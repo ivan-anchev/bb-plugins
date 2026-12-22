@@ -866,3 +866,20 @@ test("a build parent whose own handoff left a should-fix files its follow-up whe
   assert.deepEqual(followUpsOf(store, [failed, final]), ["WEB-3", "WEB-3"]);
   assert.deepEqual(knownClose(db, "WEB-3"), { close: `final check ${final.id}` });
 });
+
+test("an issue's record read inside a write that rolls back is never served after it, even once a later write moves the issue as far", () => {
+  const { db, store, issue, agentId } = withAgent();
+  assert.deepEqual(store.record(MANAGER, issue.id), []);
+  const undone = handoff(issue.id, agentId, "blocked");
+  assert.throws(() =>
+    db.transaction(() => {
+      store.insertHandoff(undone, CLEAN, null);
+      assert.deepEqual(store.record(MANAGER, issue.id).map(({ handoff: { id } }) => id), [undone.id]);
+      throw new Error("rolled back");
+    })(),
+  );
+
+  const kept = handoff(issue.id, agentId, "blocked");
+  store.insertHandoff(kept, CLEAN, null);
+  assert.deepEqual(store.record(MANAGER, issue.id).map(({ handoff: { id } }) => id), [kept.id]);
+});

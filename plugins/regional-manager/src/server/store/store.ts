@@ -8,6 +8,7 @@ import type { NewProfile, Profile } from "../../model/profile/profile.ts";
 import { memoryRevisionSchema, type MemoryFile, type MemoryRevision, type MemoryVersion } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId, type Role } from "../../model/role.ts";
 import { inboxStore } from "./inbox/inbox-store.ts";
+import { decisionsOfIssue } from "./inbox/decision-rows.ts";
 import type { Agent, AgentId } from "../../model/agent/agent.ts";
 import type { HandoffId } from "../../model/agent/handoff.ts";
 import { issueDecisions, type IssueDecision } from "../../model/decision.ts";
@@ -55,7 +56,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   }
 
   const inbox = inboxStore(db);
-  const { acceptance, ...checks } = checksStore(db);
+  const { acceptance, forgetHistories, ...checks } = checksStore(db);
   const issues = issuesStore(db, acceptance);
 
   return {
@@ -70,7 +71,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     ...chatStore(db),
     ...noteStore(db),
 
-    issueDecisions: (coordinatorId: CoordinatorId, id: IssueId): IssueDecision[] => issueDecisions(id, inbox.decisions(coordinatorId), issues.recordedDecisions(coordinatorId, id)),
+    issueDecisions: (coordinatorId: CoordinatorId, id: IssueId): IssueDecision[] => issueDecisions(decisionsOfIssue(db, coordinatorId, id), issues.recordedDecisions(coordinatorId, id)),
 
     insertCoordinator({ id, ticket, name, description, avatar, createdAt }: { id: CoordinatorId; ticket: string; createdAt: number } & NewProfile): void {
       db().transaction(() => {
@@ -210,6 +211,7 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
         db().prepare("DELETE FROM coordinators WHERE id = ?").run(id);
         db().prepare("DELETE FROM roles WHERE json_extract(role, '$.coordinatorId') = ?").run(id);
       })();
+      forgetHistories(id);
     },
 
     factWrites(id: CoordinatorId): number {

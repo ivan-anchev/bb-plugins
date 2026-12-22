@@ -15,6 +15,7 @@ import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
 import type { CiVerdict } from "../../../model/verdict/pr.ts";
 import { firstReview, reviewSchema, type Review } from "../../../model/verdict/review.ts";
 import { failureReasons, firstVerdict, isSettled, outcome, storedVerdictSchema, type FirstVerdict, type PrOfBranch, type StoredVerdict, type Verdict } from "../../../model/verdict/verdict.ts";
+import { issueWritesCache } from "./issue-writes-cache.ts";
 import { prStore } from "./pr-store.ts";
 import type { ModelRef } from "../../../model/agent/execution.ts";
 import { CAP_OPTIONS } from "../../../model/verdict/rounds/cap-choice.ts";
@@ -103,6 +104,8 @@ function supersedeOpen(db: Db, coordinatorId: CoordinatorId, issueId: IssueId): 
 }
 
 export function checksStore(db: Db) {
+  const histories = issueWritesCache<IssueHistory>(db);
+
   function verifies(coordinatorId: CoordinatorId): boolean {
     return z.object({ verify: z.number() }).parse(db().prepare("SELECT verify FROM coordinators WHERE id = ?").get(coordinatorId)).verify === 1;
   }
@@ -237,7 +240,12 @@ export function checksStore(db: Db) {
       });
   }
 
+  const historyOf = (coordinatorId: CoordinatorId, issueId: IssueId): IssueHistory =>
+    histories.read(coordinatorId, issueId, () => ({ handed: handed("WHERE h.coordinator_id = ? AND h.issue_id = ? ORDER BY h.rowid", coordinatorId, issueId), finalChecks: finalChecksOf(coordinatorId, issueId) }));
+
   return {
+    forgetHistories: histories.forget,
+
     verifies,
 
     setVerify(coordinatorId: CoordinatorId, verify: boolean, at: number): boolean {
@@ -317,7 +325,7 @@ export function checksStore(db: Db) {
       })();
     },
 
-    finalChecks: finalChecksOf,
+    finalChecks: (coordinatorId: CoordinatorId, issueId: IssueId): readonly FinalCheck[] => historyOf(coordinatorId, issueId).finalChecks,
 
     originOf,
 
@@ -328,7 +336,7 @@ export function checksStore(db: Db) {
     latestHandoff: (coordinatorId: CoordinatorId, agentId: AgentId): Handed | null =>
       handed("WHERE h.coordinator_id = ? AND h.agent_id = ? ORDER BY h.rowid DESC LIMIT 1", coordinatorId, agentId)[0] ?? null,
 
-    record: (coordinatorId: CoordinatorId, issueId: IssueId): Handed[] => handed("WHERE h.coordinator_id = ? AND h.issue_id = ? ORDER BY h.rowid", coordinatorId, issueId),
+    record: (coordinatorId: CoordinatorId, issueId: IssueId): readonly Handed[] => historyOf(coordinatorId, issueId).handed,
 
     check,
 
@@ -459,6 +467,8 @@ function closeOfPass({ id, subject }: Check, merged: number | null): Closure | n
       return subject satisfies never;
   }
 }
+
+type IssueHistory = { handed: readonly Handed[]; finalChecks: readonly FinalCheck[] };
 
 const verdictOf = (db: Db, checkId: CheckId): Verdict | null => readCheck(db, checkId)?.verdict ?? null;
 

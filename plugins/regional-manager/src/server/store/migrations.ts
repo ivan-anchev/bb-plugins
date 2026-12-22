@@ -234,6 +234,7 @@ export const APPEND_ONLY_MIGRATIONS: readonly string[] = [
   `CREATE INDEX chat_notes_of_message ON chat_notes (message_id) WHERE message_id IS NOT NULL`,
 
   `ALTER TABLE coordinators ADD COLUMN caught_up TEXT`,
+  `CREATE INDEX decisions_of_issue ON decisions (coordinator_id, issue_id) WHERE issue_id IS NOT NULL`,
 ];
 
 function countIssueWrites(name: string, on: string, manager: string, issue: string): string {

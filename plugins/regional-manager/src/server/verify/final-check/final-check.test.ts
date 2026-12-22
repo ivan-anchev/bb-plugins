@@ -37,7 +37,7 @@ async function withParent({ verify = true, parent = {}, start = {} }: { verify?:
     kit.clock.now += 10 * 60_000;
     await kit.tick();
   };
-  const finalChecks = (): FinalCheck[] => kit.store.finalChecks(coordinatorId, i1);
+  const finalChecks = (): readonly FinalCheck[] => kit.store.finalChecks(coordinatorId, i1);
   const latest = (): FinalCheck => finalChecks().at(-1) ?? assert.fail("no final check");
   const verifier = (): string => {
     const { verdict } = latest();

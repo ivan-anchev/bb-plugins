@@ -43,7 +43,7 @@ const labelSchema = z
   .regex(ONE_LINE, "An option is one line");
 const detailsSchema = markdownSchema("an option's details", MAX_DETAILS_CHARS, MAX_OPTION_DIAGRAM_CHARS);
 
-export const optionSchema = z.object({ label: labelSchema, details: detailsSchema.nullable() });
+const optionSchema = z.object({ label: z.string(), details: z.string().nullable() });
 export type Option = z.infer<typeof optionSchema>;
 
 export const labelsOf = (options: readonly Option[]): string[] => options.map(({ label }) => label);
@@ -51,7 +51,7 @@ export const labelsOf = (options: readonly Option[]): string[] => options.map(({
 export const quotedLabels = (options: readonly Option[]): string => options.map(({ label }) => `"${label}"`).join(", ");
 
 const askedOptionSchema = z
-  .union([labelSchema, optionSchema.extend({ details: detailsSchema.optional() })])
+  .union([labelSchema, z.object({ label: labelSchema, details: detailsSchema.optional() })])
   .transform((option): Option => (typeof option === "string" ? { label: option, details: null } : { label: option.label, details: option.details ?? null }));
 
 export const optionsSchema = z
@@ -61,7 +61,7 @@ export const optionsSchema = z
   .superRefine((options, ctx) => {
     const length = options.reduce((sum, { details }) => sum + (details === null ? 0 : countedLength(details)), 0);
     if (length > MAX_ALL_DETAILS_CHARS) ctx.addIssue({ code: "custom", message: `The limit for all options' details together is ${count(MAX_ALL_DETAILS_CHARS)} characters, not counting an image's link; these are ${count(length)}` });
-  });
+  }, { when: ({ issues }) => issues.length === 0 });
 
 export const MAX_ANSWER_CHARS = 5_000;
 export const answerSchema = z.string().trim().min(1).max(MAX_ANSWER_CHARS);
@@ -86,7 +86,7 @@ export const decisionSchema = z.object({
   id: decisionIdSchema,
   issueId: issueIdSchema.nullable(),
   question: z.string(),
-  context: contextSchema.nullable(),
+  context: z.string().nullable(),
   details: z.string().nullable(),
   options: z.array(optionSchema),
   recommended: z.string().nullable(),
@@ -113,8 +113,8 @@ export type IssueDecision = z.infer<typeof issueDecisionSchema>;
 export type AskedDecision = Extract<IssueDecision, { kind: "asked" }>;
 export type RecordedDecision = Extract<IssueDecision, { kind: "recorded" }>;
 
-export function issueDecisions(issueId: IssueId, asked: readonly Decision[], recorded: readonly RecordedDecision[]): IssueDecision[] {
-  const questions = asked.filter((decision) => decision.issueId === issueId).map(({ id, question, context, options, recommended, askedAt, outcome, cap }) => ({ kind: "asked", id, question, context, options, recommended, at: askedAt, outcome, cap }) as const);
+export function issueDecisions(asked: readonly Decision[], recorded: readonly RecordedDecision[]): IssueDecision[] {
+  const questions = asked.map(({ id, question, context, options, recommended, askedAt, outcome, cap }) => ({ kind: "asked", id, question, context, options, recommended, at: askedAt, outcome, cap }) as const);
   return [...questions, ...recorded].sort((a, b) => a.at - b.at);
 }
 
