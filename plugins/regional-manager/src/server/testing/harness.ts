@@ -66,7 +66,7 @@ import { fakeCatalog } from "./fake-bb/catalog.ts";
 import { fakeEnvironments, PROJECT_NAME } from "./fake-bb/environments.ts";
 import { threadDriving } from "./fake-bb/drive.ts";
 import { fakeThreadsApi, type SpawnBehaviour, type StopBehaviour } from "./fake-bb/thread-api.ts";
-import { fakeThreads, PLUGIN_ID, type Metadata, type ThreadRef } from "./fake-bb/threads.ts";
+import { fakeThreads, PLUGIN_ID, type Metadata, type ThreadRef } from "./fake-threads.ts";
 import { fakeForges } from "./fake-forges.ts";
 import { newThreadRequest, profileNamed, settled } from "./helpers.ts";
 import { memoryStorage } from "./memory-storage.ts";

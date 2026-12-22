@@ -1,16 +1,16 @@
 // Tests only: bb's threads as the fake bb keeps them, as strict as bb in what the plugin leans on:
 // each thread's turns, requests, messages and asks in one sequence of events, its queue, the
-// events it announces, and the desks' threads (desk.ts). The SDK's threads area reads and changes
-// them (thread-api.ts); a test drives what happens in them (drive.ts).
+// events it announces, and the desks' threads (fake-bb/desk.ts). The SDK's threads area reads and changes
+// them (fake-bb/thread-api.ts); a test drives what happens in them (fake-bb/drive.ts).
 import type { BbPluginApi, PluginThreadEventPayloads } from "@get-bb/plugin-sdk";
-import type { PromptInputs } from "../../../model/chat/prompt-input.ts";
-import type { HolderThread } from "../../../model/issue/status.ts";
-import type { createAgents } from "../../agents/agents.ts";
-import type { createInbox } from "../../inbox/inbox.ts";
-import type { createSpawner } from "../../spawn.ts";
-import { bbHttpError, settled } from "../helpers.ts";
-import { fakeDesks } from "./desk.ts";
-import type { FakeEnvironments } from "./environments.ts";
+import type { PromptInputs } from "../../model/chat/prompt-input.ts";
+import type { HolderThread } from "../../model/issue/status.ts";
+import type { createAgents } from "../agents/agents.ts";
+import type { createInbox } from "../inbox/inbox.ts";
+import type { createSpawner } from "../spawn.ts";
+import { bbHttpError, settled } from "./helpers.ts";
+import { fakeDesks } from "./fake-bb/desk.ts";
+import type { FakeEnvironments } from "./fake-bb/environments.ts";
 
 export const PLUGIN_ID = "regional-manager";
 

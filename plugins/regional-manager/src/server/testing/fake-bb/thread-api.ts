@@ -1,4 +1,4 @@
-// Tests only: the SDK's threads area as the fake bb answers it, over its threads (threads.ts): spawn,
+// Tests only: the SDK's threads area as the fake bb answers it, over its threads (../fake-threads.ts): spawn,
 // list, send, the queue, events, interactions, retry, stop, archive, delete, update. As strict as bb
 // in what the plugin leans on, with a knob for each way a test makes bb slow, fail or lose an answer.
 import { pendingInteractionResolutionSchema } from "@get-bb/plugin-sdk/provider-bridge";
@@ -18,7 +18,7 @@ import type { createPrWatch } from "../../watch/pr-watch.ts";
 import { bbHttpError } from "../helpers.ts";
 import { runsOn, type FakeCatalog } from "./catalog.ts";
 import { LOCAL_HOST, type FakeEnvironments } from "./environments.ts";
-import { PLUGIN_ID, spawnInput, type FakeThread, type FakeThreads, type QueueRow, type SendArgs, type SpawnArgs } from "./threads.ts";
+import { PLUGIN_ID, spawnInput, type FakeThread, type FakeThreads, type QueueRow, type SendArgs, type SpawnArgs } from "../fake-threads.ts";
 
 type SpawnBb = Parameters<typeof createSpawner>[0];
 type AgentsBb = Parameters<typeof createAgents>[0]["bb"];

@@ -6,7 +6,7 @@ import type { EnvironmentProvider } from "../../../model/agent/agent.ts";
 import { attachmentCopier } from "../../attachments/copy-in.ts";
 import { attachmentHandlers } from "../../attachments/open-attachment.ts";
 import { bbHttpError } from "../helpers.ts";
-import type { SpawnArgs } from "./threads.ts";
+import type { SpawnArgs } from "../fake-threads.ts";
 
 /** The machine bb runs on, where the fake keeps every environment and thread storage. */
 export const LOCAL_HOST = "host_local";

@@ -3,7 +3,7 @@
 import type { CatalogModel, CatalogRouting } from "../../../model/agent/execution.ts";
 import type { CatalogBb } from "../../execution/catalog.ts";
 import { bbHttpError } from "../helpers.ts";
-import type { FakeExecution, FakeThread, SpawnArgs } from "./threads.ts";
+import type { FakeExecution, FakeThread, SpawnArgs } from "../fake-threads.ts";
 
 /** What bb runs a spawn on when it names no provider or model that bb counts. */
 export const BB_DEFAULT = { providerId: "codex", model: "gpt-default" };

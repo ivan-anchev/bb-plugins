@@ -3,7 +3,7 @@
 // Each happens as bb does it, and is announced as bb announces it.
 import { DISPLAY_NAME } from "../../../name.ts";
 import { settled } from "../helpers.ts";
-import type { AskOrigin, FakeThreads, InteractionPayload } from "./threads.ts";
+import type { AskOrigin, FakeThreads, InteractionPayload } from "../fake-threads.ts";
 
 export function threadDriving(world: FakeThreads) {
   const { queue, delivered, fakeThread, emit, ref, threadNow, starting, active, idle, endTurn, requestTurn, dispatchQueued, removeQueued, next } = world;
