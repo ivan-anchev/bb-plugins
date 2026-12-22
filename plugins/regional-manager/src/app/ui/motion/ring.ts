@@ -1,18 +1,18 @@
 import { useLayoutEffect, type RefObject } from "react";
 import { onReducedMotionChange, reducedMotion } from "./reduced-motion.ts";
 
-const RUN = 3.9; // seconds
+const RUN_SECONDS = 3.9;
 const REST = 900;
-const PERIOD = RUN * 1000 + REST;
+const PERIOD = RUN_SECONDS * 1000 + REST;
 const FRAME = 1000 / 30;
 const DEG = Math.PI / 180;
 
 type Dash = { from: number; to: number; lift: number };
 
 function ringDashes(ms: number, still: boolean): Dash[] {
-  const ph = Math.min(ms / 1000, RUN);
-  const amp = still ? 0 : smooth(0, 0.55, ph) * (1 - smooth(RUN - 0.75, RUN, ph));
-  const tau = ph / RUN;
+  const ph = Math.min(ms / 1000, RUN_SECONDS);
+  const amp = still ? 0 : smooth(0, 0.55, ph) * (1 - smooth(RUN_SECONDS - 0.75, RUN_SECONDS, ph));
+  const tau = ph / RUN_SECONDS;
   const lead = 720 * (0.5 - 0.5 * Math.cos(Math.PI * tau));
   const pull = lead - 14 * Math.sin(Math.PI * tau);
   return Array.from({ length: 8 }, (_, i) => {

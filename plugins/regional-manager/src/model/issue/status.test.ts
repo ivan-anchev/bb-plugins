@@ -155,7 +155,7 @@ test("a later turn after a done handoff reads In progress by its thread's state,
     { state: "waived" },
     returned(["fail"]),
     { state: "could-not-run", at: 5_000, verifierThreadId: null, reason: "unread" },
-    { state: "superseded" }, // In progress with nothing for the user, as a fix round reads, but nothing went back
+    { state: "superseded" },
   ];
   for (const verdict of placed) assert.deepEqual(view(overtaken({ handoff: done, check: checkOf(verdict) })), at("in-progress", "Working"), JSON.stringify(verdict));
   const fixing = returned(["fail"], { kind: "sent-back", round: 1, ci: { kind: "none" } });

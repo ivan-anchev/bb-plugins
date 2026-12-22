@@ -166,7 +166,7 @@ test("findings sent back wake the coordinating thread neither at once nor from t
   assert.deepEqual(doorbells(), [], "none from the tick");
   assert.deepEqual(kit.store.unannounced(coordinatorId).map(({ event }) => event.kind), ["sent-back"], "it waits, unannounced");
 
-  await kit.idle(agentThreadId, "Looking at it."); // the agent's fix turn ends without a handoff
+  await kit.idle(agentThreadId, "Looking at it.");
   await settled();
   assert.deepEqual(doorbells(), [
     doorbellOf(`WEB-1 "Add retries" (a1) handed off: done, failed verification, findings sent back to it (fix round 1)`, `WEB-1 "Add retries" (a1) ended its turn without a handoff`),
@@ -217,9 +217,9 @@ test("a verdict on a superseded or stale handoff, or of a stopped agent, sends n
 
   const stale = await withAgent();
   await stale.handOff();
-  await stale.kit.startTurn(stale.agentThreadId); // the user types to the agent before its verdict
+  await stale.kit.startTurn(stale.agentThreadId);
   await stale.kit.call("issue_verdict", FAILS, stale.verifier());
-  stale.kit.commit(stale.agentThreadId, NEXT_SHA); // and that turn changes the code
+  stale.kit.commit(stale.agentThreadId, NEXT_SHA);
   await stale.kit.idle(stale.agentThreadId, "Did what the user asked.");
 
   const closed = await withAgent();
@@ -267,7 +267,7 @@ for (const [gone, answer] of REFUSED) {
     let take = () => {};
     kit.sends.pending = new Promise((resolve) => (take = resolve));
     await verdictReturned(FAILS);
-    kit.thread(agentThreadId)[gone] = Date.now(); // the user archives or deletes the agent's thread as the findings go
+    kit.thread(agentThreadId)[gone] = Date.now();
     take();
     kit.sends.pending = null;
     await settled();
@@ -292,7 +292,7 @@ test("a done handoff that supersedes a verdict while its findings are on their w
   kit.sends.pending = new Promise((resolve) => (take = resolve));
   await verdictReturned(FAILS);
 
-  await kit.startTurn(agentThreadId); // the user asks the agent for one more change while bb takes the findings
+  await kit.startTurn(agentThreadId);
   const handing = kit.call("agent_handoff", DONE, agentThreadId);
   await settled();
   assert.equal(check().id, first, "the newer handoff is stored once the findings are through");
@@ -347,13 +347,13 @@ for (const [how, failure] of UNPROVEN) {
 test("a crash before the findings leave, then an unrelated turn in the agent's thread: the tick hands the verdict to the coordinating thread, never as sent back", async () => {
   const { kit, threadId, coordinatorId, agentThreadId, doorbells, latest, settlement, handOff, verdictReturned } = await withAgent();
   await handOff();
-  kit.sends.pending = new Promise(() => {}); // the plugin dies before bb has the findings
+  kit.sends.pending = new Promise(() => {});
   await verdictReturned(FAILS);
   assert.deepEqual([kit.sent().filter((args) => args.threadId === agentThreadId).length, kit.store.agent(coordinatorId, a1)?.fixRounds], [0, 1], "the round is claimed before they leave");
 
   kit.sends.pending = null;
   kit.reload();
-  await kit.startTurn(agentThreadId); // the user asks the agent something before the tick
+  await kit.startTurn(agentThreadId);
   await kit.tick();
   await settled();
   assert.deepEqual(kit.sent().filter((args) => args.threadId === agentThreadId), [], "nothing is sent on a guess");
@@ -373,7 +373,7 @@ test("findings bb queued before a crash are not sent again by the next tick", as
   await handOff();
   const verifierThreadId = verifier();
   await kit.call("issue_verdict", FAILS, verifierThreadId);
-  kit.thread(agentThreadId).status = "starting"; // a turn someone started in a1's thread, which bb lists no event of yet, so bb queues the findings
+  kit.thread(agentThreadId).status = "starting";
   kit.sends.unanswered = true;
   await kit.idle(verifierThreadId, "Verdict returned.");
   assert.deepEqual([kit.queued(agentThreadId).length, kit.delivered(agentThreadId).length, kit.store.unannounced(coordinatorId)], [1, 0, []], "bb holds them; nobody is told yet");
@@ -450,7 +450,7 @@ test("a failed verdict returned while the agent's later turn runs settles nothin
   const { kit, coordinatorId, agentThreadId, row, settlement, verifier, handOff } = await withAgent();
   await handOff();
   const verifierThreadId = verifier();
-  await kit.startTurn(agentThreadId); // the user asks the agent something while its verifier works
+  await kit.startTurn(agentThreadId);
   await kit.call("issue_verdict", FAILS, verifierThreadId);
   await kit.idle(verifierThreadId, "Verdict returned.");
   await kit.tick();
@@ -495,7 +495,7 @@ test("a failed verdict with no fix round left waits for the agent's unjudged tur
   await settled();
   const second = verifier();
 
-  await kit.startTurn(agentThreadId); // the user asks a1 a read-only question
+  await kit.startTurn(agentThreadId);
   await kit.call("issue_verdict", FAILS, second);
   await kit.idle(second, "Verdict returned.");
   await kit.tick();
@@ -511,7 +511,7 @@ test("a failed verdict with no fix round left waits for the agent's unjudged tur
 test("while the end of the agent's later turn is being judged, no reviewer or verifier starts and no reminder is sent; once judged unchanged they go on", async () => {
   const { kit, agentThreadId, check, verifier } = await withAgent({ turnWaitMs: 60_000 });
   await kit.call("agent_handoff", DONE, agentThreadId);
-  await kit.startTurn(agentThreadId); // a message reaches the agent before its turn's end was heard
+  await kit.startTurn(agentThreadId);
   kit.git.holding = true;
   const judged = kit.idle(agentThreadId, "Answered.");
   await settled();
@@ -527,8 +527,8 @@ test("while the end of the agent's later turn is being judged, no reviewer or ve
 
   const verifierThreadId = verifier();
   const reminders = () => kit.delivered(verifierThreadId).filter((text) => text.startsWith("Your turn ended and no verdict was recorded")).length;
-  await kit.startTurn(agentThreadId); // someone wakes the agent while its verifier works
-  await kit.idle(verifierThreadId, "Still thinking."); // the verifier stops without a verdict
+  await kit.startTurn(agentThreadId);
+  await kit.idle(verifierThreadId, "Still thinking.");
   kit.git.holding = true;
   const judgedAgain = kit.idle(agentThreadId, "Answered again.");
   await settled();
@@ -592,7 +592,7 @@ test("an issue opened on the board sends of each verdict only what the board sho
   kit.inbox.handoff({ ...handoff, delivery: { kind: "commit", headSha, prUrl: null } }, { kind: "read", branch: null, checkout: { headSha: HEAD, changedFiles: [], changedFileCount: 0 } }, null);
   assert.deepEqual(await shown(), { state: "queued" });
 
-  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.thread(agentThreadId).status = "idle";
   await kit.tick();
   assert.deepEqual(await shown(), { state: "running", verifierThreadId: verifier() });
 
@@ -792,7 +792,7 @@ test("a verdict whose verifier never started is started by the next tick", async
   const spawned = kit.spawned();
   assert.deepEqual(verdict(), { state: "queued", checkout });
 
-  kit.thread(agentThreadId).status = "idle"; // its turn ended while no plugin heard it
+  kit.thread(agentThreadId).status = "idle";
   await kit.tick();
   assert.equal(kit.spawned(), spawned + 2, "its reviewer, then its verifier");
   const started = verdict();
@@ -1009,7 +1009,7 @@ test("a second done handoff supersedes the first verdict and stops its verifier,
   const first = latest();
   const firstVerifier = verifier();
 
-  await kit.startTurn(agentThreadId); // the user asks the agent for one more change
+  await kit.startTurn(agentThreadId);
   kit.commit(agentThreadId, NEXT_SHA);
   await handOff(NEXT_SHA);
   assert.deepEqual(kit.store.handoff(first.handoff.id)?.check?.verdict, { state: "superseded" });
@@ -1040,7 +1040,7 @@ test("a repeat done handoff of the same clean commit is refused, storing nothing
   const running = verifier();
   const stored = rowCounts(db);
 
-  await kit.startTurn(agentThreadId); // the manager sends a1 an errand, and it hands off again out of habit
+  await kit.startTurn(agentThreadId);
   const pending = await kit.call("agent_handoff", DONE, agentThreadId);
   assert.ok(isRefusal(pending));
   assert.equal(textOf(pending), repeatRefusal("is still under way, and its verdict reaches your regional manager by itself"));
@@ -1067,12 +1067,12 @@ test("a repeat done handoff of the same clean commit is refused, storing nothing
   assert.equal(isRefusal(accept), false, textOf(accept));
   const accepted = rowCounts(db);
 
-  const repeat = await kit.call("agent_handoff", DONE, agentThreadId); // a1, in its fix round's turn, finds nothing to change
+  const repeat = await kit.call("agent_handoff", DONE, agentThreadId);
   assert.ok(isRefusal(repeat));
   assert.equal(textOf(repeat), repeatRefusal("failed verification, and your regional manager accepted it as it is"));
   assert.deepEqual(rowCounts(db), accepted, "no handoff, check or inbox event");
 
-  await kit.idle(agentThreadId, "Stopped, as the refusal said."); // that fix round's turn ends with the code unchanged
+  await kit.idle(agentThreadId, "Stopped, as the refusal said.");
   await settled();
   await kit.startTurn(agentThreadId);
   const later = await kit.call("agent_handoff", DONE, agentThreadId);
@@ -1087,7 +1087,7 @@ test("an accept made while the fix round's turn end is judged stands: the end of
   await failsVerification(kit, coordinatorId, agentThreadId, "review");
   const failed = check().id;
   kit.git.holding = true;
-  const judged = kit.idle(agentThreadId, "Read the findings; nothing to change."); // the fix round's turn ends without a handoff
+  const judged = kit.idle(agentThreadId, "Read the findings; nothing to change.");
   assert.ok(await turnsUntil(() => kit.git.held.length === 1), "the turn end's read of the environment is held");
 
   const accept = await kit.call("issue_update", { id: "WEB-1", status: "in-review", decision: "Every criterion passes; the cap is polish." }, threadId);
@@ -1119,7 +1119,7 @@ test("a done handoff of a commit that passed gets a check of its own once a turn
   assert.equal(latest().handoff.standsThrough, null, "that turn voided the done handoff");
 
   await kit.startTurn(agentThreadId);
-  kit.commit(agentThreadId, HEAD); // and a1 goes back to the commit that passed
+  kit.commit(agentThreadId, HEAD);
   assert.match(textOf(await kit.call("agent_handoff", DONE, agentThreadId)), /^Handed off\. Once this turn of yours ends, a verifier checks your commit/);
   assert.equal(verdict().state, "queued");
 });
@@ -1168,7 +1168,7 @@ test("a verifier bb won't start leaves the row Couldn't verify, with bb's reason
 test("the verifier runs on the regional manager's model when the agent's differs", async () => {
   const { kit, threadId, verifier, handOff } = await withAgent();
   const coordinator = kit.thread(threadId).execution ?? assert.fail("no execution");
-  coordinator.model = "sonnet"; // the regional manager's latest turn ran on another model than its agent's
+  coordinator.model = "sonnet";
   await handOff();
   assert.deepEqual([kit.thread(verifier()).providerId, kit.thread(verifier()).execution?.model], ["claude-code", "sonnet"]);
 });
@@ -1279,7 +1279,7 @@ test("a failure settled while a cap question is open, as when a person wakes the
   const a2 = agentIdSchema.parse("a2");
   assert.equal(kit.store.decisions(coordinatorId).length, 1, "the third asked");
 
-  await kit.startTurn(fresh); // a person types to a2, which works and hands off again
+  await kit.startTurn(fresh);
   const sentBefore = kit.sent().length;
   await failsVerification(kit, coordinatorId, fresh);
   const fourth = kit.store.latestHandoff(coordinatorId, a2)?.check?.verdict;
@@ -1715,7 +1715,7 @@ test("issue_verdict refuses an anchored finding the reviewer marked missed, with
 
 test("after a failed round, a round whose review was missed gives its verifier that round's blocking findings as unfixed, to triage each; anchoring one fails the verdict", async () => {
   const { kit, threadId, row, verdict, verifier, reviewer, opened } = await afterBlockedRound();
-  await kit.idle(reviewer(), "Done reviewing."); // it ends its turn without issue_review
+  await kit.idle(reviewer(), "Done reviewing.");
   await settled();
 
   const brief = kit.thread(verifier()).spawnedWith.prompt ?? assert.fail("no prompt");

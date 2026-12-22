@@ -77,7 +77,7 @@ test("once the plugin's instance is disposed, no turn is admitted, one already w
   const bb = held();
   const ran: string[] = [];
   const holding = turns.run(MANAGER, I1, () => bb.done);
-  await new Promise((resolve) => setImmediate(resolve)); // the first turn is admitted
+  await new Promise((resolve) => setImmediate(resolve));
   const waiting = assert.rejects(turns.run(MANAGER, I1, async () => void ran.push("waiting")), /disposed/);
   disposal.abort(new Error("disposed"));
   bb.release();

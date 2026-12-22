@@ -726,7 +726,7 @@ for (const when of ["after", "during"] as const) {
     await kit.idle(agentThreadId, "Handed off.");
     assert.deepEqual(await rows(), [["WEB-1", "in-review", "Unverified: Retries land with backoff"]]);
 
-    await kit.startTurn(agentThreadId); // a1 opens its pull request
+    await kit.startTurn(agentThreadId);
     if (when === "after") await kit.idle(agentThreadId, "Opened the pull request.");
     assert.match(textOf(await kit.call("agent_stop", { agent: "a1" }, threadId)), /^a1 is stopped; it no longer holds WEB-1\./);
     await settled();
@@ -749,7 +749,7 @@ test("agent_message cutting short a reminded verifier's turn keeps its check: on
   const running = check().verdict;
   const verifierThreadId = running.state === "running" ? running.verifierThreadId : assert.fail(`the verdict is ${running.state}`);
   const reminders = () => kit.delivered(verifierThreadId).filter((text) => text.includes("no verdict was recorded")).length;
-  await kit.idle(verifierThreadId, "Still thinking."); // its first turn ends without a verdict
+  await kit.idle(verifierThreadId, "Still thinking.");
   await settled();
   assert.deepEqual([reminders(), kit.thread(verifierThreadId).status], [1, "active"], "reminded, and working on it");
 

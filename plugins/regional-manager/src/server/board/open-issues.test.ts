@@ -20,19 +20,19 @@ async function busyBoard() {
     await kit.idle(agentThreadId, "Handed off.");
     await settled();
   };
-  await startedAgent(kit, threadId, { title: "Retry budget" }); // WEB-1: working
+  await startedAgent(kit, threadId, { title: "Retry budget" });
   kit.reviewers.reportAtOnce = false;
-  await handedOff("Retry queue", "done"); // WEB-2: its review running
+  await handedOff("Retry queue", "done");
   kit.reviewers.reportAtOnce = true;
-  await handedOff("Retry jitter", "done"); // WEB-3: reviewed, its verifier running
-  await handedOff("Dead letters", "blocked"); // WEB-4
-  await file({ title: "Webhook schema" }); // WEB-5: todo, its sub-issue asked about
-  await file({ title: "Schema version", parent: "WEB-5" }); // WEB-6
+  await handedOff("Retry jitter", "done");
+  await handedOff("Dead letters", "blocked");
+  await file({ title: "Webhook schema" });
+  await file({ title: "Schema version", parent: "WEB-5" });
   await kit.call("crew_ask_user", { question: "Keep v1 fields?", options: [], issue: "WEB-6" }, threadId);
   askedOnNoIssue(storage, coordinatorId, "Ship on Friday?", [], 1_000);
   await kit.rpc.setVerify({ coordinatorId, verify: false });
-  await handedOff("Retry metrics", "done"); // WEB-7: in review, unverified
-  await file({ title: "Backoff docs" }); // WEB-8: todo
+  await handedOff("Retry metrics", "done");
+  await file({ title: "Backoff docs" });
   return started;
 }
 

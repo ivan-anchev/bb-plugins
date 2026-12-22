@@ -424,7 +424,7 @@ test("a verdict that passes every criterion but anchors a must-fix finding fails
   assert.doesNotMatch(sent, /helper's name|Taste/, "a rejected finding never reaches the agent");
   assert.doesNotMatch(sent, /nothing to fix/, "the must-fix finding is what there is to fix");
 
-  await kit.idle(agentThreadId, "Looking at it."); // the doorbell for a sent-back verdict waits for the agent's fix turn to end
+  await kit.idle(agentThreadId, "Looking at it.");
   await settled();
   assert.match(kit.doorbellsSent(threadId).at(-1) ?? "", /handed off: done, failed verification, a must-fix review finding upheld, findings sent back to it \(fix round 1\)$/m, "the doorbell names the cause");
   const update = await catchUp();
@@ -623,22 +623,22 @@ test("issues stored before reviews, in every status, load with the same status, 
   };
   const verdictOf = (issue: string) => kit.store.record(coordinatorId, issueIdSchema.parse(issue)).at(-1)?.check?.verdict;
 
-  await filed({ status: "backlog" }); // WEB-1
-  await filed({}); // WEB-2, Todo
-  kit.thread(await started(await filed({}))).status = "active"; // WEB-3, In progress
-  const verifying = await started(await filed({})); // WEB-4, Verifying: its verifier runs
+  await filed({ status: "backlog" });
+  await filed({});
+  kit.thread(await started(await filed({}))).status = "active";
+  const verifying = await started(await filed({}));
   await handedOff(verifying);
-  const reviewed = await started(await filed({})); // WEB-5, In review: verified
+  const reviewed = await started(await filed({}));
   await handedOff(reviewed);
   const passed = verdictOf("WEB-5");
   await kit.call("issue_verdict", { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "ok" }], findings: [] }, passed?.state === "running" ? passed.verifierThreadId : assert.fail());
   await settled();
-  await kit.call("issue_create", { kind: "research", title: "Pick a vault", description: "Which vault?", brief: "Compare two.", doneCriteria: [] }, threadId); // WEB-6
+  await kit.call("issue_create", { kind: "research", title: "Pick a vault", description: "Which vault?", brief: "Compare two.", doneCriteria: [] }, threadId);
   const researcher = await started("WEB-6");
   await kit.call("agent_handoff", { status: "done", summary: "Vault picked", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], report: "# Vault\n\nPick A." }, researcher);
   await kit.idle(researcher, "Reported.");
-  await call("issue_update", { id: await filed({}), status: "canceled" }); // WEB-7
-  const queued = await started(await filed({})); // WEB-8, Reviewing: its check queued while its agent's turn still runs
+  await call("issue_update", { id: await filed({}), status: "canceled" });
+  const queued = await started(await filed({}));
   await kit.call("agent_handoff", { ...DONE, summary: "Done" }, queued);
 
   const statuses = async () => (await kit.rpc.board({ coordinatorId })).issues.map(({ id, status }) => [id, status]);

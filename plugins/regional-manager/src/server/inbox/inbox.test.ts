@@ -62,7 +62,7 @@ test("two agents that hand off while the regional manager is busy reach it as on
   await settled();
   assert.equal(kit.queued(threadId).length, 1);
 
-  await kit.dispatch(kit.queued(threadId)[0] ?? ""); // the busy turn ends, and the doorbell starts the next
+  await kit.dispatch(kit.queued(threadId)[0] ?? "");
   await settled();
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /2 updates since your last catch-up/);
   await settled();
@@ -184,7 +184,7 @@ test("a doorbell whose queued message is gone is cleared by the tick, and the ne
   await kit.tick();
   assert.equal(kit.store.doorbell(coordinatorId), queued, "a doorbell still in bb's queue stays");
 
-  await kit.dispatch(queued, { silently: true }); // its message.dispatched is missed, as during a reload
+  await kit.dispatch(queued, { silently: true });
   await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[1]);
   await settled();
   assert.equal(doorbells().length, 1, "the stale doorbell still holds the next one back");
@@ -202,7 +202,7 @@ test("a doorbell bb gave up sending is taken out of its queue by the tick, and w
   await settled();
   const [failed = ""] = kit.queued(threadId);
   kit.thread(threadId).status = "idle";
-  kit.exhaust(failed); // the busy turn ended, and bb could not start the doorbell's
+  kit.exhaust(failed);
   await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[1]);
   await settled();
   assert.equal(doorbells().length, 1, "the failed doorbell still holds the next one back");
@@ -354,7 +354,7 @@ test("after its compaction, a wake compacts again only once use is 10% of the wi
 test("a compaction the plugin didn't make moves nothing: after its own left 70,000 tokens, a manual one to 34,000 and growth to 65,000 still wake it as it is", async () => {
   const { kit, threadId, agentThreads, wakeEnds, userTurn } = await compactedOnce("Add retries");
   await wakeEnds(70_000);
-  await userTurn(34_000); // the user's /compact
+  await userTurn(34_000);
   await userTurn(65_000);
   await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[0]);
   assert.deepEqual(await compactFirsts(kit, threadId), [true, false], "65,000 is short of 70,000 + 25,840");
@@ -362,7 +362,7 @@ test("a compaction the plugin didn't make moves nothing: after its own left 70,0
 
 test("bb measuring the compacted wake's turn again after it ended, as claude-code does, is what the compaction left", async () => {
   const { kit, threadId, agentThreads, wakeEnds, userTurn } = await compactedOnce("Add retries");
-  await wakeEnds(40_000); // measured as it ran
+  await wakeEnds(40_000);
   await kit.measuredAfterTurn(threadId, 30_000);
   await userTurn(55_840);
   await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[0]);
@@ -372,7 +372,7 @@ test("bb measuring the compacted wake's turn again after it ended, as claude-cod
 test("until the compacted wake's turn has ended, no wake compacts again, whatever its use", async () => {
   const { kit, threadId, agentThreads } = await compactedOnce("Add retries");
   kit.thread(threadId).usage = used(200_000);
-  kit.thread(threadId).status = "idle"; // as bb could report it between the wake's turn starting and the plugin hearing of it
+  kit.thread(threadId).status = "idle";
   await kit.call("agent_handoff", { ...REPORT, status: "blocked" }, agentThreads[0]);
   assert.deepEqual(await compactFirsts(kit, threadId), [true, false]);
 });

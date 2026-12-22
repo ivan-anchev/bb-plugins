@@ -263,7 +263,7 @@ test("a newer done handoff replaces a verdict still waiting for CI, so only the 
   await minute();
   await verified();
   const waiting = kit.store.latestHandoff(coordinatorId, a1) ?? assert.fail("no handoff");
-  await kit.startTurn(agentThreadId); // a1 commits one more change and hands it off
+  await kit.startTurn(agentThreadId);
   const next = "fedcba9876543210fedcba9876543210fedcba98";
   kit.commit(agentThreadId, next);
   await kit.call("agent_handoff", { ...DONE, headSha: next, prUrl: PR_URL }, agentThreadId);
@@ -404,7 +404,7 @@ test("zero checks, then time passes with no read: the verdict waits for a read p
   const { kit, row, pr, minute, verified } = await agentOnGitHub();
   pr({ rollup: null });
   await minute();
-  kit.clock.now += 10 * MINUTE; // bb was asleep: no tick, so no read
+  kit.clock.now += 10 * MINUTE;
   pr({ rollup: "SUCCESS" });
   await verified();
   assert.deepEqual(await row(), { lane: "verifying", headline: "Waiting for CI on #41: Retries land with backoff", pr: "#41 open CI none" }, "the last read was right after the push");
@@ -690,7 +690,7 @@ test("a move's fresh read of a pull request waits for a tick's read still out, s
   pr({ head: first });
   let answer = (): void => assert.fail("gh never ran");
   kit.github.pending = new Promise((resolve) => (answer = resolve));
-  const ticking = kit.tick(); // its gh answer, as GitHub had it, holds the first head
+  const ticking = kit.tick();
   await settled();
   kit.github.pending = null;
   kit.commit(agentThreadId, second);

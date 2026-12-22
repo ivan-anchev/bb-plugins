@@ -171,7 +171,7 @@ test("crew_remind reads an ISO time with its offset, and durations with or witho
   const { remind, reminders } = await idleCoordinator();
   const at = new Date(Date.now() + 3 * HOUR);
   at.setUTCSeconds(0, 0);
-  const local = new Date(at.getTime() + 2 * HOUR).toISOString().slice(0, 16); // the same instant at +02:00
+  const local = new Date(at.getTime() + 2 * HOUR).toISOString().slice(0, 16);
   await remind({ note: "at a time", at: `${local}+02:00` });
   await remind({ note: "in a day", at: "in 1d", every: "36h" });
   await remind({ note: "on a leap day", at: "2028-02-29T12:00Z" });

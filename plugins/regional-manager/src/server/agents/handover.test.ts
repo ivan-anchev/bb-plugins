@@ -44,7 +44,7 @@ async function handedTo(options: Parameters<typeof coordinating>[0] = {}, start:
 
 test("a handover stops the holder without archiving it, ends it as replaced, and starts the new agent in its environment, on its branch", async () => {
   const { kit, coordinatorId, agentThreadId, handover, row, agent, firstMessage, handOff } = await handedTo();
-  kit.git.changedFiles.set(kit.environment(agentThreadId), 1); // a1 leaves a file uncommitted
+  kit.git.changedFiles.set(kit.environment(agentThreadId), 1);
   await handOff(agentThreadId, BLOCKED);
   const result = textOf(await handover());
   const next = threadIn(result);
@@ -170,7 +170,7 @@ test("an environment bb removes between the decision and the spawn ends the new 
   kit.stopRequests.pending = new Promise((resolve) => (answer = resolve));
   const starting = handover();
   await settled();
-  kit.environments.destroyed.add(kit.environment(agentThreadId)); // the sandbox is reaped while a1 stops
+  kit.environments.destroyed.add(kit.environment(agentThreadId));
   answer();
 
   const result = textOf(await starting);
@@ -190,7 +190,7 @@ test("the new agent gets a fix round of its own; the replaced agent's running ve
   };
   await handOff(agentThreadId);
   const first = verifierOf();
-  await kit.call("issue_verdict", FAILS, first); // a1's fix round goes back to it
+  await kit.call("issue_verdict", FAILS, first);
   await kit.idle(first, "Verdict returned.");
   await kit.idle(agentThreadId, "Fixed.");
   await handOff(agentThreadId);
@@ -217,7 +217,7 @@ test("the new agent gets a fix round of its own; the replaced agent's running ve
 
 test("a holder idle with a background command still running is stopped by a handover, so the command's finish never wakes it beside its successor", async () => {
   const { kit, agentThreadId, handover, agent } = await handedTo();
-  kit.leavesBackground(agentThreadId); // a1's turn ended with a background sleep still running: bb reports it idle
+  kit.leavesBackground(agentThreadId);
   const turns = kit.thread(agentThreadId).turns.length;
 
   const next = threadIn(textOf(await handover()));
@@ -246,7 +246,7 @@ test("a sandbox agent is continued in its sandbox, which the spawn wakes: nothin
   const sandbox = { placement: { kind: "provider", environmentProviderId: "boat-sandbox", machineInputs: { preset: "small" } } };
   const { kit, agentThreadId, handover } = await handedTo({}, sandbox);
   const environmentId = kit.environment(agentThreadId);
-  kit.git.offline.add(environmentId); // suspended: bb's git plugin can't read it
+  kit.git.offline.add(environmentId);
   const reads = kit.git.calls.length;
 
   const result = textOf(await handover());
@@ -374,7 +374,7 @@ test("findings bb queued for a busy a1 are taken back before the handover stops 
   await handOff(agentThreadId);
   const verifier = verifierOf(kit, coordinatorId);
   await kit.call("issue_verdict", FAILS, verifier);
-  kit.thread(agentThreadId).status = "starting"; // a turn someone started in a1's thread, which bb lists no event of yet
+  kit.thread(agentThreadId).status = "starting";
   await kit.idle(verifier, "Verdict returned.");
   assert.equal(kit.queued(agentThreadId).length, 1, "the findings wait in a1's queue");
 
@@ -388,8 +388,8 @@ test("the plugin's reminder bb queued for a verifier behind a turn someone start
   const verifier = verifierOf(kit, coordinatorId);
   let release = (): void => assert.fail("the reminder was never sent");
   kit.sends.pending = new Promise((resolve) => (release = resolve));
-  await kit.idle(verifier, "Forgot the verdict."); // the plugin reads the verifier idle; its reminder waits at bb
-  kit.startTurn(verifier); // the user messages the current verifier before the reminder arrives
+  await kit.idle(verifier, "Forgot the verdict.");
+  kit.startTurn(verifier);
   kit.sends.pending = null;
   release();
   await settled();

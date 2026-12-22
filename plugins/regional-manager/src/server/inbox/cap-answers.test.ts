@@ -65,7 +65,7 @@ async function failsOnMustFix(kit: Kit, coordinatorId: CoordinatorId, agentThrea
 async function openPr(kit: Kit, agentThreadId: string, state: "OPEN" | "MERGED" | "CLOSED", ci: "SUCCESS" | "FAILURE" = "SUCCESS"): Promise<void> {
   const branch = kit.thread(agentThreadId).environmentBranchName ?? assert.fail("no branch");
   kit.github.prs.set(branch, { number: 41, state, isDraft: false, reviewDecision: null, head: HEAD, rollup: ci, failed: ci === "FAILURE" ? ["test"] : [] });
-  kit.clock.now += 5 * 60_000; // why five minutes: the PR watch polls a quiet pull request no more often.
+  kit.clock.now += 5 * 60_000;
   await kit.tick();
   await settled();
 }
@@ -281,7 +281,7 @@ test("answering cancel on WEB-1 whose pull request the plugin saw closed, then r
   const { kit, threadId, coordinatorId, fresh, catchUp, row } = await capped();
   await catchUp();
   await openPr(kit, fresh, "CLOSED");
-  await openPr(kit, fresh, "OPEN"); // reopened on GitHub; the plugin no longer reads a pull request it saw closed
+  await openPr(kit, fresh, "OPEN");
   await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "Cancel the issue" });
   await settled();
   assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped/);

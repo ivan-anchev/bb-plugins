@@ -145,10 +145,10 @@ test("opening and closing a row leaves the chat's scroll to bb: it writes no scr
   row.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: page.rowTop - (page.scrollTop - 3_000), width: 100, height: 26 });
 
   fireEvent.click(row);
-  page.scrollTop += 2_809; // bb follows the details down as they grow under the row
+  page.scrollTop += 2_809;
   fireEvent.scroll(scroller);
   fireEvent.click(row);
-  page.scrollTop -= 2_809; // and back up as they fold
+  page.scrollTop -= 2_809;
   fireEvent.scroll(scroller);
 
   assert.deepEqual(writes, []);
