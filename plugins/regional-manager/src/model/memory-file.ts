@@ -30,6 +30,6 @@ function isMarkdownInside(name: string): boolean {
   return name.endsWith(".md") && !/[\\:]/.test(name) && name.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 }
 
-const PREVIEW_LENGTH = 2_000;
+const PREVIEW_LENGTH = 1_000;
 
 export const previewOf = (content: string): string => content.slice(0, PREVIEW_LENGTH);

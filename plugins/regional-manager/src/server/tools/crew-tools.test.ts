@@ -47,7 +47,7 @@ test("a file written with crew_memory_write is named in the next catch-up, read 
   const files = kit.memory.of(coordinatorId);
   assert.deepEqual((await kit.rpc.memoryList({ coordinatorId })).files.slice(-2), [
     { file: "notes/api.md", preview: "# API\n", modifiedAt: files.modifiedAt(memoryFileSchema.parse("notes/api.md")) },
-    { file: "notes/log.md", preview: long.slice(0, 2_000), modifiedAt: files.modifiedAt(memoryFileSchema.parse("notes/log.md")) },
+    { file: "notes/log.md", preview: long.slice(0, 1_000), modifiedAt: files.modifiedAt(memoryFileSchema.parse("notes/log.md")) },
   ]);
   assert.equal((await kit.rpc.memoryRead({ coordinatorId, file: NOTES })).text?.content, plan);
   assert.deepEqual(kit.memoryWrites().slice(-2), [coordinatorId, coordinatorId], "each write refreshes the editor");

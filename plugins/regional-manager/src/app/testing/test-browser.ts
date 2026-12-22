@@ -18,6 +18,34 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 window.Element.prototype.scrollIntoView = () => {};
 Object.defineProperty(window.Element.prototype, "animate", { configurable: true, value: () => ({ playState: "finished", cancel: () => {} }) });
 Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
+Object.assign(globalThis, {
+  IntersectionObserver: class {
+    #notify: (entries: Pick<IntersectionObserverEntry, "target" | "isIntersecting">[]) => void;
+    #pending = new Map<Element, NodeJS.Timeout>();
+    constructor(notify: (entries: Pick<IntersectionObserverEntry, "target" | "isIntersecting">[]) => void) {
+      this.#notify = notify;
+    }
+    observe(target: Element) {
+      this.#pending.set(
+        target,
+        setTimeout(() => {
+          this.#pending.delete(target);
+          this.#notify([{ target, isIntersecting: true }]);
+        }),
+      );
+    }
+    unobserve(target: Element) {
+      clearTimeout(this.#pending.get(target));
+      this.#pending.delete(target);
+    }
+    disconnect() {
+      for (const target of this.#pending.keys()) this.unobserve(target);
+    }
+    takeRecords() {
+      return [];
+    }
+  },
+});
 window.Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
 const queryTimers = new Set<NodeJS.Timeout>();
 const clock = { setTimeout, clearTimeout, setInterval, clearInterval };
