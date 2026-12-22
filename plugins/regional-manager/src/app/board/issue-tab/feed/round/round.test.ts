@@ -12,20 +12,11 @@ import type { Entry } from "../../../../../model/feed/entry.ts";
 import type { RoundBody } from "../../../../../model/feed/round.ts";
 import { bodyOf, COORDINATOR, FEED, id, issue, opened, roundKey } from "../../../../testing/test-tab.ts";
 
-// A round in an issue's feed: folded to a line, the latest open, its body read only while open and
-// listed a line at a time. A finding's line, its card and its detail are lines/lines.test.ts's; Done
-// when's squares are done-when/done-when.test.ts's.
-
 afterEach(cleanup);
 
 const WEB_1 = [issue("WEB-1", { status: "in-review", headline: "✓ Verified: Retries land" })];
 const keyOf = (n: number) => roundBodyKey(COORDINATOR.id, id("WEB-1"), roundKey(n));
 
-/**
- * Runs `body` with the feed's stylesheet in the page, so computed styles are the feed's and what CSS
- * hides drops out of accessible names. why by hand: the tests load no CSS, and jsdom computes styles
- * but lays nothing out; the live capture shows the layout.
- */
 async function withFeedCss(body: () => Promise<void>) {
   const style = document.createElement("style");
   style.textContent = readFileSync(new URL("../feed.css", import.meta.url), "utf8");
@@ -41,7 +32,6 @@ function rounds(tab: ReturnType<typeof within>) {
   const card = (n: number) => within(tab.getByRole("article", { name: `Round ${n}` }));
   const head = (n: number) => card(n).getByRole("button", { name: new RegExp(`^Round ${n}`) });
   const open = () => [1, 2, 3, 4].filter((n) => tab.queryByRole("article", { name: `Round ${n}` }) !== null && head(n).getAttribute("aria-expanded") === "true");
-  /** A head's words without its time, which reads in the zone the tests run in. */
   const words = (n: number) => [...head(n).childNodes].filter((node) => !(node instanceof HTMLElement && node.tagName === "TIME")).map((node) => node.textContent).join("");
   return { card, head, open, words };
 }
@@ -190,7 +180,6 @@ test("only the round whose failure asked the user at the cap says so by its scor
   assert.match(tab().getByRole("article", { name: "Question d1" }).querySelector(".rmi-decision-head")?.textContent ?? "", /^Webhook retries asked you/);
 });
 
-/** The feed with round 2's failure asking question d4 at the cap, the latest round; round 3 not yet handed off. */
 function cappedAtRound2(): Entry[] {
   const d4 = decisionIdSchema.parse("d4");
   return FEED.entries.flatMap((entry): Entry[] => {
@@ -235,7 +224,6 @@ test("focus on an option of the plugin's question at the cap moves to the questi
 
   await reread([issue("WEB-1", { status: "done", headline: "Merged #41" })]);
   await waitFor(() => assert.equal(within(card()).queryAllByRole("button").length, 0, "the issue's close took the options"));
-  // why by its name: a failed comparison of two elements prints the whole DOM.
   assert.equal(document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName, "Question d4");
 });
 
@@ -323,7 +311,6 @@ test("a final check whose own worktree was dirty says so, never that a claimed c
 
 
 test("a round nothing verified, as with verification off, shows no findings, nothing failed and no outcome line; its score says it", async () => {
-  // why this shape: with verification off a handoff gets no review and a waived verdict (server/review/review.test.ts).
   const waived: Entry[] = FEED.entries.map((entry) =>
     entry.kind === "round" && entry.round.number === 3 ? { ...entry, round: { ...entry.round, review: { state: "none" }, verdict: { outcome: { kind: "unverified" }, criteria: [], fixRound: null, step: null, asked: null }, inFlight: false } } : entry,
   );
@@ -372,24 +359,16 @@ test("a round that failed on its checkout leads with that reason, whole in its t
   assert.equal(reason.getAttribute("title"), "Not the claimed commit on a clean tree");
 });
 
-// ------------------------------------------------------------------ attachments
-
 const SHEET = { id: attachmentIdSchema.parse("1c4e6a2b-3d5f-4a7b-8c9d-0e1f2a3b4c5d"), name: "sheet.png", about: "Criterion 2: the sheet open on WEB-1", type: "image/png", size: 186_368 } as const;
 const NARROW = { id: attachmentIdSchema.parse("3e6a8c4d-5f7b-4c9d-8e0f-2a3b4c5d6e7f"), name: "sheet-360.png", about: "The sheet at 360px", type: "image/png", size: 90_112 } as const;
 const LOG = { id: attachmentIdSchema.parse("2d5f7b3c-4e6a-4b8c-9d0e-1f2a3b4c5d6e"), name: "e2e-run-with-a-long-name.log", about: "Full e2e run, 38 specs green", type: "text/plain; charset=utf-8", size: 86_016 } as const;
 
-/** Round 3's body with the agent's attachments. */
 function attached(attachments: Attachment[]) {
   const body = bodyOf(3);
   const handoff = body.handoff ?? assert.fail("round 3 has a handoff");
   return () => ({ ...body, handoff: { ...handoff, attachments } });
 }
 
-/**
- * bb's lightbox and download as strict as the host where it matters: the lightbox is a modal that
- * takes focus as it opens and calls onClose on Escape, leaving focus wherever it was (the test
- * proves the strip hands it back), and saveFile records each request.
- */
 function hostDoubles() {
   installTestPluginRuntime();
   const saves: unknown[] = [];
@@ -465,7 +444,6 @@ test("Escape that closes a card leaves bb's side panel open: a layer that dismis
   hostDoubles();
   const { tab } = await opened("WEB-1", WEB_1, { bodies: attached([SHEET, LOG]) });
   const chip = within(await rounds(tab()).card(3).findByRole("list", { name: "The agent's attachments" })).getByRole("link");
-  // As bb's overlay panel (a Radix dismissable layer) listens: on the document, capturing, dismissing unless the default was prevented.
   const panel: boolean[] = [];
   const layer = (event: globalThis.KeyboardEvent) => void (event.key === "Escape" && panel.push(event.defaultPrevented));
   document.addEventListener("keydown", layer, true);
@@ -561,12 +539,9 @@ test("a Markdown chip that can't open says why beside the strip, whether the plu
   assert.equal((await rounds(unopened.tab()).card(3).findByRole("alert")).textContent, "bb couldn't open findings.md in its panel here.");
 });
 
-// ------------------------------------------------------------------ the verifier's attachments
-
 const VERDICT_549 = { id: attachmentIdSchema.parse("5a8c0e6f-7b9d-4ebf-8a2b-4c5d6e7f8091"), name: "round-549.png", about: "Criterion 1: the round open at 549px", type: "image/png", size: 120_832 } as const;
 const VERDICT_360 = { id: attachmentIdSchema.parse("6b9d1f7a-8c0e-4fc1-9b3c-5d6e7f8091a2"), name: "round-360.png", about: "Criterion 1: the round open at 360px", type: "image/png", size: 64_512 } as const;
 
-/** Round `n`'s body with the agent's attachments `handed` and its verifier's `verified`. */
 function attachedBoth(n: number, handed: Attachment[], verified: Attachment[]) {
   const body = bodyOf(n);
   const handoff = body.handoff ?? assert.fail(`round ${n} has a handoff`);
@@ -574,7 +549,6 @@ function attachedBoth(n: number, handed: Attachment[], verified: Attachment[]) {
   return () => ({ ...body, handoff: { ...handoff, attachments: handed }, verdict: { ...verdict, attachments: verified } });
 }
 
-/** The strip a list of attachments sits in, and the rows right before and after it. */
 const placeOf = (list: HTMLElement) => {
   const strip = list.closest(".rmi-attachments") ?? assert.fail("no strip");
   return { before: strip.previousElementSibling, after: strip.nextElementSibling };

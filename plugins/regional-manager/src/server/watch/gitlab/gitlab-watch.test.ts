@@ -22,7 +22,6 @@ const PASSES = {
 };
 const MINUTE = 60_000;
 
-/** A regional manager with one agent on a GitLab project (station-ws's remote, glab signed in to its host unless `signedIn` is false), both idle. */
 async function agentOnGitLab({ remote = STATION_WS, host = HOST, project = "frontend/station-ws", signedIn = true } = {}) {
   const { kit, threadId, coordinatorId } = await coordinating();
   kit.project.remote = remote;
@@ -31,23 +30,19 @@ async function agentOnGitLab({ remote = STATION_WS, host = HOST, project = "fron
   const agentThreadId = (await startedAgent(kit, threadId, { title: "Add retries", brief: "Retry failed deliveries.", doneCriteria: ["npm test passes", "npm run lint is clean"] })).agentThreadId;
   kit.thread(threadId).status = "idle";
   const branch = kit.thread(agentThreadId).environmentBranchName ?? assert.fail("no branch");
-  // why parsed: the app reads the board through the contract, as bb hands it over.
   const board = async () => coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
   const row = async () => {
     const issue = (await board()).issues[0] ?? assert.fail("no row");
     const { headline, pr } = issue;
     return { lane: laneOf(issue), headline, pr: pr === null ? null : `${prRef(pr)} ${pr.state} CI ${pr.ci}` };
   };
-  /** GitLab now has the agent's merge request !41 as given, its pipeline running unless given. */
   const mr = (fields: Partial<FakeMr> = {}) => kit.gitlab.mrs.set(branch, { iid: 41, state: "opened", draft: false, approved: false, approvers: 0, detailedMergeStatus: "CI_STILL_RUNNING", resolvableDiscussionsCount: 0, resolvedDiscussionsCount: 0, head: HEAD, pipeline: { status: "RUNNING", jobs: [] }, ...fields });
-  /** Each glab run so far, its arguments joined. */
   const glabRuns = () => kit.gitlab.runs.map((args) => args.join(" "));
   async function minute(): Promise<void> {
     kit.clock.now += MINUTE;
     await kit.tick();
     await settled();
   }
-  /** The agent hands off as done, naming its merge request, and its verifier passes every criterion. */
   async function verified(): Promise<void> {
     await kit.call("agent_handoff", DONE, agentThreadId);
     await kit.idle(agentThreadId, "Handed off.");
@@ -56,7 +51,6 @@ async function agentOnGitLab({ remote = STATION_WS, host = HOST, project = "fron
     await kit.call("issue_verdict", PASSES, verdict.verifierThreadId);
     await settled();
   }
-  /** The changes of each `pr` entry in the issue's feed, oldest first: one per change the watch recorded. */
   async function prChanges(): Promise<string[][]> {
     const issueId = kit.store.issues(coordinatorId)[0]?.id ?? assert.fail("no issue");
     const { feed } = await kit.opened(coordinatorId, issueId);
@@ -170,7 +164,6 @@ test("sign-in: glab's OAuth refresh rejected with 401 settles a verdict waiting 
   await minute();
   await verified();
   assert.equal((await row()).lane, "verifying", "waiting for CI");
-  // why both: a rejected refresh fails the read too, which may pass, so the next tick asks the sign-in again, which settles it.
   kit.gitlab.failure = Object.assign(new Error("Command failed: glab api graphql"), { code: 1, stdout: "", stderr: `glab: Post "https://${HOST}/api/graphql": oauth2: cannot fetch token: 401 Unauthorized\n` });
   kit.gitlab.hosts.set(HOST, { state: "error", error: "oauth2: cannot fetch token: 401 Unauthorized" });
   await minute();

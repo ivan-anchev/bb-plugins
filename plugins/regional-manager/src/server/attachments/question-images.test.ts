@@ -7,20 +7,13 @@ import { LOCAL_HOST } from "../testing/fake-bb/environments.ts";
 import { coordinating } from "../testing/flows.ts";
 import { ISSUE, isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
 
-// A question's images: written into its context and options' details as Markdown, ![alt](path), and
-// copied in by crew_ask_user as it asks, each pointed at its copy with its file's name as its title,
-// so the stored question holds no local path and shows as asked once the file is gone. Any image it
-// can't take refuses the whole question, naming the image, and stores nothing.
-
 const QUESTION = "Which verification switch should I build?";
 const MB = 1024 * 1024;
-// Each kind as its bytes open, which is how the plugin tells an image from a file named like one.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 const WEBP = Buffer.concat([Buffer.from("RIFF"), Buffer.from([0x24, 0, 0, 0]), Buffer.from("WEBPVP8 ")]);
 const gifOf = (size: number) => Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(size - 6, 1)]);
 
-/** A manager with WEB-1 filed, and its thread storage, where a test saves the images it shows. */
 async function asking() {
   const started = await coordinating({ verify: false });
   await started.kit.call("issue_create", { ...ISSUE, status: "backlog" }, started.threadId);
@@ -33,7 +26,6 @@ async function asking() {
   return { ...started, storage, save, ask };
 }
 
-/** Each image a stored text points at its copy, in order: its alt, the copy's id and the title, its file's name. */
 function keptIn(text: string) {
   return [...text.matchAll(/!\[([^\]]*)\]\(\/api\/v1\/plugins\/regional-manager\/http\/attachment\?manager=[^&]+&id=([^ ]+) "([^"]+)"\)/g)].map(([, alt, id, name]) => ({ alt, id: attachmentIdSchema.parse(id), name }));
 }

@@ -8,10 +8,6 @@ import { createElement as h, Fragment } from "react";
 import { coordinatorContract as contract, type ListedCoordinator } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
-// Show in work thread, on the manager's messages in its chat: it opens the work thread in a split on
-// the right at the turn the plugin finds for the message, or unanchored when it finds none. The
-// user's own messages, and every thread that isn't a manager's chat with a work thread, offer none.
-
 const { messageActions } = await loadPluginApp(() => import("../../../app.tsx"));
 const action = messageActions.find(({ id }) => id === "show-in-work-thread") ?? assert.fail("the app registers no Show in work thread");
 
@@ -26,10 +22,8 @@ const manager = (threadId: string, workThreadId: string | null): ListedCoordinat
   avatar: { kind: "blob", shape: "bear", hue: "green", expression: "neutral" },
 });
 
-/** What the plugin answers for a message's turn. */
 type Target = { workThreadId: string; messageSeq: number | null } | null;
 
-/** A message of `threadId` as bb hands it to a message action: the manager's or the user's, recorded at `seq`. */
 const message = (threadId: string, role: "assistant" | "user", seq: number): ThreadChatMessageReference => ({
   id: `msg_${seq}`,
   threadId,
@@ -42,11 +36,6 @@ const message = (threadId: string, role: "assistant" | "user", seq: number): Thr
   experimental_imageUrls: [],
 });
 
-/**
- * `threadId`'s timeline as bb derives each message's actions: the registration's data once for the
- * timeline, then its item per message, each shown as a button by its label; over a plugin with one
- * started manager, whose RPC answers `target` for a message's turn, or fails as it does.
- */
 function timeline(threadId: string, messages: readonly ThreadChatMessageReference[], coordinator: ListedCoordinator, target: () => Target | Promise<Target> = () => null) {
   function Timeline() {
     const data = action.experimental_useData?.({ threadId });

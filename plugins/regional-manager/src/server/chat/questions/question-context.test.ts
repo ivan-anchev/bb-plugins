@@ -3,9 +3,6 @@ import { test } from "node:test";
 import { isRefusal, ISSUE, settled, textOf } from "../../testing/helpers.ts";
 import { QUESTION, CONTEXT, d1, chatting, idsShown, open, leads } from "../../testing/chat/questions.ts";
 
-// In a chat, a question's context is its one line above the card, held to crew_reply's summary
-// rule, and details fold under it. A question on an issue, or from a manager with no chat, is as before.
-
 test("a 400-character context is refused, naming the count and details, and nothing is asked; the same question with a short context and details shows one line, a Details row, then the card", async () => {
   const { kit, coordinatorId, ask, turns, cards, opened } = await chatting();
   const long = `You asked for a daily digest of the crew's work. ${"It lists every handoff, verdict and merge since the last one, and what waits on you. ".repeat(5)}`.slice(0, 400);

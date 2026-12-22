@@ -7,11 +7,6 @@ import { coordinatorContract as contract, type ListedCoordinator as Coordinator,
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { PROJECT, PROVIDERS, sidebarThread } from "../test-sidebar.ts";
 
-// A started manager's profile editor holds its Chat switch: on while the thread the user opens it in
-// is its chat, off while it has one thread. It shows the plugin's current read, opens the thread the
-// manager is talked to in once a change saves, says why a change was refused and reads the manager
-// again, and is disabled, saying why, for a manager on a provider with no desk.
-
 const { ChatSwitch } = await import("./chat-switch.tsx");
 
 afterEach(cleanup);
@@ -21,15 +16,11 @@ const LOOK = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" 
 const manager = (threadId: string, workThreadId: string | null = threadId): Coordinator => ({ id: ID, threadId, workThreadId, projectId: PROJECT.id, description: null, avatar: LOOK });
 
 type Setup = {
-  /** What each read of the managers answers, in turn; the last one from then on. */
   reads: ({ coordinators: Coordinator[]; notStarted: NotStarted[] })[];
-  /** What setChat does: answers with the thread to open, or throws bb's refusal. */
   setChat?: (input: { on: boolean }) => { threadId: string };
-  /** The provider the manager's thread runs on, as bb's sidebar lists it. */
   providerId?: string;
 };
 
-/** The switch over a plugin whose managers' read answers each of `reads` in turn, as bb's sidebar lists the manager's thread `thr_1`. */
 function mount({ reads, setChat = () => ({ threadId: "thr_chat" }), providerId = "claude-code" }: Setup) {
   let read = 0;
   const rpc = {

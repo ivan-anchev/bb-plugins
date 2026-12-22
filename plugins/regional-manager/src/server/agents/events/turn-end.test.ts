@@ -11,7 +11,6 @@ const DONE = { status: "done", summary: "Retries land with backoff", did: [], ev
 const PASS = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "# pass 1" }], findings: [], triage: [] };
 const NEXT = "fedcba9876543210fedcba9876543210fedcba98";
 
-/** A regional manager whose agent a1 holds WEB-1, the manager idle so a doorbell starts its turn. */
 async function holding() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { agentThreadId } = await startedAgent(kit, threadId);
@@ -58,10 +57,8 @@ test("a done handoff places the issue while the turn it was made in still runs, 
   assert.equal((await row()).status, "reviewing", "after it ends");
 });
 
-/** Where a done handoff of WEB-1 is left before its agent's later turn: its review running, its verifier running, or its verdict passed. */
 type Stage = Extract<IssueStatus, "reviewing" | "verifying" | "in-review">;
 
-/** A regional manager whose agent a1 handed off done on WEB-1 and ended that turn, the check then driven to `stage`. */
 async function handedOff(stage: Stage) {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);

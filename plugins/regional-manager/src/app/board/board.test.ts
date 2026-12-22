@@ -10,10 +10,6 @@ import { issueIdSchema } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
-// The board as bb mounts it, reading the plugin: its lanes from the board's read, and what the browser
-// keeps of answers to its decisions. An issue's own tab, which its row opens, is issue-tab.test.ts's.
-
-// why: jsdom has none; the rows measure their titles.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -64,11 +60,6 @@ afterEach(() => {
 
 type Read = Pick<BoardData, "decisions" | "issues"> & Partial<Pick<BoardData, "prUnavailable">>;
 
-/**
- * The board reading `data`, in its regional manager's thread as bb lists it; each lane's name and the
- * text of each of its rows, once drawn; `reread`, the board reading `next` as it does when the plugin
- * changes it.
- */
 async function mount(data: Read) {
   let current = data;
   let served: Read | null = null;
@@ -94,7 +85,6 @@ async function mount(data: Read) {
   async function reread(next: Read) {
     current = next;
     await view.experimental_invalidateRpc([`board:${COORDINATOR}`]);
-    // why wait: a read the answer's send started may still be running, and the board reads again after it.
     await waitFor(() => assert.equal(served, next));
     await act(async () => {});
   }

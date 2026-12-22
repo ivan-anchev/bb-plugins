@@ -15,15 +15,10 @@ import { doorbellOf, newSubmission, isRefusal, ISSUE, settled, textOf, threadIn,
 const QUESTION = "Target main or release/2?";
 const d1 = decisionIdSchema.parse("d1");
 
-/** The board as the app reads it: bb parses each RPC's result with its contract. */
 async function boardOf(kit: Awaited<ReturnType<typeof coordinating>>["kit"], coordinatorId: CoordinatorId) {
   return coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
 }
 
-/**
- * A Coordinator that asked the user QUESTION with two options before crew_ask_user required an
- * issue, so it names none, its thread idle so a doorbell starts a turn.
- */
 async function asked() {
   const { storage } = memoryStorage();
   const started = await coordinating({ verify: false, storage });
@@ -33,7 +28,6 @@ async function asked() {
   return {
     ...started,
     storage,
-    /** Every doorbell that reached the Coordinator, in order. */
     doorbells: () => kit.doorbellsDelivered(threadId),
   };
 }
@@ -76,7 +70,6 @@ test("crew_ask_user refuses a recommended option that is not one of its options,
   assert.match(textOf(await kit.call("crew_ask_user", { question: QUESTION, options: ["main", "release/2"], recommended: "main", issue: "WEB-1" }, threadId)), /^Asked the user d1/, "following the refusal's way forward asks it");
 });
 
-/** A question's context and an option's details as a manager writes them: Markdown with a table, a list and a diagram. */
 const CONTEXT = "The release branch freezes Friday.\n\n```mermaid\nflowchart LR\n  fix --> release/2 --> customers\n```";
 const DETAILS = "Ships Friday with the fix.\n\n| Branch | Ships |\n| --- | --- |\n| release/2 | Friday |\n\n- main waits a week";
 
@@ -201,7 +194,6 @@ test("the badge counts the issues each board shows under Needs you, blocked, wai
   const other = kit.store.roleOfThread(otherThread);
   assert.equal(other?.kind, "coordinator");
 
-  /** The ids under Needs you, as the board draws its lanes. */
   const drawn = async (id: CoordinatorId) => {
     const board = await boardOf(kit, id);
     const lane = boardGroups(board.decisions, board.issues, { showEmpty: false }).find(({ lane }) => lane === "needs-you")?.rows ?? [];
@@ -319,7 +311,6 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   const counted = async () => (await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId];
   assert.deepEqual(await needsYouLane(), ["WEB-1", "WEB-2"]);
   assert.deepEqual(await counted(), 2);
-  // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const raw = await kit.rpc.board({ coordinatorId });
   assert.deepStrictEqual(raw.decisions.map((decision) => Object.keys(decision).sort()), [0, 1].map(() => ["askedAt", "cap", "context", "details", "id", "issueId", "options", "outcome", "question", "recommended"]));
   assert.deepStrictEqual(raw.decisions.map(({ cap, recommended }) => [cap, recommended]), [[3, null], [3, null]], "the plugin's own question recommends no option");
@@ -354,7 +345,6 @@ test("a cap question asked while the board's host read is held arrives with its 
   kit.threadLists.holding = true;
   const badge = kit.rpc.needsYou({ keys: [coordinatorId] });
   await settled();
-  // The third verdict returns and settles while the badge's host read is held, asking the user.
   kit.store.receiveVerdict(third.id, { state: "returned", attachments: [], verifierThreadId: running.verifierThreadId, headSha: HEAD, checkout, criteria: [{ criterion: "npm test passes", result: "fail", shows: "Ran it.", evidence: "# fail 1" }], blocking: [], findings: [], triage: [], model: { providerId: "codex", model: "gpt-default" }, sameModel: false }, Date.now());
   kit.store.settleReturned(third.id, { kind: "checked", refused: null, ci: { kind: "none" } }, Date.now(), null);
   kit.threadLists.holding = false;
@@ -382,14 +372,12 @@ test("a failure that asks at the cap while crew_catch_up's host read is held is 
   kit.threadLists.holding = true;
   const caughtUp = kit.call("crew_catch_up", {}, threadId);
   while (kit.threadLists.held.length === 0) await new Promise((resolve) => setImmediate(resolve));
-  // The third verdict returns and settles while catch-up reads a2's thread, asking the user.
   kit.store.receiveVerdict(third.id, { state: "returned", attachments: [], verifierThreadId: running.verifierThreadId, headSha: HEAD, checkout, criteria: [{ criterion: "npm test passes", result: "fail", shows: "Ran it.", evidence: "# fail 1" }], blocking: [], findings: [], triage: [], model: { providerId: "codex", model: "gpt-default" }, sameModel: false }, Date.now());
   kit.store.settleReturned(third.id, { kind: "checked", refused: null, ci: { kind: "none" } }, Date.now(), null);
   kit.threadLists.holding = false;
   for (const release of kit.threadLists.held.splice(0)) release();
 
   const first = textOf(await caughtUp);
-  // why the failure's own update only: the board and the lookups the updates are worded with are read after bb's thread list, so they may already name the question.
   assert.doesNotMatch(first, /This was WEB-1's 3rd failed verification/, "the failure that asked is newer than this catch-up's read of its updates");
   const next = textOf(await kit.call("crew_catch_up", {}, threadId));
   assert.match(next, /This was WEB-1's 3rd failed verification, its cap: nothing went back to an agent, and the plugin asked the user \(d1\)\. Until the user answers d1, agent_start, agent_message and an accept of WEB-1 are refused\./);
@@ -415,7 +403,6 @@ test("a catch-up whose call is aborted while it reads bb leaves its updates unre
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Nothing new since your last catch-up/, "an answered catch-up marks it read");
 });
 
-/** A regional manager with an agent on WEB-1 that asked QUESTION, caught up, its thread busy so a doorbell waits in bb's queue. */
 async function askedWhileBusy() {
   const started = await coordinating({ verify: false });
   const { kit, threadId } = started;
@@ -450,7 +437,6 @@ test("a catch-up called while another reads bb returns an answer once between th
   await kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "release/2" });
   const { started: first, release } = await holdingThreadLists(kit, 1, () => kit.call("crew_catch_up", {}, threadId));
   const second = kit.call("crew_catch_up", {}, threadId);
-  // why not required to read bb too: a catch-up that waits for the first to end reads it only after the release.
   await turnsUntil(() => kit.threadLists.held.length === 2);
   release();
 
@@ -468,7 +454,6 @@ test("an answer to the plugin's question at the cap, sent as its issue is cancel
   const before = kit.store.unread(coordinatorId).length;
 
   const { started: answered, release } = await holdingThreadLists(kit, 1, async () => kit.rpc.answerDecision({ coordinatorId, decisionId: d1, answer: "One more round" }));
-  // The manager cancels WEB-1, as issue_update writes it, while the answer's host read is held.
   const canceled = kit.store.updateIssue(coordinatorId, issueIdSchema.parse(issue), { closed: { as: "canceled", at: Date.now() } }, { requireUnheld: true, closes: new Map(), at: Date.now() });
   assert.ok("issue" in canceled, "the cancel was written");
   release();

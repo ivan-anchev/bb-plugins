@@ -1,5 +1,3 @@
-// Composition root. Owns no logic: opens the store and the memory folder, and wires each module
-// to bb, through the SDK and the store bound to this instance of the plugin (lifetime.ts).
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
@@ -57,32 +55,26 @@ import { createPrWatch } from "./src/server/watch/pr-watch.ts";
 export default function plugin(host: BbPluginApi): void {
   const instance = pluginInstance(host);
   const { bb } = instance;
-  // why told: a write that can move a status, whoever made it, wakes the view watch as it commits (told-writes.ts).
   const written = toldWrites(openStore(bb.storage));
   const store = instance.bind(written.store);
   const memory = openMemoryRoot(bb.storage.database().name, store, (id) => bb.rpc.experimental_invalidate([memoryTag(id)]));
   bb.log.info(`Memory files are in ${memory.dir}`);
-  // why the issues' tags with the board's: whatever refreshes a board may have written to its issues, as a crew tool asking about one, and publishing reads only counts that moved.
   const refreshBoard = (id: CoordinatorId) => {
     bb.rpc.experimental_invalidate([boardTag(id)]);
     issueTags.publish(id);
   };
   const refreshCoordinators = () => bb.rpc.experimental_invalidate([COORDINATORS_TAG]);
-  // why one hook: whatever changes what a regional manager's views are derived from changes its board, makes a read begun before it stale, and may unblock an issue.
-  // A store write is counted by the store as it commits (current-views.ts); views.changed is for what bb moved, a message starting an agent's turn or bb saying a thread moved.
   const onChange = (id: CoordinatorId) => {
     refreshBoard(id);
     views.changed(id);
     viewWatch.changed(id);
     chatQuestions.changed(id);
   };
-  // why one hook: deletion and the tick's reconcile both remove a regional manager through it.
   const onRemoved = (id: CoordinatorId) => {
     threadEvents.forget(id);
     issueTags.forget(id);
     refreshCoordinators();
   };
-  // why a chat refreshes the list and wakes its manager: the thread the user opens is its chat once it binds, and its manager's chat-switched update was written as it bound.
   function onBound(role: Role): void {
     if (role.kind === "coordinator") return refreshCoordinators();
     if (role.kind !== "chat") return onChange(role.coordinatorId);
@@ -97,7 +89,6 @@ export default function plugin(host: BbPluginApi): void {
   const views = currentViews({ bb, store });
   const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
   const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), signal: instance.signal });
-  // why the relay too: a question asked on an issue owes the manager's chat a line pointing to it, whoever asked it.
   written.tell((id) => {
     viewWatch.changed(id);
     relay.wrote(id);
@@ -106,7 +97,6 @@ export default function plugin(host: BbPluginApi): void {
   const chatQuestions = createChatQuestions({ bb, store, relay, answer });
   const turns = issueTurns(instance.signal);
   const prWatch = createPrWatch({ bb, store, inbox, run: runHostCli, now: Date.now });
-  // why the switch off wakes the manager: its chat-switched update was written as the switch went off.
   const chats = createChats({ bb, store, spawner, relay, onChange: refreshCoordinators, onRemoved, onSwitchedOff: (id) => inbox.recorded(id), now: Date.now });
   const agents = createAgents({ bb, store, spawner, inbox, memory, turns, prs: prWatch, placementFacts: placementFactsReader(bb, store), onChange, deleteChats: chats.deleteChats, onRemoved });
   const issues = createIssues({ bb, store, views, onChange });
@@ -131,15 +121,6 @@ export default function plugin(host: BbPluginApi): void {
   watchOwnTree({ bb, store, inbox });
   watchCompactedContext({ bb, store, reading: compacted });
   bb.background.schedule("watch", "* * * * *", async () => {
-    // why each caught: a pass that can't read bb or GitHub must not keep the next from running, nor the doorbells from ringing.
-    // why the agents first: they remove a regional manager bb deleted before any later pass could ring it.
-    // why the turns' ends next, before the verifiers: a check a turn's end drops is never started first, and one an unjudged turn holds starts once it is judged.
-    // why the PR reads before the verifiers: a verdict waiting for CI settles on this tick's read.
-    // why the final checks between them: a merge read this tick makes its parent's check this tick, and a check the verifiers' pass then finds busy is the final checks' turn's to start.
-    // why nothing waits for the issues' turns the agents' and the verifiers' passes start: a call bb
-    // never answers holds only its own issue, which every tick skips until it answers (issue-turns.ts).
-    // why the views after both, and before the ring: a merge read this tick is announced, and its status logged, in the same doorbell.
-    // why the chats first: a chat the user deleted takes its work thread with it, and the agents' pass then removes the manager on this tick.
     await chats.reconcile();
     await agents.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the agents; the next tick tries again: ${messageOf(error)}`));
     await turnEnds.reconcile().catch((error: unknown) => bb.log.warn(`Could not judge the agents' turns; the next tick tries again: ${messageOf(error)}`));
@@ -148,7 +129,6 @@ export default function plugin(host: BbPluginApi): void {
     await verify.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the verifiers; the next tick tries again: ${messageOf(error)}`));
     await viewWatch.tick();
     await relay.tick().catch((error: unknown) => bb.log.warn(`Could not check the chats' open turns; the next tick tries again: ${messageOf(error)}`));
-    // why every manager: a write no onChange followed is still published within a minute.
     for (const { id } of store.coordinators()) issueTags.publish(id);
     await inbox.tick(Date.now());
   });

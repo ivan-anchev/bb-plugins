@@ -1,7 +1,3 @@
-/* The Board's Settings (settings-menu.tsx): a gear the size of the verification chip, as Activity
-   Sidebar's header buttons are, and a menu that is Activity's .as-menu, bb's popover surface, its
-   submenus the same surface beside it. Every colour is a bb theme token, and every class carries the
-   `rmi-` prefix, since bb does not scope a plugin's stylesheet. */
 .rmi-settings-gear {
   all: unset;
   position: relative;
@@ -17,7 +13,6 @@
   touch-action: manipulation;
   transition: color 150ms ease-out, background-color 150ms ease-out;
 }
-/* why: a 44 tall target over the 24 gear. */
 .rmi-settings-gear::after {
   content: "";
   position: absolute;
@@ -44,7 +39,6 @@
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
-/* The menu and each submenu: Activity's .as-menu, scaling from the corner it opens from. */
 .rmi-settings-menu {
   z-index: 50;
   box-sizing: border-box;
@@ -84,7 +78,6 @@
   }
 }
 
-/* A row: Activity's .as-menu-item; its name, then its value or tokens in quiet type, then a slot for the check or the chevron. */
 .rmi-settings-item {
   display: flex;
   align-items: center;
@@ -102,7 +95,6 @@
   background: var(--state-hover);
   color: var(--foreground);
 }
-/* An entry whose submenu is open: bb's own submenu trigger, in the pressed wash. */
 .rmi-settings-item[data-state="open"] {
   background: var(--state-active);
   color: var(--foreground);
@@ -130,7 +122,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* A value that can't work: the board's warning text token, as the verification chip has it off. */
 .rmi-settings-value[data-warn] {
   color: var(--warning-text);
 }
@@ -155,7 +146,6 @@
   color: var(--subtle-foreground);
 }
 
-/* The submenu's title: what its rows set, and "window unknown" at its end. */
 .rmi-settings-title {
   display: flex;
   align-items: baseline;
@@ -171,7 +161,6 @@
   font-weight: 400;
 }
 
-/* Custom as a field in its row: bb's field (profile-fields.tsx), its edge in --input, the ring on focus. */
 .rmi-settings-item[data-field] {
   cursor: text;
 }
@@ -205,7 +194,6 @@
   }
 }
 
-/* A line under the rows: a warning, why a typed value can't be set, or why the read failed. */
 .rmi-settings-note {
   display: flex;
   align-items: flex-start;

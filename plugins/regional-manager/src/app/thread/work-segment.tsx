@@ -1,6 +1,3 @@
-// A manager's chat names its work thread in the context row above its composer: Work thread, which
-// opens the thread the manager actually runs in, hidden from the sidebar, in a split on the right.
-// Shown only in a chat: a manager with no chat has one thread, already open.
 import { experimental_THREAD_CONTEXT_SEGMENT_GROUPS as GROUPS, useBbNavigate, type ExperimentalThreadContextSegmentProps } from "@get-bb/plugin-sdk/app";
 import { useWorkThreadOf } from "./work-thread.ts";
 

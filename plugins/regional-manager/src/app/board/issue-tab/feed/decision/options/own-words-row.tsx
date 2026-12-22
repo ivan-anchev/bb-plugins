@@ -1,6 +1,3 @@
-// The last row of an open question: the user's own words, a field the browser keeps until the answer
-// lands, wherever it was typed (answer-draft.ts), numbered after the options, its Send showing once
-// they type.
 import { MAX_ANSWER_CHARS, type DecisionId } from "../../../../../../model/decision.ts";
 import type { CoordinatorId } from "../../../../../../model/role.ts";
 import { Button } from "../../../../../ui/button.tsx";
@@ -8,7 +5,6 @@ import { GrowingTextarea } from "../../../../../ui/growing-textarea.tsx";
 import { useAnswerDraft } from "../../../../answer-draft.ts";
 import { NumberKey, Sending } from "./option-item.tsx";
 
-/** `alone`: the question offers no options. */
 type OwnWordsRowProps = { coordinatorId: CoordinatorId; decisionId: DecisionId; number: number; alone: boolean; busy: boolean; sending: boolean; send(text: string): void };
 
 export function OwnWordsRow({ coordinatorId, decisionId, number, alone, busy, sending, send }: OwnWordsRowProps) {
@@ -34,7 +30,6 @@ export function OwnWordsRow({ coordinatorId, decisionId, number, alone, busy, se
         placeholder={alone ? "Type your answer" : "Something else…"}
       />
       {sending && <Sending />}
-      {/* why kept while it sends: focus on it would drop to the page. */}
       {draft.trim() !== "" && (
         <Button type="submit" variant="default" size="xs" aria-disabled={busy}>
           Send

@@ -1,6 +1,3 @@
-// The regional manager's issue tools: issue_create, issue_update, issue_read and issue_search. An
-// issue is the unit of work; its status is derived from what its agents did, and the manager writes
-// only its plan, where it rests, its two closing acts, and the accept of a failure as it is.
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
@@ -22,12 +19,10 @@ const UPDATE = "issue_update";
 const READ = "issue_read";
 const SEARCH = "issue_search";
 
-/** What configure offers a regional manager of these tools. */
 export const ISSUE_TOOLS = [CREATE, UPDATE, READ, SEARCH];
 
 type Deps = { store: Pick<Store, "roleOfThread" | "issue">; issues: Pick<Issues, "create" | "update" | "read" | "search"> };
 
-/** A search's words: one line, short enough to be words, not a pasted brief. */
 const QUERY = z
   .string()
   .trim()
@@ -48,7 +43,6 @@ const JIRA = jiraTicketSchema.describe(
   "The Jira ticket the work was started from: its key, such as ABC-1234, and its link, <site>/browse/<key> over https, such as https://acme.atlassian.net/browse/ABC-1234. The Board shows the key as a badge that opens the link; the plugin never calls Jira.",
 );
 
-/** The most issues one issue depends on, or one change adds or removes. */
 const MAX_DEPENDENCIES = 20;
 
 const DEPENDS_ON = z
@@ -63,7 +57,6 @@ const PARENT = issueIdSchema.describe(
 );
 
 export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, issues }: Deps): void {
-  /** The tool runs on one of the caller's issues; an id it has none by is refused. */
   function forIssue<Input extends { id: IssueId }>(tool: string, run: (issue: Issue, input: Input) => PluginAgentToolResult | Promise<PluginAgentToolResult>) {
     return forManager<Input>(store, tool, (id: CoordinatorId, input) => {
       const issue = store.issue(id, input.id);
@@ -103,10 +96,6 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
     }),
   });
 
-  /**
-   * The earlier issues sharing words with a new issue's title, or null when none does. why caught:
-   * the issue is filed whatever this read does, so a failed read must not read as a failed filing.
-   */
   async function relatedNote(id: CoordinatorId, issue: Issue): Promise<string | null> {
     try {
       const found = await issues.search(id, issue.title);

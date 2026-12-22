@@ -1,5 +1,3 @@
-// The feed's RPC, for a started regional manager: an issue's feed, the bodies of the rounds opened
-// in it, and the user's comments posted there.
 import { experimental_PluginRpcRefusal as Refusal, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import { parseRoundBodyKey, type coordinatorContract } from "../../contract.ts";
 import type { RoundBody } from "../../model/feed/round.ts";
@@ -13,7 +11,6 @@ type Deps = { store: Pick<Store, "startOf" | "issue">; reader: FeedReader; inbox
 type FeedMethods = "issueFeed" | "roundBodies" | "commentIssue";
 
 export function feedHandlers({ store, reader, inbox }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, FeedMethods>> {
-  // why started, not running: a manager started in a chat has its issues' tabs before its first message starts its work thread.
   const started = (id: CoordinatorId): boolean => store.startOf(id)?.kind === "started";
 
   return {
@@ -24,7 +21,6 @@ export function feedHandlers({ store, reader, inbox }: Deps): PluginRpcHandlers<
       return feed;
     },
 
-    // why each key answered alone, null for one that names nothing: one stale key, as a manager removed, must not fail the reader's other rounds.
     roundBodies: ({ keys }) =>
       Object.fromEntries(
         keys.map((key) => {

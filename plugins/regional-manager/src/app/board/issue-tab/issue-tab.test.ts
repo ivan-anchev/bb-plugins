@@ -6,15 +6,11 @@ import { coordinatorContract, type IssueFeed } from "../../../contract.ts";
 import type { PrSnapshot } from "../../../model/verdict/pr.ts";
 import { agent, COORDINATOR, FEED, headings, id, issue, issueTab, mount, opened, SHA } from "../../testing/test-tab.ts";
 
-// An issue's own tab: its head from the board's row, then what its feed read adds, its description and
-// relations; the feed itself is feed/feed.test.ts's.
-
 afterEach(cleanup);
 
 const section = (tab: ReturnType<typeof within>, name: string) =>
   within(tab.getByRole("heading", { name }).closest("section") ?? assert.fail(`no ${name}`)).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
 
-/** The issue tab bb is asked to open, as the side panel's `openTab` gets it. */
 const issueTabCall = (raw: string, title: string) => ({ method: "openTab", options: { tab: { id: "issue", context: { kind: "thread" }, availability: "action" }, params: { issueId: raw }, title: `${raw} ${title}` } });
 
 const related = (relations: Record<string, Pick<IssueFeed, "dependsOn" | "blocks">>) => (issueId: string) => ({ ...FEED, ...relations[issueId] });
@@ -93,7 +89,6 @@ test("a relation to an issue the board hasn't read yet shows its id alone, nothi
 });
 
 test("a sub-issue's tab lists as inherited only what its parent's row is blocked by, so a dependency removed since the board's read never reads as inherited", async () => {
-  // The board read each row before WEB-4 and WEB-3 dropped their dependency on WEB-5; their feeds read after.
   const board = [
     issue("WEB-9", { kind: "research", title: "Pick a vault", headline: "Researching" }),
     issue("WEB-5", { title: "Audit log" }),

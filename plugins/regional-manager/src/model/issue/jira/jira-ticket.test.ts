@@ -1,12 +1,9 @@
-// The tools' tests (server/issues/issues.test.ts) show each refusal the manager meets; these, what
-// a ticket is, and the refusals no tool test reaches.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { jiraTicketSchema } from "./jira-ticket.ts";
 
 const TICKET = { key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" };
 
-/** What parsing the ticket refuses with, each issue's message; [] when it parses. */
 const refusals = (ticket: object): string[] => jiraTicketSchema.safeParse(ticket).error?.issues.map(({ message }) => message) ?? [];
 
 test("a Jira ticket is a key and its https /browse/ link, on any site and port", () => {

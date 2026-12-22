@@ -1,8 +1,3 @@
-// A verifier's own tool: issue_verdict, its judgement of each done-criterion with the evidence it
-// ran, its triage of each finding its first message lists, and the files it attaches as evidence,
-// copied in as the verdict records (copy-in.ts). Its overall outcome is never reported: the plugin derives it (model/verdict.ts), on the
-// commit and tree the check judges (verify.ts returned). The caller's role comes from the plugin's
-// database by its thread id.
 import { z } from "zod";
 import { ATTACHMENT_LIMITS, givenAttachmentsSchema, type GivenAttachment, type Unattached } from "../../model/attachment.ts";
 import { MAX_CRITERIA } from "../../model/issue/issue.ts";
@@ -19,14 +14,11 @@ import type { Verify, VerifierReport } from "./verify.ts";
 
 export const VERDICT = "issue_verdict";
 
-/** Text the feed shows as one row: one line of at most `max` characters, as `what` says. why the line check first: it reads the text as sent, so a break at either end is refused, not trimmed away. */
 const lineSchema = (max: number, what: string) =>
   z.string().regex(ONE_LINE, "must be one line, with no line break").trim().min(1).max(max).describe(what);
 
-/** A title like a reviewer's, the feed's row for a defect or finding. */
 const titleSchema = lineSchema(MAX_FINDING_TITLE, `What goes wrong, as a user or agent meets it, in one line of at most ${MAX_FINDING_TITLE} characters (aim for 60). No fix, no severity words.`);
 
-/** A bug anchor's steps, as issue_verdict takes them: at most six, one action each, each a line. */
 const stepsInputSchema = z
   .array(lineSchema(160, "One action, in one line of at most 160 characters."))
   .min(1)
@@ -101,7 +93,6 @@ type VerdictInput = z.infer<typeof verdictInputSchema>;
 type Deps = {
   store: Pick<Store, "roleOfThread" | "check" | "record" | "finalChecks">;
   verify: Pick<Verify, "returned">;
-  /** Copies in the files a thread attaches (copy-in.ts attachmentCopier). */
   copyIn: (threadId: string, given: readonly GivenAttachment[]) => Promise<CopyIn>;
 };
 
@@ -116,12 +107,10 @@ export function registerVerdictTool(bb: ToolsBb, { store, verify, copyIn }: Deps
       const role = store.roleOfThread(threadId);
       if (role?.kind !== "verifier") return failed(`${VERDICT} is refused: only a verifier thread the plugin started returns a verdict, and this thread is not one. Carry on without it.`);
       const check = store.check(role.checkId);
-      // why throw: a verifier is started for a check, and checks are kept while their regional manager is.
       if (check === null) throw new Error(`The check ${role.checkId} this verifier runs is missing.`);
       if (check.verdict.state !== "running" || check.verdict.verifierThreadId !== threadId) return failed(NOT_RUNNING);
       const report = reportOf(input, check.criteria, triagedOf(store, check), earlierDefectsOf(store, check));
       if (typeof report === "string") return failed(`${VERDICT} is refused and nothing was saved: ${report}`);
-      // why here, after every refusal that saves nothing and before the issue's turn: a refused verdict reads no file, and a slow read holds no lock.
       const { copied, refused } = await copyIn(threadId, given);
       const received = await verify.returned(check.id, threadId, { ...report, attachments: copied });
       if (received === "not-running") return failed(NOT_RUNNING);
@@ -135,10 +124,6 @@ export function registerVerdictTool(bb: ToolsBb, { store, verify, copyIn }: Deps
   });
 }
 
-/**
- * The findings the check's verifier triages (rounds/delta.ts triageList), on its scope; none for a
- * final check, which has no review.
- */
 function triagedOf(store: Pick<Store, "record" | "finalChecks">, check: Check): ReviewFinding[] {
   const { subject } = check;
   switch (subject.kind) {
@@ -151,11 +136,6 @@ function triagedOf(store: Pick<Store, "record" | "finalChecks">, check: Check): 
   }
 }
 
-/**
- * The verdict, each criterion named by its text, the verifier's triage of each finding it triages
- * (`findings`), in the check's order, and its blocking defects: each earlier one (`earlier`) it
- * answered not fixed, then its own; or why it can't be taken.
- */
 function reportOf(input: Omit<VerdictInput, "attachments">, criteria: Check["criteria"], findings: readonly ReviewFinding[], earlier: readonly BlockingDefect[]): Unattached<VerifierReport> | string {
   const refused =
     numbersRefusal(
@@ -186,34 +166,25 @@ function reportOf(input: Omit<VerdictInput, "attachments">, criteria: Check["cri
     blocking: [...earlier.filter((_, i) => input.earlierDefects.some(({ defect, fixed }) => defect === i + 1 && !fixed)), ...input.blocking],
     criteria: criteria.map((criterion, i) => {
       const check = byNumber.get(i + 1);
-      // why throw: missing numbers were refused above.
       if (check === undefined) throw new Error(`Criterion ${i + 1} has no result.`);
       return { criterion, result: check.result, shows: check.shows, evidence: check.evidence };
     }),
     triage: findings.map((_, i) => {
       const triage = byFinding.get(i + 1);
-      // why throw: missing numbers were refused above.
       if (triage === undefined) throw new Error(`Finding ${i + 1} has no triage.`);
       return triage;
     }),
   };
 }
 
-/**
- * A refusal of the triage's numbers, with the findings to triage listed by number, so a verifier
- * whose first message listed others, as one started before the list changed, can still triage
- * each; null when there is no refusal.
- */
 function listed(refused: string | null, findings: readonly ReviewFinding[]): string | null {
   if (refused === null || findings.length === 0) return refused;
   return `${refused} The findings to triage, by number:\n\n${numberedText(findings)}`;
 }
 
-/** Why the triage of a finding can't be taken (review.ts triageProblem), naming the first such finding by its number and place; null when every entry can. */
 function triageRefusal(triage: VerdictInput["triage"], findings: readonly ReviewFinding[]): string | null {
   for (const { finding: number, ...entry } of triage) {
     const finding = findings[number - 1];
-    // why throw: numbersRefusal refused a number with no finding.
     if (finding === undefined) throw new Error(`Finding ${number} is not one the verifier triages.`);
     const problem = triageProblem(finding, entry);
     if (problem !== null) return `finding ${number}, the ${finding.severity} at ${placeText(finding)}: ${problem}.`;
@@ -221,7 +192,6 @@ function triageRefusal(triage: VerdictInput["triage"], findings: readonly Review
   return null;
 }
 
-/** Why a blocking defect's anchor can't be taken (review.ts anchorProblem), naming the first such defect by its number; null when every one can. */
 function blockingRefusal(blocking: VerdictInput["blocking"]): string | null {
   for (const [i, defect] of blocking.entries()) {
     const problem = anchorProblem(defect, "report it in findings instead");

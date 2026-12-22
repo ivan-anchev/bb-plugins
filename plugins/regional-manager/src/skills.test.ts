@@ -5,9 +5,6 @@ import { test } from "node:test";
 
 const SKILLS = join(import.meta.dirname, "..", "skills");
 
-// why: bb skips a skill whose front matter it can't read, and configure() then fails on selecting
-// it, so every thread loses its tools. Each field is one plain YAML line: ": " or " #" inside one
-// ends it early, and bb refuses a description past 1,024 characters.
 test("every skill's name and description are plain one-line YAML that bb reads, the description within 1,024 characters", () => {
   for (const skill of readdirSync(SKILLS)) {
     const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
@@ -23,11 +20,8 @@ test("every skill's name and description are plain one-line YAML that bb reads, 
 
 const GH = /\bgh\b/;
 const GLAB = /\bglab\b/;
-// A pull request named any way a skill names one, or the CLI that reaches it.
 const CHANGE_REQUEST = /pull requests?|\bPRs?\b|\bCLI\b/;
 
-// why: a GitLab project's agents, verifiers and managers read these skills too, and a line that
-// sends them to gh alone for a pull request would have them reach a merge request with the wrong CLI.
 test("no skill line names `gh` as the way to reach a pull request without naming `glab` beside it", () => {
   for (const skill of readdirSync(SKILLS)) {
     const lines = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8").split("\n");
@@ -37,7 +31,6 @@ test("no skill line names `gh` as the way to reach a pull request without naming
   }
 });
 
-// The part of a skill under one heading, its lines joined, so a rule wrapped across lines still reads as one.
 function section(skill: string, heading: string): string {
   const text = readFileSync(join(SKILLS, skill, "SKILL.md"), "utf8");
   const start = text.indexOf(`\n${heading}\n`);
@@ -46,9 +39,6 @@ function section(skill: string, heading: string): string {
   return text.slice(start, end < 0 ? undefined : end).replace(/\s+/g, " ");
 }
 
-// why: the user decides a question from its context and its options' details, and the agent started
-// afterwards builds from the chosen option's details. A manager writes them only as its playbook says,
-// and the crew-board skill tells the user, and a manager asked how, what to expect.
 const QUESTION_RULES = [
   ["the question kept to the decision", /question to the decision itself/],
   ["why and what's at stake in context", /why (?:you|it) asks?, what's at stake and what (?:you|it) recommends?, and why, in `context`/],
@@ -64,7 +54,6 @@ const QUESTION_RULES = [
   ["frozen once asked", /frozen once asked/],
 ] as const;
 
-// Where each skill tells how a question is asked.
 const ASKING = [["regional-manager", "## Asking the user"], ["crew-board", "## Decisions"]] as const;
 
 test("the manager's playbook and the crew-board skill hold the rules for writing a question, its context and its options' details", () => {
@@ -74,8 +63,6 @@ test("the manager's playbook and the crew-board skill hold the rules for writing
   }
 });
 
-// why: a manager that knows how to show an image gives the user each UI direction to see, and one
-// that knows the limits never has its question refused for an image it couldn't know was wrong.
 const IMAGE_RULES = [
   ["an image written as Markdown with an absolute path", /`!\[what it shows\]\(\/absolute\/path\.png\)`/],
   ["its types and size", /PNG, JPEG, WebP or GIF of up to 10 MB in (?:your|its) environment or thread storage/],

@@ -9,23 +9,19 @@ const q1 = queuedMessageIdSchema.parse("qm_1");
 const q2 = queuedMessageIdSchema.parse("qm_2");
 const qr = queuedMessageIdSchema.parse("qm_r");
 
-/** The user's message, recorded by bb as the request at `seq`. */
 const sent = (seq: number): ChatEvent => ({ kind: "forwarded", delivery: { kind: "sent", after: seq - 1 } });
-/** The user's message, queued while the work thread's latest event was `after`. */
 const queued = (id: QueuedMessageId, after = 3): ChatEvent => ({ kind: "forwarded", delivery: { kind: "queued", id, row: message(after) } });
 const ahead: ChatEvent = { kind: "forwarded", delivery: { kind: "ahead" } };
 const asked: ChatEvent = { kind: "asked" };
 const dispatched = (id: QueuedMessageId): ChatEvent => ({ kind: "dispatched", id });
 const cancelled = (id: QueuedMessageId): ChatEvent => ({ kind: "cancelled", id });
 const spoke = (...requests: number[]): ChatEvent => ({ kind: "spoke", requests });
-/** crew_reply refused `written` in the work turn that read the requests at `requests`. */
 const tried = (written: Written, ...requests: number[]): ChatEvent => ({ kind: "tried", requests, written });
 const LONG: Written = { summary: "a".repeat(301), visual: null, details: "## Why\nBecause." };
 const LIST: Written = { summary: "- one\n- two", visual: null, details: null };
 const stopped = (...left: QueuedMessageId[]): ChatEvent => ({ kind: "stopped", left: new Set(left) });
 const cardShown: ChatEvent = { kind: "card-shown" };
 const cardSettled: ChatEvent = { kind: "card-settled" };
-/** bb's read of the work thread: the user's requests after the floor, each with how its work turn ended and that end's seq (the next one, unless given), and the rows the chat waits on that bb gave up. */
 const work = (thread: WorkThread, { requests = [], gaveUp = [] }: { requests?: [number, TurnEnd["kind"] | null, number?][]; gaveUp?: QueuedMessageId[] } = {}): ChatEvent => ({
   kind: "work",
   now: { gaveUp: gaveUp.map((id) => ({ id, reason: "The provider exited before the turn started" })), requests: requests.map(([seq, kind, end = seq + 1]) => ({ seq, end: kind === null ? null : { seq: end, kind } })), thread },
@@ -37,7 +33,6 @@ const failed = (id: string, ofRead: boolean, reason = "Rate limited"): WorkThrea
 const message = (after: number): Row => ({ kind: "message", after });
 const wake: Row = { kind: "wake" };
 
-/** Runs the events from a quiet chat, and returns every step. */
 function run(...events: ChatEvent[]): ChatStep[] {
   const steps: ChatStep[] = [];
   let state: ChatState = QUIET;

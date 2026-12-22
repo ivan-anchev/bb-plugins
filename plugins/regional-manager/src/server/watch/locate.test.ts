@@ -3,7 +3,6 @@ import { test } from "node:test";
 import type { Cli } from "./host-command.ts";
 import { createLocator } from "./locate.ts";
 
-/** glab signed in to `hosts` and no other, as `auth status --output json` answers; gh never runs here. Every run's arguments, in order. */
 function glabSignedIn(...hosts: string[]) {
   const runs: string[][] = [];
   const run = async (cli: Cli, args: string[]) => {

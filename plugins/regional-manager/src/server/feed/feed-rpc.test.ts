@@ -25,23 +25,19 @@ const CLEAN: CheckoutRead = { kind: "read", branch: "bb/retries", checkout: { he
 const CHECKOUT = { headSha: SHA, changedFiles: [], changedFileCount: 0 };
 const MODEL = { providerId: "claude-code", model: "sonnet" };
 
-/** bb's thread list as the reader asks it: every thread named, none deleted, as bb lists a live one. */
 const bb: ListBb<{ id: string; deletedAt: number | null }> = {
   sdk: { threads: { list: async ({ threadIds }) => threadIds.map((id) => ({ id, deletedAt: null })) } },
 };
 
-/** What an agent attached: a screenshot and a log, as copy-in.ts copies them in, bytes and all, each with an id of its own. */
 const attached = (): CopiedAttachment[] => [
   { id: attachmentIdSchema.parse(randomUUID()), name: "sheet.png", about: "Criterion 1: the sheet open", type: "image/png", size: 4, bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
   { id: attachmentIdSchema.parse(randomUUID()), name: "e2e.log", about: "Full e2e run", type: "text/plain; charset=utf-8", size: 3, bytes: Buffer.from("ok\n") },
 ];
 
-/** What a verifier attached: a screenshot, as copy-in.ts copies it in. */
 const verified = (): CopiedAttachment[] => [
   { id: attachmentIdSchema.parse(randomUUID()), name: "round.png", about: "Criterion 1: the round open", type: "image/png", size: 4, bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]) },
 ];
 
-/** A done handoff of the issue's agent, reviewed with one finding, verified as failing with the verifier's `shots` attached, and sent back, as the plugin's own steps store them. */
 function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, ticket: string, shots: CopiedAttachment[]): Copied<NewHandoff> {
   const agentId = startAgent(store, issueId, ticket, coordinatorId);
   const handoff: Copied<NewHandoff> = {
@@ -77,7 +73,6 @@ function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, 
   return handoff;
 }
 
-/** What a round's reviewer reported: an earlier must-fix it found unfixed, which the verifier anchors; a missed must-fix it downgrades; and a new nit it rejects. */
 const FINDINGS = [
   { title: "No cap", file: "src/retry.ts", line: 4, severity: "must-fix", claim: "No cap.", origin: "unfixed" },
   { title: "The name says nothing", file: "src/retry.ts", line: 9, severity: "must-fix", claim: "The name says nothing.", origin: "missed" },
@@ -89,11 +84,9 @@ const TRIAGE = [
   { result: "rejected", reason: "Matches the row." },
 ] as const;
 
-/** A question's context and an option's details as a manager writes them: Markdown with a table and a diagram. */
 const CONTEXT = "Deliveries are lost on restart.\n\n```mermaid\nflowchart LR\n  webhook --> queue --> worker\n```";
 const SQS_DETAILS = "Already deployed.\n\n| Cost | Risk |\n| --- | --- |\n| S | Low |";
 
-/** WEB-2 with an entry of every kind, the status its round's outcome moved it to, and two after its edit, which says none; WEB-1 it depends on, WEB-3 depending on it; and another manager's handoff, the manager then removed. */
 function seeded() {
   const { store } = freshStore();
   const dependency = filedIssue(store, MANAGER, newIssue(), 1_000).id;
@@ -102,7 +95,6 @@ function seeded() {
   const shots = verified();
   const handoff = sentBack(store, MANAGER, issueId, "agent-1", shots);
   const agentId = handoff.agentId;
-  // why here: the move its verdict's going back made, observed after its outcome, as the watch logs it.
   store.observeStatuses(MANAGER, [{ issue: store.issue(MANAGER, issueId) ?? assert.fail("no issue"), status: "in-progress" }], 3_650);
   store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, details: null, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId }, [], 3_700);
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
@@ -120,18 +112,15 @@ function seeded() {
 
   const elsewhere = sentBack(store, OTHER_MANAGER, filedIssue(store, OTHER_MANAGER, newIssue(), 1_000).id, "agent-2", verified());
   store.removeCoordinator(OTHER_MANAGER);
-  // why no inbox: these tests post nothing; posting is the harness's, below.
   const handlers = feedHandlers({ store, reader: createFeedReader(bb, store), inbox: { commentIssue: () => assert.fail("posted") } });
   return { handlers, issueId, handoff, shots, elsewhere };
 }
 
 const keysOf = (value: object) => Object.keys(value).sort();
-/** The feed as the handler answers it: what the RPC sends. */
 type Fed = Awaited<ReturnType<ReturnType<typeof feedHandlers>["issueFeed"]>>;
 type FedEntry = Fed["entries"][number];
 const byKind = (feed: Fed) => new Map(feed.entries.map((entry): [FedEntry["kind"], FedEntry] => [entry.kind, entry]));
 
-/** The keys each entry kind sends: what its tab reads of it. */
 const EXPECTED_KEYS: Record<FedEntry["kind"], string[]> = {
   created: ["at", "followUpOf", "kind"],
   logged: ["at", "event", "kind"],
@@ -227,7 +216,6 @@ test("through the feed RPC, each issue's agents are exactly their id, their thre
   kit.thread(deleted.agentThreadId).deletedAt = 9_000;
   const unstarted = issueIn(textOf(await kit.call("issue_create", ISSUE, threadId)));
 
-  // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const agentsOf = async (issue: string) => (await kit.rpc.issueFeed({ coordinatorId, issueId: issueIdSchema.parse(issue) })).agents;
   const ended = kit.store.agent(coordinatorId, agentIdSchema.parse("a3"))?.ended ?? assert.fail("a3 never ended");
   assert.equal(ended.how, "replaced");
@@ -246,7 +234,6 @@ test("an opened round's body sends its handoff, its verdict and the findings wit
   const key = roundBodyKey(MANAGER, issueId, roundKeySchema.parse(`h-${handoff.id}`));
   const gone = roundBodyKey(OTHER_MANAGER, elsewhere.issueId, roundKeySchema.parse(`h-${elsewhere.id}`));
   const otherIssue = roundBodyKey(MANAGER, elsewhere.issueId, roundKeySchema.parse(`h-${handoff.id}`));
-  // why this one: it passes a shape-only check (h- and 36 of [0-9a-f-]) but is no handoff id.
   const notAnId = `${MANAGER}/${issueId}/h-${"-".repeat(36)}`;
   const bodies = await handlers.roundBodies({ keys: [key, gone, otherIssue, "not a key", notAnId] });
   assert.deepStrictEqual(keysOf(bodies), [gone, key, otherIssue, "not a key", notAnId].sort());
@@ -298,7 +285,6 @@ test("the user's comment, posted through commentIssue, answers only its id, wake
   kit.thread(threadId).status = "idle";
   const text = "Cap retries at five.\n\nAnd log each one.";
 
-  // why the raw answer: the contract's parse would drop a key the handler added.
   const raw = await kit.rpc.commentIssue({ coordinatorId, issueId, text, replyTo: null, submission: newSubmission() });
   assert.deepStrictEqual(keysOf(raw), ["commentId"]);
   const posted = coordinatorContract.commentIssue.output.parse(raw);
@@ -361,7 +347,6 @@ test("through the feed RPC, only the round whose failure asked at the cap names 
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
   await toCap(kit, threadId, coordinatorId, issue, agentThreadId);
-  // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const feed = await kit.rpc.issueFeed({ coordinatorId, issueId: issueIdSchema.parse(issue) });
   const rounds = feed.entries.flatMap((entry) => (entry.kind === "round" ? [entry.round] : []));
   assert.deepEqual(rounds.map(({ number, by }) => [number, by.kind === "agent" ? by.agentId : null]), [[1, "a1"], [2, "a1"], [3, "a2"]], "three rounds, the third by another agent");
@@ -388,7 +373,6 @@ test("through the feed RPC, each round's verdict carries the words it judged, an
   await failsVerification(kit, coordinatorId, agentThreadId);
   await failsVerification(kit, coordinatorId, threadIn(textOf(await kit.call("agent_start", { issue }, threadId))));
 
-  // why the RPC's own answer, unparsed: a parse would drop a key the payload must not carry.
   const feed = await kit.rpc.issueFeed({ coordinatorId, issueId: issueIdSchema.parse(issue) });
   const rounds = feed.entries.flatMap((entry) => (entry.kind === "round" ? [entry.round] : []));
   const judged = rounds.map(({ verdict }) => (verdict ?? assert.fail("no verdict")).criteria);
@@ -403,7 +387,6 @@ test("through the feed RPC, each round's verdict carries the words it judged, an
     "the rewording is logged with the edit, by its words",
   );
 
-  // why parsed here: the tab reads the feed through the contract's schema, which brands each round's key.
   const { columns, rows } = doneWhen(feed.doneCriteria, feed.entries.map((entry) => entrySchema.parse(entry)));
   const said = (mark: Mark) => (mark.kind === "judged" ? [mark.words, mark.judged.criterion, mark.judged.result] : mark.kind);
   assert.deepStrictEqual(columns.map(({ number }) => number), [1, 2, 3]);

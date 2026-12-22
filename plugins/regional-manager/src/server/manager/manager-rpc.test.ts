@@ -10,16 +10,11 @@ import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import { harness } from "../testing/harness.ts";
 import { newThreadRequest, settled } from "../testing/helpers.ts";
 
-// A regional manager's record through the RPC the panel calls, as server.ts registers it: created
-// with its profile and no thread, started by the goal sent from its page, edited before and after,
-// and deleted while it has no thread.
-
 const PROFILE: Profile = { name: "Webhooks", description: "Moves the webhook service off the cron box.", avatar: { kind: "blob", shape: "cloud", hue: "amber", expression: "neutral" } };
 const GOAL = "Migrate the webhook service";
 
 const goalFile = (kit: ReturnType<typeof harness>, id: CoordinatorId) => join(kit.memory.of(id).dir, "GOAL.md");
 
-/** A regional manager created through the RPC with PROFILE, as server.ts wires it. */
 async function created() {
   const kit = harness();
   const coordinatorId = coordinatorIdSchema.parse((await kit.rpc.createCoordinator({ profile: PROFILE })).coordinatorId);

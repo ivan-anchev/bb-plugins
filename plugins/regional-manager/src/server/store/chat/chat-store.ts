@@ -1,9 +1,3 @@
-// A regional manager's chat as the store keeps it: the ticket of a chat role on its coordinators row
-// (null: no chat). The ticket binds the chat's thread through the same path as every role (spawn.ts),
-// and its role names the desk the chat runs on, fixed as it is minted. A manager started in a chat
-// keeps the composer's choices its work thread is spawned on once the chat passes on its first message. And where the work thread opens
-// on each reply the manager posted there (note-store.ts records them); and whether its last turn failed on a message
-// of the user's bb refused for the work thread, kept across a reload or a restart for Continue.
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Refused } from "../../../model/chat/chat-turn.ts";
@@ -14,14 +8,11 @@ import { insertEvent } from "../inbox/inbox-store.ts";
 import { insertTicket } from "../issue/agents-store.ts";
 import { jsonOrNull, nullableJson, type Db } from "../rows.ts";
 
-/** A manager's chat, bound: the thread the user talks in, the work thread the manager runs in, and the desk the chat runs on. */
 export type Chat = z.infer<typeof chatSchema>;
 
-/** A manager's chat as its ticket stands: the ticket, the thread it bound (null: none yet), and the desk it runs on. */
 type ChatTicket = { ticket: string; threadId: string | null; deskId: string };
 
 export function chatStore(db: Db) {
-  /** The manager's chat ticket, the thread it bound (null: none yet), and its desk; null: the manager has no chat. */
   function chatOf(id: CoordinatorId): ChatTicket | null {
     const row = db()
       .prepare("SELECT c.chat_ticket AS ticket, r.thread_id AS threadId, json_extract(r.role, '$.deskId') AS deskId FROM coordinators c JOIN roles r ON r.ticket = c.chat_ticket WHERE c.id = ?")
@@ -29,12 +20,6 @@ export function chatStore(db: Db) {
     return row === undefined ? null : ticketRowSchema.parse(row);
   }
 
-  /**
-   * The manager's chat ticket on `deskId`: minted with its chat role and set on its row when it has
-   * none, or has one no thread bound on another desk, which it replaces, as when a start whose chat
-   * spawn answered nothing is sent again on another provider. A ticket that is bound, or on this
-   * desk, is kept. Call inside a transaction.
-   */
   function ensureTicket(id: CoordinatorId, deskId: string, at: number): ChatTicket {
     const existing = chatOf(id);
     if (existing !== null && (existing.threadId !== null || existing.deskId === deskId)) return existing;
@@ -45,7 +30,6 @@ export function chatStore(db: Db) {
     return { ticket, threadId: null, deskId };
   }
 
-  /** Takes back the manager's chat ticket no thread bound, with any start's choices kept for its work thread. Call inside a transaction. */
   function dropUnbound(id: CoordinatorId, ticket: string): void {
     db().prepare("UPDATE coordinators SET chat_ticket = NULL, start_choices = NULL WHERE id = ?").run(id);
     db().prepare("DELETE FROM roles WHERE ticket = ?").run(ticket);
@@ -54,28 +38,16 @@ export function chatStore(db: Db) {
   return {
     chatOf,
 
-    /** Whether the manager reaches the user through a chat: its chat is bound. A manager started in a chat has one before its work thread exists. */
     speaksInChat: (id: CoordinatorId): boolean => (chatOf(id)?.threadId ?? null) !== null,
 
-    /**
-     * A manager not started yet starts in a chat on `deskId`: its project, the issue key taken from
-     * the project's name, the composer's choices its work thread is spawned on later, and its chat
-     * ticket (ensureTicket), together or not at all. Returns the ticket.
-     */
     startsInChat(id: CoordinatorId, { projectId, issueKey, deskId, choices }: { projectId: string; issueKey: IssueKey; deskId: string; choices: StartChoices }, at: number): ChatTicket {
       return db().transaction(() => {
-        // why the ticket first: replacing one on another desk takes back what its start kept.
         const ticket = ensureTicket(id, deskId, at);
         db().prepare("UPDATE coordinators SET project_id = ?, issue_key = ?, start_choices = ? WHERE id = ?").run(projectId, issueKey, JSON.stringify(choices), id);
         return ticket;
       })();
     },
 
-    /**
-     * What the work thread of a manager whose chat is bound, and which has no work thread yet, is
-     * spawned on: the ticket it binds, the manager's name, and the composer's choices kept from its
-     * start; null for any other manager.
-     */
     workToStart(id: CoordinatorId): { ticket: string; name: string; choices: StartChoices } | null {
       const row = db()
         .prepare(
@@ -89,7 +61,6 @@ export function chatStore(db: Db) {
       return { ...work, choices: startChoicesSchema.parse(JSON.parse(choices)) };
     },
 
-    /** The manager's chat once its thread is bound; null: it has none, or none bound yet. */
     chat(id: CoordinatorId): Chat | null {
       const row = db()
         .prepare(
@@ -101,18 +72,8 @@ export function chatStore(db: Db) {
       return row === undefined ? null : chatSchema.parse(row);
     },
 
-    /**
-     * The manager's chat ticket on `deskId` (ensureTicket), together or not at all. The manager the
-     * switch gives a chat hears of it only once the chat binds (store.ts bindTicket): until then it
-     * has none.
-     */
     ensureChatTicket: (id: CoordinatorId, deskId: string, at: number): ChatTicket => db().transaction(() => ensureTicket(id, deskId, at))(),
 
-    /**
-     * Takes back the manager's chat ticket while no thread has bound it, as when bb refused to spawn
-     * the chat: the manager has no chat, as before the switch or its start. Together or not at all; a
-     * ticket a thread bound, or none, is left as it is.
-     */
     discardUnboundChat(id: CoordinatorId): void {
       db().transaction(() => {
         const unbound = chatOf(id);
@@ -120,13 +81,6 @@ export function chatStore(db: Db) {
       })();
     },
 
-    /**
-     * The Chat switch, off: the manager has no chat from now on, and, if its chat had bound (when it
-     * was told it had one), its chat-switched update says so, at `at`, and its refusal goes.
-     * Together or not at all; a manager with no chat is left as it is. Its chat roles stay, so an old
-     * chat's thread still resolves to its manager, and the relay answers there that the chat is
-     * closed. Its waiting news was posted in the chat just before (relay/news.ts closeChat).
-     */
     dropChat(id: CoordinatorId, at: number): void {
       db().transaction(() => {
         const dropped = chatOf(id);
@@ -136,18 +90,15 @@ export function chatStore(db: Db) {
       })();
     },
 
-    /** The refusal the manager's chat's last turn failed on, which its Continue answers; null: none stands, or one that doesn't read as a refusal. */
     chatRefusal(id: CoordinatorId): Refused | null {
       const row = z.object({ refusal: z.unknown() }).parse(db().prepare("SELECT chat_refusal AS refusal FROM coordinators WHERE id = ?").get(id));
       return nullableJson(refusedSchema).safeParse(row.refusal).data ?? null;
     },
 
-    /** Keeps `refused` as the manager's chat's refusal; null: none stands. */
     keepChatRefusal(id: CoordinatorId, refused: Refused | null): void {
       db().prepare("UPDATE coordinators SET chat_refusal = ? WHERE id = ?").run(jsonOrNull(refused), id);
     },
 
-    /** Every chat thread the manager has had, bound, its current one included: the switch off archives those still live. */
     chatThreadsOf(id: CoordinatorId): string[] {
       return db()
         .prepare("SELECT thread_id AS threadId FROM roles WHERE json_extract(role, '$.kind') = 'chat' AND json_extract(role, '$.coordinatorId') = ? AND thread_id IS NOT NULL ORDER BY rowid")

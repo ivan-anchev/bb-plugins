@@ -1,7 +1,3 @@
-// An agent's own tool: agent_handoff, the one structured report it ends with. It is stored whole, so
-// the regional manager reads every word through crew_catch_up, and none of it reaches the doorbell.
-// The caller's role comes from the plugin's database by its thread id, never from its metadata; the
-// agent's id is its generation token, so an agent that no longer holds its issue can't write to it.
 import { randomUUID } from "node:crypto";
 import type { Agent, AgentCheckout, EndedHow } from "../../model/agent/agent.ts";
 import { handoffFieldsSchema, handoffIdSchema, reportOf, type GivenReport } from "../../model/agent/handoff.ts";
@@ -25,30 +21,22 @@ export const HANDOFF = "agent_handoff";
 
 type ListedThread = { id: string; providerId: string; environmentId: string | null; environmentBranchName: string | null; archivedAt: number | null; deletedAt: number | null };
 
-/** The parts of bb the handoff uses: registering it, the thread's turns, what it runs on, its environment and bb's git plugin's read of it. */
 type HandoffBb = ToolsBb & TurnsBb & GitStatusBb & ThreadExecutionBb & { sdk: { threads: { list(args: { threadIds: string[]; includeHidden: true; limit: number }): Promise<ListedThread[]> } } };
 
 type Deps = {
   store: Pick<Store, "roleOfThread" | "agent" | "issue">;
   verify: Pick<Verify, "handoff">;
   prs: Pick<PrWatch, "headBranchOf">;
-  /** Copies in the files a thread attaches (copy-in.ts attachmentCopier). */
   copyIn: (threadId: string, given: readonly GivenAttachment[]) => Promise<CopyIn>;
 };
 
 export function registerHandoffTool(bb: HandoffBb, { store, verify, prs, copyIn }: Deps): void {
-  /** The agent's environment, the branch bb made it on, and bb's git plugin's read of it, once, now, while the agent is awake to hand off; null when its thread has none. */
   async function readEnvironment(threadId: string): Promise<EnvironmentRead | null> {
     const thread = (await listedThreads(bb, [threadId])).get(threadId);
     if (thread === undefined || thread.environmentId === null) return null;
     return { environmentId: thread.environmentId, environmentBranchName: thread.environmentBranchName, status: await gitStatusOf(bb, thread.environmentId) };
   }
 
-  /**
-   * The branch a done report's pull request is from, read from GitHub only when the read checkout
-   * names no branch, as on a detached HEAD (null: not read, or GitHub couldn't say). why: the pull
-   * request it delivers is then the one thing that names where its work was published.
-   */
   async function publishedBranch(agent: Agent, environment: EnvironmentRead | null, report: Unattached<GivenReport>): Promise<string | null> {
     if (environment?.status.kind !== "read" || environment.status.branch !== null) return null;
     if (report.status !== "done" || report.delivery.kind !== "commit" || report.delivery.prUrl === null) return null;
@@ -67,18 +55,13 @@ export function registerHandoffTool(bb: HandoffBb, { store, verify, prs, copyIn 
       if (role?.kind !== "agent") return failed(`${HANDOFF} is refused: only an agent thread of a regional manager hands off, and this thread is not one. Carry on without it.`);
       const caller = agentOf(store, role);
       const issue = store.issue(caller.coordinatorId, caller.issueId);
-      // why throw: an agent is inserted on an issue of its regional manager, and issues are never deleted.
       if (issue === null) throw new Error(`The issue ${caller.issueId} of ${caller.coordinatorId} is missing.`);
       if (caller.ended !== null) return endedText(issue.id, caller.ended.how);
-      // why only for a kind that ships code: the plugin reads no checkout, through bb's git plugin, of an agent whose commit is not its result.
       const reading = shipsCode(issue.kind) ? readEnvironment(threadId) : null;
-      // why at each handoff: the model that made the work is a stored fact, never read from an ended thread.
       const [turnSeq, environment, execution] = await Promise.all([latestTurnSeq(bb, threadId), reading, threadExecution(bb, threadId)]);
-      // why throw: this call runs inside a turn, so bb has its turn/started event.
       if (turnSeq === null) throw new Error("bb lists no turn for this thread, so the handoff can't be tied to one. Try again.");
       const report = reportOf(fields, issue.kind);
       if ("refused" in report) return failed(`${HANDOFF} is refused and nothing was saved: ${report.refused}`);
-      // why here, after every refusal made before the issue's turn and before that turn: those read no file, and a slow read holds no lock. A repeat refused in the turn (verify.ts handoff) has read its files by then, and saves none of them.
       const { copied, refused } = await copyIn(threadId, given);
       const checkout = reading === null ? NOT_READ : checkoutRead(environment);
       const published = await publishedBranch(caller, environment, report);
@@ -87,13 +70,11 @@ export function registerHandoffTool(bb: HandoffBb, { store, verify, prs, copyIn 
       if ("busy" in outcome) return refusedBusy(HANDOFF, outcome);
       if ("ended" in outcome) return endedText(issue.id, outcome.ended);
       if ("repeats" in outcome) return failed(repeatText(outcome.repeats));
-      // why appended to each result: the handoff recorded, and the agent learns what it left out.
       return `${handedOffText(issue, report, outcome.check?.verdict ?? null)}${refusedText(refused)}`;
     },
   });
 }
 
-/** What the agent is told once its handoff recorded, by what checks it next (`verdict`, its check's first; null: no check). */
 function handedOffText(issue: Pick<Issue, "id" | "kind">, report: Unattached<GivenReport>, verdict: Check["verdict"] | null): string {
   if (verdict === null && report.status === "done") return `Handed off. Your regional manager has your report, and ${issue.id} is Done: nothing verifies a ${PIPELINES[issue.kind].label.toLowerCase()} issue. Stop here.`;
   if (verdict === null) return "Handed off. Your regional manager has your report. Stop here.";
@@ -102,37 +83,23 @@ function handedOffText(issue: Pick<Issue, "id" | "kind">, report: Unattached<Giv
   return "Handed off. Once this turn of yours ends, a verifier checks your commit against the done-criteria in this environment, and your regional manager gets your report with its verdict. If it fails, its findings may come back to you here, as a message from the verifier. Stop here, and change nothing in this environment until you hear back from the verifier or your regional manager.";
 }
 
-/**
- * Why a done handoff of code already checked saves nothing, by where its check stands, and what the
- * agent does instead. why a refusal and not a second handoff showing the old verdict: a stored copy
- * would add a round to the feed and a check with a borrowed verdict; the handoff that stands says it all.
- */
 function repeatText({ headSha, check }: Repeated): string {
   return `${HANDOFF} is refused and nothing was saved: ${headSha} is checked out on a clean tree, as when you handed it off, and its check ${checkStands(check)}. That done handoff still stands. Hand off again only once you commit. To tell your regional manager something about this turn, use ${COMMENT}. Stop here.`;
 }
 
-/** Where a check a repeat would only repeat stands (check.ts repeatedCheck), as a clause of repeatText. */
 function checkStands({ verdict, acceptedAt }: Check): string {
   if (acceptedAt !== null) return "failed verification, and your regional manager accepted it as it is";
   return outcomeOf(verdict) === "pass" ? "passed verification" : "is still under way, and its verdict reaches your regional manager by itself";
 }
 
-/** The checkout of an agent whose issue ships no code: never read, and never checked. */
 const NOT_READ: CheckoutRead = { kind: "unread", reason: "its issue ships no code, so the plugin read no checkout" };
 
-/** An agent's environment, the branch bb made it on (null: none recorded), and bb's git plugin's read of it. */
 type EnvironmentRead = { environmentId: string; environmentBranchName: string | null; status: GitStatus };
 
-/**
- * Where the agent's work is, as read: its branch the one checked out, else the one its delivered
- * pull request is from (`published`), else as recorded; any other field the read can't name keeps
- * what was recorded.
- */
 function checkoutSeen(agent: Agent, { environmentId, status }: EnvironmentRead, published: string | null): AgentCheckout {
   return status.kind === "read" ? { environmentId, branch: status.branch ?? published ?? agent.checkout.branch, head: status.headSha ?? agent.checkout.head } : { ...agent.checkout, environmentId };
 }
 
-/** The agent's checkout for the verdict, as read (null: its thread has no environment). */
 const checkoutRead = (environment: EnvironmentRead | null): CheckoutRead =>
   environment === null ? { kind: "unread", reason: "the agent's thread has no environment" } : checkoutReadOf(environment.status);
 

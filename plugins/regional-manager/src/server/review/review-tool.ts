@@ -1,7 +1,3 @@
-// A reviewer's own tool: issue_review, the findings of its review of a done handoff's diff, each
-// with its title, at a file and line with a severity, its claim and its origin, and, on a later
-// round, its answer on each of the earlier round's blocking findings. The verifier triages them
-// next (verdict-tool.ts). The caller's role comes from the plugin's database by its thread id.
 import { z } from "zod";
 import { ONE_LINE } from "../../model/one-line.ts";
 import { ANCHOR_RULE, FOLLOW_UP_RULE, MAX_FINDING_TITLE, MAX_REPORTED, MISSED_RULE, severitySchema } from "../../model/verdict/review.ts";
@@ -11,8 +7,6 @@ import type { Review } from "./review.ts";
 
 export const REVIEW = "issue_review";
 
-// why each text's caps and line rule run before it is trimmed: they hold what the reviewer passed,
-// a line break or a space at either end included.
 const reviewInputSchema = z.object({
   findings: z
     .array(
@@ -64,7 +58,6 @@ export function registerReviewTool(bb: ToolsBb, { store, review }: Deps): void {
       const role = store.roleOfThread(threadId);
       if (role?.kind !== "reviewer") return failed(`${REVIEW} is refused: only a reviewer thread the plugin started reports a review, and this thread is not one. Carry on without it.`);
       const check = store.check(role.checkId);
-      // why throw: a reviewer is started for a check, and checks are kept while their regional manager is.
       if (check === null) throw new Error(`The check ${role.checkId} this reviewer runs is missing.`);
       const running = check.verdict.state === "queued" && check.review.state === "running" && check.review.reviewerThreadId === threadId;
       if (!running) return failed(NOT_RUNNING);
@@ -77,7 +70,6 @@ export function registerReviewTool(bb: ToolsBb, { store, review }: Deps): void {
   });
 }
 
-/** What a recorded review holds, in words: "2 findings", "no findings, and 1 earlier blocking finding not fixed". */
 function recordedText({ findings, earlier }: ReviewInput): string {
   const found = findings.length === 0 ? "no findings" : `${findings.length} finding${findings.length === 1 ? "" : "s"}`;
   const unfixed = earlier.filter(({ fixed }) => !fixed).length;

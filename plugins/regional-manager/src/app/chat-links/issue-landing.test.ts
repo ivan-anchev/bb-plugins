@@ -6,10 +6,6 @@ import { cleanup, waitFor } from "@testing-library/react";
 import { coordinatorContract as contract, type Coordinator } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 
-// An issue link followed where no overlay caught it lands on the panel's page for it, which opens its
-// regional manager's thread, where the thread's pane opens the issue's tab (issue-links.test.ts); or
-// says why it can't.
-
 const { CoordinatorPanel } = await import("../panel/coordinator-panel.tsx");
 
 afterEach(cleanup);
@@ -28,10 +24,6 @@ test("an issue link's page opens its regional manager's thread, once, and Back f
   assert.equal(history.length, 3, "and Back from the list is where the link was followed from");
 });
 
-/**
- * bb's history, `entries` oldest first, after the navigation `calls`, as bb's navigate documents it:
- * opening a thread adds an entry, and so does opening a panel, unless it replaces the current one.
- */
 function historyAfter(entries: readonly string[], calls: ReturnType<typeof land>["inspection"]["navigateCalls"]): string[] {
   return calls.reduce<string[]>((history, call) => {
     if (call.method === "toThread") return [...history, `thread ${call.threadId}`];

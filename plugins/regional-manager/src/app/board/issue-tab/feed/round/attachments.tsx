@@ -1,11 +1,3 @@
-// A handoff's or a verdict's attachments in its open round (round-body.tsx), as one quiet strip, the
-// agent's under the headline and the verifier's under the verdict's lines: images first as small
-// cropped thumbnails, then every other file as a chip with only its name. What each shows, and a
-// file's size, are on its card on hover and focus (the round's one card intent), and in its
-// accessible name, so touch and screen-reader users have them without hover. A thumbnail opens bb's
-// own lightbox, which pages through the strip's images; a Markdown chip opens its file rendered in
-// bb's side panel, as bb opens any file; any other chip downloads its file. Read with the round's
-// body, so a folded round loads none of them.
 import {
   experimental_ImageLightbox as ImageLightbox,
   experimental_PluginRpcCallError as RpcCallError,
@@ -26,9 +18,7 @@ import type { HoverCards } from "../../../issue/hover-card/use-hover-card.ts";
 type Props = {
   coordinatorId: CoordinatorId;
   attachments: readonly Attachment[];
-  /** Whose they are: the handoff's agent's or the verdict's verifier's. The strip and each item say so in their accessible names, as nothing visible does. */
   whose: Whose;
-  /** The open round's one card intent, so one card shows at a time across the round. */
   cards: HoverCards;
 };
 
@@ -84,28 +74,18 @@ export function Attachments({ coordinatorId, attachments, whose, cards }: Props)
   );
 }
 
-// ------------------------------------------------------------------ layer 2
-
 const cardKey = (attachment: Attachment): string => `attachment-${attachment.id}`;
 
-/** Whose they are, as their accessible names open. */
 const OWNER: Record<Whose, string> = { agent: "The agent's", verifier: "The verifier's" };
 
-/** An image, small and cropped to its top, the part of a capture that says what it is; pressing it opens it larger. */
 function Thumb({ attachment, owner, src, onOpen, thumbRef }: { attachment: Attachment; owner: string; src: string; onOpen: () => void; thumbRef: (element: HTMLButtonElement | null) => void }) {
   return (
     <button ref={thumbRef} type="button" className="rmi-thumb" aria-label={`${owner} ${attachment.name}: ${attachment.about}`} onClick={onOpen}>
-      {/* why no alt: the button's name says what it shows. */}
       <img src={src} alt="" width={48} height={32} loading="lazy" />
     </button>
   );
 }
 
-/**
- * Any other file, by its name alone; pressing it opens or downloads it (`onPress`). why a link with
- * the file's URL: it stays a link to copy, while bb's desktop shell, the browser and the iOS app each
- * take a download their own way (saveFile).
- */
 function Chip({ attachment, owner, href, onPress }: { attachment: Attachment; owner: string; href: string; onPress: () => void }) {
   return (
     <a
@@ -122,11 +102,6 @@ function Chip({ attachment, owner, href, onPress }: { attachment: Attachment; ow
   );
 }
 
-/**
- * Opens a Markdown attachment in bb's side panel: the server writes it into its manager's thread
- * storage first (open-attachment.ts), since bb's preview opens only a live file, never a URL. Why the
- * last open failed, until the next.
- */
 function usePanelOpener(coordinatorId: CoordinatorId) {
   const write = experimental_useRpcMutation({ contract, method: "openAttachment" });
   const navigate = useBbNavigate();
@@ -145,16 +120,10 @@ function usePanelOpener(coordinatorId: CoordinatorId) {
   };
 }
 
-/**
- * Which of the strip's images the lightbox shows (null: closed), paging through them in order, and
- * focus handed back to the thumbnail of the one it closed on. why state: which image is open is the
- * reader's own choice, not data a refresh changes.
- */
 function useLightbox(images: readonly Attachment[]) {
   const [at, setAt] = useState<number | null>(null);
   const thumbs = useRef(new Map<AttachmentId, HTMLButtonElement>());
   const returning = useRef<AttachmentId | null>(null);
-  // why after the commit that closes it: focus moved while bb's dialog still holds it would be taken back.
   useEffect(() => {
     if (at !== null || returning.current === null) return;
     thumbs.current.get(returning.current)?.focus();
@@ -174,17 +143,10 @@ function useLightbox(images: readonly Attachment[]) {
   };
 }
 
-/**
- * An attachment's card: what it shows, and a file's size. Under the strip, or above it where the
- * panel has no room below (placement.ts), lined up with its own thumbnail or chip as far as the strip
- * allows. Escape puts it away, wherever focus is. why hidden from a screen reader: the trigger's
- * accessible name already says all of it.
- */
 function AttachmentCard({ attachment, presence, anchor }: { attachment: Attachment; presence: CardPresence; anchor: () => HTMLElement | undefined }) {
   useEffect(() => presence.mounted(), [presence]);
   useEscapeToClose(true, presence.close);
   const { ref, body, placement } = useFollowingRowPlacement(presence.close);
-  // why by hand, before paint: where the trigger sits in the strip is known only once laid out.
   useLayoutEffect(() => {
     const card = ref.current;
     const trigger = anchor();

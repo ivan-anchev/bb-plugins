@@ -1,5 +1,3 @@
-// The three answers to the plugin's question at an issue's cap, end to end: the options it offers,
-// what each answer tells the regional manager, and what accepting the issue as it is does after.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorContract } from "../../contract.ts";
@@ -19,12 +17,6 @@ const ACCEPT = "Accept as is, file follow-ups";
 const MUST_FIX = { title: "The backoff never caps", file: "src/retry.ts", line: 42, severity: "must-fix", claim: "The backoff never caps." };
 const SHOULD_FIX = { title: "The jitter is computed twice", file: "src/retry.ts", line: 7, severity: "should-fix", claim: "The jitter is computed twice." };
 
-/**
- * A regional manager whose issue WEB-1 reached its cap: its agent a1 failed verification twice, then
- * a fresh agent a2 handed off done on pull request #41, its CI `ci`, and its reviewer reported a
- * must-fix and a should-fix, which the verifier upheld while every criterion passed, so the must-fix
- * failed it, as did any `blocking` defect the verifier found.
- */
 async function capped({ ci = "SUCCESS", blocking = [] }: { ci?: "SUCCESS" | "FAILURE"; blocking?: object[] } = {}) {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
@@ -36,7 +28,6 @@ async function capped({ ci = "SUCCESS", blocking = [] }: { ci?: "SUCCESS" | "FAI
   return { ...(await managed(kit, threadId, coordinatorId)), coordinatorId, fresh };
 }
 
-/** The regional manager in `threadId` idle, with its catch-up and an accept as the cap's answer orders it. */
 async function managed(kit: Kit, threadId: string, coordinatorId: CoordinatorId) {
   kit.thread(threadId).status = "idle";
   const catchUp = async () => textOf(await kit.call("crew_catch_up", {}, threadId));
@@ -45,16 +36,12 @@ async function managed(kit: Kit, threadId: string, coordinatorId: CoordinatorId)
   return { kit, threadId, catchUp, accept, row };
 }
 
-/** The catch-up's section on the answer to d1. */
 const answeredIn = (text: string): string => /### The user answered d1[^]*?(?=\n### |\n## |$)/.exec(text)?.[0] ?? assert.fail("no answer in the catch-up");
 
-/** What the plugin sent agents since `from` (kit.sent()'s index), that asks one to merge. */
 const mergeAsks = (kit: Kit, from: number): string[] => kit.sent().slice(from).map((args) => JSON.stringify(args)).filter((sent) => /merge/i.test(sent));
 
-/** The verifier's word on MUST_FIX: it holds, and breaks the brief. */
 const ANCHORED = { finding: 1, result: "anchored", anchor: "brief", reason: "The brief says retries back off; this never stops doubling." };
 
-/** a2, in `agentThreadId`, hands off done, its reviewer reports `review`, and its verifier passes every criterion but triages as `triage`, so an anchored finding fails it, as does any `blocking` defect it found. */
 async function failsOnMustFix(kit: Kit, coordinatorId: CoordinatorId, agentThreadId: string, review: object, triage: readonly object[], blocking: readonly object[] = []): Promise<void> {
   const check = () => kit.store.latestHandoff(coordinatorId, a2)?.check ?? assert.fail("no check");
   kit.reviewers.reportAtOnce = false;
@@ -75,7 +62,6 @@ async function failsOnMustFix(kit: Kit, coordinatorId: CoordinatorId, agentThrea
   kit.reviewers.reportAtOnce = true;
 }
 
-/** GitHub reports pull request #41, in `state`, its CI `ci`, on the branch of the agent in `agentThreadId`, and the PR watch reads it. */
 async function openPr(kit: Kit, agentThreadId: string, state: "OPEN" | "MERGED" | "CLOSED", ci: "SUCCESS" | "FAILURE" = "SUCCESS"): Promise<void> {
   const branch = kit.thread(agentThreadId).environmentBranchName ?? assert.fail("no branch");
   kit.github.prs.set(branch, { number: 41, state, isDraft: false, reviewDecision: null, head: HEAD, rollup: ci, failed: ci === "FAILURE" ? ["test"] : [] });

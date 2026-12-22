@@ -6,9 +6,6 @@ import type { Entry, Filter } from "../../../../../model/feed/entry.ts";
 import { FEED, id } from "../../../../testing/test-tab.ts";
 import { activityOf } from "./runs.ts";
 
-// An issue's Activity laid out: cards on their own, the quiet rows between two cards on their own
-// when one, else folded together as a run, keyed so a run keeps its key as it grows.
-
 const A1 = agentIdSchema.parse("a1");
 const round = FEED.entries.find((entry) => entry.kind === "round") ?? assert.fail("no round in FEED");
 const decision: Entry = { kind: "decision", decision: { kind: "recorded", text: "Ship it Monday.", at: 3_500 } };
@@ -17,7 +14,6 @@ const started = (at: number): Entry => ({ kind: "agent-started", at, agentId: A1
 const moved = (at: number): Entry => ({ kind: "moved", at, status: "reviewing" });
 const unblocked = (at: number): Entry => ({ kind: "unblocked", at, by: id("WEB-7") });
 
-/** The layout by kind, each run as the kinds of its rows. */
 const shape = (entries: readonly Entry[], filter: Filter = "all") =>
   activityOf(entries, filter).map((item) => (item.kind === "run" ? item.rows.map(({ entry }) => entry.kind) : `${item.kind}:${item.entry.kind}`));
 

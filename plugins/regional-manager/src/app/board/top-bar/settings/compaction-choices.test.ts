@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compactionChoices, parseCustom } from "./compaction-choices.ts";
 
-// The Compaction submenu's rows and words for a threshold and a window, and a typed Custom value.
-
 const CODEX_WINDOW = 258_400;
 
 const rows = (choices: ReturnType<typeof compactionChoices>) => choices.presets.map(({ label, aside, compactAt }) => ({ label, aside, compactAt }));

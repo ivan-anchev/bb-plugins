@@ -4,21 +4,11 @@ import { attachmentCopier, refusedText } from "./copy-in.ts";
 
 type CopyInBb = Parameters<typeof attachmentCopier>[0];
 
-// Copy-in reads each attached file once, through bb, from where the calling thread's files are: its
-// thread storage, on the machine bb keeps it on, and its environment's workspace, on the
-// environment's machine. A file it can't take is refused alone, with a reason, and the rest are
-// still copied.
-
 const THREAD = "thr_agent";
 const STORAGE = { hostId: "host_bb", storageRootPath: "/Users/ivan/.bb/thread-storage/thr_agent" };
 const WORKSPACE = { hostId: "host_sandbox", path: "/home/boat/work/webhooks" };
 const MB = 1024 * 1024;
 
-/**
- * bb as strict as the host: its files API reads only under the root it is given, on the host it is
- * given, answers a missing file with an error, and sends binary as base64. `files` are by host and
- * path; every read is recorded.
- */
 function fakeBb(files: Record<string, Buffer>, environmentId: string | null = "env_1") {
   const reads: { hostId: string; rootPath: string; path: string }[] = [];
   const bb: CopyInBb = {
@@ -43,7 +33,6 @@ function fakeBb(files: Record<string, Buffer>, environmentId: string | null = "e
           const bytes = files[`${args.hostId}:${args.path}`];
           if (bytes === undefined) throw new Error(`ENOENT: no such file, open '${args.path}'`);
           const text = bytes.toString("utf8");
-          // As bb does: text comes back as utf8 when it round-trips, anything else as base64.
           return Buffer.from(text, "utf8").equals(bytes) ? { content: text, contentEncoding: "utf8" } : { content: bytes.toString("base64"), contentEncoding: "base64" };
         },
       },

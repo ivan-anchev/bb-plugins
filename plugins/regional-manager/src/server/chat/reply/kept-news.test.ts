@@ -5,11 +5,6 @@ import { settled, textOf } from "../../testing/helpers.ts";
 import { asShown } from "../../testing/fake-bb/desk.ts";
 import { MINUTE, COMPLETED, chatting, lead, SENT, KEPT } from "../../testing/chat/news.ts";
 
-// News kept while a message of the user's is answered goes out after the answer, each note a
-// message of its own, as that turn closes or a question's card is left holding it; and all of it
-// goes out as the Chat switch goes off.
-
-/** The user sends a message, queued behind a wake's turn, and each of `notes` is a crew_reply of a wake while it waits; each is kept. */
 async function keptWhileAsked(chat: Awaited<ReturnType<typeof chatting>>, notes: readonly { summary: string }[], text = "Is BBP-15 next?") {
   const { kit, workThreadId, chatThreadId } = chat;
   kit.clock.now += MINUTE;
@@ -24,7 +19,6 @@ async function keptWhileAsked(chat: Awaited<ReturnType<typeof chatting>>, notes:
   }
 }
 
-/** Two updates kept while the user's message waits on the manager. The message is still queued. */
 async function twoWaiting() {
   const chat = await chatting();
   await chat.wake(10, { summary: "BBP-12 merged." });
@@ -33,20 +27,16 @@ async function twoWaiting() {
   return chat;
 }
 
-/** bb sends the user's queued message to the work thread. */
 async function dispatched({ kit, workThreadId }: Awaited<ReturnType<typeof chatting>>) {
   await kit.dispatch(kit.queued(workThreadId)[0] ?? assert.fail("the user's message waits in the queue"));
   await settled();
 }
 
-/** The chat's turns after its first, each who opened it, its messages whole, and how it ended (null: still open). */
 const shownTurns = ({ kit, chatThreadId }: { kit: Awaited<ReturnType<typeof chatting>>["kit"]; chatThreadId: string }) =>
   kit.desks.turns(chatThreadId).slice(1).map(({ by, messages, end }) => ({ by, messages: messages.map(({ text }) => asShown(text)), end: end?.status ?? null }));
 
-/** How many messages the chat shows after its first. */
 const messagesOf = (chat: Parameters<typeof shownTurns>[0]): number => shownTurns(chat).flatMap(({ messages }) => messages).length;
 
-/** Each turn after the first's opener and its messages' first paragraphs. */
 const leads = (chat: Parameters<typeof shownTurns>[0]) => shownTurns(chat).map(({ by, messages }) => [by, messages.map(lead)]);
 
 test("news written while the user's message is answered posts after the answer, as that turn closes: one message per crew_reply, in order, each in a turn of its own; the answer carries none of it", async () => {
@@ -183,7 +173,6 @@ test("a closing delivery whose second message fails to post shows the first once
 test("an answer whose emit throws, or whose write fails, leaves the reply unrecorded and the news waiting; the manager's retry posts the answer, and the news follows as its turn closes", async () => {
   const chat = await twoWaiting();
   const { kit, db, workThreadId, chatThreadId, coordinatorId, waiting } = chat;
-  // why counted in the store: a reply recorded for the work turn would refuse the retry as already said.
   const replied = () => db.prepare("SELECT COUNT(*) FROM chat_replies").pluck().get();
   await dispatched(chat);
   const before = replied();

@@ -7,56 +7,35 @@ import { coordinating } from "../../testing/flows.ts";
 import { harness } from "../../testing/harness.ts";
 import { ISSUE, issueIn, newThreadRequest, settled, textOf } from "../../testing/helpers.ts";
 
-// Show in work thread: each message the manager writes in its chat opens its hidden work thread at
-// the work turn that wrote it. A message 0.61 to 0.65 posted with rows, news that joined it while
-// unread or rode under an answer, still reads as it did after the upgrade: it opens the turn that
-// wrote its first paragraph, and each row's updates their own. Driven as bb drives the plugin: the
-// user sends in the chat, a work turn calls crew_reply or ends with words, a wake writes news, and the
-// app asks where a message of the chat opens, by the seq bb gives that message. Such a message is
-// made as 0.65 left it in the store: each joined note filed under the message's first, with the
-// subject the manager named.
-
 const MINUTE = 60_000;
 
-/** A started manager with its chat on, and what the tests do in it. */
 async function chatting() {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  /** The chat's messages after its opening line, each with the seq bb records it under. */
   const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages);
-  /** Where Show in work thread opens on the chat's message at `seq`. */
   const opensAt = (seq: number) => kit.rpc.workTurnOfMessage({ threadId: chatThreadId, messageSeq: seq });
-  /** The user sends `text`; the seq of the request the work thread shows for it. */
   const send = async (text: string): Promise<number> => {
     await kit.desks.send(chatThreadId, [{ type: "text", text, mentions: [] }]);
     await settled();
     return (kit.thread(workThreadId).turns.at(-1) ?? 0) - 1;
   };
-  /** The work turn ends with `words` as its last message (null: none), and the relay has run on it; the seq of those words. */
   const workEnds = async (words: string | null): Promise<number | undefined> => {
     await kit.idle(workThreadId, words);
     await settled();
     return kit.thread(workThreadId).messages.find(({ text }) => text === words)?.seq;
   };
-  /** `minutes` pass, then a wake's turn writes `note` with crew_reply and ends with `words`; the seq of those words. */
   const wake = async (minutes: number, note: { summary: string }, words: string | null) => {
     kit.clock.now += minutes * MINUTE;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
     assert.match(textOf(await kit.call("crew_reply", note, workThreadId)), /^(Sent|Kept)/u);
     return workEnds(words);
   };
-  /** A note's id, by its summary. */
   const idOf = (summary: string) => z.string().parse(storage.db.prepare("SELECT id FROM chat_notes WHERE summary = ?").pluck().get(summary));
-  /**
-   * Files the notes, by summary and with the subject the manager named, under the message of `lead`'s
-   * note, as 0.65 did when news joined an unread message or rode under an answer.
-   */
   const joinedIn065 = (lead: string, notes: readonly (readonly [summary: string, about: string | null])[]) => {
     const file = storage.db.prepare("UPDATE chat_notes SET message_id = ?, about = ? WHERE id = ?");
     for (const [summary, about] of notes) file.run(idOf(lead), about, idOf(summary));
   };
-  /** The message the chat shows leading with `words`. */
   const messageOf = (words: string) => messages().find(({ text }) => text.startsWith(words)) ?? assert.fail(`no message leads with ${words}`);
   return { kit, workThreadId, chatThreadId, messages, opensAt, send, workEnds, wake, joinedIn065, messageOf, idOf };
 }
@@ -152,7 +131,6 @@ test("an answer 0.65 posted carrying the news that waited still reads its rows: 
   joinedIn065("Yes, once BBP-14 merges.", [["0.57.0 is out.", "the release"]]);
 
   const answer = messageOf("Yes, once BBP-14 merges.");
-  // why both ids: 0.65 named the answer and the news it carried in the answer's line.
   const read = await kit.rpc.chatNotes({ ids: ["Yes, once BBP-14 merges.", "0.57.0 is out."].map((summary) => noteIdSchema.parse(idOf(summary))) });
   const rows = read?.message.kind === "answer" ? read.message.rows : assert.fail("not an answer carrying news");
   assert.deepEqual(rows.map(({ about, latest }) => [about, latest.summary, latest.opensAt]), [[{ kind: "words", words: "the release" }, "0.57.0 is out.", released]]);
@@ -213,7 +191,6 @@ test("quiet wakes' rows that 0.65 joined open nothing of an earlier turn: their 
   const { kit, workThreadId, opensAt, wake, joinedIn065, messageOf } = await chatting();
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
   const [ci, docs] = [await filed("CI"), await filed("Docs")];
-  // A wake that writes its note and ends with no words, as the chat's rules ask of news.
   await wake(10, { summary: `${ci} started.` }, null);
   await wake(10, { summary: `${docs} is ready.` }, null);
   await wake(10, { summary: `${ci} passed.` }, null);

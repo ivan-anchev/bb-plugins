@@ -4,29 +4,21 @@ import { afterEach, test } from "node:test";
 import { act, cleanup, render } from "@testing-library/react";
 import { createElement as h, useRef } from "react";
 
-// The working ring as a canvas draws it: eight dashes, even and still at rest and with Reduce
-// motion, stretched and lifted toward the lead mid-run. jsdom has no canvas, so the canvas's context
-// records each dash it strokes; the clock is the page's, and each animation frame runs when the test
-// calls it.
-
 let reduce = false;
 Object.assign(globalThis, { matchMedia: () => ({ get matches() { return reduce; }, addEventListener() {}, removeEventListener() {} }) });
 
 let now = 0;
 Object.defineProperty(performance, "now", { configurable: true, value: () => now });
 
-/** The frames the ring asked for and hasn't been given yet. */
 let frames: FrameRequestCallback[] = [];
 window.requestAnimationFrame = (callback) => frames.push(callback);
 window.cancelAnimationFrame = () => {
   frames = [];
 };
 
-/** Each dash stroked: its arc in degrees clockwise from 12 o'clock, and its ink's red, which a lift draws toward black. */
 type Stroked = { from: number; to: number; red: number };
 let stroked: Stroked[] = [];
 const DEG = 180 / Math.PI;
-/** The ink every ring here is drawn in: grey 100, which a dash's lift darkens toward 0. */
 const INK = 100;
 type Drawn = Pick<CanvasRenderingContext2D, "setTransform" | "clearRect" | "beginPath" | "arc" | "stroke" | "fillRect" | "getImageData" | "lineWidth" | "lineCap" | "strokeStyle" | "fillStyle">;
 let arc = { from: 0, to: 0 };
@@ -47,7 +39,6 @@ const context: Drawn = {
   strokeStyle: "",
   fillStyle: "",
 };
-// why defineProperty: jsdom has no canvas, and the ring draws only through what Drawn names.
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => context });
 
 const { useRing } = await import("./ring.ts");
@@ -63,7 +54,6 @@ afterEach(() => {
   reduce = false;
 });
 
-/** The dashes a ring draws as it mounts at `ms`. */
 function mountedAt(ms: number): Stroked[] {
   now = ms;
   stroked = [];
@@ -71,7 +61,6 @@ function mountedAt(ms: number): Stroked[] {
   return stroked;
 }
 
-/** The dashes the ring's next animation frame draws, at `ms`. */
 function frameAt(ms: number): Stroked[] {
   stroked = [];
   const frame = frames.shift() ?? assert.fail("the ring asked for no frame");
@@ -79,7 +68,6 @@ function frameAt(ms: number): Stroked[] {
   return stroked;
 }
 
-/** Eight even dashes, 21.9° each, centred on the eighths from 12 o'clock, in the ink unlifted: Zeron's glyph exactly. */
 const STILL = Array.from({ length: 8 }, (_, i) => ({ from: 45 * i - 10.95, to: 45 * i + 10.95, red: INK }));
 
 const round = (dashes: readonly Stroked[]) => dashes.map((d) => ({ from: +d.from.toFixed(6), to: +d.to.toFixed(6), red: d.red }));

@@ -1,5 +1,3 @@
-// Tests only: a fresh store with one regional manager whose thread is bound, and the steps most
-// store tests take before what they test.
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
@@ -20,7 +18,6 @@ import { openStore, type Store } from "../store/store.ts";
 export const MANAGER = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 export const OTHER_MANAGER = coordinatorIdSchema.parse("9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d");
 
-/** The avatar every test manager has unless the test is about avatars. */
 export const AVATAR: Avatar = { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" };
 
 export const EXECUTION = { providerId: "codex", model: "gpt-5.4", reasoningLevel: "medium" };
@@ -51,14 +48,12 @@ export const newIssue = (over: Partial<NewIssue> = {}): NewIssue => ({
   ...over,
 });
 
-/** Files the issue, as the store does, failing the test if it is refused. */
 export function filedIssue(store: Store, coordinatorId: CoordinatorId, issue: NewIssue, at: number): Issue {
   const filed = store.insertIssue(coordinatorId, issue, new Map(), at);
   if ("refused" in filed) throw new Error(filed.refused);
   return filed.issue;
 }
 
-/** An agent started on the issue, its thread bound as `thr_<ticket>`. */
 export function startAgent(store: Store, issueId: IssueId, ticket: string, coordinatorId = MANAGER): AgentId {
   const id = store.insertAgent({ coordinatorId, issueId, ticket, placement: { kind: "worktree" }, base: { kind: "default" }, checkout: { environmentId: null, branch: null, head: null }, execution: EXECUTION, at: 2_000 });
   if (id === null) throw new Error(`${issueId} already has an agent`);
@@ -66,22 +61,12 @@ export function startAgent(store: Store, issueId: IssueId, ticket: string, coord
   return id;
 }
 
-/**
- * Makes every `op` on `table` (or each row `when` names) fail until the returned function is called, as a full disk or a broken
- * row would. A write that fails after earlier ones of its transaction proves those were rolled back
- * with it; calling the function lets a test retry the same write.
- */
 export function failWrites(db: Database.Database, op: "INSERT" | "UPDATE" | "DELETE", table: string, when = "1"): () => void {
   const trigger = `fail_${op}_${table}`;
   db.exec(`CREATE TRIGGER ${trigger} BEFORE ${op} ON ${table} WHEN ${when} BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
   return () => db.exec(`DROP TRIGGER ${trigger}`);
 }
 
-/**
- * Stores a question as a release before crew_ask_user required an issue wrote it: on no issue,
- * with no recommended option or context (those columns came later), and its options labels alone,
- * as the store's upgrade leaves them, asked by the regional manager at `at`.
- */
 export function askedOnNoIssue(storage: Pick<PluginStorage, "database">, coordinatorId: CoordinatorId, question: string, options: readonly string[], at: number): DecisionId {
   const row = storage
     .database()
@@ -90,44 +75,25 @@ export function askedOnNoIssue(storage: Pick<PluginStorage, "database">, coordin
   return decisionIdSchema.parse(`d${z.object({ id: z.number().int() }).parse(row).id}`);
 }
 
-/** Turns verification off for the regional manager without recording the switch, as for one that never verified. */
 export function verifyOff(storage: Pick<PluginStorage, "database">, id: CoordinatorId): void {
   storage.database().prepare("UPDATE coordinators SET verify = 0 WHERE id = ?").run(id);
 }
 
-/** Every unread event of the regional manager, marked read at `at` once returned, as an answered catch-up marks them. */
 export function takeUnread(store: Pick<Store, "unread" | "markRead">, coordinatorId: CoordinatorId, at: number = Date.now()): StoredEvent[] {
   const events = store.unread(coordinatorId);
   store.markRead(coordinatorId, events.map(({ id }) => id), at);
   return events;
 }
 
-/**
- * A done handoff of the agent on the issue, at commit `a…a`, whose reviewer reported one should-fix
- * that the verifier confirmed as every criterion passed, settled at `at`: a pass that files the
- * issue's follow-up. Its reviewer's and verifier's tickets are `reviewer-<n>` and `verifier-<n>` of
- * MANAGER, suffixed with the manager's id for any other, bound as `thr_` and the ticket.
- */
 export const passWithShouldFix = (store: Store, issueId: IssueId, agentId: AgentId, n: number, at: number, coordinatorId = MANAGER): Check =>
   settledRound(store, { coordinatorId, issueId, agentId, n, at }, { title: "Log each retry", severity: "should-fix", claim: "Log each retry." }, { result: "confirmed", reason: "Nobody sees a retry." });
 
-/**
- * A done handoff as passWithShouldFix makes one, whose reviewer reported one must-fix that the
- * verifier anchored to the brief as every criterion passed, settled at `at`: a failure on review
- * findings alone, which the manager may accept.
- */
 export const failOnMustFix = (store: Store, issueId: IssueId, agentId: AgentId, n: number, at: number, coordinatorId = MANAGER): Check =>
   settledRound(store, { coordinatorId, issueId, agentId, n, at }, { title: "The backoff never caps", severity: "must-fix", claim: "The backoff never caps." }, { result: "anchored", anchor: "brief", steps: null, reason: "The brief says retries back off." });
 
-/**
- * A done handoff as passWithShouldFix makes one, whose reviewer reported one nit that the verifier
- * confirmed as every criterion passed, but whose agent left `src/scratch.ts` changed: a failure on
- * its checkout alone, which leaves nothing open for a follow-up.
- */
 export const failOnDirtyTree = (store: Store, issueId: IssueId, agentId: AgentId, n: number, at: number, coordinatorId = MANAGER): Check =>
   settledRound(store, { coordinatorId, issueId, agentId, n, at }, { title: "Name the constant", severity: "nit", claim: "Name the constant." }, { result: "confirmed", reason: "It reads better." }, ["src/scratch.ts"]);
 
-/** A done handoff (the `n`th of the agent, at `at`) whose reviewer reported `finding` at `src/retry.ts:10`, triaged so as every criterion passed, its tree read with `changedFiles` (none: clean), settled as checked. */
 function settledRound(
   store: Store,
   { coordinatorId, issueId, agentId, n, at }: { coordinatorId: CoordinatorId; issueId: IssueId; agentId: AgentId; n: number; at: number },

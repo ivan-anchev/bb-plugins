@@ -1,7 +1,3 @@
-// The Jira ticket an issue was started from, as a badge beside its pull request's: the Jira mark and
-// the key in the draft PR's muted ink on a 10% wash (badges.css `.rmi-jira`), a link that opens the
-// ticket in a new tab, as the PR badge does. On a Board under 420 wide the row's keeps the mark
-// alone; its name and tooltip still say the key. The plugin never calls Jira: this is only a link.
 import "./badges.css";
 import type { JiraTicket } from "../../../../model/issue/jira/jira-ticket.ts";
 
@@ -15,9 +11,6 @@ export function JiraBadge({ ticket }: { ticket: JiraTicket }) {
   );
 }
 
-// ------------------------------------------------------------------ layer 2
-
-/** Simple Icons' Jira mark (CC0), monochrome in the badge's ink, at the PR glyph's 11. */
 function JiraMark() {
   return (
     <svg width={11} height={11} viewBox="0 0 24 24" fill="currentColor" aria-hidden>

@@ -6,10 +6,6 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { inertHtml } from "./markdown-source.ts";
 
-// The Markdown the tab hands bb's renderer holds no raw HTML: read back as bb reads it, every piece
-// of HTML is code, as written, with no link found in it, and nothing else changes.
-
-/** `markdown` read as bb's renderer reads it, GFM's links found: its raw HTML nodes, its words, its code, inline and in blocks, and its links' targets. */
 function readBack(markdown: string) {
   const tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
   const all = (node: Nodes): Nodes[] => [node, ...("children" in node ? node.children.flatMap(all) : [])];
@@ -28,7 +24,6 @@ test("an HTML example's link stays code: no link is found in its tag, and the wo
 });
 
 test("tags side by side, and tags beside code, read back as one piece of code holding their words, with no backtick shown and no tag handed on as HTML", () => {
-  /** Each text, then its code and its words as read back, one node after another. */
   const cases: [string, string[], string][] = [
     ["See <span><b>example</b></span>.", ["<span><b>", "</b></span>"], "See |example|."],
     ["Run `npm test`<br>Then review the output.", ["npm test<br>"], "Run |Then review the output."],
@@ -67,7 +62,6 @@ test("HTML comments on a quote's lines are code inside the quote, with no quote 
 });
 
 test("raw HTML inline, in a block, a list, a quote and a table's cell is handed on as code, as written, around the same words", () => {
-  /** Each text, then its code and its words as read back, one node after another. */
   const cases: [string, string[], string][] = [
     ['Raw: <img src=x onerror="window.hit=1"> and <script>window.hit=2</script> end.', ['<img src=x onerror="window.hit=1">', "<script>", "</script>"], "Raw: | and |window.hit=2| end."],
     ["<div>\n# not a heading\n</div>", ["<div>\n# not a heading\n</div>"], ""],

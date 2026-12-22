@@ -1,10 +1,3 @@
-// An open round as a short list: what was handed off, in full, with its attachments as a strip
-// (attachments.tsx); a line per finding (lines/finding-lines.tsx); a line per thing that failed it (lines/verdict-lines.tsx),
-// with the verifier's attachments as a strip of their own; what became of it; and its report, folded. Each line opens on press to its detail, and a finding's shows its card on
-// hover and focus. The summary and the outcome come from the feed's read; the rest is the round's
-// body, read with the keyed roundBodies query only while the round is open, so a folded round costs
-// nothing. why no step captions, counts or passes: the lines are the review and the verdict, the
-// head's score says how it ended, and the Done when grid marks each criterion.
 import { experimental_useRpcKeyedQuery } from "@get-bb/plugin-sdk/app";
 import { useId, type ReactNode } from "react";
 import { coordinatorContract as contract, roundBodyKey } from "../../../../../contract.ts";
@@ -27,11 +20,6 @@ import { verdictLines } from "./lines/verdict-lines.tsx";
 
 type Where = { coordinatorId: CoordinatorId; issueId: IssueId };
 
-/**
- * One round's body as the keyed read holds it: undefined until it is read, null when the round is no
- * longer on record; with the read's error, kept beside what is still shown, and a retry of this
- * round alone.
- */
 export function useRoundBody({ coordinatorId, issueId }: Where, round: RoundKey) {
   const key = roundBodyKey(coordinatorId, issueId, round);
   const read = experimental_useRpcKeyedQuery({ contract, method: "roundBodies", keys: [key] });
@@ -46,7 +34,6 @@ export function RoundBody({ coordinatorId, issueId, round, agents }: RoundBodyPr
   const loaded = body ?? null;
   const loading = body === undefined && error === null;
   const lines = loaded?.verdict == null ? null : verdictLines(loaded.verdict, round.by, cards);
-  // why the key: a refresh can move the strip across the outcome row (CI passing drops its last line), and the key keeps it, its open lightbox included, mounted through the move.
   const verifierStrip = loaded?.verdict?.state === "returned" && <Attachments key="verifier-strip" coordinatorId={coordinatorId} attachments={loaded.verdict.attachments} whose="verifier" cards={cards} />;
   return (
     <div className="rmi-round-body" {...cards.board}>
@@ -61,7 +48,6 @@ export function RoundBody({ coordinatorId, issueId, round, agents }: RoundBodyPr
       {round.review.state === "missed" && <ReviewMissed why={loaded?.reviewMissed ?? null} />}
       {loaded !== null && <FindingLines findings={loaded.findings} own={ownFindingsOf(loaded)} cards={cards} />}
       {lines}
-      {/* why under the outcome row when there are no lines: right under the findings, they would read as the agent's. */}
       {lines !== null && verifierStrip}
       {loading && (
         <p role="status" className="rmi-round-note">
@@ -75,7 +61,6 @@ export function RoundBody({ coordinatorId, issueId, round, agents }: RoundBodyPr
   );
 }
 
-/** What the round was: its handoff's summary, or a build parent's final check on its default branch. */
 export function headlineOf({ by }: Round): string {
   switch (by.kind) {
     case "agent":
@@ -83,42 +68,28 @@ export function headlineOf({ by }: Round): string {
     case "final":
       return `Final check on ${by.defaultBranch}`;
     default:
-      // why nothing: the server may be newer than this bundle for a moment after an update.
       by satisfies never;
       return "";
   }
 }
 
-/** A review that wasn't had, and why once the body is read. */
 const ReviewMissed = ({ why }: { why: string | null }) => (
   <ul className="rmi-lines" aria-label="Review">
     <NoteLine tone={null} headline="Review missed" detail={why === null ? null : <p className="rmi-fold-claim">{why}</p>} />
   </ul>
 );
 
-/**
- * What became of a returned verdict once it went back to its agent or was made final. why only a
- * returned one: a verdict that never came (could not run, replaced, waived) says so in the verifier's
- * step, or the round's score.
- */
 function Outcome({ round, agents }: { round: Round; agents: FeedAgents }) {
   const { verdict, by } = round;
   if (verdict === null || verdict.criteria.length === 0 || round.inFlight) return null;
   return (
     <p className="rmi-outcome" data-result={verdict.outcome.kind}>
-      {/* why one span: a sentence long enough to wrap wraps within itself, not as whole flex items. */}
       <span>{by.kind === "agent" && verdict.fixRound !== null ? <SentBack agent={<AgentName agentId={by.agentId} agents={agents} />} asked={verdict.asked} {...verdict.fixRound} /> : outcomeText(verdict)}</span>
       {round.outcome !== null && <StepTime step={round.outcome} />}
     </p>
   );
 }
 
-/**
- * Where a failed verdict's findings went: to its agent as a fix round, or maybe, when the plugin
- * can't tell whether they reached it; then who decides: the user, when its failure asked at the
- * issue's cap (`asked`). why no count of the review's findings: only those that fail it go back
- * (src/server/verify/findings.ts), and the round's score and fold already name them.
- */
 function SentBack({ agent, round, delivery, asked }: { agent: ReactNode; asked: DecisionId | null } & NonNullable<NonNullable<Round["verdict"]>["fixRound"]>) {
   switch (delivery) {
     case "sent":
@@ -127,7 +98,6 @@ function SentBack({ agent, round, delivery, asked }: { agent: ReactNode; asked: 
           Sent back to {agent} as fix round {round}
         </>
       );
-    // why the manager's: the plugin stopped mid-send, or bb's answer didn't say, so nothing shows whether the agent has them.
     case "maybe":
       return (
         <>
@@ -135,17 +105,11 @@ function SentBack({ agent, round, delivery, asked }: { agent: ReactNode; asked: 
         </>
       );
     default:
-      // why nothing: the server may be newer than this bundle for a moment after an update.
       delivery satisfies never;
       return null;
   }
 }
 
-/**
- * What became of a verdict nothing went back to an agent from. why its criteria: one superseded after
- * it returned waited for CI, so it was replaced before CI, not before its verdict. why `asked` first:
- * a failure that asked the user at the issue's cap is theirs to decide, not the regional manager's.
- */
 function outcomeText({ outcome, criteria, asked }: NonNullable<Round["verdict"]>): string {
   if (asked !== null) return `Not sent back: at its cap, the plugin asked you (${asked})`;
   return outcome.kind === "superseded" && criteria.length > 0 ? "Replaced before CI was judged" : OUTCOME[outcome.kind];
@@ -161,14 +125,12 @@ const OUTCOME: Record<Outcome, string> = {
   "waiting-for-ci": "Waiting for CI",
 };
 
-/** A step's status move, if any, then its time: " · ◑ Verifying 12:04". */
 const StepTime = ({ step }: { step: StepAt }) => (
   <>
     <MovedTo status={step.moved} /> <When at={step.at} />
   </>
 );
 
-/** The handoff's own account, folded: what the agent did, its evidence, concerns and the rest, each under its label, and a research handoff's report. */
 function Report({ handoff }: { handoff: HandoffBody }) {
   const parts = [
     { title: "Did", items: handoff.did },
@@ -201,10 +163,6 @@ function Report({ handoff }: { handoff: HandoffBody }) {
   );
 }
 
-/**
- * A research handoff's report, as the Markdown it is, and the memory file it was saved to. why a box
- * that scrolls: a report runs to 20,000 characters; the tab stop lets the keyboard scroll it.
- */
 function ResearchReport({ report, file }: NonNullable<HandoffBody["report"]>) {
   const headId = useId();
   return (

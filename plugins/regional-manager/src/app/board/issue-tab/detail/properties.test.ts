@@ -8,16 +8,11 @@ import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
 import { agent, assignee, FEED, issue, opened, SHA } from "../../../testing/test-tab.ts";
 
-// The issue tab's head as a sheet of properties: its status, its pull request, its Jira ticket and every agent that
-// held it, each its provider's mark and its id, with the working ring on one bb runs a turn of.
-
 afterEach(cleanup);
 
-// why here, after test-tab.ts set its own: the ring asks for Reduce motion when it first draws, and this file switches it.
 let reduce = true;
 Object.assign(globalThis, { matchMedia: () => ({ get matches() { return reduce; }, addEventListener() {}, removeEventListener() {} }) });
 
-/** The animation frames the page asked for since the last count. */
 let frames = 0;
 const askFrame = window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (callback) => {
@@ -25,7 +20,6 @@ window.requestAnimationFrame = (callback) => {
   return askFrame(callback);
 };
 
-/** What the ring draws through, and each arc it strokes, in degrees clockwise from 12 o'clock. */
 type Drawn = Pick<CanvasRenderingContext2D, "setTransform" | "clearRect" | "beginPath" | "arc" | "stroke" | "fillRect" | "getImageData" | "lineWidth" | "lineCap" | "strokeStyle" | "fillStyle">;
 const arcs: { from: number; to: number }[] = [];
 const DEG = 180 / Math.PI;
@@ -44,27 +38,22 @@ const context: Drawn = {
   strokeStyle: "",
   fillStyle: "",
 };
-// why defineProperty: jsdom has no canvas, and the ring draws only through what Drawn names.
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => context });
 
 const at = (hhmm: string) => Date.parse(`2026-11-25T${hhmm}:00Z`);
 const PR: PrSnapshot = { forge: "github", number: 246, url: "https://github.com/ivan-anchev/bb-plugins/pull/246", state: "merged", draft: false, review: "approved", ci: "pass", headSha: SHA, failedChecks: [] };
-/** BBP-76: Done with #246 merged; a68 replaced by a71 at 20:09, a71 stopped at the merge, 21:04. */
 const BBP_76 = issue("BBP-76", { title: "Rounds 01: cap an issue at three failed verdicts", status: "done", headline: "Merged #246", agent: agent("a71"), pr: PR });
 const BBP_76_AGENTS = [assignee("a68", "claude-code", at("20:09")), assignee("a71", "claude-code", at("21:04"))];
 
 const feedWith = (agents: IssueFeed["agents"]) => () => ({ ...FEED, agents });
-/** A feed of `agents` with no entries. why: the ring tests count the page's animation frames, and the manager's avatar in a byline animates on frames of its own. */
 const quietFeedWith = (agents: IssueFeed["agents"]) => () => ({ ...FEED, agents, entries: [] });
 const live = (threadId: string, status: PluginSidebarThread["status"]): PluginSidebarThread => ({ ...sidebarThread(threadId, threadId), status });
 
 const head = (tab: ReturnType<typeof within>) => within(tab.getByRole("banner"));
-/** The sheet's rows: each label and what its value reads as. */
 const rows = (tab: ReturnType<typeof within>) => {
   const sheet = tab.getByRole("banner").querySelector("dl") ?? assert.fail("no sheet");
   return [...sheet.querySelectorAll("dt")].map((label) => label.textContent);
 };
-/** The Assignee row's chips, in order. */
 const chips = (tab: ReturnType<typeof within>) => {
   const label = [...tab.getByRole("banner").querySelectorAll("dt")].find((dt) => dt.textContent === "Assignee") ?? assert.fail("no Assignee row");
   return [...(label.nextElementSibling?.querySelectorAll(".rmi-assignee") ?? [])];
@@ -134,7 +123,6 @@ test("a chip is a tab stop naming its id, provider and whether it works, and ope
 test("an agent bb runs a turn of has the ring and one at rest has none; an unknown status counts as at rest", async () => {
   reduce = false;
   frames = 0;
-  // why off-type: a status newer than this SDK, as bb may send one.
   const newer = { ...live("thr_a3", "idle"), status: "compacting" } as unknown as PluginSidebarThread;
   const agents = [assignee("a1", "claude-code", 1_000), assignee("a2", "claude-code", 2_000), assignee("a3", "claude-code", 3_000), assignee("a4", "claude-code", null)];
   const { tab } = await opened("WEB-1", [issue("WEB-1", { status: "in-progress" })], { feedOf: quietFeedWith(agents), live: [live("thr_a4", "starting"), live("thr_a2", "idle"), live("thr_a1", "stopping"), newer] });

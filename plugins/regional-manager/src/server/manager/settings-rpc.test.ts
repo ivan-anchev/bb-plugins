@@ -1,7 +1,3 @@
-// A regional manager's settings through the RPC its Board and Settings menu call: its compaction
-// threshold, read beside the context window bb last measured for its thread and set within bounds,
-// with the manager told on its next wake; and whether its Board shows its empty statuses, off for
-// every manager until the user turns it on, kept per manager and across a reload.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import plugin from "../../../server.ts";
@@ -19,7 +15,6 @@ test("server.ts registers both: the menu reads the default against a codex manag
   const { kit } = await coordinating();
   const loaded = kit.load(plugin);
   const { coordinatorId } = contract.createCoordinator.output.parse(await loaded.callRpc("createCoordinator", { profile: { name: "Webhooks", description: null, avatar: { kind: "auto" } } }));
-  // why a manager with one thread: a plugin loaded beside the harness gets no desk turns, so a chat's work thread never starts there.
   await loaded.callRpc("startCoordinator", { coordinatorId, request: { ...newThreadRequest("Migrate the webhook service"), providerId: "pi" } });
   const { coordinators } = contract.coordinators.output.parse(await loaded.callRpc("coordinators", {}));
   const workThreadId = coordinators.find(({ id }) => id === coordinatorId)?.workThreadId ?? assert.fail("no work thread started");

@@ -27,7 +27,6 @@ async function started() {
   return { kit, threadId, coordinatorId: role.coordinatorId, dir: kit.memory.of(role.coordinatorId).dir };
 }
 
-/** The version a catch-up shows for a file, as the agent would read it off. */
 const versionIn = (text: string, file: string): string | undefined => new RegExp(`^## ${file.replace(".", "\\.")} \\(version (\\w+)\\)$`, "m").exec(text)?.[1];
 
 test("a file written with crew_memory_write is named in the next catch-up, read whole with crew_memory_read, and in the board Memory's reads", async () => {
@@ -46,7 +45,6 @@ test("a file written with crew_memory_write is named in the next catch-up, read 
   const long = `# Log\n\n${"Delivered once. ".repeat(400)}`;
   await kit.call("crew_memory_write", { file: "notes/log.md", content: long, baseVersion: null }, threadId);
   const files = kit.memory.of(coordinatorId);
-  // why every key: the board reads each, and a preview is the file's first 2,000 characters, not all of it.
   assert.deepEqual((await kit.rpc.memoryList({ coordinatorId })).files.slice(-2), [
     { file: "notes/api.md", preview: "# API\n", modifiedAt: files.modifiedAt(memoryFileSchema.parse("notes/api.md")) },
     { file: "notes/log.md", preview: long.slice(0, 2_000), modifiedAt: files.modifiedAt(memoryFileSchema.parse("notes/log.md")) },
@@ -127,16 +125,11 @@ test("a catch-up past its budget names the file the user edited, and its update 
   assert.match(text, /\nNot shown: MEMORY\.md \([\d,]+ characters\), NOTES\.md \(45,000 characters\), CREW\.md/);
 });
 
-/** The sections of a catch-up's text: its Board, and everything from its GOAL.md on. */
 const boardIn = (text: string): string => text.split("\n\n## Board\n\n")[1]?.split("\n\n## Decisions\n\n")[0] ?? assert.fail(`no board in: ${text}`);
 const rowsIn = (board: string): string[] => board.split("\n").filter((line) => /^ *- /.test(line));
 const RESEARCH = { kind: "research", title: "Pick a card vault", description: "Which vault fits our PCI scope.", brief: "Compare Vault and KMS.", doneCriteria: [] };
 const REPORTED = { status: "done", summary: "Vault fits", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], report: "## Recommendation\n\nVault." };
 
-/**
- * A manager with WEB-1 a parent of WEB-2 (open, an agent on it) and WEB-3 (canceled), WEB-4 a research
- * issue its agent reported on (Done), WEB-5 in Backlog and WEB-6 canceled; caught up once since.
- */
 async function openAndClosed() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const call = async (tool: string, input: object) => textOf(await kit.call(tool, input, threadId));
@@ -176,7 +169,6 @@ test("a catch-up lists every open issue, each open sub-issue under its parent, a
   assert.equal(after.replace("Closed: 1 Done, 22 Canceled.", "Closed: 1 Done, 2 Canceled."), before);
   assert.match(after, /\nClosed: 1 Done, 22 Canceled\. /);
 
-  // why each found by issue_search: the line sends the manager there for any closed issue, and the refusals of an unknown id too.
   assert.match(await call("issue_search", { query: "WEB-6" }), /- WEB-6 "Replay" \(Build, Canceled\)/);
   assert.match(await call("issue_read", { id: "WEB-99" }), /^You have no issue WEB-99\. crew_catch_up lists your open issues, and issue_search finds any, open or closed\./);
 });
@@ -285,7 +277,6 @@ test("crew_end_turn repeats the manager's reason and says its turn is over, and 
 
   assert.ok(!isRefusal(result));
   assert.equal(textOf(result), `${reason}\n\nYour turn is over. Write nothing more: no text, no whitespace and no other tool call.`);
-  // why active: the manager calls it mid-turn, and a stop would leave the thread idle.
   assert.equal(kit.thread(threadId).status, "active");
   assert.equal(kit.sent().length, sent);
 });
@@ -315,7 +306,6 @@ test("the plugin loads in the SDK's fake host, which checks every tool's paramet
   );
 });
 
-/** The update crew_catch_up gives for the user's comment `text` on `issueId`, posted from the issue's tab, and the comment's id. */
 async function commentCaughtUp(kit: Awaited<ReturnType<typeof coordinating>>["kit"], threadId: string, coordinatorId: CoordinatorId, issueId: string, text: string) {
   await kit.call("crew_catch_up", {}, threadId);
   const { commentId } = await kit.rpc.commentIssue({ coordinatorId, issueId: issueIdSchema.parse(issueId), text, replyTo: null, submission: newSubmission() });

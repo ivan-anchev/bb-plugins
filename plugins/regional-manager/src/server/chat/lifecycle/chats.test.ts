@@ -5,12 +5,8 @@ import { coordinating, startedAgent } from "../../testing/flows.ts";
 import { bbHttpError, settled, textOf } from "../../testing/helpers.ts";
 import { asShown } from "../../testing/fake-bb/desk.ts";
 
-// A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
-// unarchive and delete of the chat, as server.ts wires them, against a fake bb as strict as bb 0.52.
-
 const CLOSED = "This chat is closed, so your manager doesn't read what you send here. Open it from Regional Managers to talk to it.";
 
-/** A started Claude Code manager with one agent, started before its chat, and its chat on. */
 async function paired() {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const { agentThreadId } = await startedAgent(kit, workThreadId);
@@ -18,7 +14,6 @@ async function paired() {
   return { kit, workThreadId, coordinatorId, agentThreadId, chatThreadId };
 }
 
-// Checked as the tests compile: a caller implementing the lifecycle's store owes it no manager list but listed(), which reconciliation reads.
 type LifecycleStore = Parameters<typeof createChats>[0]["store"];
 const owesNoCoordinators: "coordinators" extends keyof LifecycleStore ? never : true = true;
 void owesNoCoordinators;
@@ -196,7 +191,6 @@ test("a converge that fails halfway, once the chat opened, still answers with th
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const { agentThreadId: first } = await startedAgent(kit, workThreadId);
   const { agentThreadId: second } = await startedAgent(kit, workThreadId, { title: "Second" });
-  // why the second update: the first hides the work thread, and the second, the first agent's move, fails.
   kit.threadUpdates.failNext.push(null, bbHttpError(503, "host_unavailable", "bb is restarting"));
 
   const { threadId: chatThreadId } = await kit.rpc.setChat({ coordinatorId, on: true });
@@ -268,7 +262,6 @@ test("with the chat gone, the work thread is read again before its delete: a fai
   await kit.tick();
   assert.deepEqual([kit.threadDeletes.asked, kit.thread(workThreadId).deletedAt], [[], null]);
 
-  // why the list still shows it live: bb's get can answer it's gone before its list does, and only the final read sees it.
   kit.threadReads.byThread.set(workThreadId, bbHttpError(404, "thread_not_found", "Thread not found"));
   await kit.tick();
   assert.equal(kit.thread(workThreadId).deletedAt, null, "the list shows it live");

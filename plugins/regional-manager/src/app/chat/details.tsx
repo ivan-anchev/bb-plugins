@@ -1,5 +1,3 @@
-// A note's folded part: one quiet, muted row, "Details", that opens its picture and details in
-// place, with Copy for their Markdown at their foot (bb's Copy on the message copies only the summary).
 import { experimental_copyToClipboard, experimental_Icon as Icon, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useEffect, useRef, useState } from "react";
 import type { ChatNotes } from "../../contract.ts";
@@ -7,13 +5,8 @@ import { Unfold } from "../ui/motion/unfold.tsx";
 import { useFold, WorkMarkdown } from "./work-markdown.tsx";
 
 type Work = ChatNotes["work"];
-/** The chat message the directive is in, as bb hands it. */
 type InMessage = PluginMessageDirectiveProps["message"];
 
-/**
- * The Details row, and what it opens in place, under the row where the reader pressed it: the
- * picture (null: none shown here), then the details.
- */
 export function Details({ visual = null, details, work, message }: { visual?: string | null; details: string | null; work: Work; message: InMessage }) {
   const fold = useFold();
   return (
@@ -37,7 +30,6 @@ export function Details({ visual = null, details, work, message }: { visual?: st
   );
 }
 
-/** Copy, for the details' foot: their Markdown as the manager wrote it, its images pointed at their copies; for a moment after, whether it copied. */
 export function CopyDetails({ details }: { details: string }) {
   const [outcome, setOutcome] = useState<Copied | null>(null);
   const reset = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,13 +47,9 @@ export function CopyDetails({ details }: { details: string }) {
   );
 }
 
-// ------------------------------------------------------------------ layer 2
-
-/** How long Copy shows whether it copied. */
 const SHOWN_FOR_MS = 1_500;
 
 type Copied = "copied" | "failed";
-/** Copy as it reads: ready, just copied, or just failed (bb's clipboard took nothing). */
 const COPY_LOOKS: Record<Copied | "idle", { label: string; title: string; icon: string }> = {
   idle: { label: "Copy the details", title: "Copy", icon: "Copy" },
   copied: { label: "Copied the details", title: "Copied", icon: "Check" },

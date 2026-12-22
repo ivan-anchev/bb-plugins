@@ -51,7 +51,6 @@ test("a plugin's or a provider's question is passed on by its title, and one fro
   const ask = (payload: PluginThreadEventPayloads["interaction.pending"]["interaction"]["payload"]) => kit.emit("interaction.pending", { thread: kit.ref(agentThreadId), interaction: { payload } });
   await ask({ kind: "plugin", title: "Pick a staging region", data: null });
   await ask({ kind: "codex/mcp-elicitation", title: "Sign in to the issue tracker", data: null });
-  // bb's data, as a newer bb may send it: a kind this SDK doesn't know, with fields it doesn't name.
   await ask(JSON.parse(`{ "kind": "survey", "questions": 3 }`));
   await settled();
 

@@ -1,7 +1,3 @@
-// The reads other plugins rely on: `coordinators` and `openIssues`, published to them. The Activity
-// Sidebar parses each started manager's id, threadId, description and avatar, and each one's open
-// work, with its own copy of their schemas (a plugin imports nothing from another), so renaming or
-// reshaping one here would break it without a type error anywhere. These tests are where that shows.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
@@ -12,10 +8,8 @@ import type { Profile } from "./model/profile/profile.ts";
 
 const SIDEBAR = { kind: "plugin", pluginId: "activity-sidebar" } as const;
 
-/** A published method's JSON schema for objects, as far as these tests read it: its fields, and which are required. */
 const objectSchema = z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()) });
 
-/** Each named field is in `schema` and always there. */
 function assertRequired(schema: z.infer<typeof objectSchema>, fields: readonly string[], of: string) {
   for (const field of fields) {
     assert.ok(field in schema.properties, `${of}.${field} is published`);
@@ -42,7 +36,6 @@ test("its published output names each started manager's id, threadId, workThread
   assertRequired(started, ["id", "threadId", "workThreadId", "description", "avatar"], "coordinators");
 });
 
-// why only the start's own facts here: a plugin loaded beside the harness gets no desk turns, so its chat never passes its goal on (started-in-chat.test.ts covers that).
 test("a started manager is published as exactly its id, threadId, workThreadId, projectId, description and avatar: the chat it opens in, and its work thread, null until the chat passes on its first message", async () => {
   const loaded = harness().load(plugin);
   const profile = profileNamed("Webhooks");
@@ -76,7 +69,6 @@ test("another plugin reads each started manager's id, threadId, description and 
   const described = await start({ ...profileNamed("PR Reviews"), description: "Reviews every open pull request.", avatar }, "Review the open pull requests");
   const bare = await start(profileNamed("Sidebar"), "Look after the sidebar");
 
-  // why: the Activity Sidebar's own schema for this read, as it parses it (its src/model/manager-look.ts).
   const sidebarRead = z.object({
     coordinators: z.array(
       z.object({

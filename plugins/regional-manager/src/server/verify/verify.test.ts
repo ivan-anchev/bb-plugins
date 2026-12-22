@@ -22,7 +22,6 @@ import { takeUnread } from "../testing/test-store.ts";
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");
 const CRITERIA = ["npm test passes", "npm run lint prints no errors"];
-/** A commit after the handed-off one, as a later turn makes it. */
 const NEXT_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const DONE = {
   status: "done",
@@ -50,23 +49,18 @@ const FAILS = {
   ],
 };
 
-/** The regional manager's CREW.md in these tests: a crew rule and a section for verifiers, the line a live check looks for among them. */
 const CREW = "# Crew rules\n\n- Never touch gitlab.example.com: run nothing against it.\n\n## Verifiers\n\n- Report a creed-qa defect at its Reviewers severity.\n";
 
-/** CREW.md as an agent's, a reviewer's and a verifier's first message carry it: under its own section, its first heading nested below it. */
 const CREW_SECTION = `## CREW.md: the rules every agent follows\n\n${CREW.replace("# Crew rules", "### Crew rules").trimEnd()}`;
 
-/** Writes CREW into the regional manager's memory. */
 function writeCrew(kit: Awaited<ReturnType<typeof coordinating>>["kit"], coordinatorId: Awaited<ReturnType<typeof coordinating>>["coordinatorId"]): void {
   const files = kit.memory.of(coordinatorId);
   const crewFile = memoryFileSchema.parse("CREW.md");
   assert.equal(files.write(crewFile, CREW, files.read(crewFile).text?.version ?? null).outcome, "saved");
 }
 
-/** A first message from its CREW.md section on, to its end. why not its last `##` section: CREW.md's own `##` headings stay as written. */
 const crewPartOf = (prompt: string): string => prompt.slice(prompt.indexOf("## CREW.md: "));
 
-/** A regional manager with one agent, both idle, so a doorbell starts the regional manager's turn. */
 async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
   const { kit, threadId, coordinatorId } = await coordinating(options);
   const agentThreadId = (await startedAgent(kit, threadId, { title: "Add retries", brief: "Retry failed deliveries with backoff.", doneCriteria: CRITERIA })).agentThreadId;
@@ -76,10 +70,8 @@ async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
     const issue = (await kit.rpc.board({ coordinatorId })).issues[0] ?? assert.fail("no row");
     return { ...issue, lane: laneOf(issue) };
   };
-  /** The issue opened on the board. */
   const opened = () => kit.opened(coordinatorId, i1);
   const latest = () => kit.store.latestHandoff(coordinatorId, a1) ?? assert.fail("no handoff");
-  /** The check of the agent's latest handoff. */
   const check = () => latest().check ?? assert.fail(`the handoff is ${latest().handoff.status}`);
   const verdict = (): Verdict => check().verdict;
   const verifier = (): string => {
@@ -90,14 +82,12 @@ async function withAgent(options: Parameters<typeof coordinating>[0] = {}) {
     const current = verdict();
     return current.state === "returned" ? current.settlement : assert.fail(`the verdict is ${current.state}`);
   };
-  /** The agent hands off as done on `headSha` and ends its turn. */
   async function handOff(headSha = HEAD): Promise<string> {
     const answer = textOf(await kit.call("agent_handoff", { ...DONE, headSha }, agentThreadId));
     await kit.idle(agentThreadId, "Handed off.");
     await settled();
     return answer;
   }
-  /** The running verifier returns its verdict and ends its turn; returns issue_verdict's answer. */
   async function verdictReturned(report: typeof PASSES): Promise<string> {
     const verifierThreadId = verifier();
     const answer = textOf(await kit.call("issue_verdict", report, verifierThreadId));
@@ -118,7 +108,6 @@ test("a done handoff starts a hidden verifier as the agent's child, in its envir
   assert.equal(spawnedWith.parentNotifications, "off");
   assert.deepEqual(spawnedWith.environment, { type: "reuse", environmentId: kit.thread(agentThreadId).environmentId });
   assert.equal("executionInputSources" in spawnedWith, false);
-  // why bb's record, not the request: bb drops what it doesn't count, and the agent runs on claude-code / opus.
   assert.deepEqual([providerId, execution?.model, execution?.permissionMode], ["codex", "gpt-default", "auto"]);
   assert.equal(kit.configurationFor(verifier(), {}).tools?.join(), "crew_memory_read,issue_verdict");
   assert.ok(kit.configurationFor(verifier(), {}).skills?.includes("verifying"));
@@ -266,7 +255,6 @@ test("until bb has taken the findings, the row says Verifying and the coordinati
   assert.deepEqual([(await row()).lane, kit.store.agent(coordinatorId, a1)?.fixRounds], ["in-progress", 1]);
 });
 
-/** Agent threads bb refuses a message to, with its answer. */
 const REFUSED: ["archivedAt" | "deletedAt", string][] = [
   ["archivedAt", "HTTP 409: Thread is archived"],
   ["deletedAt", "HTTP 404: Thread not found"],
@@ -305,7 +293,6 @@ test("a done handoff that supersedes a verdict while its findings are on their w
   await verdictReturned(FAILS);
 
   await kit.startTurn(agentThreadId); // the user asks the agent for one more change while bb takes the findings
-  // It waits for WEB-1's turn, which the findings hold until bb takes them.
   const handing = kit.call("agent_handoff", DONE, agentThreadId);
   await settled();
   assert.equal(check().id, first, "the newer handoff is stored once the findings are through");
@@ -327,10 +314,8 @@ test("a done handoff that supersedes a verdict while its findings are on their w
   assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 1);
 });
 
-/** The doorbell line of a failed verdict whose findings a crash left in doubt. */
 const MAYBE_SENT = `WEB-1 "Add retries" (a1) handed off: done, failed verification, findings may or may not have reached it`;
 
-/** Sends that fail without proving bb refused the findings: they may or may not have reached the agent. */
 const UNPROVEN: [string, Omit<SendFailure, "threadId">][] = [
   ["bb took them, then the call timed out", { error: Object.assign(new Error("BB request timed out after 75 seconds."), { name: "BbRequestTimeoutError" }), taken: true }],
   ["the connection dropped", { error: new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) }), taken: true }],
@@ -442,7 +427,6 @@ test("an agent turn that starts after the verifier's model is looked up, before 
   const { kit, coordinatorId, agentThreadId, check, verifier, handOff } = await withAgent();
   await handOff();
   let answers = 0;
-  // why the first: issue_verdict looks up only the verifier's model; the agent's is the one stored as it handed off.
   kit.modelLookups.answered = () => {
     if (++answers === 1) void kit.startTurn(agentThreadId);
   };
@@ -579,7 +563,6 @@ test("a verdict that passes every criterion is In review with ✓ and the models
 test("an issue opened on the board reads what it is about, its brief, its criteria and each handoff with its verdict, names no model, and an issue it hasn't is refused", async () => {
   const { kit, coordinatorId, agentThreadId, opened, verifier, handOff, verdictReturned } = await withAgent();
   await handOff();
-  // why its turn ends: the findings go back to a1 before its next handoff, as they do once a verifier stops.
   await verdictReturned(FAILS);
   await handOff();
   await kit.call("issue_verdict", PASSES, verifier());
@@ -603,7 +586,6 @@ test("an issue opened on the board reads what it is about, its brief, its criter
 test("an issue opened on the board sends of each verdict only what the board shows: no checkout before it returns, no nudge, no fix round, no CI while its findings go back", async () => {
   const { kit, coordinatorId, agentThreadId, opened, verifier } = await withAgent();
   const shown = async () => (await opened()).rounds.at(-1)?.body.verdict ?? assert.fail("no verdict");
-  // As if the plugin reloaded between storing the handoff and starting its verifier: it waits, queued.
   const turnSeq = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
   const { headSha, ...report } = DONE;
   const handoff = { id: handoffIdSchema.parse("0b0e8f3e-8b2a-4c5f-9d0e-2f6a1c3b4d5e"), coordinatorId, issueId: i1, agentId: a1, at: Date.now(), turnSeq, ...report, status: "done" as const };
@@ -614,13 +596,11 @@ test("an issue opened on the board sends of each verdict only what the board sho
   await kit.tick();
   assert.deepEqual(await shown(), { state: "running", verifierThreadId: verifier() });
 
-  // Its findings on their way back to the agent: bb holds the send.
   let take = () => {};
   kit.sends.pending = new Promise((resolve) => (take = resolve));
   const verifierThreadId = verifier();
   await kit.call("issue_verdict", FAILS, verifierThreadId);
   await kit.idle(verifierThreadId, "Verdict returned.");
-  /** The returned verdict as the board is shown it, settled as `settlement`. */
   const failed = (settlement: object) => ({
     state: "returned",
     verifierThreadId,
@@ -640,8 +620,6 @@ test("an issue opened on the board sends of each verdict only what the board sho
   assert.deepEqual(await shown(), failed({ kind: "sent-back", ci: { kind: "none" } }));
 });
 
-// QA-03: a Claude Code verifier's per-command sandbox showed a boat sandbox's home dotfiles as
-// untracked, and its own "the tree is clean" check failed clean work and spent the fix round.
 test("an agent bb reads at the claimed commit on a clean tree is judged on its criteria alone, and its verifier is never asked to check the commit or the tree", async () => {
   const { kit, coordinatorId, agentThreadId, row, verifier, handOff } = await withAgent();
   await handOff();
@@ -674,7 +652,6 @@ test("a tree bb reads with changes fails the verdict with bb's evidence, whateve
   assert.equal(kit.store.agent(coordinatorId, a1)?.fixRounds, 1);
   assert.match(textOf(await kit.call("crew_catch_up", {}, threadId)), /Failed verification: not the claimed commit on a clean tree\. 2 of 2 criteria passed[^\n]*bb's git plugin read the agent's environment as it handed off: the working tree had 2 changed files/);
 
-  // The fix round works as before: the agent cleans up and hands off again, and a clean pass is verified.
   kit.git.changedFiles.clear();
   await handOff();
   await kit.call("issue_verdict", PASSES, verifier());
@@ -807,7 +784,6 @@ test("the switch applies to handoffs made after it, and setting it to what it is
 
 test("a verdict whose verifier never started is started by the next tick", async () => {
   const { kit, coordinatorId, agentThreadId, verdict } = await withAgent();
-  // As if the plugin reloaded between storing the handoff and starting its verifier.
   const id = handoffIdSchema.parse("0b0e8f3e-8b2a-4c5f-9d0e-2f6a1c3b4d5e");
   const turnSeq = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
   const checkout = { headSha: HEAD, changedFiles: [], changedFileCount: 0 };
@@ -853,7 +829,6 @@ test("a verifier whose sandbox was removed before its verdict reads Couldn't ver
   const { kit, doorbells, row, verdict, verifier, handOff } = await withAgent();
   await handOff();
   const verifierThreadId = verifier();
-  // As bb leaves it when the machine is removed: the environment destroyed, the verifier's start failed.
   kit.environments.destroyed.add(kit.environment(verifierThreadId));
   kit.thread(verifierThreadId).status = "error";
   await kit.tick();
@@ -985,7 +960,6 @@ test("while a verifier's ask is pending its row says so, the opened issue links 
   const { kit, row, opened, verdict, verifier, handOff } = await withAgent();
   await handOff();
   const verifierThreadId = verifier();
-  // As bb leaves it when the plugin missed the event (a reload): the ask pending, nothing announced.
   const thread = kit.thread(verifierThreadId);
   thread.asks.push({ id: "pint_missed", status: "pending", origin: { kind: "provider" }, payload: RECONNECT });
   thread.hasPendingInteraction = true;
@@ -1052,11 +1026,9 @@ test("a second done handoff supersedes the first verdict and stops its verifier,
   );
 });
 
-/** How many handoffs, checks and inbox events the plugin's database holds. */
 const rowCounts = (db: ReturnType<typeof memoryStorage>["db"]): number[] =>
   ["handoffs", "checks", "events"].map((table) => z.object({ count: z.number() }).parse(db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()).count);
 
-/** What agent_handoff answers a repeat done handoff of HEAD whose check stands `where`. */
 const repeatRefusal = (where: string): string =>
   `agent_handoff is refused and nothing was saved: ${HEAD} is checked out on a clean tree, as when you handed it off, and its check ${where}. That done handoff still stands. Hand off again only once you commit. To tell your regional manager something about this turn, use issue_comment. Stop here.`;
 
@@ -1227,8 +1199,6 @@ test("no registered tool can change whether a regional manager verifies, whoever
   const callers = [threadId, agentThreadId, verifier()];
   const inputs = [{}, { verify: false }, { coordinatorId, verify: false }, { id: "WEB-1", verify: false, enabled: false, verifier: null }];
   for (const { name, parameters } of kit.tools()) {
-    // why keys only: a value such as the result "unverifiable" is no way in. why not `verifier`: it
-    // names what checks an issue (a provider and a model, or null for the plugin's pick), never whether.
     assert.doesNotMatch(JSON.stringify(z.toJSONSchema(parameters, { io: "input" })), /"(?!verifier")[^"]*verif[^"]*":/i, `${name} takes no field about verification`);
     for (const caller of callers) for (const input of inputs) await kit.call(name, input, caller).catch(() => undefined);
   }
@@ -1253,7 +1223,6 @@ test("a done handoff's verifier runs on the verifier named on its issue, and the
 test("a verifier named that bb can't run in the agent's environment is passed over for today's choice, and the verdict says why", async () => {
   const { kit, threadId } = await coordinating();
   const { agentThreadId } = await startedAgent(kit, threadId, { doneCriteria: CRITERIA, verifier: { providerId: "codex", model: "gpt-default" } });
-  // bb lists codex there, but can't load its models in the agent's environment.
   kit.providers.list = kit.providers.list.map((provider) => (provider.id === "codex" ? { ...provider, models: null } : provider));
   await kit.call("agent_handoff", DONE, agentThreadId);
   await kit.idle(agentThreadId, "Handed off.");
@@ -1320,7 +1289,6 @@ test("a failure settled while a cap question is open, as when a person wakes the
   assert.deepEqual(kit.store.decisions(coordinatorId).map(({ cap, outcome }) => ({ cap, outcome })), [{ cap: 3, outcome: null }], "and asked nothing more");
 });
 
-/** The sections of a first message, each from its heading: what a test compares where a brief must not change. */
 const headingsOf = (prompt: string): string[] => prompt.split("\n\n").filter((part) => part.startsWith("#")).map((part) => part.split("\n")[0] ?? "");
 
 test("the fix round sent back to the agent lists each anchored must-fix with what it breaks, and only counts the confirmed and downgraded findings, which it doesn't carry", async () => {
@@ -1391,7 +1359,6 @@ test("issue_verdict refuses a must-fix triaged confirmed, an anchored should-fix
   }
 
   const verifierThreadId = verifier();
-  // The refusals' ways forward, followed: the must-fix anchored, the should-fix confirmed, the must-fix downgraded, the nit confirmed.
   assert.match(textOf(await kit.call("issue_verdict", { ...PASSES, triage: [anchored, confirmed, downgraded, nit] }, verifierThreadId)), /^Verdict recorded/);
   await kit.idle(verifierThreadId, "Verdict returned.");
   const stored = check().verdict;
@@ -1405,7 +1372,6 @@ test("issue_verdict refuses a must-fix triaged confirmed, an anchored should-fix
   assert.match(JSON.stringify(z.toJSONSchema(tool.parameters)), /For a downgrade, why the lower severity fits; for a downgraded must-fix, that it meets no anchor, as a principle violation or a bug that needs a contrived setup, or that it is marked missed\./, "a downgrade's reason asks why the lower severity fits, and the no-anchor reason only of a must-fix");
 });
 
-// why 4,096: bb truncates a tool's instructions past it, cutting the rules at their tail.
 test("issue_verdict's instructions, like every tool's, fit within bb's 4,096-character cap", async () => {
   const { kit } = await withAgent();
   const tools = kit.tools();
@@ -1413,7 +1379,6 @@ test("issue_verdict's instructions, like every tool's, fit within bb's 4,096-cha
   for (const { name, instructions } of tools) assert.ok((instructions ?? "").length <= 4_096, `${name}'s instructions are ${instructions?.length} characters`);
 });
 
-// why 3,600: room under bb's 4,096 for the rules the instructions quote to grow; the writing rules live in the verifier's rules and its skill.
 test("issue_verdict's instructions stay within 3,600 characters, and the verifier's rules and its skill carry \"How you write your verdict\"", async () => {
   const { kit, verifier, handOff } = await withAgent();
   await handOff();
@@ -1514,7 +1479,6 @@ test("issue_verdict refuses a bug anchored without the normal-use steps that rea
     "only a bug's anchor carries steps",
   );
 
-  // The refusal's way forward, followed: the race needs a read held mid-await, a contrived setup.
   const verifierThreadId = verifier();
   const downgraded = { finding: 2, result: "downgraded", to: "should-fix", reason: "Reached only with a read held mid-await by hand: a contrived setup." };
   assert.match(textOf(await kit.call("issue_verdict", { ...PASSES, triage: [principle, downgraded] }, verifierThreadId)), /^Verdict recorded: 2 of 2 criteria passed/);
@@ -1569,7 +1533,6 @@ test("blocking defects an earlier verifier found carry into the next round's fir
   await kit.idle(first, "Verdict returned.");
   await settled();
 
-  // Round 2 fixes the lost count and the name, not the crash.
   await handOff();
   const second = verifier();
   const prompt = kit.thread(second).spawnedWith.prompt ?? assert.fail("no prompt");
@@ -1655,7 +1618,6 @@ test("a verifier's first message holds the issue's decisions under a Decisions h
   const prompt = kit.thread(verdict?.state === "running" ? verdict.verifierThreadId : assert.fail("no verifier")).spawnedWith.prompt ?? assert.fail("no prompt");
   const decisions = prompt.split("\n\n## ").find((part) => part.startsWith("Decisions on WEB-1")) ?? assert.fail("no Decisions heading");
   assert.match(decisions, /^Decisions on WEB-1\n\nWhat the user and the regional manager decided about this issue: the decisions recorded on it, and the user's answers to the questions put to them\. They are part of the work, as its brief is: work that follows one is never a finding, and a must-fix that breaks one breaks a recorded decision\. A question not answered yet decides nothing\.\n\nOldest first; where two disagree, the later one wins\.\n\n/);
-  // why each item by itself: two made in one millisecond keep no order between them.
   const items = decisions.split("\n").filter((line) => line.startsWith("- "));
   assert.equal(items.length, 3, "the two decisions about the work, and the question still open");
   for (const item of [/: asked the user \(d2\): Cap the backoff at five minutes\? They answered at [^\n]+: Yes$/, /: Keep the helper named retry: the user's call\.$/, /: asked the user \(d3\): Log each retry\? Not answered yet\.$/]) {
@@ -1665,7 +1627,6 @@ test("a verifier's first message holds the issue's decisions under a Decisions h
 });
 
 test("a final check's first message gives its parent's brief and decisions, under a Decisions heading only when it has one, and ends with CREW.md whole", async () => {
-  /** The first message of WEB-1's final check, its decision `decision` recorded on it first (null: none). */
   async function finalCheckPrompt(decision: string | null): Promise<string> {
     const { kit, threadId, coordinatorId } = await coordinating();
     writeCrew(kit, coordinatorId);
@@ -1695,7 +1656,6 @@ const CREW_HEADINGS = ["## CREW.md: the rules every agent follows", "### Crew ru
 
 const CAP_FINDING = { title: "The backoff never caps", file: "src/retry.ts", line: 42, severity: "must-fix", claim: "The backoff never caps." } as const;
 
-/** WEB-1 after round 1, its review reporting CAP_FINDING, failed as the verifier anchored it and went back to the agent; then the agent's second done handoff, whose reviewer now runs. */
 async function afterBlockedRound() {
   const agent = await withAgent();
   const { kit, check, handOff } = agent;
@@ -1815,7 +1775,6 @@ test("issue_verdict keeps each attachment it could copy in as the verdict's reco
   assert.match(result, /^Verdict recorded: 2 of 2 criteria passed\./);
   assert.ok(result.endsWith(`Not attached, and recorded without it:\n- ${evidence}/run.mp4: it is over the 10 MB cap for one file; trim or compress it.`), result);
 
-  // As a release before verdicts kept attachments stored it: none in its JSON at all.
   db.prepare("UPDATE checks SET verdict = json_remove(verdict, '$.attachments')").run();
   assert.doesNotMatch(z.object({ verdict: z.string() }).parse(db.prepare("SELECT verdict FROM checks").get()).verdict, /attachments/);
   const old = verdict();

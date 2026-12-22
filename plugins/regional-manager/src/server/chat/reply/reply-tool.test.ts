@@ -7,15 +7,8 @@ import { coordinating } from "../../testing/flows.ts";
 import { isRefusal, settled, textOf } from "../../testing/helpers.ts";
 import { asShown } from "../../testing/fake-bb/desk.ts";
 
-// crew_reply takes a note the manager writes whole: a summary of one paragraph the chat shows as the
-// message, at most 300 characters as a reader sees them, led by its result, since a push shows only the first 180; at most one picture, shown open; and details,
-// folded under a Details row. What won't show as written is refused with what to move where, and
-// nothing reaches the chat; the manager sends it again, fixed, in the same turn. Called as bb calls a
-// plugin tool: with the calling thread, its project and an abort signal, and nothing else.
-
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
 
-/** A Claude Code manager with its chat on, reading the user's question; the chat's messages after its first. */
 async function asked() {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const chatThreadId = await kit.chatOn(coordinatorId);
@@ -23,13 +16,11 @@ async function asked() {
   await settled();
   const reply = (note: object) => kit.call("crew_reply", note, workThreadId);
   const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages.map(({ text }) => asShown(text)));
-  /** The note the chat's last message names, as its Details row reads it. */
   const opened = async () => {
     const directive = /::rm-notes\{ids="([^"]+)"\}/.exec(messages().at(-1) ?? "")?.[1];
     const read = await kit.rpc.chatNotes({ ids: idsOfDirective(directive) });
     return read?.message.kind === "note" ? read.message.note : assert.fail("the last message is no one note");
   };
-  /** Saves `name` in the work thread's storage, as the manager would before naming it. */
   const save = (name: string) => {
     const path = `/storage/${workThreadId}/${name}`;
     kit.hostFiles.set(`${LOCAL_HOST}:${path}`, PNG);
@@ -46,7 +37,6 @@ test("crew_reply's description and its summary put the result first, since a pus
     const property = properties[name];
     return (typeof property === "object" ? property.description : undefined) ?? assert.fail(`no ${name} description`);
   };
-  // why characters and no word on sentences: held to a sentence count, a manager joins its clauses with semicolons, and the summary grows.
   for (const [where, text] of Object.entries({ description: tool.description, summary: parameter("summary") })) {
     assert.match(text, /\bthe result and its main caveat, result first: a push and the sidebar show only the first 180 characters\. 300 as shown is the limit\./, where);
     assert.doesNotMatch(text, /about \d+ characters|not the aim/, `${where} sets no aim under the limit`);

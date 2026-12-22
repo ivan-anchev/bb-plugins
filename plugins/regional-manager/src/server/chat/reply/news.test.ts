@@ -4,11 +4,6 @@ import { failWrites } from "../../testing/test-store.ts";
 import { settled, textOf } from "../../testing/helpers.ts";
 import { MINUTE, COMPLETED, chatting, lead, SENT, KEPT } from "../../testing/chat/news.ts";
 
-// Every note of news is a message of its own, in a turn of its own, which bb's push plugin handles
-// like any turn: nothing joins an earlier message. It goes out as it is written, unless a message of
-// the user's is being answered: then it waits, and goes out after the answer as that turn closes, one
-// message per crew_reply, in order. Driven as bb drives the plugin: a wake's turn calls crew_reply.
-
 test("a wake's news goes out at once as a message of its own, with its time under it", async () => {
   const { kit, turns, wake, opened, idOf } = await chatting();
 
@@ -92,8 +87,6 @@ test("a post whose store write fails shows nothing and leaves the note waiting; 
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-// News waits only while a turn holds it: the user's message being read, or a question's card.
-
 test("a second crew_reply in a work turn that already replied is refused as such", async () => {
   const { kit, workThreadId, wake } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
@@ -126,7 +119,6 @@ test("news kept while the user's message was on its way goes out at the next tic
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-/** A message of the user's past what bb reads back in one answer (8 MiB, bb 0.52). */
 const OVERSIZED = [{ type: "text" as const, text: "a".repeat(8 * 1024 * 1024), mentions: [] }];
 
 test("a message past what bb reads back (8 MiB) is never passed on: the chat says why at once, and news after it goes out", async () => {

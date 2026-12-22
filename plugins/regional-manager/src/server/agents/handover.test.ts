@@ -21,7 +21,6 @@ const FAILS = {
   findings: [{ severity: "should-fix", title: "The cap is applied before the jitter", detail: "Apply it after." }],
 };
 
-/** A regional manager whose agent a1 holds a build issue WEB-1 in a worktree; every thread idle, so a message starts a turn. */
 async function handedTo(options: Parameters<typeof coordinating>[0] = {}, start: object = {}) {
   const { kit, threadId, coordinatorId } = await coordinating(options);
   const { agentThreadId } = await startedAgent(kit, threadId, { doneCriteria: CRITERIA }, start);
@@ -34,7 +33,6 @@ async function handedTo(options: Parameters<typeof coordinating>[0] = {}, start:
   };
   const agent = (id: typeof a1) => kit.store.agent(coordinatorId, id) ?? assert.fail(`no agent ${id}`);
   const firstMessage = (agentThread: string) => kit.thread(agentThread).spawnedWith.prompt ?? assert.fail("no first message");
-  /** The agent hands off and ends its turn. */
   async function handOff(agentThread: string, report: object = DONE): Promise<string> {
     const answer = textOf(await kit.call("agent_handoff", report, agentThread));
     await kit.idle(agentThread, "Handed off.");
@@ -271,9 +269,6 @@ test("an execution named on a handover is checked where the previous agent works
   assert.match(textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId)), /### Agents\n\n- a1, replaced, on codex gpt-default \(high\)\n- a2, holds it, on claude-code opus \(high\), @thread:\w+/);
 });
 
-// One thing at a time per issue (issue-turns.ts): each case holds one operation in bb while another
-// on the same issue is asked for, and checks that the second decided on what the first left.
-
 const PASSES = {
   criteria: [
     { criterion: 1, result: "pass", shows: "Ran it.", evidence: "$ npm test\n# pass 13\n# fail 0" },
@@ -282,14 +277,12 @@ const PASSES = {
   findings: [{ severity: "nit", title: "The retry log line repeats the payload", detail: "Log it once." }],
 };
 
-/** A promise bb's fake waits on, and the function that lets it go. */
 function hold(): { done: Promise<void>; release: () => void } {
   let release = (): void => assert.fail("never held");
   const done = new Promise<void>((resolve) => (release = resolve));
   return { done, release };
 }
 
-/** The verifier running a1's latest check. */
 function verifierOf(kit: Awaited<ReturnType<typeof handedTo>>["kit"], coordinatorId: Awaited<ReturnType<typeof handedTo>>["coordinatorId"]): string {
   const verdict = kit.store.latestHandoff(coordinatorId, a1)?.check?.verdict;
   return verdict?.state === "running" ? verdict.verifierThreadId : assert.fail(`the verdict is ${verdict?.state}`);
@@ -449,7 +442,6 @@ test("a handoff made while a handover stops its agent waits for WEB-1, then is r
   await kit.startTurn(agentThreadId);
   const handing = handover();
   await settled();
-  // a1 hands off while the handover stops it: the handoff waits for WEB-1.
   const spawned = kit.spawned();
   const handed = kit.call("agent_handoff", DONE, agentThreadId);
   await settled();
@@ -490,14 +482,12 @@ test("an accept whose read is answered just after a handover gives WEB-1 to a2 i
   await handOff(agentThreadId);
   assert.deepEqual(await row(), ["in-review", "Unverified: Retries land with backoff"]);
 
-  // why bb's thread lists: the views read WEB-1 from them, and from a1's done handoff as stored, with no turn read (issue-facts.ts standingOf).
   kit.threadLists.holding = true;
   const handingOver = kit.call("agent_start", { issue: "WEB-1" }, threadId);
   await settled();
   const accepting = kit.call("issue_update", { id: "WEB-1", status: "done" }, threadId);
   await settled();
   const acceptRead = kit.threadLists.held.pop() ?? assert.fail("the accept's read of WEB-1 isn't held");
-  // The handover's reads are answered until it has given WEB-1 to a2; the accept's, begun before, only then.
   while (kit.store.agents(coordinatorId).length < 2) {
     (kit.threadLists.held.shift() ?? assert.fail("the handover waits on nothing held, and a2 isn't written"))();
     await settled();
@@ -605,7 +595,6 @@ test("a verdict waiting for CI when its agent is replaced is kept whole, settled
   assert.match(read, /Passed every criterion: 2 of 2 criteria passed[\s\S]*CI: not waited for; a newer handoff or a handover replaced it first\.[\s\S]*1\. PASS: npm test passes\n   Shows: Ran it\.\n   \$ npm test[\s\S]*- The retry log line repeats the payload \(nit\): Log it once\./);
 });
 
-/** The message's own headings: every ATX heading outside a code fence. */
 function headingsOutsideFences(markdown: string): string[] {
   let fence: string | null = null;
   return markdown.split("\n").flatMap((line) => {

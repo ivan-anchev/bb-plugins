@@ -118,7 +118,6 @@ test("a handoff given no attachments stores none, and one stored before attachme
   assert.doesNotMatch(result, /Not attached/);
   assert.deepEqual(kit.store.latestHandoff(coordinatorId, a1)?.handoff.attachments, []);
 
-  // As a release before attachments stored it: no attachments in its JSON at all.
   db.prepare("UPDATE handoffs SET report = json_remove(report, '$.attachments')").run();
   assert.doesNotMatch(z.object({ report: z.string() }).parse(db.prepare("SELECT report FROM handoffs").get()).report, /attachments/);
   assert.deepEqual(kit.store.latestHandoff(coordinatorId, a1)?.handoff.attachments, []);
@@ -128,7 +127,6 @@ test("a handoff records where the agent's work is and what its thread runs on no
   const { kit, threadId, coordinatorId, agentThreadId } = await withAgent({ verify: false });
   const environmentId = kit.environment(agentThreadId);
   kit.git.checkouts.set(environmentId, "retries");
-  // The user switches the agent's model in bb's composer before it hands off.
   kit.thread(agentThreadId).execution = { model: "sonnet", reasoningLevel: "low", serviceTier: "default", permissionMode: "auto" };
   await kit.call("agent_handoff", DONE, agentThreadId);
 
@@ -234,10 +232,8 @@ test("an agent's rules, agent_handoff's instructions and the agent-work skill as
 
 test("a handoff stored under the old caps, 50 items of 2,000 characters in each list, still parses and shows whole in crew_catch_up, issue_read and its round", async () => {
   const { kit, threadId, coordinatorId, agentThreadId } = await withAgent({ verify: false });
-  // Each item is numbered at its start and ends in "$", so a missing or cut one can't match.
   const items = (list: string) => Array.from({ length: 50 }, (_, i) => `${list}${String(i).padStart(2, "0")}${"e".repeat(2_000 - list.length - 3)}$`);
   const lists = { did: items("d"), evidence: items("e"), concerns: items("c"), deviations: items("v"), findings: items("f") };
-  // why the store: agent_handoff takes no such handoff now; one it took before its caps tightened is stored like this.
   const turnSeq = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
   const at = Date.now();
   kit.store.insertHandoff({ id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: a1, at, turnSeq, ...REPORT, ...lists, attachments: [], status: "done", delivery: { kind: "commit", headSha: HEAD, prUrl: null } }, { kind: "unread", reason: "stored before the caps" }, null);

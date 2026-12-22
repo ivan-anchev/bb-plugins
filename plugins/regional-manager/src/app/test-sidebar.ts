@@ -1,6 +1,3 @@
-// Tests only: bb's sidebar as `experimental_useSidebarThreads` reports it, whole: a project, and an
-// idle, read thread in it titled as bb shows it; and bb's provider directory as
-// `experimental_useProviders` reports it.
 import type { PluginProvidersState, PluginSidebarProject, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 
 export const PROJECT: PluginSidebarProject = { id: "prj_1", name: "Webhooks", isPersonal: false, href: "/projects/prj_1", settingsHref: "/projects/prj_1/settings" };
@@ -48,7 +45,6 @@ export function sidebarThread(id: string, title: string): PluginSidebarThread {
 
 type ProviderInfo = PluginProvidersState["providers"][number];
 
-/** An agent provider as bb's directory lists it, its icon a glyph. */
 const provider = (id: string, displayName: string): ProviderInfo => ({
   id,
   displayName,

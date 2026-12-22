@@ -26,7 +26,6 @@ test("a regional manager is offered its tools, its skill and rules naming the pr
 });
 
 const WRITING_HEADING = "## How you write to the user";
-// why 32,768: bb truncates a configure result's instructions past it, cutting the rules' tail.
 const INSTRUCTIONS_CAP = 32_768;
 
 test("only a regional manager's rules say how it writes to the user, every direction of it, within bb's instructions cap", async () => {

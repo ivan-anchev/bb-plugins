@@ -1,6 +1,3 @@
-// Answers the user gave outside a question's card, which the regional manager records with
-// crew_record_answer, and questions it withdraws as moot with crew_withdraw_question: each leaves
-// Needs you, an answer recorded has the effect one given in the card has, and neither wakes the manager.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorContract } from "../../contract.ts";
@@ -17,7 +14,6 @@ const WEB_1 = issueIdSchema.parse("WEB-1");
 const QUESTION = "Target main or release/2?";
 const CAP_CHOICES = '"Accept as is, file follow-ups", "One more round", "Cancel the issue"';
 
-/** A regional manager, its thread idle, that filed WEB-1 in Backlog and asked QUESTION (d1) on it. */
 async function askedOnWeb1() {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
   await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
@@ -28,13 +24,11 @@ async function askedOnWeb1() {
   return { kit, threadId, coordinatorId, newDoorbells: () => kit.doorbellsSent(threadId).slice(doorbells) };
 }
 
-/** WEB-1 on the board as the app reads it: its lane's reason, and how many issues wait on the user. */
 async function needsYou(kit: Kit, coordinatorId: CoordinatorId) {
   const board = coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
   return { line: board.issues.find(({ id }) => id === "WEB-1")?.needsYou ?? null, count: (await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId] };
 }
 
-/** The user's comment `text` on `issueId`, posted from its tab, by its id. */
 async function userComment(kit: Kit, coordinatorId: CoordinatorId, issueId: string, text: string): Promise<string> {
   const { commentId } = await kit.rpc.commentIssue({ coordinatorId, issueId: issueIdSchema.parse(issueId), text, replyTo: null, submission: newSubmission() });
   return commentId;

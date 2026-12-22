@@ -10,10 +10,6 @@ import type { Verdict } from "../verdict/verdict.ts";
 import { followUpPlan } from "../verdict/rounds/follow-up.ts";
 import { bodyOf, finalRoundOf, roundOf } from "./round.ts";
 
-// A round's review: its step on the rail with how many findings the reviewer reported, how many
-// held and how many of those were downgraded; opened, each finding with its triage once the
-// verdict returned.
-
 const MANAGER = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 const BBP_19 = issueIdSchema.parse("BBP-19");
 const A1 = agentIdSchema.parse("a1");

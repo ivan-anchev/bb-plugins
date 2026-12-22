@@ -7,7 +7,6 @@ import { chatting, type Chatting, answered, textsOf, leadsOf, newsTurn, stalePos
 
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 
-/** The note ids the chat's messages name in their Details rows, in order. */
 const idsIn = (turns: ShownTurn[]): NoteId[] => turns.flatMap(({ messages }) => messages.flatMap(({ text }) => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(text)?.[1])));
 
 const failedNote = (reason: string) => `Something in my work thread failed. Open Work thread, above the composer, to see it. bb's reason: ${reason}`;
@@ -84,20 +83,14 @@ test("a fallback whose last words bb can't read (413) closes the turn saying it 
   assert.deepEqual(textsOf(turns()).at(-1), answered("And BBP-3?", ["BBP-3 is blocked."]));
 });
 
-/** The reads the relay makes of bb as it settles a chat: each kind's next reads fail as listed (null: that one answers). */
 const failingReads = {
   status: (kit: Kit, failures: (Error | null)[]) => void (kit.threadReads.failNext = failures),
   queue: (kit: Kit, failures: (Error | null)[]) => void (kit.queueReads.failNext = failures),
   events: (kit: Kit, failures: (Error | null)[]) => void (kit.turnEvents.failNext = failures),
 };
 
-/** How many reads of each kind the relay has made so far. */
 const readsOf = (kit: Kit): Record<keyof typeof failingReads, number> => ({ status: kit.threadReads.made, queue: kit.queueReads.made, events: kit.turnEvents.reads.length });
 
-/**
- * Ways the work thread moves while the user's message is open: a setup, then its steps, each one
- * signal of bb's that the relay settles the chat on, which one of bb's reads may fail through.
- */
 const signalled: { name: string; setup(chat: Chatting): Promise<void>; steps: ((chat: Chatting) => Promise<void>)[] }[] = [
   {
     name: "a wake fails with the user's message queued",
@@ -209,12 +202,6 @@ test("the fallback posts the work turn's last words, its lead under Details as w
   assert.deepEqual(textsOf(turns()), [answered("How do I check it?", [`npm test npm run build\n\n::rm-notes{ids="${first}"}`]), answered("And the update?", ["Update: the migration runs."])]);
   assert.deepEqual((await kit.rpc.chatNotes({ ids: [first] }))?.message, { kind: "note", note: { id: first, visual: null, details: code }, news: null }, "the code block, as written");
 });
-
-// No path posts a wall: a user's turn that ends with no crew_reply posts the manager's words as a
-
-// note, its first sentence with the rest under Details; or, when its crew_reply was refused and
-
-// none accepted, what it tried to send.
 
 const NINE_HUNDRED = `BBP-12 merged and its agent is archived. ${"The release notes list each change, and the migration runs on deploy. ".repeat(13)}`.slice(0, 900);
 

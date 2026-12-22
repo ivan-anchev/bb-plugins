@@ -5,14 +5,6 @@ import { afterEach, test } from "node:test";
 import { cleanup, render } from "@testing-library/react";
 import { createElement as h } from "react";
 
-// A part that opens and closes by height: shut, a disclosure is no height and a fold its first
-// lines, also after it was opened; open, nothing bounds it. A shut part that kept its open height
-// left an empty gap the size of what it hid under a chat note (BBP-313). Between the two its height
-// eases, in every browser, from where it stands: a height that changed at once moved a chat a whole
-// fold in one frame in WebKit (BBP-327), and content that grew as it opened, as an image loading,
-// showed at once as it ended. jsdom lays nothing out, so each case reads the height the stylesheet
-// allows the part, from jsdom's cascade, and plays the browser's layout and animations itself.
-
 const { Unfold } = await import("./unfold.tsx");
 
 afterEach(() => {
@@ -174,34 +166,21 @@ test("a part drawn open or shut, or drawn again as it was, eases nothing", () =>
   assert.deepEqual(motion.runs, []);
 });
 
-// ------------------------------------------------------------------ layer 2
-
-/** The most the stylesheet lets `part` stand, in pixels: the lower of a fixed height and max-height; Infinity when neither bounds it. */
 function heightBound(part: Element): number {
   const { height, maxHeight } = getComputedStyle(part);
   return Math.min(Infinity, ...[height, maxHeight].filter((value) => /^\d+(\.\d+)?px$/u.test(value)).map(parseFloat));
 }
 
-/** One animation the part started: its max-height from and to, its timing, and whether a later press stopped it. */
 type Run = { from: string; to: string; duration: number; easing: string; cancelled: boolean };
 
-/** The browser under every element, played for a test and restored after it. */
 const browser = (() => {
   const restores: (() => void)[] = [];
-  /** Replaces `object`'s `name` until restore. */
   const replace = (object: object, name: string, descriptor: PropertyDescriptor) => {
     const own = Object.getOwnPropertyDescriptor(object, name);
     Object.defineProperty(object, name, { configurable: true, ...descriptor });
     restores.push(() => (own === undefined ? Reflect.deleteProperty(object, name) : Object.defineProperty(object, name, own)));
   };
   return {
-    /**
-     * Plays the browser's layout and animations: every element's content `contentPx` tall and 600px
-     * wide until `resize` changes it and tells each ResizeObserver, as the browser does, as it first
-     * observes too.
-     * An element stands at `standingPx` while an animation runs, and at the height its style allows
-     * once none does. Records each animation started, running until `finish` or until it is cancelled.
-     */
     play({ contentPx, standingPx = 0 }: { contentPx: number; standingPx?: number }) {
       const runs: Run[] = [];
       const observers: (() => void)[] = [];
@@ -223,7 +202,6 @@ const browser = (() => {
             get playState() {
               return run.cancelled ? "idle" : index <= finished ? "finished" : "running";
             },
-            // why only while it runs: cancelling a finished animation changes nothing a reader sees.
             cancel: () => void (run.cancelled ||= index > finished),
           };
         },

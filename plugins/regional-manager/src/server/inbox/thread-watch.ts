@@ -1,6 +1,3 @@
-// bb's thread events about agents, turned into inbox events. They stand in for the report to the
-// parent that agents spawn without: a failure, a question for the user. A turn that ended is judged
-// by turn-end.ts. Each handler skips threads another plugin made before it touches SQLite.
 import type { Agent } from "../../model/agent/agent.ts";
 import { holderOfThread, type ThreadRef } from "../agents/events/holder.ts";
 import { questionOf, type InteractionPayload } from "../../model/interaction.ts";
@@ -9,7 +6,6 @@ import type { Inbox } from "./inbox.ts";
 
 type Interaction = { payload: InteractionPayload };
 
-/** The parts of bb the watch uses, down to the fields it reads. */
 type WatchBb = {
   pluginId: string;
   events: {
@@ -30,7 +26,6 @@ export function watchAgentThreads({ bb, store, inbox }: Deps): void {
 
   bb.events.on("interaction.pending", ({ thread, interaction }) => {
     const agent = holderOfThread(bb.pluginId, store, thread);
-    // why tell the regional manager: only the user can answer an agent's question or approval, and it says so in its reply.
     if (agent !== null) inbox.record(agent.coordinatorId, { kind: "needs-input", ...on(agent), question: questionOf(interaction.payload) });
   });
 }

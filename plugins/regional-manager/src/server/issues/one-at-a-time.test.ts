@@ -1,6 +1,3 @@
-// One thing at a time per issue (issue-turns.ts), across the tools, the tick and bb: each case holds
-// one operation in bb, or leaves a thread running that the plugin no longer counts on, and checks
-// that nothing the plugin starts or wakes on the issue runs beside another thread of it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema } from "../../model/agent/agent.ts";
@@ -11,32 +8,26 @@ import { bbHttpError, isRefusal, settled, textOf, threadIn } from "../testing/he
 
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");
-/** A commit after the handed-off one, as a later turn makes it. */
 const NEXT_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 const DONE = { status: "done", summary: "Retries land with backoff", did: ["Added exponential backoff"], evidence: ["npm test: 12 passing"], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 const FAILS = { criteria: [{ criterion: 1, result: "fail", shows: "Ran it.", evidence: "$ npm test\nnot ok 13" }], findings: [] };
 const PASSES = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "$ npm test\nok" }], findings: [] };
 
-/** A promise bb's fake waits on, and the function that lets it go. */
 function hold(): { done: Promise<void>; release: () => void } {
   let release = (): void => assert.fail("never held");
   const done = new Promise<void>((resolve) => (release = resolve));
   return { done, release };
 }
 
-/** A regional manager whose agent a1 holds WEB-1, every thread idle; a tool call waits `turnWaitMs` for WEB-1's turn. */
 async function onI1(turnWaitMs?: number) {
   const { kit, threadId, coordinatorId } = await coordinating(turnWaitMs === undefined ? {} : { turnWaitMs });
   const { agentThreadId } = await startedAgent(kit, threadId);
   kit.thread(threadId).status = "idle";
   kit.thread(agentThreadId).status = "idle";
   const start = async () => kit.call("agent_start", { issue: "WEB-1" }, threadId);
-  /** Every thread bb spawned for a1's checks in one of `kinds`, oldest first. */
   const childrenOf = (...kinds: string[]) =>
     [...Array(kit.spawned()).keys()].map((i) => kit.thread(`thr_${i + 1}`)).filter((thread) => thread.spawnedWith.parentThreadId === agentThreadId && kinds.includes(kit.store.roleOfThread(thread.id)?.kind ?? ""));
-  /** Every verifier bb spawned for a1, oldest first; its reviewers, a1's children too, left out. */
   const verifiers = () => childrenOf("verifier");
-  /** Every reviewer and verifier bb spawned for a1, oldest first. */
   const checkers = () => childrenOf("reviewer", "verifier");
   const check = () => kit.store.latestHandoff(coordinatorId, a1)?.check ?? assert.fail("no check");
   return { kit, threadId, coordinatorId, agentThreadId, start, verifiers, checkers, check };
@@ -142,7 +133,6 @@ test("a queued message the handover can't take back, a failed delete or one the 
 
   kit.queueDeletes.failure = null;
   await kit.dispatch(kit.queued(agentThreadId)[0] ?? assert.fail());
-  // The user queues one of their own; the plugin never takes back what it didn't queue.
   kit.userQueues(agentThreadId, "Wait, use jitter too.");
   assert.match(textOf(await start()), /^agent_start is refused: bb still has a message from the user queued for a1/);
 });
@@ -178,7 +168,6 @@ test("a tick skips an issue whose turn is held, and still serves another issue a
   await kit.startTurn(agentThreadId);
   const stopping = kit.call("agent_stop", { agent: "a1" }, threadId); // holds WEB-1 while bb stops a1
   await settled();
-  // The user archives both agents' threads: the tick ends each agent, in its issue's turn.
   kit.thread(agentThreadId).archivedAt = 5_000;
   kit.thread(other).archivedAt = 5_000;
 
@@ -315,14 +304,8 @@ test("findings on their way when the plugin is disposed settle nothing once bb a
   assert.equal(reloaded?.state === "returned" && reloaded.settlement.kind, "maybe-sent-back");
 });
 
-// An agent and its own verifier share its environment, and the plugin never runs them together:
-// a verifier starts or is reminded only while bb reports its agent idle, findings go back only once
-// bb reports the verifier no longer running, and a manager's message stops a running check first.
-
-/** The statuses of a1's thread and of a verifier's, in that order. */
 const statusesOf = (kit: Awaited<ReturnType<typeof onI1>>["kit"], agentThreadId: string, verifier: string) => [kit.thread(agentThreadId).status, kit.thread(verifier).status];
 
-/** a1 commits a change in a turn of its own and hands it off as done, as an agent does, and that turn ends; returns its verifier, running. */
 async function handedOff({ kit, coordinatorId, agentThreadId, verifiers }: Awaited<ReturnType<typeof onI1>>): Promise<string> {
   await kit.startTurn(agentThreadId);
   const headSha = String(kit.store.record(coordinatorId, i1).length + 1).padStart(40, "0");
@@ -500,10 +483,6 @@ test("B7: a quiet verifier isn't reminded while a person has woken a1; the remin
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"]);
 });
 
-// Where the environment changes hands, the side giving it up is stopped whatever bb reports: a
-// thread bb reports idle can still hold a background command, whose finish starts a new turn there
-// by itself unless a stop ended it (kit.leavesBackground, kit.backgroundFinishes).
-
 test("a1 idle with a background command after its done handoff is stopped before its verifier starts, so it never wakes beside it; its handoff stands, WEB-1 stays Verifying, and the manager hears nothing", async () => {
   const { kit, coordinatorId, agentThreadId, verifiers, check } = await onI1();
   await kit.startTurn(agentThreadId);
@@ -594,15 +573,6 @@ test("agent_message stops a1's verifier idle with a background command before it
   assert.deepEqual([kit.thread(verifier).turns.length, ...statusesOf(kit, agentThreadId, verifier)], [turns, "active", "idle"], "the verifier never woke beside a1");
 });
 
-// Each place that gives WEB-1's environment to one thread quiets every other thread of WEB-1 the same way
-// (quiet.ts): takes back what the plugin queued for it, stops it whatever bb reports, and confirms.
-// A reminder bb queued behind a verifier's own turn is what a stop alone leaves (R140).
-
-/**
- * The verifier goes idle without a verdict while its turn left a background command; as the plugin's
- * look reads its environment, the command finishes and starts a new turn there, so bb queues the
- * plugin's reminder behind it. Returns the reminder's id in bb's queue.
- */
 async function reminderQueuedBehind(kit: Awaited<ReturnType<typeof onI1>>["kit"], verifier: string): Promise<string> {
   kit.leavesBackground(verifier);
   kit.environments.holding = true;
@@ -732,7 +702,6 @@ test("R143: a manager's message refused on another thread's queue keeps WEB-1 un
   assert.notEqual(verifier, old);
   await reminderQueuedBehind(kit, verifier);
 
-  // bb can't read the old verifier's queue; the first message's delete of the reminder fails, and its read again of the verifier's queue, still showing the reminder, answers late.
   const late = hold();
   let verifierReads = 0;
   kit.queueReads.read = async (thread) => {
@@ -771,7 +740,6 @@ test("R141: the reminder stops a1 idle with a background command first, after a 
   assert.deepEqual([check().verdict.state, kit.thread(agentThreadId).status], ["running", "active"], "bb started a1; the check stays, as nothing says the message landed");
 
   kit.leavesBackground(agentThreadId);
-  // why its verifier was reminded: the message's quiet cut its turn short, and a1's turn ended with the code unchanged.
   await kit.idle(agentThreadId, "Added jitter to the notes only.");
   assert.deepEqual(statusesOf(kit, agentThreadId, verifier), ["idle", "active"], "the verifier was reminded");
   await kit.backgroundFinishes(agentThreadId);

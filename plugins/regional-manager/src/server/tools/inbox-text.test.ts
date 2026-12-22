@@ -40,7 +40,6 @@ const handoff: Handoff = {
   delivery: { kind: "commit", headSha: SHA, prUrl: null },
 };
 
-/** The handoff, checked with this verdict after `review`, on the issue that named `verifier` and `reviewer` (null: none). */
 const checkedWith = (verdict: Verdict, verifier: Execution | null = null, review: Review = { state: "none" }, reviewer: Execution | null = null): Handed => ({
   handoff,
   check: {
@@ -59,7 +58,6 @@ const checkedWith = (verdict: Verdict, verifier: Execution | null = null, review
   },
 });
 
-/** a1, as stored when it handed off, on `execution`. */
 const agentOn = (execution: Execution) => ({ agents: (): Agent[] => [{ id: agentId, coordinatorId, issueId, placement: { kind: "worktree" }, base: { kind: "default" }, execution, threadId: "thr_a1", checkout: { environmentId: null, branch: null, head: null }, fixRounds: 0, startedAt: 1_000, ended: null }] });
 
 const returned = (results: CriterionResult[], ranOn: Pick<Execution, "providerId" | "model"> = { providerId: "codex", model: "gpt-default" }, sameModel = false): Extract<Verdict, { state: "returned" }> => ({
@@ -170,7 +168,6 @@ test("a review by a reviewer named on the issue says it ran as named, after the 
   assert.doesNotMatch(handoffText(checkedWith(verdict, null, review), agentOn(CODEX)), /named on WEB-1/, "none named, nothing said");
 });
 
-/** What catch-up looks up for WEB-1, whose record is `record`, and its follow-up WEB-2, titled as filed. */
 const lookupsOf = (record: readonly Handed[]): Lookups => ({
   titles: new Map([[issueId, "Add retries"], [FOLLOW_UP, "Follow-ups from WEB-1: Add retries"]]),
   handoff: (id) => record.find((one) => one.handoff.id === id) ?? null,
@@ -189,7 +186,6 @@ const FOLLOW_UP = issueIdSchema.parse("WEB-2");
 const LOG_IT = { title: "Log each retry", file: "src/retry.ts", line: 10, severity: "should-fix", claim: "Log each retry.", origin: "new" } as const;
 const NAME_IT = { title: "Name the constant", file: "src/retry.ts", line: 3, severity: "nit", claim: "Name the constant.", origin: "new" } as const;
 
-/** A check of the handoff whose reviewer reported `findings`, each of which the verifier confirmed, with every criterion `result`, stamped with `followUpId`. */
 function confirmedAll(findings: (typeof LOG_IT | typeof NAME_IT)[], result: CriterionResult, followUpId: Check["followUpId"] = null): Handed {
   const review: Review = { state: "reported", at: 4_000, reviewerThreadId: "thr_r", findings: [...findings], earlier: [], model: { providerId: "claude-code", model: "sonnet" } };
   const handed = checkedWith({ ...returned([result]), triage: findings.map((finding) => ({ ...finding, result: "confirmed", reason: "It holds." })) }, null, review);

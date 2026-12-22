@@ -1,8 +1,3 @@
-// Tests only: an issue's tab as bb mounts it in its regional manager's side panel, with the params it
-// was opened with, reading the plugin: the issue's row and the rows its relations name from the
-// board's read, its feed from issueFeed and the rounds opened in it from roundBodies. bb hands the
-// same params back after a reload, so a tab mounted with them is the tab that survived one. And a
-// BBP-19-shaped feed to mount it with.
 import "./test-browser.ts";
 import assert from "node:assert/strict";
 import type { ExperimentalFilePreviewOptions, JsonValue, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
@@ -19,7 +14,6 @@ import { coordinatorIdSchema } from "../../model/role.ts";
 import type { CriterionResult, ShownVerdict } from "../../model/verdict/verdict.ts";
 import { PROJECT, PROVIDERS, sidebarThread } from "../test-sidebar.ts";
 
-// why: jsdom has none of these; the working ring asks for Reduce motion and a canvas.
 Object.assign(globalThis, {
   ResizeObserver: class {
     observe() {}
@@ -32,12 +26,10 @@ HTMLCanvasElement.prototype.getContext = () => null;
 export const { issueTab } = await import("../board/issue-tab/issue-tab.tsx");
 
 export const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
-/** The name bb shows COORDINATOR's thread by, which names the regional manager. */
 export const MANAGER_NAME = "Webhook retries";
 export const SHA = "4b1d9e0c2a7f3e5d6c8b9a0f1e2d3c4b5a697881";
 export const id = (raw: string) => issueIdSchema.parse(raw);
 export const agent = (raw: string) => ({ id: agentIdSchema.parse(raw), threadId: `thr_${raw}` });
-/** An agent as an issue's feed lists it: on `providerId`, ended at `endedAt` (null: it holds the issue). */
 export const assignee = (raw: string, providerId: string, endedAt: number | null): IssueFeed["agents"][number] => ({ ...agent(raw), providerId, ended: endedAt === null ? null : { at: endedAt } });
 
 export const issue = (raw: string, fields: Partial<IssueRow>): IssueRow => ({
@@ -62,7 +54,6 @@ const [A1, A2] = [agentIdSchema.parse("a1"), agentIdSchema.parse("a2")];
 const handoffId = (n: number) => handoffIdSchema.parse(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`);
 export const roundKey = (n: number) => roundKeySchema.parse(`h-${handoffId(n)}`);
 
-/** Round `number` by `agentId`, its verdict's results, the fix round its findings reached the agent as (null: none went back). */
 function round(number: number, agentId: typeof A1, at: number, results: CriterionResult[], fixRound: number | null): Round {
   const failed = results.some((result) => result !== "pass");
   return {
@@ -77,12 +68,10 @@ function round(number: number, agentId: typeof A1, at: number, results: Criterio
   };
 }
 
-/** What the run showed of a criterion in a line, by its result. */
 export const SHOWS: Record<CriterionResult, string> = { pass: "Ran it and saw it hold.", fail: "1 failing: caps the backoff", unverifiable: "Needs a live bb server, which this sandbox can't reach." };
 
 const roundEntry = (made: Round): Entry => ({ kind: "round", round: made });
 
-/** BBP-19 in short: a1 failed twice and was replaced, a2 passed; a question answered, one open; #219 merged. */
 export const FEED: IssueFeed = {
   description: "Failed webhook deliveries are lost.",
   brief: "Retry failed deliveries with backoff.",
@@ -107,7 +96,6 @@ export const FEED: IssueFeed = {
   ],
 };
 
-/** A returned verdict on round `n`, judging CRITERIA as `results` say. */
 function verdictOf(n: number, results: readonly CriterionResult[]): ShownVerdict {
   return {
     state: "returned",
@@ -123,7 +111,6 @@ function verdictOf(n: number, results: readonly CriterionResult[]): ShownVerdict
   };
 }
 
-/** What each round of FEED opens to. */
 export function bodyOf(n: number): RoundBody {
   const results = FEED.entries.flatMap((entry) => (entry.kind === "round" && entry.round.number === n ? (entry.round.verdict?.criteria.map(({ result }) => result) ?? []) : []));
   return {
@@ -137,19 +124,13 @@ export function bodyOf(n: number): RoundBody {
   };
 }
 
-/** The body of the FEED round a roundBodies key names; null for a key naming none of them. */
 function bodyOfKey(key: string): RoundBody | null {
   const named = parseRoundBodyKey(key);
   const made = FEED.entries.find((entry) => entry.kind === "round" && entry.round.key === named?.round);
   return made?.kind === "round" ? bodyOf(made.round.number) : null;
 }
 
-/** How the plugin answers a comment posted from the tab: its output, a promise of it, or a throw. */
 type CommentAnswer = (input: unknown) => unknown;
-/**
- * `managerListed`: whether bb lists the regional manager's thread, which names it (false: archived); `live`, the other threads bb's sidebar lists, as its agents';
- * `openAttachment`, how the plugin answers an attachment's open (default: it names the manager's thread and a path); `preview`, whether bb's panel takes a file to open (default: it does).
- */
 type MountOptions = {
   feedOf?: (issueId: string) => IssueFeed;
   bodies?: (key: string) => RoundBody | null;
@@ -160,7 +141,6 @@ type MountOptions = {
   preview?: boolean;
 };
 
-/** The tab mounted with `params`, on a board of `issues`; the reads and writes it made, and ways to make the plugin answer anew. */
 export async function mount(
   params: JsonValue | null,
   issues: readonly IssueRow[],
@@ -220,18 +200,14 @@ export async function mount(
     bodyReads,
     answers,
     comments,
-    /** Each attachment the tab asked the plugin to open, and each file it then asked bb's panel to preview. */
     opens,
     previews,
-    /** The issue's own article; its rounds and decisions are articles inside it. */
     tab: () => within(view.container.querySelector<HTMLElement>("article.rmi-detail") ?? assert.fail("no issue drawn")),
-    /** The board reads again, with `next` as its rows. */
     async reread(next: readonly IssueRow[]) {
       currentIssues = next;
       await view.experimental_invalidateRpc([`board:${COORDINATOR.id}`]);
       await act(async () => {});
     },
-    /** The issue's feed reads again, as its tag is invalidated, answering `next`. */
     async refeed(issueId: string, next: (issueId: string) => IssueFeed) {
       currentFeed = next;
       await view.experimental_invalidateRpc([issueTag(COORDINATOR.id, id(issueId))]);
@@ -240,19 +216,15 @@ export async function mount(
   };
 }
 
-/** The plugin's answer to an attachment's open: written into the manager's thread storage, under attachments/<id>/. */
 function opensInManagerStorage(input: unknown) {
   const { id } = coordinatorContract.openAttachment.input.parse(input);
   return { threadId: COORDINATOR.threadId, path: `attachments/${id}/findings.md` };
 }
 
-/** Mounted on `issueId`, once its feed has drawn. */
 export async function opened(issueId: string, issues: readonly IssueRow[], options: MountOptions = {}) {
   const mounted = await mount({ issueId }, issues, options);
-  // why as written: a description is Markdown, whose line breaks the default matcher would fold.
   await within(await mounted.view.findByRole("article", { name: issueId })).findByText((options.feedOf ?? (() => FEED))(issueId).description, { normalizer: (text) => text });
   return mounted;
 }
 
-/** The headings of the tab's sections, in order. */
 export const headings = (tab: ReturnType<typeof within>) => tab.getAllByRole("heading", { level: 3 }).map((heading: HTMLElement) => heading.textContent);

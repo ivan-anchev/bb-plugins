@@ -1,8 +1,3 @@
-// Issue 06's acceptance criteria, through the harness: a handover that moves the work to a new
-// environment on a branch cut from the previous agent's. Criteria 5 to 9 involve a sandbox; here the
-// fake bb stands in for it as the probes observed it: a sandbox clones its base from origin (SH2),
-// its branch reaches origin only when pushed (SH4), its last thread's archive destroys it (SH5), and
-// bb's git plugin can't read it while suspended (SH5). GitHub is the fake gh's pull requests.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema } from "../../model/agent/agent.ts";
@@ -19,19 +14,15 @@ const LATER = "2222222222222222222222222222222222222222";
 const BLOCKED = { status: "blocked", summary: "Needs the staging key", did: ["Wrote the retry loop"], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: COMMITTED };
 const WORKTREE = { kind: "worktree" };
 const SANDBOX = { kind: "provider", environmentProviderId: "boat-sandbox", machineInputs: { preset: "small" } };
-// why: whether an agent opens a pull request is its brief's call, so a handover's own words never tell it to.
 const OPEN_A_PULL_REQUEST = /open (a|its|your)( own)? (pull request|merge request|PR|MR)|open one\b|pull request of your own/i;
 
-/** A regional manager whose agent a1 holds build issue WEB-1, started with `start` (a worktree by default), working. */
 async function holding(start: object = {}) {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
   const { agentThreadId } = await startedAgent(kit, threadId, {}, start);
   const call = async (input: object = {}) => kit.call("agent_start", { issue: "WEB-1", ...input }, threadId);
   const agent = (id: typeof a1) => kit.store.agent(coordinatorId, id) ?? assert.fail(`no agent ${id}`);
   const environmentOf = (thread: string) => kit.environment(thread);
-  /** The commit checked out in the thread's environment, as `git log -1` shows it. */
   const headOf = (thread: string) => kit.git.heads.get(environmentOf(thread)) ?? HEAD;
-  /** The branch checked out in the thread's environment (a1's by default) is pushed at its head, and a pull request opened from it. */
   const pushAndOpen = (thread = agentThreadId) => {
     const branch = kit.push(thread);
     kit.github.prs.set(branch, { number: 44, state: "OPEN", isDraft: false, reviewDecision: null, head: headOf(thread), rollup: "SUCCESS", failed: [] });
@@ -108,7 +99,6 @@ test("criterion 1: a move cuts from the branch a1's environment has checked out,
   assert.deepEqual(agent(a2).base, { kind: "cut", from: "a1", branch: "bb/retry-jitter", via: "local", head: LATER });
   assert.equal(kit.repo.local.get(branch), COMMITTED, "not cut from the branch on record");
 
-  // Through origin, the proof is asked of the branch checked out, at its head.
   kit.git.checkouts.set(environmentOf(local), "bb/retry-backoff");
   kit.commit(local, COMMITTED);
   assert.equal(pushAndOpen(local), "bb/retry-backoff");

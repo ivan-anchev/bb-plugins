@@ -10,44 +10,28 @@ import { coordinating, failsVerification, startedAgent, toCap } from "../../test
 import { ISSUE, issueIn, settled, textOf, threadIn } from "../../testing/helpers.ts";
 import { asShown } from "../../testing/fake-bb/desk.ts";
 
-// A question the user is asked on one of a chat manager's issues gets one line in the chat, the
-// plugin's, pointing to it: a now note about the issue. It goes out at once as a message of its own
-// (a turn of its own, so bb pushes it), as every note of news does, and nothing joins it later; while the user's
-// own message is being answered, it goes out as that turn closes, after the answer, still alone. A
-// question answered, withdrawn or lapsed before then gets none. Driven through the relay as bb
-// drives it, and asserted as bb holds the chat: every turn, every message whole, and each turn's end.
-
 const MINUTE = 60_000;
 const OPENING = "I have a question for you on ";
-/** The plugin's id, as the harness loads it: an issue's link names it. */
 const PLUGIN_ID = "regional-manager";
-/** A turn's end as bb records one the desk completed. */
 const COMPLETED = { status: "completed", error: null } as const;
 const d1 = decisionIdSchema.parse("d1");
 
-/** A started manager with its chat on, and two issues on its board. */
 async function chatting(options: { verify?: boolean } = {}) {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: options.verify ?? false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
   const [design, ci] = [await filed("Image width"), await filed("CI")];
-  /** The pointer's line to `question` on `issueId`. */
   const pointer = (issueId: string, question: string) => `${OPENING}${issueLinkMarkdown(PLUGIN_ID, { coordinatorId, issueId: issueIdSchema.parse(issueId) })}: ${question}`;
-  /** The chat's turns after its first, which only says it opened, exactly as bb holds them: who opened each, the user's words, every message whole, and its end. */
   const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ by, user, messages, end }) => ({ by, user, messages: messages.map(({ text }) => asShown(text)), end }));
-  /** A note's id, by its summary as the store keeps it. */
   const idOf = (summary: string) => z.string().parse(storage.db.prepare("SELECT id FROM chat_notes WHERE summary = ?").pluck().get(summary));
-  /** The message notes go out as: `lead`, then the directive naming each note, by its summary, row by row. */
   const message = (lead: string, ...rows: string[]) => `${lead}\n\n::rm-notes{ids="${rows.map(idOf).join(",")}"}`;
-  /** crew_ask_user on `issue` from the work thread; what it answered. */
   const ask = async (issue: string, question: string) => {
     kit.clock.now += MINUTE;
     const result = textOf(await kit.call("crew_ask_user", { question, options: ["Cap", "Fill"], issue }, workThreadId));
     await settled();
     return result;
   };
-  /** A wake whose turn writes `note` with crew_reply, then ends. */
   const wake = async (note: { summary: string }) => {
     kit.clock.now += MINUTE;
     await kit.woken(workThreadId, "[Regional Manager] 1 update.");
@@ -56,17 +40,14 @@ async function chatting(options: { verify?: boolean } = {}) {
     await settled();
     return said;
   };
-  /** The user sends `text` in the chat. */
   const send = async (text: string) => {
     await kit.desks.send(chatThreadId, [{ type: "text", text, mentions: [] }]);
     await settled();
   };
-  /** What the directive draws for the chat's last message. */
   const opened = async (...rows: string[]) => (await kit.rpc.chatNotes({ ids: rows.map((summary) => noteIdSchema.parse(idOf(summary))) }))?.message;
   return { kit, coordinatorId, workThreadId, chatThreadId, design, ci, pointer, turns, message, ask, wake, send, opened };
 }
 
-/** A turn the desk opened and completed, holding `messages`. */
 const deskTurn = (...messages: string[]) => ({ by: "desk", user: [], messages, end: COMPLETED });
 
 test("a question on an issue posts exactly one line in a turn of its own that ends, so bb pushes it: the issue's link and the question's first sentence", async () => {

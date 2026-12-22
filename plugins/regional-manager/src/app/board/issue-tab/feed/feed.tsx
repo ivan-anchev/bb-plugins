@@ -1,9 +1,3 @@
-// An issue's feed in its tab: its Done when (done-when/), then Activity, every entry in the order it
-// happened, each drawn by its kind, under a filter: All, Rounds or Discussion. The entries are the
-// issueFeed read's; the filter and which rounds and runs are open are the reader's own choices, kept in state
-// across reads and never seeded from one. Between two cards, two or more quiet rows fold to one
-// (line/runs.ts), which opens on press. Asked from the issue's row under Needs you, it shows the
-// question that row names, focused on its first row (question-reveal.ts).
 import "./feed.css";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { IssueFeed, IssueRow } from "../../../../contract.ts";
@@ -40,9 +34,6 @@ type FeedProps = { coordinatorId: CoordinatorId; issue: IssueRow; feed: IssueFee
 export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   const titleId = useId();
   const [filter, setFilter] = useState<Filter>("all");
-  // The rounds the reader opened, folded or engaged with. why only their choices: a read that brings a
-  // new round keeps what they chose, and a round nobody chose is open while it is the latest. why
-  // engaging counts: a new round must not fold the one the reader is reading, or drop focus inside it.
   const [chosen, setChosen] = useState<ReadonlyMap<RoundKey, boolean>>(new Map());
   const rounds = roundsIn(feed.entries);
   const latest = rounds.at(-1)?.key ?? null;
@@ -52,11 +43,9 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
   const runs = useOpenRuns();
   const { asked, taken } = useQuestionReveal(coordinatorId, issue.id);
   const revealing = asked ? waitedOn(feed.entries, issue.status) : null;
-  // why during render: a reveal asked while Rounds hides the questions shows them all.
   if (revealing !== null && filter === "rounds") setFilter("all");
   useEffect(
     function takeRevealOfNone() {
-      // why an effect: the request lives outside React, in the app's memory the Board shares.
       if (asked && revealing === null) taken();
     },
     [asked, taken, revealing],
@@ -100,7 +89,6 @@ export function Feed({ coordinatorId, issue, feed }: FeedProps) {
 
 type ItemViewProps = { item: Item; agents: FeedAgents; isRunOpen(run: Run): boolean; onRunToggle(run: Run): void; children(card: CardEntry): ReactNode };
 
-/** One item of Activity: a card as `children` draws it, a quiet row, or a run of rows folded. */
 function ItemView({ item, agents, isRunOpen, onRunToggle, children }: ItemViewProps) {
   switch (item.kind) {
     case "card":
@@ -121,7 +109,6 @@ type CardViewProps = {
   agents: FeedAgents;
   comments: ReadonlyMap<CommentId, Comment>;
   entry: CardEntry;
-  /** The question asked to be shown, null for none; `onRevealed` once it showed. */
   revealing: DecisionId | null;
   onRevealed(): void;
   isOpen(round: Round): boolean;
@@ -129,7 +116,6 @@ type CardViewProps = {
   onEngage(round: Round): void;
 };
 
-/** A round, a decision or a comment as its card. */
 function CardView({ coordinatorId, issue, agents, comments, entry, revealing, onRevealed, isOpen, onToggle, onEngage }: CardViewProps) {
   switch (entry.kind) {
     case "round":
@@ -146,14 +132,11 @@ function CardView({ coordinatorId, issue, agents, comments, entry, revealing, on
   }
 }
 
-/** The feed's comments, by id. */
 const commentsIn = (entries: readonly Entry[]): Map<CommentId, Comment> => new Map(entries.flatMap((entry) => (entry.kind === "comment" ? [[entry.comment.id, entry.comment] as const] : [])));
 
-/** Each cap question among the entries, by its id, with the count it was asked at (score.tsx CapCounts). */
 const capCountsIn = (entries: readonly Entry[]): ReadonlyMap<DecisionId, number> =>
   new Map(entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" && entry.decision.cap !== null ? [[entry.decision.id, entry.decision.cap] as const] : [])));
 
-/** The question among the entries the issue waits on the user for, as its row under Needs you names it (rounds/cap.ts questionWaitedOn); null: none. why in their order: the entries are in the order they happened. */
 const waitedOn = (entries: readonly Entry[], status: IssueStatus): DecisionId | null =>
   questionWaitedOn(
     entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" ? [entry.decision] : [])),

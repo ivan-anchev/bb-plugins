@@ -1,6 +1,3 @@
-// An issue's head and its detail, read when its tab opens: its head with every agent that held it,
-// then its description and its brief folded, as Markdown, its relations, and its feed (feed/feed.tsx), the grid of its
-// criteria by round and its Activity. It reads its own issue alone, again only when that issue changes.
 import { experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type IssueRow } from "../../../../contract.ts";
 import type { CoordinatorId } from "../../../../model/role.ts";
@@ -14,7 +11,6 @@ import { IssueRelations } from "./issue-relations.tsx";
 type IssueDetailProps = {
   coordinatorId: CoordinatorId;
   issue: IssueRow;
-  /** Every issue on the board, which its relations name. */
   issues: readonly IssueRow[];
 };
 
@@ -40,7 +36,6 @@ export function IssueDetail({ coordinatorId, issue, issues }: IssueDetailProps) 
   );
 }
 
-/** The agent's brief, folded, as it is written. why folded: it runs to 20,000 characters, and the description says what the issue is about. */
 function Brief({ brief }: { brief: string }) {
   return (
     <details className="rmi-report-fold rmi-brief">

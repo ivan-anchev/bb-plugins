@@ -1,8 +1,3 @@
-// Tests only: one page of the app in a worker thread, so it has its own document and its own copy of
-// every module, as a reloaded tab does, and starts with only the browser storage the page before it
-// left. It opens WEB-1's tab with d9 open and plays its step: "type" types `words` into the own-words
-// field; "send" sends what the field holds with Enter and follows the answer until it lands. It posts
-// what it saw, and the storage it leaves.
 import "./test-browser.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
@@ -21,7 +16,6 @@ function typeWords() {
   return { storage: Object.entries(localStorage) };
 }
 
-/** What the page shows as it sends the field's words and the answer lands. */
 async function sendWords() {
   const kept = page.field().value;
   page.field().focus();

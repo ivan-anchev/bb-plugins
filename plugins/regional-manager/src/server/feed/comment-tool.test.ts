@@ -9,7 +9,6 @@ import { isRefusal, ISSUE, issueIn, settled, textOf, newSubmission } from "../te
 
 const DONE = { status: "done", summary: "Retries land", did: ["Added retries"], evidence: ["npm test: 12 passing"], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 
-/** A regional manager, idle, with an agent at work on an issue, and the user's question on it, read in a catch-up. */
 async function asked() {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
@@ -18,7 +17,6 @@ async function asked() {
   const sendsBefore = kit.sendAttempts().length;
   const { commentId } = await kit.rpc.commentIssue({ coordinatorId, issueId, text: "Cap retries at five?", replyTo: null, submission: newSubmission() });
   await settled();
-  // why: every comment of the user's goes to the regional manager; nothing reaches the agent's thread.
   assert.ok(!kit.sendAttempts().slice(sendsBefore).includes(agentThreadId), "the user's comment sent nothing to the agent's thread");
   await kit.call("crew_catch_up", {}, threadId);
   const comments = () => kit.store.commentsOf(coordinatorId, issueId).map(({ id, text, replyTo, author }) => ({ id, text, replyTo, author }));
@@ -89,7 +87,6 @@ test("an agent on another issue, a thread with no role, a reviewer, a verifier, 
   assert.equal(await refusal(threadId, { ...comment, replyTo: "m9" }), `issue_comment is refused, and nothing was posted: m9 is no comment on ${issueId}. Leave replyTo out, or give a comment of ${issueId}'s.`);
   assert.deepEqual(comments(), before);
 
-  // The refusal's way forward: the same comment with replyTo left out posts.
   assert.equal(textOf(await kit.call("issue_comment", comment, threadId)), `Posted m2 on ${issueId}. The user reads it on the issue's tab.`);
   assert.deepEqual(comments(), [...before, { id: "m2", text: "Done here.", replyTo: null, author: { kind: "manager" } }]);
 });

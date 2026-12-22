@@ -9,17 +9,11 @@ const REPORT = { summary: "Retries land with backoff", did: ["Added exponential 
 const DONE = { status: "done", ...REPORT, headSha: "0123456789abcdef0123456789abcdef01234567" };
 const NOTES = memoryFileSchema.parse("NOTES.md");
 
-/**
- * A regional manager with an issue filed and an agent started on it under each of these titles, its
- * thread idle so a doorbell starts a turn. Verification is off, so a done handoff is announced as
- * soon as it is made (verify.test.ts covers it on).
- */
 async function withAgents(...titles: string[]) {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
   const agentThreads: string[] = [];
   for (const title of titles) agentThreads.push((await startedAgent(kit, threadId, { title, brief: `Do ${title}.` })).agentThreadId);
   kit.thread(threadId).status = "idle";
-  /** The text of every doorbell sent to the regional manager, in order. */
   const doorbells = () => kit.doorbellsSent(threadId);
   return { kit, threadId, coordinatorId, agentThreads, doorbells };
 }
@@ -244,7 +238,6 @@ test("a refused save in the Memory editor wakes nobody", async () => {
 test("once the plugin is disposed, nothing rings", async () => {
   const { kit, agentThreads, doorbells } = await withAgents("Add retries");
   kit.dispose();
-  // why both refused: the disposed instance calls bb and writes its database no more (lifetime.ts).
   await assert.rejects(kit.call("agent_handoff", DONE, agentThreads[0]), /reloaded or disabled/);
   await assert.rejects(kit.tick(), /reloaded or disabled/);
   assert.deepEqual(doorbells(), []);
@@ -253,7 +246,6 @@ test("once the plugin is disposed, nothing rings", async () => {
 test("a regional manager not started yet is never woken or polled: its memory takes no update, and ticks send, spawn, list and warn of nothing for it", async () => {
   const kit = harness();
   const coordinatorId = await kit.createManager("Scout");
-  // why a memory edit: it is the one update the panel could record for a regional manager, and an update is what rings one.
   await assert.rejects(async () => kit.rpc.memoryWrite({ coordinatorId, file: memoryFileSchema.parse("NOTES.md"), content: "Read the cron box first.", baseVersion: null }), /no started regional manager/);
 
   for (let minute = 0; minute < 3; minute++) await kit.tick();
@@ -262,13 +254,10 @@ test("a regional manager not started yet is never woken or polled: its memory ta
   assert.deepEqual(kit.store.notStarted().map(({ id }) => id), [coordinatorId]);
 });
 
-// Compacting a regional manager's context as it is woken. bb measures a codex manager's window at
-// 258,400 tokens, so the default threshold, 40%, is 103,360 tokens, and 10% of the window is 25,840.
 const CODEX_WINDOW = 258_400;
 const used = (usedTokens: number) => ({ usedTokens, modelContextWindow: CODEX_WINDOW });
 const COMPACTED = "[Regional Manager] Your context was compacted before this wake: catch up first.";
 
-/** Whether each send to the regional manager asked bb to compact its context first, in order. */
 async function compactFirsts(kit: Awaited<ReturnType<typeof withAgents>>["kit"], threadId: string): Promise<boolean[]> {
   await settled();
   return kit.sent().filter((args) => args.threadId === threadId).map((args) => args.compactFirst === true);
@@ -327,11 +316,6 @@ test("bb refusing to compact (409) has the doorbell sent again as it is, recorde
   assert.deepEqual(await compactFirsts(kit, threadId), [false, true]);
 });
 
-/**
- * A regional manager with its threshold at 10% (25,840 tokens), woken by a handoff at 120,000
- * tokens, which compacts it. Its /compact turn ends measured at what it held before, as codex's
- * does; then its compacted wake starts, still running. `wakeEnds` ends that turn measured at `usedTokens`.
- */
 async function compactedOnce(...titles: string[]) {
   const setup = await withAgents("Compacting", ...titles);
   const { kit, threadId, coordinatorId, agentThreads } = setup;
@@ -345,7 +329,6 @@ async function compactedOnce(...titles: string[]) {
     kit.thread(threadId).usage = used(usedTokens);
     await kit.idle(threadId, "Caught up.");
   };
-  /** A turn the user starts, which ends at `usedTokens`. */
   const userTurn = async (usedTokens: number): Promise<void> => {
     await kit.startTurn(threadId);
     kit.thread(threadId).usage = used(usedTokens);

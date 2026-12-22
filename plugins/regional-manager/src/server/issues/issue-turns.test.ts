@@ -7,10 +7,8 @@ import { issueTurns } from "./issue-turns.ts";
 const MANAGER = coordinatorIdSchema.parse("8a3f2c1e-1b2d-4c5e-8f90-123456789abc");
 const I1 = issueIdSchema.parse("WEB-1");
 const I2 = issueIdSchema.parse("WEB-2");
-/** The plugin's instance, never disposed. */
 const LIVE = new AbortController().signal;
 
-/** A promise and the function that settles it. */
 function held(): { done: Promise<void>; release: () => void } {
   let release = (): void => {};
   const done = new Promise<void>((resolve) => (release = resolve));

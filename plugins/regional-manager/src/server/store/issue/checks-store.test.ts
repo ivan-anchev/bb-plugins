@@ -50,7 +50,6 @@ const returned = (verifierThreadId: string, result: "pass" | "fail"): Received =
   triage: [],
 });
 
-/** A done handoff's check, running in the verifier thread `thr_verifier_<n>`. */
 function runningCheck(store: Store, issueId: IssueId, agentId: AgentId, n: number): Check {
   const check = checkOf(store.insertHandoff(handoff(issueId, agentId, "done", 3_000 + n), CLEAN, null));
   store.insertCheckerTicket(`verifier-${n}`, { kind: "verifier", coordinatorId: MANAGER, issueId, checkId: check.id }, 3_000);
@@ -58,13 +57,11 @@ function runningCheck(store: Store, issueId: IssueId, agentId: AgentId, n: numbe
   return check;
 }
 
-/** A done handoff's check whose reviewer reported one must-fix finding, running in the verifier thread `thr_verifier_<n>`. */
 const reviewedCheck = (store: Store, issueId: IssueId, agentId: AgentId, n: number): Check => reviewedWith(store, issueId, agentId, n, [CAPLESS]);
 
 type Finding = ReviewFinding;
 const CAPLESS: Finding = { title: "The backoff never caps", file: "src/retry.ts", line: 42, severity: "must-fix", claim: "The backoff never caps.", origin: "new" };
 
-/** A done handoff's check whose reviewer reported `findings`, running in the verifier thread `thr_verifier_<n>`. */
 function reviewedWith(store: Store, issueId: IssueId, agentId: AgentId, n: number, findings: Finding[]): Check {
   const check = checkOf(store.insertHandoff(handoff(issueId, agentId, "done", 3_000 + n), CLEAN, null));
   const at = { coordinatorId: MANAGER, issueId, checkId: check.id };
@@ -76,7 +73,6 @@ function reviewedWith(store: Store, issueId: IssueId, agentId: AgentId, n: numbe
   return check;
 }
 
-/** A verdict that passed every criterion and confirmed its review's must-fix finding. */
 const confirmedMustFix = (verifierThreadId: string): Received => ({ ...returned(verifierThreadId, "pass"), triage: [{ result: "confirmed", reason: "It never caps." }] });
 
 const CHECKED = { kind: "checked", refused: null, ci: { kind: "none" } } as const;
@@ -328,7 +324,6 @@ test("a handoff whose second attachment fails to store leaves no handoff, check,
   assert.deepEqual(store.attachmentFile(MANAGER, log.id), { name: "e2e.log", type: "text/plain; charset=utf-8", bytes: log.bytes });
 });
 
-/** A verifier's screenshot, as copy-in.ts copies it in. */
 const verdictShot = () => ({ id: attachmentIdSchema.parse(randomUUID()), name: "round.png", about: "Criterion 1: the round open", type: "image/png", size: 4, bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]) }) as const;
 
 test("a verdict whose attachment fails to store throws and leaves its check running with no file; the same call then stores the verdict and its file", () => {
@@ -367,7 +362,6 @@ test("a verdict from a verifier that is no longer the check's running one return
 
 test("a done handoff that fails partway keeps the checks waiting for CI whole and waiting, and a retry supersedes the one that passed all but CI once, leaving one the must-fix rule fails to settle", () => {
   const { db, store, issue, agentId } = withAgent();
-  // As a verdict that waited for CI before a confirmed must-fix finding could fail one is left (migrations.ts).
   const fails = reviewedCheck(store, issue.id, agentId, 1);
   store.receiveVerdict(fails.id, confirmedMustFix("thr_verifier_1"), 3_900);
   assert.equal(store.settleReturned(fails.id, { kind: "waiting-for-ci" }, 4_000, null), MANAGER);
@@ -544,7 +538,6 @@ test("a verifier's ticket that binds after its check was superseded leaves the c
   assert.deepEqual(store.check(stale.id)?.verdict, { state: "superseded" });
 });
 
-/** A build parent WEB-1 with a merged sub-issue WEB-2, its criteria and verifier named. */
 function withParent() {
   const { db, store } = freshStore();
   const parent = filedIssue(store, MANAGER, newIssue({ title: "Card vault", doneCriteria: ["npm run vault-suite passes"], verifier: EXECUTION }), 2_000);
@@ -691,14 +684,12 @@ type Triage = Received["triage"][number];
 const confirmed = (reason: string): Triage => ({ result: "confirmed", reason });
 const toShouldFix: Triage = { result: "downgraded", to: "should-fix", reason: "No criterion names a cap." };
 
-/** A round of the issue: a done handoff whose reviewer reported `findings`, returned with each criterion `result` and the verifier's `triage`, not yet settled. */
 function roundWith(store: Store, issueId: IssueId, agentId: AgentId, n: number, findings: Finding[], result: "pass" | "fail", triage: Triage[]): Check {
   const check = reviewedWith(store, issueId, agentId, n, findings);
   assert.equal(store.receiveVerdict(check.id, { ...returned(`thr_verifier_${n}`, result), triage }, 4_000 + n), true);
   return check;
 }
 
-/** Two rounds of WEB-1: the first failed its criteria holding a should-fix and a nit, the second passed holding a must-fix downgraded to a should-fix and the first's should-fix again; the first settled. */
 function passWithLeftovers() {
   const made = withAgent();
   const { store, issue, agentId } = made;
@@ -834,11 +825,9 @@ test("a pass whose stamp of a check's follow-up fails undoes the settlement, the
   assert.deepEqual(followUpsOf(store, [first, second]), ["WEB-2", "WEB-2"]);
 });
 
-/** The close the follow-up's relation to its origin starts knowing (issues-store.ts writeDependencies): null while it was open as the pass settled. */
 const knownClose = (db: ReturnType<typeof freshStore>["db"], followUp: string) =>
   db.prepare("SELECT known_close AS close FROM issue_relations WHERE issue_id = ?").get(followUp);
 
-/** Every issue of MANAGER viewed as the board would with no agent placing it, WEB-1's pull request `#41` merged when `merged`. */
 const viewsWith = (store: Store, merged: boolean) =>
   issueViews(store.issues(MANAGER).map((issue) => ({ issue, holder: null, ended: null, accepted: null, pr: merged && issue.id === "WEB-1" ? MERGED_41 : null, openDecisions: [], finalCheck: null, verifierAsks: false })));
 const MERGED_41: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "merged", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [] };

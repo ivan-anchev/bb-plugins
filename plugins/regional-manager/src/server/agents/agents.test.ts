@@ -13,7 +13,6 @@ import { bbHttpError, doorbellOf, isRefusal, ISSUE, newSubmission, settled, text
 const RETRIES = { ...ISSUE, brief: "Retry failed webhook deliveries with backoff.", doneCriteria: ["npm test passes", "a failed delivery is retried 3 times"] };
 const REPORT = { summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 
-/** A regional manager with RETRIES filed as WEB-1, its thread idle so a doorbell starts a turn. */
 async function filed(options: Parameters<typeof coordinating>[0] = {}) {
   const { kit, threadId, coordinatorId } = await coordinating(options);
   await kit.call("issue_create", RETRIES, threadId);
@@ -144,7 +143,6 @@ test("agent_start runs the agent on the execution named, even at low, and issue_
 
 test("agent_start, issue_create and issue_update tell the manager, on the reasoning level alone, that one left out is high, the model's default only when it lists neither high nor medium", async () => {
   const { kit } = await coordinating();
-  // why parsed: the JSON schema is what the manager reads; issue_update's verifier is nullable, so it sits in an anyOf.
   const executionField = z.looseObject({ description: z.string(), properties: z.looseObject({ reasoningLevel: z.looseObject({ description: z.string() }) }) });
   const nullableField = z.looseObject({ anyOf: z.tuple([executionField, z.looseObject({ type: z.literal("null") })]) });
   for (const [name, field] of [["agent_start", "execution"], ["issue_create", "verifier"], ["issue_update", "verifier"]] as const) {
@@ -164,7 +162,6 @@ test("agent_start, issue_create and issue_update tell the manager, on the reason
 test("an execution bb can't run where the agent would work is refused before anything starts, naming what it can run", async () => {
   const { kit, coordinatorId, start } = await filed();
   kit.providers.list = kit.providers.list.map((provider) => (provider.id === "codex" ? { ...provider, available: false } : provider));
-  // As bb lists a provider whose executable is missing: available, with models it can't load.
   kit.providers.list.push({ id: "pi", available: true, models: null });
   const where = "agent_start is refused: Nothing changed. Where the agent would run (a fresh worktree on your machine):";
   for (const [execution, refusal] of [
@@ -262,7 +259,6 @@ test("an agent whose spawn failed ends, and its issue rests in Todo with nothing
 test("an agent whose spawn the plugin never heard the end of flags its issue until agent_stop ends it, and agent_start starts the work again", async () => {
   const { kit, threadId, coordinatorId, rows, start } = await filed();
   const unconfirmed = "No thread: bb never confirmed starting one. agent_stop ends the agent at once; then agent_start again";
-  // As agent_start leaves it when the plugin stops before bb answers its spawn: inserted, never bound or ended.
   const execution = { providerId: "claude-code", model: "opus", reasoningLevel: "high" };
   kit.store.insertAgent({ coordinatorId, issueId: issueIdSchema.parse("WEB-1"), ticket: "lost-spawn", placement: { kind: "worktree" }, base: { kind: "default" }, checkout: { environmentId: null, branch: null, head: null }, execution, at: 2_000 });
 
@@ -430,7 +426,6 @@ test("agent_stop keeps the thread unless asked to archive it; either way the iss
     ["WEB-2", "todo", "Its agent was stopped"],
   ]);
 assert.equal(doorbells()[0], doorbellOf('WEB-1 "Add retries" (a1) ended its turn without a handoff'));
-  // why each agent ends its turn as well: bb announces the stopped turn idle, and can't say the stop ended it.
   const caughtUp = textOf(await kit.call("crew_catch_up", {}, threadId));
   assert.deepEqual(caughtUp.match(/^### .+$/gm)?.slice(0, 4), [
     '### WEB-1 "Add retries" (a1) ended its turn without a handoff',
@@ -512,7 +507,6 @@ test("an agent thread's status change refreshes its regional manager's board, an
   await kit.threadNow(threadId);
   const refreshed = kit.invalidated().slice(before);
   assert.deepEqual(refreshed.filter((tag) => tag.startsWith("board:")), [`board:${coordinatorId}`, `board:${coordinatorId}`]);
-  // why an issue's tag too: the watch logs the status the agent's turn moved its issue to, which its open tab shows.
   assert.ok(refreshed.every((tag) => tag === `board:${coordinatorId}` || tag === `issue:${coordinatorId}/WEB-1`), refreshed.join(", "));
 });
 
@@ -531,9 +525,7 @@ test("an agent whose thread was archived or deleted while the plugin wasn't list
     ["WEB-1", "todo", "Its agent was archived"],
     ["WEB-2", "todo", "Its agent was deleted"],
   ]);
-  // why sorted: each issue's end runs in its own turn, side by side.
   assert.deepEqual(doorbells().flatMap((text) => text.split("\n").slice(1)).sort(), ['- WEB-1 "Add retries" (a1) returned to Todo: its agent was archived', '- WEB-2 "Dead letters" (a2) returned to Todo: its agent was deleted']);
-  // why: a start reads the queues of the issue's earlier agents that bb still has, and bb no longer has a2's.
   assert.match(textOf(await kit.call("agent_start", { issue: "WEB-2", from: "default" }, threadId)), /^Started a3 on WEB-2/);
 });
 
@@ -549,7 +541,6 @@ for (const first of ["agent", "manager", "neither"] as const) {
     const verdict = kit.store.latestHandoff(coordinatorId, agentIdSchema.parse("a1"))?.check?.verdict;
     if (verdict?.state !== "running") return assert.fail("no running verifier");
     const attempts = kit.sendAttempts().length;
-    // As bb deletes a regional manager: its thread and every child go at once, then one thread.deleted each.
     for (const id of [threadId, agentThreadId, verdict.verifierThreadId]) kit.thread(id).deletedAt = Date.now();
     const events = first === "agent" ? [agentThreadId, threadId] : first === "manager" ? [threadId, agentThreadId] : [];
     for (const id of events) await kit.emit("thread.deleted", { thread: kit.ref(id) });
@@ -650,7 +641,6 @@ test("an issue whose agent was stopped at its cap is not ready while its questio
 const STATION_WS = "ssh://git@gitlab.corp.test:8022/frontend/station-ws.git";
 const ON_FORGE = "Its project is on";
 
-/** The first message of an agent started on WEB-1, filed as `issue`, with the project's remote and glab's sign-ins as `setUp` leaves them. */
 async function firstMessage(setUp: (kit: Awaited<ReturnType<typeof coordinating>>["kit"]) => void, issue: object = RETRIES): Promise<string> {
   const { kit, threadId } = await coordinating();
   setUp(kit);

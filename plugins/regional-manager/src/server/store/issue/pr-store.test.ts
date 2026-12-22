@@ -76,7 +76,6 @@ test("a GitLab snapshot saved before the unresolved count was kept reads with no
     const { db, store } = freshStore();
     const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
     const on = { issueId, agentId: startAgent(store, issueId, "agent-1") };
-    // why raw JSON: the row as a release before the count was kept wrote it, which PrSnapshot can't type.
     const savedBefore = JSON.stringify({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: saved, ci: "pending", headSha: "a".repeat(40), failedChecks: [] });
     db.prepare("INSERT INTO pr_snapshots (coordinator_id, branch, snapshot, head_seen_at, read_at, handoff_at_read, unavailable, polled_at) VALUES (?, ?, ?, 3000, 3000, NULL, NULL, 3000)").run(MANAGER, "bb/retries", savedBefore);
 

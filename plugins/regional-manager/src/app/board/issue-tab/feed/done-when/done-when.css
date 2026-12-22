@@ -1,7 +1,3 @@
-/* An issue's Done when (done-when.tsx): folded as the Brief is, its head a square per round under
-   the round's number; opened, a row per criterion, its words as Markdown in one ink and a square per
-   round. Every colour is a bb theme token; the squares copy the Strip 2 prototype (BBP-206). why a
-   container: a popover is at most the section's width, wherever its square sits. */
 .rmi-dw {
   container-type: inline-size;
 }
@@ -13,11 +9,9 @@
 .rmi-dw-head > .rmi-part-title {
   font: inherit;
 }
-/* The round squares at the head's end, over each criterion's. */
 .rmi-dw-head > .rmi-dw-strip {
   margin-left: auto;
 }
-/* The fold's toggle: the Brief's summary (feed.css .rmi-report-fold), as a button beside the round squares. */
 .rmi-dw-toggle {
   all: unset;
   box-sizing: border-box;
@@ -49,7 +43,6 @@
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
-/* --- The criteria ------------------------------------------------------------------------------- */
 .rmi-dw-list {
   display: flex;
   flex-direction: column;
@@ -89,7 +82,6 @@
 .rmi-dw-text .rmi-markdown ol {
   padding-left: 1.25em;
 }
-/* One ink (d117), in the criteria and their popovers: inline code, list markers and links in the text's own colour, not the theme's accent, inline code keeping its monospace and bb's own wash (bg-muted). */
 .rmi-dw [data-markdown-preview].rmi-markdown :not(pre) > code {
   color: inherit;
   background: var(--muted);
@@ -97,13 +89,11 @@
 .rmi-dw [data-markdown-preview].rmi-markdown li::marker {
   color: inherit;
 }
-/* Links too: in the text's colour, underlined in it, so the underline alone says it is a link. */
 .rmi-dw [data-markdown-preview].rmi-markdown a[href] {
   color: inherit;
   text-decoration-color: currentColor;
 }
 
-/* --- The squares: six to a line, so a long history never squeezes the words; the head's wrap as its rows' do. */
 .rmi-dw-strip {
   position: relative;
   display: inline-flex;
@@ -156,7 +146,6 @@ button.rmi-dw-square {
 .rmi-dw-square[data-mark="fail"]::before { background: var(--destructive); }
 .rmi-dw-square[data-mark="unverifiable"]::before { background: var(--warning); }
 .rmi-dw-square[data-mark="none"]::before { box-shadow: inset 0 0 0 1px var(--subtle-foreground); }
-/* A verdict on the criterion's earlier words: a ring in its result's colour. */
 .rmi-dw-square[data-earlier][data-mark="pass"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--success); }
 .rmi-dw-square[data-earlier][data-mark="fail"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--destructive); }
 .rmi-dw-square[data-earlier][data-mark="unverifiable"]::before { background: none; box-shadow: inset 0 0 0 1.5px var(--warning); }
@@ -186,9 +175,6 @@ button.rmi-dw-square:focus-visible {
   box-shadow: inset 0 0 0 1.5px var(--ring);
 }
 
-/* --- A square's popover: at its strip's end, on the side of the strip with room for it (square.tsx),
-   on the tab's tooltip surface. why padding between it and its strip: the pointer crosses it onto the
-   card without leaving the square's slot. */
 .rmi-dw-pop {
   position: absolute;
   right: 0;

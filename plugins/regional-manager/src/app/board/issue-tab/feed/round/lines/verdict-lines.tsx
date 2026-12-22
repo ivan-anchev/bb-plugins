@@ -1,9 +1,3 @@
-// What failed an open round, a line each (round-body.tsx): its checkout, when it wasn't the claimed
-// commit on a clean tree; each criterion that failed or couldn't be checked, as its number and what
-// the run showed, opening to the criterion and its evidence; each blocking defect the verifier found
-// (finding-lines.tsx); CI that failed or wasn't checked; and a verifier that ran on the model of an
-// agent whose work it checks. Or, with no verdict returned, why none will come. why no passes: the
-// Done when grid marks each criterion's result in each round.
 import type { ReactElement } from "react";
 import type { Round } from "../../../../../../model/feed/round.ts";
 import { checkoutText, NOT_CLEAN, NOT_CLEAN_TREE, worktreeText } from "../../../../../../model/verdict/checkout.ts";
@@ -14,14 +8,8 @@ import { RESULT_WORD, ResultGlyph } from "../result-glyph.tsx";
 import { DefectLine } from "./finding-lines.tsx";
 import { FoldLine, NoteLine } from "./fold-line.tsx";
 
-/** What a verdict judged: an agent's done handoff, or a build parent's final check on its default branch. */
 type Judged = { kind: "handoff" } | { kind: "final"; defaultBranch: string };
 
-/**
- * The verdict's lines, or null when it has none to show. why a function, not a component: the round
- * places the verifier's attachments by whether there are lines (round-body.tsx), so it needs to know
- * before it renders.
- */
 export function verdictLines(verdict: ShownVerdict, by: Round["by"], cards: HoverCards): ReactElement | null {
   const judged = judgedOf(by);
   if (judged === null) return null;
@@ -40,21 +28,16 @@ export function verdictLines(verdict: ShownVerdict, by: Round["by"], cards: Hove
           <NoteLine tone={null} headline="Replaced before its verdict" detail={<p className="rmi-fold-claim">{judged.kind === "handoff" ? "By a newer handoff or a new agent." : "By a newer final check."}</p>} />
         </ul>
       );
-    // why nothing: the round's score says it waits for a verifier, is being verified, or wasn't.
     case "queued":
     case "running":
     case "waived":
       return null;
     default:
-      // why nothing: the server may be newer than this bundle for a moment after an update.
       verdict satisfies never;
       return null;
   }
 }
 
-// ------------------------------------------------------------------ layer 2
-
-/** What the round's verdict judged; null for a round this bundle doesn't know, from a newer server. */
 function judgedOf(by: Round["by"]): Judged | null {
   switch (by.kind) {
     case "agent":
@@ -91,7 +74,6 @@ function returnedLines(verdict: ReturnedVerdict, judged: Judged, cards: HoverCar
 
 type Failing = ReturnedVerdict["criteria"][number] & { number: number };
 
-/** A criterion that failed or couldn't be checked: its glyph, number and what the run showed; pressed, the criterion and its evidence. */
 function CriterionLine({ number, criterion, result, shows, evidence }: Failing) {
   return (
     <FoldLine
@@ -117,7 +99,6 @@ function CriterionLine({ number, criterion, result, shows, evidence }: Failing) 
   );
 }
 
-/** The checkout as bb's git plugin read it, when it wasn't the claimed commit on a clean tree (for a final check, when its verifier's worktree wasn't clean): what it read, open on press. */
 function checkoutLine(verdict: ReturnedVerdict, judged: Judged): ReactElement | null {
   const failed = failedCheckout(verdict);
   if (failed === null) return null;
@@ -125,7 +106,6 @@ function checkoutLine(verdict: ReturnedVerdict, judged: Judged): ReactElement | 
   return <NoteLine tone="failed" headline={said.headline} detail={<p className="rmi-fold-claim">{said.detail}</p>} />;
 }
 
-/** What CI said about the commit, when it failed the verdict, couldn't be read, or is still to come: the failed checks, or why it wasn't checked, open on press. */
 function ciLine(verdict: ReturnedVerdict): ReactElement | null {
   const ci = ciVerdictOf(verdict);
   if (ci === null) return unjudgedCiLine(verdict);
@@ -139,7 +119,6 @@ function ciLine(verdict: ReturnedVerdict): ReactElement | null {
     case "not-checked":
       return <NoteLine tone="warning" headline="CI not checked" detail={<p className="rmi-fold-claim">{ci.reason}</p>} />;
     default:
-      // why nothing: the server may be newer than this bundle for a moment after an update.
       ci satisfies never;
       return null;
   }
@@ -153,7 +132,6 @@ const FailedChecks = ({ checks }: { checks: readonly string[] }) => (
   </ul>
 );
 
-/** Why CI hasn't been judged on the commit, when the round has something to say about it. */
 function unjudgedCiLine(verdict: ReturnedVerdict): ReactElement | null {
   switch (verdict.settlement.kind) {
     case "waiting-for-ci":
@@ -167,7 +145,6 @@ function unjudgedCiLine(verdict: ReturnedVerdict): ReactElement | null {
     case "checked":
       return null;
     default:
-      // why nothing: the server may be newer than this bundle for a moment after an update.
       verdict.settlement satisfies never;
       return null;
   }

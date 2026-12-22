@@ -1,6 +1,3 @@
-// A comment in an issue's feed: the user's, posted from the tab and sent to the regional manager, or
-// a reply from the manager or the agent holding the issue, quoting a line of what it answers. Its
-// text, as Markdown, is cut to three lines, opening on press.
 import type { CommentId } from "../../../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../../../model/feed/comment.ts";
 import type { Entry } from "../../../../model/feed/entry.ts";
@@ -13,7 +10,6 @@ import { Clamp } from "./clamp.tsx";
 type CommentCardProps = {
   coordinatorId: CoordinatorId;
   entry: Extract<Entry, { kind: "comment" }>;
-  /** The comment it answers, from the same feed (null: it answers none). */
   answered: Comment | null;
   agents: FeedAgents;
 };
@@ -36,7 +32,6 @@ export function CommentCard({ coordinatorId, entry, answered, agents }: CommentC
   );
 }
 
-/** A comment of the user's from Send until the feed reads it: on its way, or taken by the server as `commentId` (null: not yet). */
 export function SendingCard({ text, commentId }: { text: string; commentId: CommentId | null }) {
   return (
     <article className="rmi-decision" aria-label="Your comment">
@@ -53,7 +48,6 @@ export function SendingCard({ text, commentId }: { text: string; commentId: Comm
   );
 }
 
-/** Where every comment of the user's goes: to the regional manager, by its thread's title while bb lists it. */
 function SentTo({ coordinatorId }: { coordinatorId: CoordinatorId }) {
   return <p className="rmi-verdict-meta">Sent to {useManagerName(coordinatorId)}</p>;
 }

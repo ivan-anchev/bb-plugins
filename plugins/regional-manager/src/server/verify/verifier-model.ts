@@ -1,17 +1,8 @@
-// What a verifier runs on. Independence is the point: never a model whose work it checks while bb
-// has another there, and one of theirs only as a last resort, which its verdict then says.
 import { executionOf, pickedReasoningLevel, sameModel, type CatalogModel, type CatalogRouting, type Execution } from "../../model/agent/execution.ts";
 import { executionFacts, modelsOf, type CatalogBb } from "../execution/catalog.ts";
 
-/** What the choice weighs: the verifier the issue named (null: none), the regional manager's execution (null: bb has no turn of it on record), and the executions of the agents whose work it checks. */
 export type VerifierChoice = { named: Execution | null; manager: Execution | null; theirs: readonly Execution[]; routing: CatalogRouting };
 
-/**
- * In order: the verifier the issue named, when bb lists it where the check runs and it is not one
- * of theirs; the regional manager's unless it is one of theirs; the default model of another
- * provider bb can run there; another model of one of their providers; else the first of theirs.
- * A model the plugin picks runs at the level it picks (pickedReasoningLevel).
- */
 export async function verifierExecution(bb: CatalogBb, { named, manager, theirs, routing }: VerifierChoice): Promise<Execution> {
   const independent = (execution: Pick<Execution, "providerId" | "model">) => !theirs.some((their) => sameModel(their, execution));
   if (named !== null && independent(named)) {
@@ -30,11 +21,9 @@ export async function verifierExecution(bb: CatalogBb, { named, manager, theirs,
     if (sibling !== null) return { providerId, model: sibling.model, reasoningLevel: pickedReasoningLevel(sibling) };
   }
   const [own] = theirs;
-  // why throw: every check judges the work of at least one agent.
   if (own === undefined) throw new Error("A check judges nobody's work.");
   return own;
 }
 
-/** The provider's default model if it qualifies, else its first that does. */
 const pick = (models: readonly CatalogModel[], qualifies: (model: CatalogModel) => boolean): CatalogModel | null =>
   models.find((model) => model.isDefault && qualifies(model)) ?? models.find(qualifies) ?? null;
