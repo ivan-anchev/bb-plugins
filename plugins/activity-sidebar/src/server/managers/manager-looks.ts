@@ -1,10 +1,11 @@
 // The regional managers' looks (their avatars), read from the Regional Manager plugin's
 // published `coordinators` on every read, and when to read them again. That read is one-shot: the
 // plugin's own invalidations never reach this one, so a manager's thread created, renamed or archived
-// marks it stale, and so does every minute (an avatar edit renames nothing).
+// marks it stale, and so do a plugin updated or its settings changed (its Blob avatars redraws every
+// manager), and every minute (an avatar edit renames nothing).
 import type { BbPluginApi, PluginBbSdk } from "@get-bb/plugin-sdk";
 import { MANAGER_LOOKS_TAG } from "../../contract.ts";
-import { coordinatorsReadSchema, isManagerThread, REGIONAL_MANAGER, type ManagerLook } from "../../model/manager-look.ts";
+import { AVATAR_SIZE, coordinatorsReadSchema, isManagerThread, REGIONAL_MANAGER, type ManagerLook } from "../../model/manager-look.ts";
 
 /** The events besides creation that can add or remove a manager; server.ts hands each to `changed`. */
 export const MANAGER_EVENTS = ["thread.archived", "thread.unarchived", "thread.deleted"] as const;
@@ -37,6 +38,9 @@ type OpenManagersOf = { threadIds: string[]; originPluginId: typeof REGIONAL_MAN
 
 /** What `thread:changed` says of a thread: which, and what about it changed. */
 type ThreadChange = { id?: string; changes: readonly string[] };
+
+/** What `system:changed` says changed in bb. */
+type SystemChange = { changes: readonly string[] };
 
 export type ManagerLooks = ReturnType<typeof openManagerLooks>;
 
@@ -83,6 +87,11 @@ export function openManagerLooks({ plugins, threads, rpc, log }: Deps) {
       }
     },
 
+    /** A plugin loaded, updated or its settings changed, which may be the Regional Manager's: bb doesn't say whose. */
+    systemChanged({ changes }: SystemChange): void {
+      if (changes.includes("plugins-changed")) stale();
+    },
+
     /** Every client reads again: the timer's, for an edit nothing announces. */
     stale,
 
@@ -96,7 +105,7 @@ export function openManagerLooks({ plugins, threads, rpc, log }: Deps) {
   async function readLooks(): Promise<ManagerLook[]> {
     const { signal } = life;
     try {
-      const { coordinators } = await plugins.callRpc({ pluginId: REGIONAL_MANAGER, method: "coordinators", input: {}, outputSchema: coordinatorsReadSchema, signal });
+      const { coordinators } = await plugins.callRpc({ pluginId: REGIONAL_MANAGER, method: "coordinators", input: { pictureSize: AVATAR_SIZE }, outputSchema: coordinatorsReadSchema, signal });
       const open = await openThreadIds(coordinators.map((look) => look.threadId));
       return coordinators.filter((look) => open.has(look.threadId));
     } catch (error) {

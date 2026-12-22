@@ -21,6 +21,7 @@ import { issueStatusSchema } from "./model/issue/status.ts";
 import { memoryContentSchema, memoryFileSchema, memorySnapshotSchema, memoryVersionSchema, writeOutcomeSchema } from "./model/memory-file.ts";
 import { prSnapshotSchema, prUnavailableSchema } from "./model/verdict/pr.ts";
 import { newProfileSchema, profileSchema } from "./model/profile/profile.ts";
+import { pictureSchema, pictureSizeSchema } from "./model/profile/roster/picture.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "./model/role.ts";
 
 export const coordinatorSchema = z.object({
@@ -131,10 +132,10 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>;
 
 export const publishedContract = defineRpcContract({
   coordinators: {
-    input: z.object({}),
-    output: z.object({ coordinators: z.array(listedCoordinatorSchema), notStarted: z.array(notStartedSchema) }),
+    input: z.object({ pictureSize: pictureSizeSchema.optional() }),
+    output: z.object({ coordinators: z.array(listedCoordinatorSchema.extend({ picture: pictureSchema.optional() })), notStarted: z.array(notStartedSchema) }),
     tags: () => [COORDINATORS_TAG],
-    experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name.",
+    experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name. Given a pictureSize, each started one's robot drawn that many pixels square, unless Blob avatars is on.",
   },
   openIssues: {
     input: z.object({ keys: z.array(coordinatorIdSchema) }),

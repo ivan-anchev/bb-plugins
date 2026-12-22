@@ -17,7 +17,7 @@ export function ManagerTile({ manager, follow, onNavigate }: { manager: ManagerM
     <ManagerLink manager={manager} className="as-pin" label={manager.thread.displayTitle} follow={follow} onNavigate={onNavigate}>
       {(following) => (
         <>
-          <ManagerAvatar avatar={manager.look?.avatar ?? null} following={following} size={AVATAR} />
+          <ManagerAvatar look={manager.look} following={following} size={AVATAR} />
           <span className="as-pin-name">
             <FadingTitle text={manager.thread.displayTitle} />
           </span>

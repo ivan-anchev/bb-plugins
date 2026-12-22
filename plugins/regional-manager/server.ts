@@ -1,6 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
-import { AVATAR_SETTINGS } from "./src/model/profile/avatar-art.ts";
+import { AVATAR_SETTINGS, avatarArtOf } from "./src/model/profile/avatar-art.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
@@ -21,6 +21,7 @@ import { createFeedReader } from "./src/server/feed/feed-reader.ts";
 import { feedHandlers } from "./src/server/feed/feed-rpc.ts";
 import { issueTagPublisher } from "./src/server/feed/issue-tags.ts";
 import { createInbox } from "./src/server/inbox/inbox.ts";
+import { coordinatorsHandler } from "./src/server/manager/coordinators-rpc.ts";
 import { managerHandlers } from "./src/server/manager/manager-rpc.ts";
 import { watchOwnTree } from "./src/server/inbox/own-tree-watch.ts";
 import { compactionReading, watchCompactedContext } from "./src/server/manager/compaction-watch.ts";
@@ -56,7 +57,7 @@ import { createPrWatch } from "./src/server/watch/pr-watch.ts";
 export default function plugin(host: BbPluginApi): void {
   const instance = pluginInstance(host);
   const { bb } = instance;
-  bb.settings.define(AVATAR_SETTINGS);
+  const settings = bb.settings.define(AVATAR_SETTINGS);
   const written = toldWrites(openStore(bb.storage));
   const store = instance.bind(written.store);
   const memory = openMemoryRoot(bb.storage.database().name, store, (id) => bb.rpc.experimental_invalidate([memoryTag(id)]));
@@ -139,7 +140,7 @@ export default function plugin(host: BbPluginApi): void {
 
   bb.rpc.register(
     publishedContract,
-    { coordinators: () => ({ coordinators: store.listed(), notStarted: store.notStarted() }), ...openIssuesHandler({ store, board }) },
+    { ...coordinatorsHandler({ store, avatarArt: async () => avatarArtOf(await settings.get()) }), ...openIssuesHandler({ store, board }) },
     { experimental_discoverable: true, experimental_description: "The regional managers, and each started one's open work." },
   );
   bb.rpc.register(privateContract, {

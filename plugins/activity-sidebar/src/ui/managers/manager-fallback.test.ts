@@ -4,11 +4,11 @@ import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup } from "@testing-library/react";
 import { buildActivity } from "../../model/activity.ts";
-import { COORDINATORS, MALFORMED_COORDINATORS, project, thread } from "../../model/fixtures.ts";
+import { COORDINATORS, MALFORMED_COORDINATORS, PICTURED_COORDINATORS, project, thread } from "../../model/fixtures.ts";
 import { openManagerLooks } from "../../server/managers/manager-looks.ts";
 
 // From the Regional Manager plugin's answer to the Managers view's rows: what each manager shows when
-// that answer is good, and that it falls back to its name and a plain avatar
+// that answer is good, with pictures and without, and that it falls back to its name and a plain avatar
 // whenever the answer fails or comes in a shape the sidebar doesn't know, even after a good one.
 
 const { SidebarViews } = await import("./sidebar-views.tsx");
@@ -32,14 +32,22 @@ function looksRead(answer: () => Promise<unknown>) {
   });
 }
 
+/** What stands in a manager's avatar's frame: its picture's paths, a blob, or the plain disc. */
+function drawnIn(item: Element) {
+  const paths = Array.from(item.querySelectorAll(".as-avatar-picture path"), (path) => ({ fill: path.getAttribute("fill"), d: path.getAttribute("d") }));
+  if (paths.length > 0) return paths;
+  if (item.querySelector(".as-avatar-plain") !== null) return "plain";
+  return item.querySelector("svg") !== null ? "blob" : "none";
+}
+
 /** Each manager's row as the Managers view renders it from one read. */
-async function rowsAfter(read: ReturnType<typeof looksRead>) {
+async function rowsAfter(read: ReturnType<typeof looksRead>, threads = THREADS) {
   const { looks } = await read.read();
-  const { managers } = buildActivity({ threads: THREADS, projects: [project("prj_a", "bb-plugins")], sleeps: new Map(), held: new Set(), now: 0, activeThreadId: null, filter: null, looks, lines: [] });
+  const { managers } = buildActivity({ threads, projects: [project("prj_a", "bb-plugins")], sleeps: new Map(), held: new Set(), now: 0, activeThreadId: null, filter: null, looks, lines: [] });
   const slot = renderSlot({ component: SidebarViews }, { managers, underWaySince: null, view: "managers", onView: () => {}, onNavigate: () => {}, managersCompact: false, options: NO_OPTIONS, threads: () => null });
-  const rows = Array.from(slot.container.querySelectorAll<HTMLElement>(".as-manager")).map((row) => ({
+  const rows = Array.from(slot.container.querySelectorAll<HTMLElement>(".as-manager, .as-pin")).map((row) => ({
     name: row.querySelector(".as-title-text")?.textContent,
-    avatar: row.querySelector(".as-avatar-plain") !== null ? "plain" : row.querySelector("svg") !== null ? "blob" : "none",
+    avatar: drawnIn(row),
   }));
   cleanup();
   return rows;
@@ -55,6 +63,19 @@ test("a good answer draws each manager's blob avatar and name", async () => {
     { name: "PR Reviews", avatar: "blob" },
     { name: "Sidebar", avatar: "blob" },
   ]);
+});
+
+test("the Regional Manager plugin's pictures are drawn as it sent them, on a row and on a pinned tile, and its blobs again once it sends none", async () => {
+  const robots = PICTURED_COORDINATORS.coordinators.map(({ picture }) => picture.paths);
+  const pinned = THREADS.map((t) => ({ ...t, isPinned: t.id === "thr_pr", pinSortKey: t.id === "thr_pr" ? "a" : null }));
+  let answer: unknown = PICTURED_COORDINATORS;
+  const read = looksRead(async () => answer);
+  for (const threads of [THREADS, pinned]) {
+    answer = PICTURED_COORDINATORS;
+    assert.deepEqual((await rowsAfter(read, threads)).map(({ avatar }) => avatar), robots);
+    answer = COORDINATORS;
+    assert.deepEqual((await rowsAfter(read, threads)).map(({ avatar }) => avatar), ["blob", "blob"]);
+  }
 });
 
 test("the read failing, first or after a good answer, leaves each manager its name and a plain avatar", async () => {

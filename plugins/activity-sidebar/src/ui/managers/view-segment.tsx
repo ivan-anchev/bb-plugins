@@ -17,7 +17,7 @@ const ICON = 16;
 
 const TABS: readonly { view: View; icon: ReactNode }[] = [
   // why following off: a still picture, never animated nor watching the cursor.
-  { view: "managers", icon: <ManagerAvatar avatar={DEFAULT_AVATAR} following="off" size={ICON} /> },
+  { view: "managers", icon: <ManagerAvatar look={{ avatar: DEFAULT_AVATAR }} following="off" size={ICON} /> },
   { view: "threads", icon: <Icon name="LayoutList" aria-hidden /> },
 ];
 

@@ -6,7 +6,7 @@ import { ReadFailure } from "../../ui/read-failure.tsx";
 import { useTakenLooks } from "../use-manager.ts";
 import { AVATAR_HOST } from "./avatar-host.ts";
 import { ManagerAvatar } from "./manager-avatar.tsx";
-import { ROSTER } from "./roster/roster.ts";
+import { ROSTER } from "../../../model/profile/roster/roster.ts";
 import { useAvatarArt } from "./use-avatar-art.ts";
 
 export function AvatarPicker({ value, onChange }: { value: Avatar; onChange(next: Avatar): void }) {

@@ -1,11 +1,11 @@
 import { useCallback } from "react";
 import type { Avatar } from "../../../../model/profile/avatar.ts";
-import { paintIn, type Paint } from "./colour/paint.ts";
-import { drawingOf, type Group, type Layer, type Path, type Run } from "./drawing.ts";
-import { lifted, plain } from "./iso/fill.ts";
+import { paintIn, type Paint } from "../../../../model/profile/roster/colour/paint.ts";
+import { drawingOf, type Group, type Layer, type Path, type Run } from "../../../../model/profile/roster/drawing.ts";
+import { lifted, plain } from "../../../../model/profile/roster/iso/fill.ts";
 import { playOnce } from "./motion/play.ts";
 import { onVisit } from "./motion/visit.ts";
-import { ROSTER } from "./roster.ts";
+import { ROSTER } from "../../../../model/profile/roster/roster.ts";
 
 type RosterMarkProps = Pick<Avatar, "shape" | "hue"> & { size: number };
 

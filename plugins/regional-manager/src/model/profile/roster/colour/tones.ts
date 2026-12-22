@@ -1,4 +1,4 @@
-import { HUES, type Avatar } from "../../../../../model/profile/avatar.ts";
+import { HUES, type Avatar } from "../../avatar.ts";
 import type { Tone } from "../iso/fill.ts";
 import { labOf, lchOfHex, type Lab, type Lch } from "./oklch.ts";
 

@@ -38,14 +38,26 @@ export const MANAGER_HUE_COLORS: Record<(typeof MANAGER_HUES)[number], `#${strin
 const avatarSchema = z.object({ kind: z.literal("blob"), shape: z.enum(SHAPES), hue: z.enum(MANAGER_HUES), expression: z.literal("neutral") });
 export type Avatar = z.infer<typeof avatarSchema>;
 
+/**
+ * A manager's avatar's side in its row, and the size its picture is asked for at. Everywhere else scales that one picture.
+ * why: the size the name's line and the reply's line span exactly, with the gap between them (app.css .as-manager-words).
+ */
+export const AVATAR_SIZE = 36;
+
+/** A manager's avatar as the Regional Manager plugin drew it: SVG paths, painted in order in a `size`-square view box. */
+const pictureSchema = z.object({ size: z.number().positive(), paths: z.array(z.object({ fill: z.string(), d: z.string() })) });
+export type Picture = z.infer<typeof pictureSchema>;
+
 /** A description as the Regional Manager plugin keeps it: trimmed, 1 to 500 characters; null for none. */
 const descriptionSchema = z.string().trim().min(1).max(500).nullable();
 
 /**
  * What the Managers view reads of one started manager; the rest of the record is dropped. `id` keys
- * its open work and names it in its issues' links; the card shows its description.
+ * its open work and names it in its issues' links; the card shows its description. `picture` is there
+ * when the Regional Manager plugin has one to draw instead of the blob `avatar` names: its Blob avatars
+ * setting is off, and its release is new enough to send one.
  */
-export const managerLookSchema = z.object({ id: z.string().min(1), threadId: z.string().min(1), description: descriptionSchema, avatar: avatarSchema });
+export const managerLookSchema = z.object({ id: z.string().min(1), threadId: z.string().min(1), description: descriptionSchema, avatar: avatarSchema, picture: pictureSchema.optional() });
 export type ManagerLook = z.infer<typeof managerLookSchema>;
 
 /** The `coordinators` read's output, as far as the Managers view reads it: one look a manager's thread. */

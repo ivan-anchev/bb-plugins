@@ -1,4 +1,4 @@
-import type { Avatar } from "../../../../model/profile/avatar.ts";
+import type { Avatar } from "../avatar.ts";
 import type { Plan } from "./iso/kit.ts";
 import { bots } from "./marks/bots.ts";
 import { heads } from "./marks/heads.ts";

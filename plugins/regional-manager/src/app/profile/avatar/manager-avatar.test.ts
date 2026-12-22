@@ -1,12 +1,12 @@
 import "../../testing/test-browser.ts";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
 import { avatarSchema, HUES, SHAPES, type Avatar } from "../../../model/profile/avatar.ts";
-import approved from "./roster/approved-art.json" with { type: "json" };
+import approved from "../../../model/profile/roster/approved/approved-art.json" with { type: "json" };
+import { artOf, SCHEMES } from "../../../model/profile/roster/approved/art-of.ts";
 
 const { ManagerAvatar } = await import("./manager-avatar.tsx");
 const { RosterMark } = await import("./roster/roster-mark.tsx");
@@ -21,15 +21,7 @@ function drawn(avatar: Avatar, size: "xs" | "sm" | "lg", settings: Record<string
   return svgIn(renderSlot({ component: ManagerAvatar }, { avatar, size }, { settings }).container);
 }
 
-const SCHEMES = ["dark", "light"] as const;
-
-function artOf(svg: SVGSVGElement, scheme: (typeof SCHEMES)[number]): string {
-  const strokes = [...svg.querySelectorAll('path:not([data-part="glow"])')].flatMap((path) => {
-    const fill = path.getAttribute("fill")?.replace(/light-dark\((\S+), (\S+)\)/, scheme === "light" ? "$1" : "$2");
-    return (path.getAttribute("d") ?? "").split(/(?=M)/).map((outline) => `${fill}${outline}`);
-  });
-  return createHash("sha256").update(strokes.join("\n")).digest("hex").slice(0, 16);
-}
+const paintedBy = (svg: SVGSVGElement) => [...svg.querySelectorAll('path:not([data-part="glow"])')].map((path) => ({ fill: path.getAttribute("fill") ?? "", d: path.getAttribute("d") ?? "" }));
 
 for (const shape of SHAPES) {
   const { file, hue, art } = approved[shape];
@@ -43,7 +35,7 @@ for (const shape of SHAPES) {
       const svg = pictured[size];
       assert.equal(`${svg.dataset.mark?.toLowerCase()}.svg`, file);
       assert.deepEqual([svg.getAttribute("width"), svg.getAttribute("height")], [`${size}`, `${size}`]);
-      for (const scheme of SCHEMES) assert.equal(artOf(svg, scheme), art[`${size} ${scheme}`], `its approved art at ${size}px on ${scheme}`);
+      for (const scheme of SCHEMES) assert.equal(artOf(paintedBy(svg), scheme), art[`${size} ${scheme}`], `its approved art at ${size}px on ${scheme}`);
     }
     assert.equal(JSON.stringify(stored), before, "the stored record is as it was");
   });
