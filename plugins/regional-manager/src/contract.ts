@@ -97,7 +97,7 @@ const boardSchema = z.object({
   verify: z.boolean(),
   ownEdits: z.object({ fileCount: z.number().int().min(1), at: z.number() }).nullable(),
   prUnavailable: prUnavailableSchema.pick({ forge: true, reason: true }).nullable(),
-  decisions: z.array(decisionSchema),
+  decisions: z.array(decisionSchema.omit({ askedBy: true })),
   issues: z.array(issueRowSchema),
 });
 export type Board = z.infer<typeof boardSchema>;

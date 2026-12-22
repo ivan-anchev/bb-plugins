@@ -142,7 +142,7 @@ export function checksStore(db: Db) {
     const settled = failures.find(({ id }) => id === checkId)?.verdict;
     if (settled?.state !== "returned") return null;
     const cap = capAsks(failures.length, capQuestionsOf(decisionsOf(db, coordinatorId), issueId));
-    return cap === null ? null : insertDecision(db, coordinatorId, { issueId, question: capQuestionText(issueId, settled, cap), context: null, details: null, options: CAP_OPTIONS, recommended: null, cap }, at).id;
+    return cap === null ? null : insertDecision(db, coordinatorId, { issueId, question: capQuestionText(issueId, settled, cap), context: null, details: null, options: CAP_OPTIONS, recommended: null, cap, askedBy: null }, at).id;
   }
 
   function fileOnPass(coordinatorId: CoordinatorId, issueId: IssueId, checkId: CheckId, merged: number | null, at: number): void {

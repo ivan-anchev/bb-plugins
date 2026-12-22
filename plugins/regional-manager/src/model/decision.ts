@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentIdSchema } from "./agent/agent.ts";
 import { commentIdSchema } from "./feed/comment-id.ts";
 import { issueIdSchema, type IssueId } from "./issue/issue.ts";
 import { countedLength, mermaidDiagrams, replacedImages, type MarkdownImage } from "./markdown.ts";
@@ -93,10 +94,11 @@ export const decisionSchema = z.object({
   askedAt: z.number(),
   outcome: outcomeSchema.nullable(),
   cap: z.number().int().min(1).nullable(),
+  askedBy: agentIdSchema.nullable(),
 });
 export type Decision = z.infer<typeof decisionSchema>;
 
-export type NewDecision = Pick<Decision, "question" | "context" | "details" | "options" | "recommended" | "cap" | "issueId">;
+export type NewDecision = Pick<Decision, "question" | "context" | "details" | "options" | "recommended" | "cap" | "issueId" | "askedBy">;
 
 export type OpenDecision = Decision & { outcome: null };
 export const isOpen = <Settles extends Pick<Decision, "outcome">>(decision: Settles): decision is Settles & { outcome: null } => decision.outcome === null;
@@ -106,7 +108,7 @@ export const answerOf = ({ outcome }: Pick<Decision, "outcome">): Answered | nul
 export const decisionTextSchema = z.string().trim().min(1).max(2_000);
 
 export const issueDecisionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("asked"), id: decisionIdSchema, question: z.string(), context: decisionSchema.shape.context, options: decisionSchema.shape.options, recommended: decisionSchema.shape.recommended, at: z.number(), outcome: decisionSchema.shape.outcome, cap: decisionSchema.shape.cap }),
+  z.object({ kind: z.literal("asked"), id: decisionIdSchema, question: z.string(), context: decisionSchema.shape.context, options: decisionSchema.shape.options, recommended: decisionSchema.shape.recommended, at: z.number(), outcome: decisionSchema.shape.outcome, cap: decisionSchema.shape.cap, askedBy: decisionSchema.shape.askedBy }),
   z.object({ kind: z.literal("recorded"), text: z.string(), at: z.number() }),
 ]);
 export type IssueDecision = z.infer<typeof issueDecisionSchema>;
@@ -114,7 +116,7 @@ export type AskedDecision = Extract<IssueDecision, { kind: "asked" }>;
 export type RecordedDecision = Extract<IssueDecision, { kind: "recorded" }>;
 
 export function issueDecisions(asked: readonly Decision[], recorded: readonly RecordedDecision[]): IssueDecision[] {
-  const questions = asked.map(({ id, question, context, options, recommended, askedAt, outcome, cap }) => ({ kind: "asked", id, question, context, options, recommended, at: askedAt, outcome, cap }) as const);
+  const questions = asked.map(({ id, question, context, options, recommended, askedAt, outcome, cap, askedBy }) => ({ kind: "asked", id, question, context, options, recommended, at: askedAt, outcome, cap, askedBy }) as const);
   return [...questions, ...recorded].sort((a, b) => a.at - b.at);
 }
 
@@ -126,11 +128,11 @@ export function decisionsText(decisions: readonly IssueDecision[]): string {
 export function decisionEntryText(decision: IssueDecision): string {
   switch (decision.kind) {
     case "asked": {
-      const { id, question, context, recommended, outcome } = decision;
+      const { id, question, context, recommended, outcome, askedBy } = decision;
       const advised = recommended === null ? "" : ` The recommended option was "${recommended}".`;
       const chosen = chosenOption(decision);
       return [
-        `asked the user (${id}): ${question}${advised} ${outcomeText(outcome)}`,
+        `${askedBy === null ? "" : `${askedBy} `}asked the user (${id}): ${question}${advised} ${outcomeText(outcome)}`,
         ...(context === null ? [] : [`The context given with the question:\n\n${imagesAsText(context)}`]),
         ...(chosen === null || chosen.details === null ? [] : [`The details of the option they chose, "${chosen.label}":\n\n${imagesAsText(chosen.details)}`]),
       ].join("\n\n");

@@ -174,6 +174,7 @@ const lookupsOf = (record: readonly Handed[]): Lookups => ({
   check: (id) => record.find((one) => one.check?.id === id)?.check ?? null,
   ...agentOn(CODEX),
   decision: () => null,
+  asking: () => [],
   comment: () => null,
   record: () => record,
   view: () => null,

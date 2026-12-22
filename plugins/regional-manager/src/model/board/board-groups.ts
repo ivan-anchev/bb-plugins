@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isOpen, type Decision, type OpenDecision } from "../decision.ts";
+import { isOpen, type Decision } from "../decision.ts";
 import type { IssueId } from "../issue/issue.ts";
 import { isClosed } from "../issue/relations.ts";
 import { STATUS_LABELS, type IssueStatus } from "../issue/status.ts";
@@ -16,7 +16,9 @@ type Nested = Placed & { id: IssueId; parentId: IssueId | null };
 
 export const laneOf = ({ status, needsYou }: Placed): Lane => (needsYou === null ? status : "needs-you");
 
-export function waitingDecisions(decisions: readonly Decision[], issues: readonly Pick<Nested, "id" | "status">[]): OpenDecision[] {
+export type BoardDecision = Omit<Decision, "askedBy">;
+
+export function waitingDecisions<Asked extends BoardDecision>(decisions: readonly Asked[], issues: readonly Pick<Nested, "id" | "status">[]): (Asked & { outcome: null })[] {
   const closed = new Set(issues.flatMap(({ id, status }) => (isClosed(status) ? [id] : [])));
   return decisions.filter(isOpen).filter((decision) => stillWaits(decision, decision.issueId !== null && closed.has(decision.issueId)));
 }
@@ -28,8 +30,8 @@ function byLane<Row extends { lane: Lane }>(rows: readonly Row[], showEmpty: boo
   });
 }
 
-export type UnfiledQuestion = OpenDecision & { issueId: null };
-const isUnfiled = (decision: OpenDecision): decision is UnfiledQuestion => decision.issueId === null;
+export type UnfiledQuestion = BoardDecision & { outcome: null; issueId: null };
+const isUnfiled = (decision: BoardDecision & { outcome: null }): decision is UnfiledQuestion => decision.issueId === null;
 
 export type BoardItem<Issue> =
   | { kind: "unfiled-question"; lane: "needs-you"; decision: UnfiledQuestion }
@@ -37,7 +39,7 @@ export type BoardItem<Issue> =
   | { kind: "flagged-sub-issue"; lane: "needs-you"; issue: Issue }
   | { kind: "canceled-sub-issue"; lane: "canceled"; issue: Issue };
 
-export function boardGroups<Issue extends Nested>(decisions: readonly Decision[], issues: readonly Issue[], { showEmpty }: { showEmpty: boolean }): { lane: Lane; rows: BoardItem<Issue>[] }[] {
+export function boardGroups<Issue extends Nested>(decisions: readonly BoardDecision[], issues: readonly Issue[], { showEmpty }: { showEmpty: boolean }): { lane: Lane; rows: BoardItem<Issue>[] }[] {
   const subIssuesOf = (id: IssueId): Issue[] => issues.filter(({ parentId, status }) => parentId === id && status !== "canceled");
   return byLane<BoardItem<Issue>>([
     ...waitingDecisions(decisions, issues).filter(isUnfiled).map((decision) => ({ kind: "unfiled-question", lane: "needs-you", decision }) as const),

@@ -71,7 +71,7 @@ test("a question on an issue keeps a long context whole in its feed, as before, 
 test("a question asked before the chat held its context to one line comes back after a reload as that context's first sentence, the whole context and options' details under Details", async () => {
   const { kit, coordinatorId, chatThreadId, turns, opened } = await chatting();
   const context = `You asked for a daily digest. ${"It lists every handoff, verdict and merge. ".repeat(8)}`.trim();
-  kit.store.insertDecision(coordinatorId, { question: QUESTION, context, details: null, options: [{ label: "09:00", details: "Before standup." }, { label: "17:00", details: null }], recommended: null, issueId: null }, [], 2_000);
+  kit.store.insertDecision(coordinatorId, { question: QUESTION, context, details: null, options: [{ label: "09:00", details: "Before standup." }, { label: "17:00", details: null }], recommended: null, issueId: null, askedBy: null }, [], 2_000);
 
   await kit.desks.recover(chatThreadId);
   await settled();

@@ -82,7 +82,7 @@ function bbp19(): FeedFacts {
   const three = handed(handoff(3, A2, 5_000), returned(["pass", "pass", "fail"], 5_500, { kind: "sent-back", round: 1, ci: { kind: "none" } }));
   const four = handed(handoff(4, A2, 5_800), returned(["pass", "pass", "pass"], 6_400, { kind: "checked", refused: null, ci: { kind: "pass", forge: "github", number: 219 } }));
   const decisions: IssueDecision[] = [
-    { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", context: null, options: [{ label: "Keep", details: null }, { label: "Hide", details: null }], recommended: null, at: 3_700, outcome: { kind: "answered", text: "Keep", source: { kind: "feed" }, at: 3_800 }, cap: null },
+    { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", context: null, options: [{ label: "Keep", details: null }, { label: "Hide", details: null }], recommended: null, at: 3_700, outcome: { kind: "answered", text: "Keep", source: { kind: "feed" }, at: 3_800 }, cap: null, askedBy: null },
     { kind: "recorded", text: "a1 loops: hand BBP-19 to a fresh agent.", at: 4_700 },
     { kind: "recorded", text: "Verified and merged.", at: 6_700 },
   ];

@@ -24,6 +24,7 @@ function asking(outcome: Outcome | null, { options = OPTIONS, context = null }: 
     at: 6_400,
     outcome,
     cap: null,
+    askedBy: null,
   };
 }
 

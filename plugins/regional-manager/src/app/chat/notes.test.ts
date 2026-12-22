@@ -289,7 +289,7 @@ test("an opened row shows its latest update whole, then Earlier: each replaced u
 
 test("a question and an update on one issue draw one row for it: the question's line with Needs you, the update under its Earlier; the facts count both", async () => {
   board.issues = [issueRow("BBP-14", { status: "in-progress", needsYou: "Ship the prototype as is?" })];
-  const question = pointerOf("regional-manager", MANAGER, { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-14"), question: "Ship the prototype as is?", askedAt: TODAY_1410 }, ID);
+  const question = pointerOf("regional-manager", MANAGER, { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-14"), question: "Ship the prototype as is?", askedAt: TODAY_1410, askedBy: null }, ID);
   const ready: News = { id: ID_2, coordinatorId: MANAGER, summary: "The Details prototype is ready.", visual: null, details: null, urgency: "news", at: TODAY_1414, about: BBP_14, asks: null };
   const row0 = { about: question.about, latest: update(question.id, question.summary, question.at), earlier: [update(ready.id, ready.summary, ready.at)] };
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "batch", rows: [row0] } }), undefined, [CHAT_ROW], [ID, ID_2]);

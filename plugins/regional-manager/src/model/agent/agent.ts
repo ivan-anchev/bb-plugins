@@ -1,9 +1,8 @@
 import type { NewThreadRequest } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 import type { Execution } from "./execution.ts";
-import type { Handed, HandoffId } from "./handoff.ts";
+import { acceptedOf, type Handed, type HandoffId } from "./handoff.ts";
 import type { IssueId } from "../issue/issue.ts";
-import { acceptedOf } from "../issue/status.ts";
 import type { Check } from "../verdict/check.ts";
 import { shipsCode, type Kind } from "../issue/kind.ts";
 import type { CoordinatorId } from "../role.ts";

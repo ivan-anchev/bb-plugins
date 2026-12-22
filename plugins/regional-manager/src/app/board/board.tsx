@@ -1,6 +1,6 @@
 import { experimental_Icon as Icon, experimental_useRpcQuery } from "@get-bb/plugin-sdk/app";
 import { coordinatorContract as contract, type Board as BoardData } from "../../contract.ts";
-import type { Decision } from "../../model/decision.ts";
+import type { BoardDecision } from "../../model/board/board-groups.ts";
 import { filesText } from "../../model/inbox/own-tree.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { statusLabel } from "../../model/verdict/pr.ts";
@@ -34,7 +34,7 @@ export function Board({ coordinatorId }: { coordinatorId: CoordinatorId }) {
   );
 }
 
-const NO_DECISIONS: readonly Decision[] = [];
+const NO_DECISIONS: readonly BoardDecision[] = [];
 
 function OwnEdits({ fileCount, at }: NonNullable<BoardData["ownEdits"]>) {
   return (

@@ -24,7 +24,7 @@ const answerDraftKeyOf = (coordinatorId: CoordinatorId, decisionId: DecisionId):
 
 export const answerDraftSchema = z.string().min(1).max(MAX_ANSWER_CHARS);
 
-export function useAnsweredDraftsDropped(coordinatorId: CoordinatorId, decisions: readonly Decision[]): void {
+export function useAnsweredDraftsDropped(coordinatorId: CoordinatorId, decisions: readonly Pick<Decision, "id" | "outcome">[]): void {
   useEffect(
     function dropAnsweredDrafts() {
       for (const { id, outcome } of decisions) if (outcome !== null) writeStored(localStorage, answerDraftKeyOf(coordinatorId, id), null);

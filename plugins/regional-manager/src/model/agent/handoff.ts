@@ -146,3 +146,11 @@ function codeLeft(headSha: string, read: CheckoutRead): TurnLeft {
   const problems = checkoutProblems(headSha, read.checkout);
   return problems.length === 0 ? { stands: true } : { voided: problems.join("; ") };
 }
+
+export function acceptedOf(record: readonly Handed[]): (Handed & { check: Check }) | null {
+  const latest = latestChecked(record);
+  return latest !== null && latest.check.acceptedAt !== null ? latest : null;
+}
+
+export const latestChecked = (record: readonly Handed[]): (Handed & { check: Check }) | null =>
+  record.flatMap(({ handoff, check }) => (check === null ? [] : [{ handoff, check }])).at(-1) ?? null;

@@ -10,7 +10,7 @@ const asked = (question: string) =>
   pointerOf(
     "regional-manager",
     coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"),
-    { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-12"), question, askedAt: 40 * 60_000 },
+    { id: decisionIdSchema.parse("d1"), issueId: issueIdSchema.parse("BBP-12"), question, askedAt: 40 * 60_000, askedBy: null },
     noteIdSchema.parse("reply-00000000-0000-4000-8000-000000000101"),
   );
 

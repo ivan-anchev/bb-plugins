@@ -1,8 +1,8 @@
 import { issueBranch, type Agent } from "../../../model/agent/agent.ts";
-import { currencyOf, isJudged, type Handed, type Handoff } from "../../../model/agent/handoff.ts";
+import { acceptedOf, currencyOf, isJudged, type Handed, type Handoff } from "../../../model/agent/handoff.ts";
 import { isOpen, type Decision } from "../../../model/decision.ts";
 import type { Issue } from "../../../model/issue/issue.ts";
-import { acceptedOf, issueViews, type HolderThread, type IssueFacts, type IssueView, type Standing } from "../../../model/issue/status.ts";
+import { issueViews, type HolderThread, type IssueFacts, type IssueView, type Standing } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
 import { endedSince, isLive, latestTurnSeq, threadsById, type ListBb, type TurnEndsBb, type TurnsBb } from "../../agents/threads.ts";

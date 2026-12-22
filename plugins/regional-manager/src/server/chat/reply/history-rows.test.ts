@@ -55,7 +55,7 @@ test("of two updates on one subject written at the same moment, the one kept lat
 });
 
 const asked = (n: number, minute: number, issueId: string, question: string) =>
-  pointerOf("regional-manager", a.coordinatorId, { id: decisionIdSchema.parse(`d${n}`), issueId: issueIdSchema.parse(issueId), question, askedAt: minute * 60_000 }, noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`));
+  pointerOf("regional-manager", a.coordinatorId, { id: decisionIdSchema.parse(`d${n}`), issueId: issueIdSchema.parse(issueId), question, askedAt: minute * 60_000, askedBy: null }, noteIdSchema.parse(`reply-00000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`));
 
 test("a pointer's row comes first, and holds the news on its issue under Earlier, newest first, an update written after it included", () => {
   const pointer = asked(1, 40, "BBP-12", "Cap images at 640px?");

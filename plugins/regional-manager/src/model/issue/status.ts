@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { Agent, EndedHow } from "../agent/agent.ts";
-import type { Handed, HandoffId } from "../agent/handoff.ts";
+import { acceptedOf, latestChecked, type Handed, type HandoffId } from "../agent/handoff.ts";
 import type { Check, CheckId, FinalCheck } from "../verdict/check.ts";
 import { prRef, type CiVerdict, type PrSnapshot } from "../verdict/pr.ts";
 import { reviewPending } from "../verdict/review.ts";
@@ -206,14 +206,6 @@ function finalOf(issue: Issue, pr: PrSnapshot | null): Pick<IssueView, "status" 
 
 export const keepsPlaceAfterEnd = (issue: Issue, left: Handed | null, accepted: Handed | null, pr: PrSnapshot | null): boolean =>
   finalOf(issue, pr) !== null || accepted !== null || (left !== null && placedByLeft(issue.kind, left, { pr, verifierAsks: false }) !== null);
-
-export function acceptedOf(record: readonly Handed[]): (Handed & { check: Check }) | null {
-  const latest = latestChecked(record);
-  return latest !== null && latest.check.acceptedAt !== null ? latest : null;
-}
-
-export const latestChecked = (record: readonly Handed[]): (Handed & { check: Check }) | null =>
-  record.flatMap(({ handoff, check }) => (check === null ? [] : [{ handoff, check }])).at(-1) ?? null;
 
 function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fixRounds">): Placing | null {
   const after = byHandoff(kind, left, { ...around, fixRounds: 0 });

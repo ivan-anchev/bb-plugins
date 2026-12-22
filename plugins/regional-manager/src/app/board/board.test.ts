@@ -48,6 +48,7 @@ const decision = (id: string, answered: boolean): Decision => ({
   recommended: null,
   askedAt: 1_000,
   cap: null,
+  askedBy: null,
   outcome: answered ? { kind: "answered", text: "Yes", source: { kind: "feed" }, at: 2_000 } : null,
 });
 

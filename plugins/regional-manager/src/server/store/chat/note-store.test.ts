@@ -289,7 +289,7 @@ function withIssue({ chat }: { chat: boolean }) {
   const fresh = freshStore();
   if (chat) fresh.store.bindTicket(fresh.store.ensureChatTicket(MANAGER, "rm-chat-codex", 2_000).ticket, "thr_chat", 2_100);
   const issue = filedIssue(fresh.store, MANAGER, newIssue(), 2_200);
-  const ask = (issueId: IssueId | null, at = 3_000) => fresh.store.insertDecision(MANAGER, { question: "Cap images at 640px?", context: null, details: null, options: [], recommended: null, issueId }, [], at);
+  const ask = (issueId: IssueId | null, at = 3_000) => fresh.store.insertDecision(MANAGER, { question: "Cap images at 640px?", context: null, details: null, options: [], recommended: null, issueId, askedBy: null }, [], at);
   return { ...fresh, issue, ask };
 }
 

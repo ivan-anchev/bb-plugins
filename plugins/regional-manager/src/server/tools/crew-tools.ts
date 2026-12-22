@@ -2,7 +2,7 @@ import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
 import { caughtUpIn, checkedSince, heldThrough } from "../../model/compaction/caught-up.ts";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
-import { answerSchema, contextSchema, decisionIdSchema, isOpen, labelsOf, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
+import { answerSchema, contextSchema, decisionIdSchema, isOpen, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
 import { commentIdSchema } from "../../model/feed/comment-id.ts";
 import type { Comment } from "../../model/feed/comment.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
@@ -13,7 +13,7 @@ import { askedQuestion, capQuestionsOf, isCapQuestion, type CapQuestion } from "
 import { choiceOf } from "../../model/verdict/rounds/cap-choice.ts";
 import { MAX_DETAILS, MAX_SUMMARY, PUSH_SHOWN, parsedWritten } from "../../model/chat/note.ts";
 import { inlinedReferences } from "../../model/markdown.ts";
-import { keptImages, type CopyImages } from "../attachments/kept-images.ts";
+import type { CopyImages } from "../attachments/kept-images.ts";
 import type { Answer } from "../board/answer.ts";
 import type { ChatQuestions } from "../chat/questions/chat-questions.ts";
 import { cardOf } from "../chat/questions/question-card.ts";
@@ -23,6 +23,7 @@ import { boardText } from "../issues/issue-text.ts";
 import { contextCheck, type ContextStartBb } from "../manager/context-start.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import type { Store } from "../store/store.ts";
+import { recommendedRefusal, withKeptImages } from "./ask/question.ts";
 import { capNextStep, openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
 import { catchUpText, readText, writeResult } from "./memory-text.ts";
 import { failed, forManager, type ToolsBb } from "./tool-kit.ts";
@@ -36,8 +37,6 @@ const RECORD_ANSWER = "crew_record_answer";
 const WITHDRAW_QUESTION = "crew_withdraw_question";
 const POINTED = " The plugin posts one line in your chat pointing the user to it, so don't repeat it in crew_reply.";
 const END_TURN = "crew_end_turn";
-
-const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context, details and options' details together", others: "refuse", relativePaths: "refuse" } as const;
 
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
@@ -77,6 +76,7 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
         check: store.check,
         agents: () => store.agents(id),
         decision: store.decision,
+        asking: (agentId) => waiting.filter(({ askedBy }) => askedBy === agentId),
         comment: store.comment,
         record: (issueId) => readOf(issueId)?.record ?? store.record(id, issueId),
         view: (issueId) => readOf(issueId)?.view ?? null,
@@ -143,7 +143,7 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
   bb.agents.registerTool({
     name: ASK_USER,
     description:
-      "Ask the user to decide something only they can: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. About one of your issues, name it: the question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer; when you have a chat, the plugin posts one line there pointing to it, with the issue's link and the question's first sentence, so don't repeat it in crew_reply. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. When you have a chat, a question about no one issue (what they meant, a preference, how they want you to work) leaves out issue: it shows in their chat as a question card, under a note: there context is the one line the user reads above the card, in one paragraph, as crew_reply's summary: why you ask first, since a push and the sidebar show only the first " + PUSH_SHOWN + " characters; " + MAX_SUMMARY + " as shown is the limit. details and each option's details fold under it; it takes at most four options there, and waits under Needs you on their board until they answer. Without a chat, every question names an issue: one no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Either way it returns at once and never blocks you: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice, and never ask inside crew_reply and wait. Not for an agent's own question or approval: that waits in the agent's thread, for the user.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000; an image's link doesn't count toward them. To show an image, such as each UI direction's capture, write it where it belongs in context or an option's details as Markdown, ![what it shows](/absolute/path.png): a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, at most 6 in one question. The plugin copies each in as you ask, so it shows as asked even once the file is gone; a missing file, a file whose bytes aren't one of those four types whatever its name, a larger file, a web address, a data: URI or a seventh image refuses the whole question, naming the image. Context, details and images are each optional: an option given as a plain string, or as { \"label\" } alone, has nothing to open, and the user answers with it at one press. Details, context and images are frozen with the question: if the facts change, withdraw it and ask again.",
+      "Ask the user to decide something only they can: a one-line question, the context they need to decide it, up to five short options with details on what each means, and the one you recommend if you have a view. About one of your issues, name it: the question goes into that issue's feed, where the user answers it with an option or in their own words, and flags the issue Needs you on their board, with the question as its line there, until they answer; when you have a chat, the plugin posts one line there pointing to it, with the issue's link and the question's first sentence, so don't repeat it in crew_reply. Answered, the question and its answer stay among the issue's decisions, with the context and the chosen option's details, which issue_read and the agents you start on it see. When you have a chat, a question about no one issue (what they meant, a preference, how they want you to work) leaves out issue: it shows in their chat as a question card, under a note: there context is the one line the user reads above the card, in one paragraph, as crew_reply's summary: why you ask first, since a push and the sidebar show only the first " + PUSH_SHOWN + " characters; " + MAX_SUMMARY + " as shown is the limit. details and each option's details fold under it; it takes at most four options there, and waits under Needs you on their board until they answer. Without a chat, every question names an issue: one no issue holds yet, such as one about a crew rule, goes on the issue whose work raised it, or on one you file for it first. Either way it returns at once and never blocks you: carry on with other work, or end your turn. Their answer wakes you, and crew_catch_up returns it with your question. crew_catch_up lists the questions still waiting, so don't ask one twice, and never ask inside crew_reply and wait. Not for an agent's own question or approval: the agent asks it with agent_ask_user, on its issue, and the answer wakes you to pass it on.\n\nKeep the question to the decision itself, and put the background in context: why you ask, and what rides on the answer. Context and each option's details are Markdown, and may hold a table or one ```mermaid diagram each, an option's of up to 1,500 characters. Limits: context 4,000 characters; an option's details 3,000; all options' details together 8,000; an image's link doesn't count toward them. To show an image, such as each UI direction's capture, write it where it belongs in context or an option's details as Markdown, ![what it shows](/absolute/path.png): a PNG, JPEG, WebP or GIF of up to 10 MB in your environment or thread storage, at most 6 in one question. The plugin copies each in as you ask, so it shows as asked even once the file is gone; a missing file, a file whose bytes aren't one of those four types whatever its name, a larger file, a web address, a data: URI or a seventh image refuses the whole question, naming the image. Context, details and images are each optional: an option given as a plain string, or as { \"label\" } alone, has nothing to open, and the user answers with it at one press. Details, context and images are frozen with the question: if the facts change, withdraw it and ask again.",
     presentation: { label: { pending: "Asking the user", completed: "Asked the user" }, icon: { glyph: "MessageCircleQuestion" } },
     parameters: z.object({
       question: questionSchema.describe("What the user decides, in one line, such as \"Target main or release/2?\". It is the issue's line under Needs you, so the background goes in context."),
@@ -174,17 +174,12 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
       if (issue !== undefined && store.issue(id, issue) === null) return failed(`You have no issue ${issue}. crew_catch_up lists your open issues, and issue_search finds any, open or closed.`);
       const unshown = issue === undefined ? (chatRefusal(store.speaksInChat(id), { question, options, recommended: recommended ?? null }) ?? contextRefusal(context, details, options)) : issueContextRefusal(context, details);
       if (unshown !== null) return failed(unshown);
-      const refusal = recommended === undefined ? null : recommendedRefusal(options, recommended);
+      const refusal = recommendedRefusal(ASK_USER, options, recommended ?? null);
       if (refusal !== null) return failed(refusal);
-      const images = await keptImages(copyImages, threadId, id, [context ?? null, details ?? null, ...options.map((option) => option.details)], QUESTION_IMAGES);
-      if ("refused" in images) return failed(`${ASK_USER} is refused and nothing was asked: an image in it can't be shown.\n${images.refused}`);
+      const kept = await withKeptImages(copyImages, threadId, id, ASK_USER, { question, context: context ?? null, details: details ?? null, options, recommended: recommended ?? null });
+      if ("refused" in kept) return failed(kept.refused);
       if (issue === undefined) await spoke(id);
-      const kept = {
-        context: context === undefined ? null : images.kept(context),
-        details: details === undefined ? null : images.kept(details),
-        options: options.map((option) => ({ ...option, details: option.details === null ? null : images.kept(option.details) })),
-      };
-      const decision = store.insertDecision(id, { question, ...kept, recommended: recommended ?? null, issueId: issue ?? null }, images.files, Date.now());
+      const decision = store.insertDecision(id, { ...kept.asked, issueId: issue ?? null, askedBy: null }, kept.files, Date.now());
       onChange(id);
       if (issue !== undefined) return `Asked the user ${decision.id} in ${issue}'s feed; ${issue} waits under Needs you on their board until they answer.${store.speaksInChat(id) ? POINTED : ""} Carry on with other work, or end your turn: their answer wakes you, and crew_catch_up returns it.`;
       chatQuestions.present(id, decision.id);
@@ -259,12 +254,6 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
       return `${reason}\n\nYour turn is over. Write nothing more: no text, no whitespace and no other tool call.`;
     }),
   });
-}
-
-function recommendedRefusal(options: readonly Option[], recommended: string): string | null {
-  if (labelsOf(options).includes(recommended)) return null;
-  if (options.length === 0) return `${ASK_USER} is refused: recommended "${recommended}" names no option, and the question offers none. Give options, or leave recommended out.`;
-  return `${ASK_USER} is refused: recommended "${recommended}" is not one of the options, ${quotedLabels(options)}. Give one of them as written, or leave recommended out.`;
 }
 
 function chatRefusal(hasChat: boolean, asked: Parameters<typeof cardOf>[0]): string | null {

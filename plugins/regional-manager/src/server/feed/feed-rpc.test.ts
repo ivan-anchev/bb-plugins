@@ -96,7 +96,7 @@ function seeded() {
   const handoff = sentBack(store, MANAGER, issueId, "agent-1", shots);
   const agentId = handoff.agentId;
   store.observeStatuses(MANAGER, [{ issue: store.issue(MANAGER, issueId) ?? assert.fail("no issue"), status: "in-progress" }], 3_650);
-  store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, details: null, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId }, [], 3_700);
+  store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, details: null, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId, askedBy: null }, [], 3_700);
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
   const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [] };
   store.insertEvent(MANAGER, { kind: "pr", issueId, agentId, pr, changes: ["opened"] }, 3_900);
@@ -167,7 +167,7 @@ test("an issue's feed sends exactly what its tab reads: its plan's text and rela
   );
   const asked = feed.entries.find((entry) => entry.kind === "decision" && entry.decision.kind === "asked");
   assert.ok(asked?.kind === "decision" && asked.decision.kind === "asked");
-  assert.deepStrictEqual(keysOf(asked.decision), ["at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
+  assert.deepStrictEqual(keysOf(asked.decision), ["askedBy", "at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
   assert.deepStrictEqual(asked.decision.options.map(keysOf), [["details", "label"], ["details", "label"]], "each option is its label and its details, and nothing else");
   assert.deepStrictEqual(asked.decision, {
     kind: "asked",
@@ -179,6 +179,7 @@ test("an issue's feed sends exactly what its tab reads: its plan's text and rela
     at: 3_700,
     outcome: null,
     cap: null,
+    askedBy: null,
   });
   assert.deepStrictEqual(
     feed.entries.flatMap((entry) => (entry.kind === "comment" ? [entry.comment] : [])),
@@ -356,7 +357,7 @@ test("through the feed RPC, only the round whose failure asked at the cap names 
   const decision = feed.entries.find((entry) => entry.kind === "decision");
   assert.ok(decision?.kind === "decision" && decision.decision.kind === "asked" && decision.decision.id === "d1", "the question shows as the issue's decision entry");
   assert.deepStrictEqual(keysOf(decision), ["decision", "kind"]);
-  assert.deepStrictEqual(keysOf(decision.decision), ["at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
+  assert.deepStrictEqual(keysOf(decision.decision), ["askedBy", "at", "cap", "context", "id", "kind", "options", "outcome", "question", "recommended"]);
   assert.equal(decision.decision.cap, 3, "the count it was asked at, which tells it from a question the regional manager asked");
   assert.equal(decision.decision.recommended, null, "the plugin's own question recommends no option");
 });
@@ -457,7 +458,7 @@ test("an issue's feed reads only its own decisions: one stored unreadable on ano
   const { db, store } = freshStore();
   const own = filedIssue(store, MANAGER, newIssue(), 1_000).id;
   const other = filedIssue(store, MANAGER, newIssue(), 1_000).id;
-  store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [{ label: "SQS", details: null }], recommended: null, issueId: own }, [], 2_000);
+  store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [{ label: "SQS", details: null }], recommended: null, issueId: own, askedBy: null }, [], 2_000);
   db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at) VALUES (?, ?, 'Unreadable?', '{not json', 2_100)").run(MANAGER, other);
   const { issueFeed } = feedHandlers({ store, reader: createFeedReader(bb, store), inbox: { commentIssue: () => assert.fail("posted") } });
 

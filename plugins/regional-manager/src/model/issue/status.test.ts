@@ -82,7 +82,7 @@ const pr = (state: PrSnapshot["state"]): PrSnapshot => ({ forge: "github", numbe
 const thread = (status: HolderThread["status"], hasPendingInteraction = false): HolderThread => ({ status, hasPendingInteraction });
 const facts = (over: Partial<IssueFacts>): IssueFacts => ({ issue, holder: null, ended: null, accepted: null, pr: null, openDecisions: [], finalCheck: null, verifierAsks: false, ...over });
 const asking = (cap: number | null): Partial<IssueFacts> => ({ openDecisions: [question(cap)] });
-const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", context: null, details: null, options: [], recommended: null, askedAt: 1_000, outcome: null, cap });
+const question = (cap: number | null): Decision => ({ id: decisionIdSchema.parse("d1"), issueId: issue.id, question: "Another round?", context: null, details: null, options: [], recommended: null, askedAt: 1_000, outcome: null, cap, askedBy: null });
 const held = (thread: HolderThread | null, current: Handed | null = null, fixRounds = 0): Partial<IssueFacts> => ({ holder: { agent: { ...agent, fixRounds }, thread, current: current === null ? null : { handed: current, overtaken: false } } });
 const overtaken = (handed: Handed): Partial<IssueFacts> => ({ holder: { agent, thread: thread("active"), current: { handed, overtaken: true } } });
 const view = (over: Partial<IssueFacts>) => {

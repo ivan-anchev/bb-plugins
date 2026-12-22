@@ -58,7 +58,7 @@ test("a pointer entering a mark that sits in no row plays it once", async () => 
 });
 
 test("a pointer entering the manager's question on no issue plays the avatar in its row", async () => {
-  const decision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Ship on Monday?", context: null, details: null, options: [], recommended: null, askedAt: 1, outcome: null, cap: null };
+  const decision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Ship on Monday?", context: null, details: null, options: [], recommended: null, askedAt: 1, outcome: null, cap: null, askedBy: null };
   const view = renderSlot({ component: UnfiledQuestionRow }, { ref: null, coordinatorId: SCOUT.id, decision }, readingScout);
   await view.findByRole("button", { name: /^Scout asks you/ });
   await userEvent.setup().hover(view.getByText("Ship on Monday?"));

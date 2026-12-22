@@ -1,9 +1,10 @@
 import type { z } from "zod";
 import type { Agent, AgentId } from "../../model/agent/agent.ts";
 import { sameModel, type CatalogRouting, type Execution, type RequestedExecution } from "../../model/agent/execution.ts";
+import { latestChecked } from "../../model/agent/handoff.ts";
 import { verifierProblem, type Issue, type IssueId, type managerStatusSchema, type NewIssue } from "../../model/issue/issue.ts";
 import { blockedBy, closesOf, newlyReady, relationsOf, type Related } from "../../model/issue/relations.ts";
-import { headlineText, latestChecked, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
+import { headlineText, STATUS_LABELS, type IssueView } from "../../model/issue/status.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Check } from "../../model/verdict/check.ts";
 import { prRef } from "../../model/verdict/pr.ts";

@@ -116,6 +116,15 @@ files are in your environment.
   the comment you answer, such as `m4`). The user reads it there, and your
   regional manager in its next catch-up. A comment is no report: your handoff
   is.
+- When you need the user, as when a command you were refused (an auto mode
+  refusal, say) needs their approval, or only they can make a choice, ask
+  them with `agent_ask_user`: a one-line `question`, and optionally `context`,
+  up to five `options` and the one `recommended`. It goes into your issue's
+  feed and puts your issue under Needs you on their board, with the question
+  as its line, until they answer, even once your issue is Done. It returns at
+  once: end your turn then. Their answer wakes your regional manager, which is
+  told to pass it on to you as a message. Never ask only in your chat and end your
+  turn: nothing there reaches their board, so nobody sees the question.
 
 ## Handing off
 
