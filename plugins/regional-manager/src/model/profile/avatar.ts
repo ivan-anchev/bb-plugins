@@ -73,9 +73,6 @@ export function shuffledLook(start: number, taken: readonly Avatar[], current: A
   return firstFree(start, [...taken, current]) ?? current;
 }
 
-/** The start of the look of `shape` in `hue`: from it, `freeLook` gives that look while it is free, else the next free one. */
-export const startOf = ({ shape, hue }: Pick<Avatar, "shape" | "hue">): number => HUE_NAMES.indexOf(hue) * SHAPES.length + SHAPES.indexOf(shape);
-
 /** A start taken from an id, the same on every run: FNV-1a over its UTF-8 bytes. */
 export function seedOf(id: string): number {
   let hash = 0x811c9dc5;

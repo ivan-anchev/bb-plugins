@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import plugin from "../../../server.ts";
@@ -7,10 +7,7 @@ import { COORDINATORS_TAG, coordinatorContract as contract } from "../../contrac
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { heldAs030 } from "../store/test-store.ts";
 import { harness, newThreadRequest, settled } from "../test-harness.ts";
-import { PLACEHOLDER } from "./held-managers.ts";
 
 // A regional manager's record through the RPC the panel calls, as server.ts registers it: created
 // with its profile and no thread, started by the goal sent from its page, edited before and after,
@@ -316,93 +313,6 @@ test("Delete removes a regional manager not started yet, and refuses one with a 
   assert.deepEqual((await listed()).notStarted, []);
   assert.equal(kit.store.startOf(coordinatorId), null);
   assert.equal(kit.store.coordinator(other)?.threadId, threadId);
-});
-
-/** A harness over its own database, holding "Janitor" as 0.3.0 left it: its thread `status`, flagged unless not `flagged`, no GOAL.md. */
-async function as030(status: "pending" | "idle", { flagged = true } = {}) {
-  const { storage } = memoryStorage();
-  const kit = harness(undefined, undefined, storage);
-  const { coordinatorId, threadId } = await kit.startManager("Janitor");
-  heldAs030(storage, coordinatorId, flagged);
-  rmSync(goalFile(kit, coordinatorId));
-  kit.thread(threadId).status = status;
-  return { kit, coordinatorId, threadId };
-}
-
-test("a 0.3.0 regional manager whose only user message is the placeholder, run or held, flag set or cleared, becomes one not started yet: queue emptied, thread archived without the role; its goal then starts a new thread", async () => {
-  for (const [status, flagged] of [["idle", true], ["idle", false], ["pending", true]] as const) {
-    const { kit, coordinatorId, threadId: held } = await as030(status, { flagged });
-    if (status === "idle") kit.turnRequested(held, PLACEHOLDER);
-    kit.heldPlaceholder(held);
-
-    await kit.upgrade030();
-
-    assert.deepEqual([kit.queued(held), kit.thread(held).archivedAt !== null, kit.store.roleOfThread(held)], [[], true, null]);
-    assert.deepEqual(kit.store.notStarted().map(({ id, name }) => [id, name]), [[coordinatorId, "Janitor"]]);
-    assert.deepEqual([kit.store.coordinators(), existsSync(goalFile(kit, coordinatorId)), kit.sendAttempts(), kit.warnings()], [[], false, [], []]);
-    const { threadId } = await kit.rpc.startCoordinator({ coordinatorId, request: newThreadRequest(GOAL) });
-    assert.deepEqual([threadId === held, kit.thread(threadId).title, readFileSync(goalFile(kit, coordinatorId), "utf8")], [false, "Janitor", GOAL]);
-  }
-});
-
-test("a 0.3.0 regional manager that had a real message from the user keeps its thread and role, its queued placeholder taken out; a missing GOAL.md becomes that first message, one that exists stays", async () => {
-  for (const kept of [null, "The goal as 0.3.0 wrote it"]) {
-    const { kit, coordinatorId, threadId } = await as030("idle");
-    if (kept !== null) writeFileSync(goalFile(kit, coordinatorId), kept);
-    kit.turnRequested(threadId, PLACEHOLDER, "plugin");
-    kit.turnRequested(threadId, "Tidy the repo's stale branches");
-    kit.turnRequested(threadId, "And its labels");
-    kit.heldPlaceholder(threadId);
-
-    await kit.upgrade030();
-
-    assert.deepEqual([kit.queued(threadId), kit.thread(threadId).archivedAt, kit.store.coordinator(coordinatorId)?.threadId], [[], null, threadId]);
-    assert.equal(readFileSync(goalFile(kit, coordinatorId), "utf8"), kept ?? "Tidy the repo's stale branches");
-    assert.deepEqual(kit.store.upgradeCandidates().map(({ flagged }) => flagged), [false]);
-  }
-});
-
-test("the upgrade leaves a regional manager this release started as it is, even with no GOAL.md", async () => {
-  const kit = harness();
-  const { coordinatorId, threadId } = await kit.startManager("Current");
-  rmSync(goalFile(kit, coordinatorId));
-  kit.turnRequested(threadId, "Current", "plugin");
-
-  await kit.upgrade030();
-
-  assert.deepEqual([kit.store.coordinator(coordinatorId)?.threadId, kit.thread(threadId).archivedAt, existsSync(goalFile(kit, coordinatorId))], [threadId, null, false]);
-});
-
-test("a 0.3.0 regional manager whose spawn never bound a thread becomes one not started yet, so it can be started or deleted", async () => {
-  const { storage } = memoryStorage();
-  const kit = harness(undefined, undefined, storage);
-  const coordinatorId = await kit.createManager("Unbound");
-  heldAs030(storage, coordinatorId);
-  assert.equal(kit.store.startOf(coordinatorId), null, "before the upgrade it is neither started nor not started");
-
-  await kit.upgrade030();
-
-  assert.deepEqual(kit.store.notStarted().map(({ id, name }) => [id, name]), [[coordinatorId, "Regional manager"]]);
-  assert.deepEqual(await kit.rpc.deleteCoordinator({ coordinatorId }), {});
-});
-
-test("an upgrade bb fails is tried again by the next call, as the next tick makes it, and one that went through is never run again", async () => {
-  const { kit, coordinatorId, threadId: held } = await as030("pending");
-  kit.heldPlaceholder(held);
-  kit.queueReads.failure = new Error("bb is restarting");
-
-  await kit.upgrade030();
-  assert.equal(kit.store.coordinator(coordinatorId)?.threadId, held, "it waits as it was");
-  assert.match(kit.warnings().join("\n"), /bb is restarting/);
-
-  kit.queueReads.failure = null;
-  await kit.upgrade030();
-  assert.deepEqual([kit.thread(held).archivedAt !== null, kit.store.notStarted().map(({ id }) => id)], [true, [coordinatorId]]);
-
-  kit.queueReads.failure = new Error("never read");
-  const warned = kit.warnings().length;
-  await kit.upgrade030();
-  assert.equal(kit.warnings().length, warned, "a pass that went through leaves nothing to run");
 });
 
 test("a goal sent on a level below Medium, as the composer gives a model that lists only Low, is refused with what to pick and spawns nothing; the same goal on High starts it", async () => {

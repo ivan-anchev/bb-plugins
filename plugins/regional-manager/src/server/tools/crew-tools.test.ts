@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
@@ -10,7 +10,6 @@ import { issueIdSchema } from "../../model/issue/issue.ts";
 import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { upgradeMemoryFrom040 } from "../memory/memory-upgrade.ts";
 import { coordinating, harness, HEAD, isRefusal, ISSUE, issueIn, newSubmission, settled, startedAgent, textOf, type FakePr } from "../test-harness.ts";
 
 
@@ -93,56 +92,6 @@ test("crew_memory_write from a thread that is not a Coordinator is refused and w
   }
   assert.equal(readFileSync(join(dir, "NOTES.md"), "utf8"), plan);
   assert.deepEqual(kit.memory.of(coordinatorId).list(), ["MEMORY.md", "GOAL.md", "NOTES.md", "RULES.md", "CREW.md"]);
-});
-
-test("after the upgrade from 0.4, each file it renamed or dropped is refused by name on read and write, naming what replaced it, and none is written", async () => {
-  const { kit, threadId, coordinatorId, dir } = await started();
-  // A 0.4 memory: PLAN.md becomes NOTES.md, PREFERENCES.md becomes RULES.md, DIGEST.md goes.
-  unlinkSync(join(dir, "NOTES.md"));
-  unlinkSync(join(dir, "RULES.md"));
-  writeFileSync(join(dir, "PLAN.md"), "# Plan\n\n1. Inventory the endpoints\n");
-  writeFileSync(join(dir, "PREFERENCES.md"), "# Preferences\n\n- 2026-11-02: build on codex gpt-5.4\n");
-  writeFileSync(join(dir, "DIGEST.md"), "# Digest\n\nAll quiet.\n");
-  upgradeMemoryFrom040(kit.memory, [coordinatorId]);
-  const files = kit.memory.of(coordinatorId).list();
-  assert.deepEqual([...files].sort(), ["CREW.md", "GOAL.md", "MEMORY.md", "NOTES.md", "RULES.md"]);
-  const notes = readFileSync(join(dir, "NOTES.md"), "utf8");
-  assert.match(notes, /1\. Inventory the endpoints/);
-
-  const gone = {
-    "PLAN.md": "PLAN.md is now NOTES.md: use NOTES.md instead.",
-    "PREFERENCES.md": "PREFERENCES.md is now RULES.md: use RULES.md instead.",
-    "DIGEST.md": "DIGEST.md is retired: your reply to the user is the summary.",
-  };
-  for (const [file, refusal] of Object.entries(gone)) {
-    const read = await kit.call("crew_memory_read", { file }, threadId);
-    const written = await kit.call("crew_memory_write", { file, content: "# Plan\n\n1. Retry\n", baseVersion: null }, threadId);
-    assert.ok(isRefusal(read) && isRefusal(written), file);
-    assert.equal(textOf(read), refusal);
-    assert.equal(textOf(written), refusal);
-  }
-
-  assert.deepEqual(kit.memory.of(coordinatorId).list(), files);
-  assert.equal(readFileSync(join(dir, "NOTES.md"), "utf8"), notes);
-});
-
-test("a 0.4 PLAN.md the upgrade left beside an existing NOTES.md still reads, and is refused on write", async () => {
-  const { kit, threadId, coordinatorId, dir } = await started();
-  const leftover = "# Plan\n\n1. Inventory the endpoints\n";
-  writeFileSync(join(dir, "PLAN.md"), leftover);
-  upgradeMemoryFrom040(kit.memory, [coordinatorId]);
-  const files = kit.memory.of(coordinatorId).list();
-  assert.deepEqual([...files].sort(), ["CREW.md", "GOAL.md", "MEMORY.md", "NOTES.md", "PLAN.md", "RULES.md"]);
-
-  const read = await kit.call("crew_memory_read", { file: "PLAN.md" }, threadId);
-  assert.ok(!isRefusal(read));
-  assert.match(textOf(read), /1\. Inventory the endpoints/);
-  const written = await kit.call("crew_memory_write", { file: "PLAN.md", content: "# Plan\n\n1. Retry\n", baseVersion: null }, threadId);
-  assert.ok(isRefusal(written));
-  assert.equal(textOf(written), "PLAN.md is now NOTES.md: use NOTES.md instead.");
-
-  assert.deepEqual(kit.memory.of(coordinatorId).list(), files);
-  assert.equal(readFileSync(join(dir, "PLAN.md"), "utf8"), leftover);
 });
 
 test("crew_memory_write and the editor's save reject a name outside the memory folder or not markdown", async () => {

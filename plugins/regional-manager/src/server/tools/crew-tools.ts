@@ -25,7 +25,6 @@ import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
 import { boardText } from "../issues/issue-text.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
-import { replacedFileReadRefusal, replacedFileWriteRefusal } from "../memory/memory-upgrade.ts";
 import type { Store } from "../store/store.ts";
 import { capNextStep, openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
 import { catchUpText, readText, writeResult } from "./memory-text.ts";
@@ -116,8 +115,6 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       const role = store.roleOfThread(threadId);
       if (role === null) return failed(`${MEMORY_READ} is refused: this thread is not a regional manager, nor one of its agents or verifiers, so it has no memory to read. Carry on without it.`);
       const { text } = memory.of(memoryOwner(role)).read(file);
-      const replaced = replacedFileReadRefusal(file, text !== null);
-      if (replaced !== null) return failed(replaced);
       return text === null ? failed(`There is no memory file named ${file}.`) : readText(file, text);
     },
   });
@@ -128,10 +125,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       "Write one memory file whole, such as NOTES.md or notes/api.md. baseVersion is the version crew_catch_up or crew_memory_read last gave with that file's text, or null to create a new one. If the file changed since (the user edits these files too), nothing is written and you get its current text and version: merge your change into it and write again.",
     presentation: { label: { pending: "Writing memory", completed: "Wrote memory" }, icon: { glyph: "FileText" } },
     parameters: z.object({ file: memoryFileSchema, content: memoryContentSchema, baseVersion: memoryVersionSchema }),
-    execute: forManager(store, MEMORY_WRITE, (id, { file, content, baseVersion }) => {
-      const replaced = replacedFileWriteRefusal(file);
-      return replaced === null ? writeResult(file, memory.of(id).write(file, content, baseVersion)) : failed(replaced);
-    }),
+    execute: forManager(store, MEMORY_WRITE, (id, { file, content, baseVersion }) => writeResult(file, memory.of(id).write(file, content, baseVersion))),
   });
 
   bb.agents.registerTool({

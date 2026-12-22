@@ -34,7 +34,6 @@ import { createBoard } from "./board/board.ts";
 import type { CatalogModel, CatalogRouting } from "../model/agent/execution.ts";
 import type { CatalogBb } from "./execution/catalog.ts";
 import { createInbox } from "./inbox/inbox.ts";
-import { PLACEHOLDER, upgradeFrom030 } from "./manager/held-managers.ts";
 import { watchOwnTree } from "./inbox/own-tree-watch.ts";
 import { compactionReading, watchCompactedContext } from "./manager/compaction-watch.ts";
 import { watchAgentThreads } from "./inbox/thread-watch.ts";
@@ -103,13 +102,13 @@ type ManagerBb = Parameters<typeof managerHandlers>[0]["bb"];
 type SettingsBb = Parameters<typeof settingsHandlers>[0]["bb"];
 /** A thread's context use as bb measures it, as far as the plugin reads it. */
 type ContextUsage = NonNullable<Awaited<ReturnType<InboxBb["sdk"]["threads"]["context"]>>["usage"]>;
-type HeldBb = Parameters<typeof upgradeFrom030>[0];
 type RelayBb = Parameters<typeof createRelay>[0]["bb"];
 type SendArgs = Parameters<AgentsBb["sdk"]["threads"]["send"]>[0];
 type Delivery = Awaited<ReturnType<RelayBb["sdk"]["threads"]["send"]>>;
+/** A message bb holds queued, as the plugin reads it, with who queued it, which the fake reads as bb does when it dispatches one. */
 type QueuedMessage = Awaited<ReturnType<InboxBb["sdk"]["threads"]["queuedMessages"]["list"]>>[number] &
   Awaited<ReturnType<AgentsBb["sdk"]["threads"]["queuedMessages"]["list"]>>[number] &
-  Awaited<ReturnType<HeldBb["sdk"]["threads"]["queuedMessages"]["list"]>>[number];
+  Pick<Awaited<ReturnType<BbPluginApi["sdk"]["threads"]["queuedMessages"]["list"]>>[number], "initiator" | "originPluginId">;
 
 type ThreadRef = { id: string; originPluginId: string | null };
 /** An update of a thread bb took, with the fields it changed. */
@@ -1386,7 +1385,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     // As bb does, every thread has its storage folder on the machine bb runs on.
     storageLocation: async ({ threadId }: { threadId: string }) => ({ hostId: LOCAL_HOST, storageRootPath: `/storage/${threadId}` }),
-  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & HeldBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry"> & Parameters<typeof createChats>[0]["bb"]["sdk"]["threads"];
+  } satisfies Parameters<typeof attachmentCopier>[0]["sdk"]["threads"] & SpawnBb["sdk"]["threads"] & ManagerBb["sdk"]["threads"] & SettingsBb["sdk"]["threads"] & AgentsBb["sdk"]["threads"] & IssuesBb["sdk"]["threads"] & InboxBb["sdk"]["threads"] & TurnsBb["sdk"]["threads"] & VerifyBb["sdk"]["threads"] & PrWatchBb["sdk"]["threads"] & Pick<RelayBb["sdk"]["threads"], "retry"> & Parameters<typeof createChats>[0]["bb"]["sdk"]["threads"];
   const agents: ToolsBb["agents"] & Parameters<typeof registerRoles>[0]["agents"] = {
     registerTool(tool) {
       tools.set(tool.name, { description: tool.description, parameters: tool.parameters, instructions: tool.instructions ?? null, run: async (input, threadId, signal) => tool.execute(tool.parameters.parse(input), { threadId, projectId: "prj_1", signal }) });
@@ -1573,7 +1572,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) }, upgrade030: upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators }) };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) } };
   }
   /** `turns`, whose every operation waits, once it holds its issue's turn, while turnsTaken says to hold it. */
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
@@ -1697,8 +1696,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (notStarted?.kind !== "not-started") assert.fail(`${coordinatorId} is started already`);
       return { coordinatorId, threadId: await plugin.spawner.coordinator(coordinatorId, notStarted, request) };
     },
-    /** The upgrade of the regional managers 0.3.0 created, as server.ts runs it as the plugin loads and from each tick. */
-    upgrade030: () => plugin.upgrade030(),
     /** The project's git remote as bb gives it; a test may change it between ticks. */
     project,
     /** GitHub and gh as the PR watch reaches them; a test may change them between ticks. */
@@ -1891,11 +1888,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     doorbellsDelivered: (threadId: string) => delivered.filter((message) => message.threadId === threadId && message.text.startsWith(`[${DISPLAY_NAME}]`)).map((message) => message.text),
     /** The messages bb holds queued for the thread, oldest first. */
     queued: (threadId: string) => queue.filter((entry) => entry.threadId === threadId).map((entry) => entry.id),
-    /** The placeholder 0.3.0 spawned a regional manager with, held in its thread's queue by 0.3.0's hook. */
-    heldPlaceholder(threadId: string): void {
-      const text = PLACEHOLDER;
-      queue.push({ id: `qm_${++queued}`, state: "waiting", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: PLUGIN_ID, content: [{ type: "text", text, mentions: [] }], threadId, text });
-    },
     /** The user queues a message for the thread from bb's composer, as while it runs. */
     userQueues(threadId: string, text: string): void {
       queue.push({ id: `qm_${++queued}`, state: "queued", failureReason: null, initiator: "user", senderThreadId: null, originPluginId: null, content: [{ type: "text", text, mentions: [] }], threadId, text });

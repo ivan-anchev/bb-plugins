@@ -10,9 +10,9 @@ import { checkIdSchema } from "../../model/verdict/check.ts";
 import { issueViews } from "../../model/issue/status.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
-import { SHAPES, type Avatar } from "../../model/profile/avatar.ts";
+import type { Avatar } from "../../model/profile/avatar.ts";
 import type { NewProfile } from "../../model/profile/profile.ts";
-import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
+import { coordinatorIdSchema } from "../../model/role.ts";
 import type { StartChoices } from "../../contract.ts";
 import { memoryStorage } from "../memory-storage.ts";
 import { newThreadRequest } from "../test-harness.ts";
@@ -20,7 +20,7 @@ import type { Chat } from "./chat/chat-store.ts";
 import type { NewAgent } from "./issue/agents-store.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { openStore, type Store } from "./store.ts";
-import { asBeforeKeys, AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "./test-store.ts";
+import { AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "./test-store.ts";
 
 test("a fresh database holds the design's tables and indexes, and nothing else", () => {
   const { db } = freshStore();
@@ -69,130 +69,7 @@ test("a store opened again, as after a reload, keeps what was stored", () => {
   assert.deepEqual(openStore(storage).issue(MANAGER, filed.id), filed);
 });
 
-/**
- * A database as the release before blobs left it: each regional manager named, in the order given,
- * created a second apart, its thread bound, pictured by one of bb's icons.
- */
-function iconManagers(managers: readonly (readonly [CoordinatorId, string])[]) {
-  const { db, storage } = memoryStorage();
-  storage.migrate(db, [...MIGRATIONS]);
-  managers.forEach(([id, name], n) => {
-    db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES (?, ?, ?, ?)").run(`ticket-${n}`, `thr_${n}`, JSON.stringify({ kind: "coordinator", coordinatorId: id }), 1_000 + n);
-    // why no avatar: the column's default is the icon every manager had before profiles, and the plugin's own icon after.
-    db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, created_at) VALUES (?, ?, 'prj_1', ?, ?)").run(id, `ticket-${n}`, name, 1_000 + n);
-  });
-  const stored = () => db.prepare("SELECT id, avatar FROM coordinators ORDER BY created_at").all().map((row) => z.object({ id: z.string(), avatar: z.string() }).parse(row));
-  return { db, storage, stored };
-}
-
-const THIRD_MANAGER = coordinatorIdSchema.parse("0b9c8e5d-7a3f-4e2b-9c1d-5f6a7b8c9d0e");
-const THREE = [[MANAGER, "Webhooks"], [OTHER_MANAGER, "Scout"], [THIRD_MANAGER, "Docs"]] as const;
-const looksOf = (store: Store) => new Map(store.coordinators().map(({ id, avatar }) => [id, avatar]));
 const lookKey = ({ shape, hue }: Avatar) => `${shape}/${hue}`;
-
-test("regional managers pictured by an icon each get a blob look of their own as the store opens, taken from their ids and never their names", () => {
-  const looks = looksOf(openStore(iconManagers(THREE).storage));
-
-  assert.equal(looks.size, 3);
-  assert.equal(new Set([...looks.values()].map(lookKey)).size, 3, "no two share a shape in a hue");
-  const renamed = looksOf(openStore(iconManagers(THREE.map(([id]) => [id, "Another name"] as const)).storage));
-  assert.deepEqual(renamed, looks, "the same ids under other names get the same looks");
-});
-
-test("of two icon managers whose ids seed the same look, the one created first keeps it and the later one gets the next free one, whatever order their rows were written in", () => {
-  // why these ids: both seed hexagon in green (found once, written here so no test draws ids at random).
-  const older = coordinatorIdSchema.parse("f40765bd-fede-4f06-adad-6b89824f90a5");
-  const newer = coordinatorIdSchema.parse("11cf8b9a-a1a7-4fb2-814b-31718b7e27e1");
-  // why the newer row first: rows written in the reverse of their creation, so only created_at gives the order.
-  const { db, storage } = iconManagers([[newer, "Newer"], [older, "Older"]]);
-  db.prepare("UPDATE coordinators SET created_at = 2000 WHERE id = ?").run(newer);
-
-  const looks = looksOf(openStore(storage));
-
-  assert.deepEqual(looks.get(older), { kind: "blob", shape: "hexagon", hue: "green", expression: "neutral" });
-  assert.deepEqual(looks.get(newer), { kind: "blob", shape: "star", hue: "green", expression: "neutral" });
-});
-
-test("opening the store again changes no avatar: not the looks it gave, nor a look the user picked that another manager has", () => {
-  const { db, storage, stored } = iconManagers(THREE);
-  openStore(storage);
-  const shared = looksOf(openStore(storage)).get(MANAGER);
-  db.prepare("UPDATE coordinators SET avatar = ? WHERE id = ?").run(JSON.stringify(shared), OTHER_MANAGER);
-  const before = stored();
-
-  openStore(storage);
-
-  assert.deepEqual(stored(), before);
-});
-
-test("a failed write gives no regional manager a look, and opening the store again gives each the look it would have had", () => {
-  const { db, storage, stored } = iconManagers(THREE);
-  const expected = looksOf(openStore(iconManagers(THREE).storage));
-  const before = stored();
-  const allow = failWrites(db, "UPDATE", "coordinators", `OLD.id = '${THIRD_MANAGER}'`);
-
-  assert.throws(() => openStore(storage), /forced failure/);
-  assert.deepEqual(stored(), before, "the two looks written before it were undone");
-
-  allow();
-  assert.deepEqual(looksOf(openStore(storage)), expected);
-});
-
-/**
- * Every hue a release before the user's palette offered, and the one of the user's 11 its blob is
- * drawn in from then on: the closest, or the same one where the name stayed.
- */
-const NEW_HUE_OF_OLD: readonly (readonly [string, Avatar["hue"]])[] = [
-  ["violet", "purple"], ["blue", "blue"], ["emerald", "green"], ["sky", "teal"], ["amber", "amber"], ["rose", "red"],
-  ["lime", "green"], ["teal", "teal"], ["orange", "orange"], ["indigo", "blue"], ["pink", "pink"], ["cyan", "teal"],
-];
-
-/** A database as the release before the user's palette left it: one manager a blob in each hue it offered, in its own shape, with a curious face, created in that order. */
-function oldHueManagers() {
-  const managers = NEW_HUE_OF_OLD.map(([old, hue], n) => ({ id: coordinatorIdSchema.parse(`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`), old, hue, shape: SHAPES[n] }));
-  const { db, storage, stored } = iconManagers(managers.map(({ id, old }) => [id, old]));
-  for (const { id, old, shape } of managers) db.prepare("UPDATE coordinators SET avatar = ? WHERE id = ?").run(JSON.stringify({ kind: "blob", shape, hue: old, expression: "curious" }), id);
-  const expected = new Map(managers.map(({ id, hue, shape }): [CoordinatorId, Avatar] => [id, { kind: "blob", shape, hue, expression: "neutral" }]));
-  return { db, storage, stored, managers, expected };
-}
-
-test("a manager stored in a hue and a face of the earlier releases keeps its shape as the store opens, in its hue or the closest of the user's colours, with the neutral face, written back; a second opening changes nothing", () => {
-  const { storage, stored, expected } = oldHueManagers();
-
-  const looks = looksOf(openStore(storage));
-
-  assert.deepEqual(looks, expected);
-  assert.deepEqual(stored().map(({ avatar }) => JSON.parse(avatar)), [...expected.values()], "stored as drawn");
-  const after = stored();
-  openStore(storage);
-  assert.deepEqual(stored(), after);
-});
-
-test("of two managers whose earlier hues become one colour in one shape, the one created first keeps the look and the later one gets the next free one from there", () => {
-  const { db, storage } = iconManagers([[MANAGER, "Older"], [OTHER_MANAGER, "Newer"]]);
-  const set = db.prepare("UPDATE coordinators SET avatar = ? WHERE id = ?");
-  set.run(JSON.stringify({ kind: "blob", shape: "circle", hue: "lime", expression: "happy" }), OTHER_MANAGER);
-  set.run(JSON.stringify({ kind: "blob", shape: "circle", hue: "emerald", expression: "happy" }), MANAGER);
-
-  const looks = looksOf(openStore(storage));
-
-  assert.deepEqual(looks.get(MANAGER), { kind: "blob", shape: "circle", hue: "green", expression: "neutral" });
-  assert.deepEqual(looks.get(OTHER_MANAGER), { kind: "blob", shape: "pebble", hue: "green", expression: "neutral" });
-});
-
-test("a failed write recolours no manager of the earlier palette, and opening the store again recolours each as it would have", () => {
-  const { db, storage, stored, managers, expected } = oldHueManagers();
-  const before = stored();
-  const last = managers.at(-1);
-  assert.ok(last);
-  const allow = failWrites(db, "UPDATE", "coordinators", `OLD.id = '${last.id}'`);
-
-  assert.throws(() => openStore(storage), /forced failure/);
-  assert.deepEqual(stored(), before, "the looks written before it were undone");
-
-  allow();
-  assert.deepEqual(looksOf(openStore(storage)), expected);
-});
 
 for (const [unreadable, stored] of [
   ["text that isn't JSON", "{not json"],
@@ -212,19 +89,6 @@ for (const [unreadable, stored] of [
     assert.equal(new Set(store.notStarted().map(({ avatar }) => lookKey(avatar))).size, 231);
   });
 }
-
-test("an icon manager whose id seeds the look an unreadable avatar is drawn with steps past it as the store opens", () => {
-  const { db, storage } = iconManagers([[MANAGER, "Webhooks"]]);
-  // why this id: it seeds bunny in brown, as MANAGER does (found once, written here so no test draws ids at random).
-  const broken = coordinatorIdSchema.parse("6818a660-f004-4b61-8547-8d2f28f3c744");
-  db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-broken', NULL, ?, 900)").run(JSON.stringify({ kind: "coordinator", coordinatorId: broken }));
-  db.prepare("INSERT INTO coordinators (id, ticket, project_id, name, avatar, created_at) VALUES (?, 'ticket-broken', '', 'Broken', '{not json', 900)").run(broken);
-
-  const store = openStore(storage);
-
-  assert.deepEqual(store.notStarted().find(({ id }) => id === broken)?.avatar, { kind: "blob", shape: "bunny", hue: "brown", expression: "neutral" }, "drawn with the look its id seeds");
-  assert.deepEqual(store.coordinator(MANAGER)?.avatar, { kind: "blob", shape: "amoeba", hue: "brown", expression: "neutral" }, "the next free one after it");
-});
 
 test("an avatar this release can't draw, as a kind a later one stored or text that isn't JSON, reads as the look its id seeds, stays stored, and the list still reads", () => {
   const { db, storage } = freshStore();
@@ -341,21 +205,6 @@ test("removing a regional manager whose issue passed with a follow-up removes th
   assert.deepEqual(db.prepare("SELECT follow_up_id AS followUpId FROM checks WHERE coordinator_id = ?").all(OTHER_MANAGER), [{ followUpId: "WEB-2" }]);
 });
 
-test("keying a regional manager whose issues are i1, i2 renames the follow-up each check names, and the follow-up's origin is found under its new id", () => {
-  const { db, store } = freshStore();
-  const origin = filedIssue(store, MANAGER, newIssue(), 2_000);
-  passWithShouldFix(store, origin.id, startAgent(store, origin.id, "agent-1"), 1, 3_000);
-  asBeforeKeys(db);
-  assert.deepEqual(db.prepare("SELECT issue_id AS issueId, follow_up_id AS followUpId FROM checks WHERE coordinator_id = ?").all(MANAGER), [{ issueId: "i1", followUpId: "i2" }]);
-
-  assert.equal(store.keyIssues(MANAGER, issueKeySchema.parse("BBP")), true);
-
-  assert.deepEqual(db.prepare("SELECT issue_id AS issueId, follow_up_id AS followUpId FROM checks WHERE coordinator_id = ?").all(MANAGER), [{ issueId: "BBP-1", followUpId: "BBP-2" }]);
-  const followUp = issueIdSchema.parse("BBP-2");
-  passWithShouldFix(store, followUp, startAgent(store, followUp, "agent-2"), 2, 4_000);
-  assert.equal(store.issue(MANAGER, issueIdSchema.parse("BBP-3"))?.title, "Follow-ups from BBP-1: Add retries", "its follow-up is titled after the first origin");
-});
-
 test("every write to what an issue's view is read from counts for its regional manager as it commits; a write rolled back, another manager's, and one the views never read count nothing", () => {
   const { db, store } = freshStore();
   const at = () => store.factWrites(MANAGER);
@@ -434,26 +283,6 @@ test("a handover whose insert fails writes nothing: the holder still holds, and 
   assert.equal(store.roleFor("thr_x", "agent-2"), null, "no ticket minted");
   allow();
   assert.equal(store.replaceAgent(holder, handoffId, next), "a2");
-});
-
-test("a 0.3.0 regional manager is a candidate of the upgrade until unheld: then it is not started, named, on a new unbound ticket, and its old thread holds no role", () => {
-  const { db, storage } = memoryStorage();
-  const held = MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN name"));
-  storage.migrate(db, MIGRATIONS.slice(0, held));
-  db.prepare("INSERT INTO roles (ticket, thread_id, role, created_at) VALUES ('ticket-1', 'thr_a', ?, 1000)").run(JSON.stringify({ kind: "coordinator", coordinatorId: MANAGER }));
-  db.prepare("INSERT INTO coordinators (id, ticket, project_id, verify, awaiting_goal, created_at) VALUES (?, 'ticket-1', 'prj_1', 1, 1, 1000)").run(MANAGER);
-  const store = openStore(storage);
-  assert.deepEqual(store.upgradeCandidates(), [{ id: MANAGER, ticket: "ticket-1", threadId: "thr_a", flagged: true }]);
-
-  store.unhold(MANAGER, "ticket-1", "Webhooks", "ticket-2", 2_000);
-  store.unhold(MANAGER, "ticket-1", "Again", "ticket-3", 3_000);
-
-  assert.deepEqual([store.upgradeCandidates(), store.coordinators()], [[], []]);
-  // why that avatar: a 0.3.0 manager had the plugin's icon, which the store gives the first free look from its id as it opens.
-  assert.deepEqual(store.notStarted(), [{ id: MANAGER, name: "Webhooks", description: null, avatar: { kind: "blob", shape: "bunny", hue: "brown", expression: "neutral" } }]);
-  assert.deepEqual(store.startOf(MANAGER), { kind: "not-started", ticket: "ticket-2", name: "Webhooks" });
-  assert.equal(store.roleOfThread("thr_a"), null);
-  assert.equal(store.roleFor("thr_a", "ticket-1"), null);
 });
 
 test("both lists are newest first: the regional managers not started yet, and the started ones", () => {

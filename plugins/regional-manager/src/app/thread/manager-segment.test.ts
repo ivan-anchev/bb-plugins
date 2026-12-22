@@ -2,15 +2,12 @@ import "../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { BlobAvatar, type Expression } from "blob-avatar";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createElement, Fragment, useState } from "react";
 import { COORDINATORS_TAG, coordinatorContract as contract, type Coordinator } from "../../contract.ts";
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
-import { openStore } from "../../server/store/store.ts";
-import { freshStore, MANAGER } from "../../server/store/test-store.ts";
 import { coordinating } from "../../server/test-harness.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
@@ -59,34 +56,6 @@ test("a regional manager's thread shows its blob and its name, and not its descr
   assert.ok(await view.findByText("Webhooks"));
   assert.ok(view.container.querySelector('[fill="#5ac078"]'), "its green blob");
   assert.equal(view.queryByText("Moves webhooks off cron."), null);
-});
-
-/** The shapes a blob's SVG draws, its face's included: what tells one face from another. */
-const drawnPaths = (svg: Element | null | undefined) => [...(svg?.querySelectorAll("path") ?? [])].map((path) => path.getAttribute("d"));
-
-/** The paths blob-avatar itself draws for a still cat in purple with `expression`. */
-function catPaths(expression: Expression) {
-  const { container, unmount } = render(createElement(BlobAvatar, { shape: "cat", color: "#895df3", expression, animation: "idle", paused: true }));
-  const paths = drawnPaths(container.querySelector("svg"));
-  unmount();
-  return paths;
-}
-
-test("a manager stored in a hue and a face of the earlier releases still shows its blob, its shape kept, in the closest of the user's colours, with the neutral face", async () => {
-  const { db, storage } = freshStore();
-  db.prepare("UPDATE coordinators SET avatar = ? WHERE id = ?").run(JSON.stringify({ kind: "blob", shape: "cat", hue: "violet", expression: "happy" }), MANAGER);
-  const stored = openStore(storage).coordinator(MANAGER);
-  assert.ok(stored);
-
-  const { view } = mount("thr_1", Promise.resolve(), stored.avatar);
-
-  assert.ok(await view.findByText("Webhooks"));
-  const body = view.container.querySelector('[fill="#895df3"]');
-  assert.ok(body, "its purple blob");
-  assert.deepEqual(stored.avatar, { kind: "blob", shape: "cat", hue: "purple", expression: "neutral" });
-  const drawn = drawnPaths(body.closest("svg"));
-  assert.deepEqual(drawn, catPaths("neutral"), "the neutral face");
-  assert.notDeepEqual(drawn, catPaths("happy"), "a face the test can tell apart");
 });
 
 test("any other thread shows nothing", async () => {

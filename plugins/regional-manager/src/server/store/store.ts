@@ -21,13 +21,12 @@ import { chatStore } from "./chat/chat-store.ts";
 import { noteStore } from "./chat/note-store.ts";
 import { agentsStore, bindRole, endAgent, insertAgent, insertTicket, type NewAgent } from "./issue/agents-store.ts";
 import { checksStore, startCheck, startReview, supersedeChecks } from "./issue/checks-store.ts";
-import { issueKeysStore } from "./issue/keys/issue-keys-store.ts";
 import { issuesStore } from "./issue/issues-store.ts";
 import { commentsStore } from "./feed/comments-store.ts";
 import { logStore } from "./feed/log-store.ts";
 import { prStore } from "./issue/pr-store.ts";
 import { MIGRATIONS } from "./migrations.ts";
-import { lookFor, upgradeOldLooks, withAvatar } from "./avatars.ts";
+import { lookFor, withAvatar } from "./avatars.ts";
 import { jsonOrNull, nullableJson } from "./rows.ts";
 
 export type Store = ReturnType<typeof openStore>;
@@ -36,7 +35,6 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
   // The host closes the handle on reload and reopens it on the next call, so never keep it.
   const db = () => storage.database();
   storage.migrate(db(), [...MIGRATIONS]);
-  upgradeOldLooks(db);
 
   /** why the work thread from the manager's role and the other from its chat's: a manager's model runs in the thread its ticket binds, which is also the one the user opens until its chat is bound. */
   function coordinators(id: CoordinatorId | null): Coordinator[] {
@@ -72,7 +70,6 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
     ...agentsStore(db),
     ...checks,
     ...prStore(db),
-    ...issueKeysStore(db),
     ...logStore(db),
     ...commentsStore(db),
     ...attachmentsStore(db),
@@ -99,8 +96,8 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
      * Where the regional manager's start stands: started, with the thread the user opens it in (its
      * chat, which a manager started in one has before its work thread, or its own thread); not
      * started, with the ticket and the name its thread is spawned with; or null: there is no such
-     * regional manager, or it is one 0.3.0 left waiting for its goal, with no name, whose upgrade
-     * hasn't run yet (held-managers.ts).
+     * regional manager, or it has neither a thread nor a name, as an early release's manager waiting for
+     * its goal that never upgraded (upgrades start from 0.66).
      */
     startOf(id: CoordinatorId): { kind: "started"; threadId: string } | { kind: "not-started"; ticket: string; name: string } | null {
       const row = db()
@@ -207,36 +204,6 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
         )
         .all()
         .map((row) => withAvatar(listedCoordinatorSchema.extend({ avatar: z.string() }).parse(row)));
-    },
-
-    /**
-     * Every regional manager the 0.3.0 upgrade looks at (held-managers.ts): each one 0.3.0 flagged as
-     * waiting for its goal, with its thread or none, and each with a thread.
-     */
-    upgradeCandidates(): { id: CoordinatorId; ticket: string; threadId: string | null; flagged: boolean }[] {
-      return db()
-        .prepare("SELECT c.id, c.ticket, r.thread_id AS threadId, c.awaiting_goal AS flagged FROM coordinators c JOIN roles r ON r.ticket = c.ticket WHERE c.awaiting_goal = 1 OR r.thread_id IS NOT NULL")
-        .all()
-        .map((row) => candidateRowSchema.parse(row));
-    },
-
-    /** A 0.3.0 regional manager whose thread had its goal: it waits for nothing, and keeps its thread and role. */
-    goalGiven(id: CoordinatorId): void {
-      db().prepare("UPDATE coordinators SET awaiting_goal = 0 WHERE id = ?").run(id);
-    },
-
-    /**
-     * Makes a 0.3.0 regional manager on `ticket` one not started yet, named `name`: that ticket gives
-     * way to the new unbound `next`, so the thread it had, if any, never holds its role again.
-     * Together or not at all; a second call, once the ticket gave way, changes nothing.
-     */
-    unhold(id: CoordinatorId, ticket: string, name: string, next: string, at: number): void {
-      db().transaction(() => {
-        if (db().prepare("SELECT 1 FROM coordinators WHERE id = ? AND ticket = ?").get(id, ticket) === undefined) return;
-        insertTicket(db, next, { kind: "coordinator", coordinatorId: id }, at);
-        db().prepare("UPDATE coordinators SET ticket = ?, name = ?, project_id = '', awaiting_goal = 0 WHERE id = ?").run(next, name, id);
-        db().prepare("DELETE FROM roles WHERE ticket = ?").run(ticket);
-      })();
     },
 
     /**
@@ -349,4 +316,3 @@ const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });
 const startRowSchema = z.object({ ticket: z.string(), name: z.string().nullable(), threadId: z.string().nullable() });
-const candidateRowSchema = z.object({ id: coordinatorSchema.shape.id, ticket: z.string(), threadId: z.string().nullable(), flagged: z.number().transform((flag) => flag === 1) });
