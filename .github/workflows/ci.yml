@@ -13,8 +13,22 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
+      # package.json's devEngines pins the npm that may write package-lock.json.
+      # setup-node's `cache: npm` would run Node 22's npm 10 here first, which the pin refuses.
+      - run: npm install -g "npm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: npm ci
+      # Fail on a lockfile the pinned npm would write differently, or one whose
+      # os/cpu/libc fields differ from the registry's (npm 10 drops `libc`, and
+      # npm 11 doesn't add it back, so the diff alone can't see that).
+      - run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --exit-code package-lock.json
+          npm run lockfile:platforms
       # bb downloads its plugin build toolchain into ~/.bb/plugins on first use.
       - uses: actions/cache@v4
         with:
@@ -33,11 +47,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - run: npm install -g "npm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
       - run: |
           set -euo pipefail
           shopt -s nullglob
           for plugin in plugins/*/; do
             echo "::group::npm install --omit=dev ($plugin)"
-            (cd "$plugin" && npm install --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund)
+            npm install --prefix "$plugin" --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
             echo "::endgroup::"
           done

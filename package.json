@@ -18,6 +18,9 @@
   "engines": {
     "node": ">=22.18"
   },
+  "devEngines": {
+    "packageManager": { "name": "npm", "version": "^11.13.0", "onFail": "error" }
+  },
   "workspaces": [
     "plugins/*"
   ],
@@ -25,6 +28,7 @@
     "new": "node scripts/new-plugin.ts",
     "manifests": "node scripts/manifests.ts",
     "manifests:check": "node scripts/manifests.ts --check",
+    "lockfile:platforms": "node scripts/lockfile-platforms.ts",
     "release": "node scripts/release.ts",
     "typecheck": "tsc -p . && node scripts/each-plugin.ts typecheck",
     "test": "node --test 'scripts/**/*.test.ts' && node scripts/each-plugin.ts test",

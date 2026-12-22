@@ -39,6 +39,9 @@ with a one-command download for each.
 
 ## Develop
 
+`package.json` pins npm 11 through `devEngines`, so npm 10 (the one Node 22
+ships) refuses to run here. On Node 22, run `npm install -g npm@11` once.
+
 ```sh
 npm install
 npm run new -- my-plugin          # scaffold plugins/my-plugin with `bb plugin new`
