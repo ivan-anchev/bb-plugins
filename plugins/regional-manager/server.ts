@@ -22,8 +22,6 @@ import { createFeedReader } from "./src/server/feed/feed-reader.ts";
 import { feedHandlers } from "./src/server/feed/feed-rpc.ts";
 import { issueTagPublisher } from "./src/server/feed/issue-tags.ts";
 import { createInbox } from "./src/server/inbox/inbox.ts";
-import { upgradeFrom030 } from "./src/server/manager/held-managers.ts";
-import { keyIssuesOfEarlierManagers } from "./src/server/manager/issue-keys.ts";
 import { managerHandlers } from "./src/server/manager/manager-rpc.ts";
 import { watchOwnTree } from "./src/server/inbox/own-tree-watch.ts";
 import { compactionReading, watchCompactedContext } from "./src/server/manager/compaction-watch.ts";
@@ -36,7 +34,6 @@ import { pluginInstance } from "./src/server/lifetime.ts";
 import { watchViews } from "./src/server/issues/views/view-watch.ts";
 import { openMemoryRoot } from "./src/server/memory/memory-files.ts";
 import { memoryHandlers } from "./src/server/memory/memory-rpc.ts";
-import { upgradeMemoryFrom040 } from "./src/server/memory/memory-upgrade.ts";
 import { createReview } from "./src/server/review/review.ts";
 import { registerReviewTool } from "./src/server/review/review-tool.ts";
 import { registerRoles } from "./src/server/roles.ts";
@@ -65,7 +62,6 @@ export default function plugin(host: BbPluginApi): void {
   const store = instance.bind(written.store);
   const memory = openMemoryRoot(bb.storage.database().name, store, (id) => bb.rpc.experimental_invalidate([memoryTag(id)]));
   bb.log.info(`Memory files are in ${memory.dir}`);
-  upgradeMemoryFrom040(memory, store.coordinators().map(({ id }) => id));
   // why the issues' tags with the board's: whatever refreshes a board may have written to its issues, as a crew tool asking about one, and publishing reads only counts that moved.
   const refreshBoard = (id: CoordinatorId) => {
     bb.rpc.experimental_invalidate([boardTag(id)]);
@@ -118,13 +114,6 @@ export default function plugin(host: BbPluginApi): void {
   const verify = createVerify({ bb, store, spawner, review, memory, inbox, turns, now: Date.now });
   const finalChecks = createFinalChecks({ bb, store, views, turns, verify, defaultBranch: defaultBranchReader(bb, store), now: Date.now });
 
-  // why as the plugin loads, and from the tick unwaited for: it is a one-time upgrade, retried after a failure, whose bb calls must not hold up the watch.
-  const upgrade030 = upgradeFrom030(bb, { store, memory, onChange: refreshCoordinators });
-  void upgrade030();
-  // why the same: a regional manager started before issue keys reads its issues only once they are keyed, and bb may not answer for its project at once.
-  const keyIssues = keyIssuesOfEarlierManagers(bb, { store, onChange });
-  void keyIssues();
-
   registerRoles(bb, store);
   registerDesks(bb, relay, chatQuestions);
   registerReplyTool(bb, { store, relay, copyImages: imageCopier(bb) });
@@ -150,8 +139,6 @@ export default function plugin(host: BbPluginApi): void {
     // why nothing waits for the issues' turns the agents' and the verifiers' passes start: a call bb
     // never answers holds only its own issue, which every tick skips until it answers (issue-turns.ts).
     // why the views after both, and before the ring: a merge read this tick is announced, and its status logged, in the same doorbell.
-    void upgrade030();
-    void keyIssues();
     // why the chats first: a chat the user deleted takes its work thread with it, and the agents' pass then removes the manager on this tick.
     await chats.reconcile();
     await agents.reconcile().catch((error: unknown) => bb.log.warn(`Could not reconcile the agents; the next tick tries again: ${messageOf(error)}`));

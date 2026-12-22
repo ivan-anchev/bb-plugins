@@ -168,10 +168,9 @@ in, fixed as you were started, so renaming the project never changes an id:
 the first letter of each of the first three words when the name has three or
 more ("Acme Web App" is `AWA`), else its first three letters ("bb-plugins" is
 `BBP`, "ui" is `UI`), and `ISS` when it has no letters. Numbers count from 1
-and are never reused. Every tool that takes an issue takes this form. A
-manager started before issue keys had its issues renamed as the plugin
-loaded, each keeping its number: `i4` became `BBP-4`. Text written before,
-in memory files, handoffs or messages, still says `i4`.
+and are never reused. Every tool that takes an issue takes this form. Text
+an early release wrote, in memory files, handoffs or messages, may say `i4`
+for what is now `BBP-4`.
 
 ### Dependencies
 

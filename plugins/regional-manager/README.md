@@ -72,21 +72,14 @@ its role.
   through `gh`; `board/` the board's read and its rpc handlers (the
   verification switch and the answers to decisions); `memory/` the memory
   files beside `data.db` (compare-and-swap writes through a temp file and a
-  rename), the board Memory's rpc handlers (a save there wakes the
-  regional manager) and the idempotent upgrade of 0.4's memory as the plugin
-  loads, whose table also tells the memory tools what replaced an old file; `manager/` a regional manager's record as the panel
+  rename) and the board Memory's rpc handlers (a save there wakes the
+  regional manager); `manager/` a regional manager's record as the panel
   changes it, one operation per regional manager at a time: created with no
   thread, started by the goal from its page (its thread spawned once, however
   often the goal is sent), its profile edited, which retitles a started one's
   thread before it stores the rest, and deleted while it has no thread (a
   start finds the thread an earlier start spawned but never bound before it
-  spawns one); and the upgrade of the regional managers 0.3.0 created, run as the
-  plugin loads and again from the tick after a pass that failed, decided by
-  each thread's user messages: one with a real message keeps its thread,
-  its missing GOAL.md that first message and any queued placeholder taken
-  out; one whose only user messages are the placeholder becomes one not
-  started yet, its queue emptied and its thread archived; and one with no
-  thread becomes one not started yet.
+  spawns one).
   `server.ts` runs the once-a-minute tick: agents, then
   the PR watch, then the verifiers, then the inbox (due reminders, unsent
   doorbells).

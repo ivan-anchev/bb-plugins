@@ -95,11 +95,6 @@ export function verifyOff(storage: Pick<PluginStorage, "database">, id: Coordina
   storage.database().prepare("UPDATE coordinators SET verify = 0 WHERE id = ?").run(id);
 }
 
-/** Makes the regional manager one 0.3.0 created: no name stored, and flagged as waiting for its goal unless `flagged` is false. */
-export function heldAs030(storage: Pick<PluginStorage, "database">, id: CoordinatorId, flagged = true): void {
-  storage.database().prepare("UPDATE coordinators SET awaiting_goal = ?, name = NULL WHERE id = ?").run(Number(flagged), id);
-}
-
 /** Every unread event of the regional manager, marked read at `at` once returned, as an answered catch-up marks them. */
 export function takeUnread(store: Pick<Store, "unread" | "markRead">, coordinatorId: CoordinatorId, at: number = Date.now()): StoredEvent[] {
   const events = store.unread(coordinatorId);
@@ -159,18 +154,3 @@ function settledRound(
   return check;
 }
 
-/** MANAGER's rows as a release before issue keys wrote them: every WEB-N it stores, as data or in text, is iN, and it has no key. */
-export function asBeforeKeys(db: Database.Database): void {
-  db.transaction(() => {
-    db.pragma("defer_foreign_keys = ON");
-    for (const { name: table } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != '_bb_migrations'").all() as { name: string }[]) {
-      const columns = (db.pragma(`table_info(${table})`) as { name: string }[]).map(({ name }) => name);
-      const mine = columns.includes("coordinator_id") ? "coordinator_id = @id" : table === "roles" ? "json_extract(role, '$.coordinatorId') = @id" : null;
-      // why skipped: issue_writes came after issue keys, and the renames count their writes under the i-style ids already.
-      if (mine === null || table === "issue_writes") continue;
-      for (const column of columns) db.prepare(`UPDATE ${table} SET ${column} = replace(${column}, 'WEB-', 'i') WHERE ${mine} AND typeof(${column}) = 'text'`).run({ id: MANAGER });
-    }
-    db.prepare("DELETE FROM issue_writes WHERE coordinator_id = ? AND issue_id GLOB 'WEB-*'").run(MANAGER);
-    db.prepare("UPDATE coordinators SET issue_key = NULL WHERE id = ?").run(MANAGER);
-  })();
-}
