@@ -1,6 +1,6 @@
 import { reducedMotion } from "../../../../ui/motion/reduced-motion.ts";
-import type { Fit } from "../drawing.ts";
-import { glow, type Gesture, type Pose, type Target } from "./gesture.ts";
+import type { Fit } from "../../../../../model/profile/roster/drawing.ts";
+import { glow, type Gesture, type Pose, type Target } from "../../../../../model/profile/roster/motion/gesture.ts";
 
 const LAMPS_ONLY = [glow()];
 

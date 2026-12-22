@@ -35,7 +35,7 @@ export type ArchivedCount = z.infer<typeof archivedCountSchema>;
 /** Every read of the archived count carries it; a parent archived, unarchived or deleted invalidates it. */
 export const ARCHIVED_COUNT_TAG = "archived-count";
 
-/** Every read of the managers' looks carries it; a regional manager's thread created, renamed or archived, and every minute, invalidate it. */
+/** Every read of the managers' looks carries it; a regional manager's thread created, renamed or archived, a plugin updated or its settings changed, and every minute, invalidate it. */
 export const MANAGER_LOOKS_TAG = "manager-looks";
 
 /** Every read of the managers' lines carries it; a manager's line changing invalidates it. */

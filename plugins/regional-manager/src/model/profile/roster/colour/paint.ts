@@ -1,4 +1,4 @@
-import type { Avatar } from "../../../../../model/profile/avatar.ts";
+import type { Avatar } from "../../avatar.ts";
 import { fillKey, type Fill } from "../iso/fill.ts";
 import { remembered } from "../remembered.ts";
 import { hexInGamut, lchOf } from "./oklch.ts";

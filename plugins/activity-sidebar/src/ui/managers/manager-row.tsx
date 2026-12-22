@@ -23,7 +23,7 @@ export function ManagerRow({ manager, compact, follow, onNavigate }: Props) {
       {(following) => (
         <>
           <span className="as-manager-face">
-            <ManagerAvatar avatar={manager.look?.avatar ?? null} following={following} size={compact ? COMPACT_AVATAR : undefined} />
+            <ManagerAvatar look={manager.look} following={following} size={compact ? COMPACT_AVATAR : undefined} />
           </span>
           <span className="as-manager-words">
             <FadingTitle text={t.displayTitle} />

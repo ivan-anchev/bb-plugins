@@ -1592,7 +1592,7 @@ Two RPC methods are published to other plugins, `coordinators` and
 and called with `bb.sdk.plugins.callRpc({ pluginId: "regional-manager",
 method, input, outputSchema })`.
 
-`coordinators` (input `{}`) returns:
+`coordinators` (input `{ pictureSize?: number }`, 16 to 96) returns:
 
 ```ts
 {
@@ -1604,13 +1604,14 @@ method, input, outputSchema })`.
     projectId: string;
     description: string | null;
     avatar: { kind: "blob"; shape: string; hue: string; expression: string };
+    picture?: { size: number; paths: { fill: string; d: string }[] }; // only when asked for with pictureSize, and never while Blob avatars is on
   }[];
   // every manager not started yet: its profile, with no thread
   notStarted: { id: string; name: string; description: string | null; avatar: Avatar }[];
 }
 ```
 
-- **The contract:** `id`, `threadId`, `description` and `avatar` of each
+- **The contract:** `id`, `threadId`, `description`, `avatar` and `picture` of each
   started manager keep their names and shapes. The Activity Sidebar's Managers
   view reads them, with its own copy of their schema; a test in this plugin pins
   them (`src/published-contract.test.ts`).
@@ -1625,9 +1626,15 @@ method, input, outputSchema })`.
   plugin draws as one robot (or as that blob, under **Blob avatars**), `hue` one of the
   11 hues (white, brown, red, orange, amber, green, teal, blue, purple, pink,
   gray), and `expression` always neutral.
+- **`picture`:** the robot to draw for the manager, as SVG paths painted in
+  order in a `size` by `size` view box, its fills following the page's colour
+  scheme. Pass `pictureSize` to get it, and draw the `avatar`'s blob where it's
+  missing: that's what **Blob avatars** asks for, and what releases before
+  pictures draw.
 - **Freshness:** the read is one-shot, so another plugin isn't told when a
   profile changes. Read again on a timer, or when a regional manager's thread
-  is created, renamed or archived.
+  is created, renamed or archived. **Blob avatars** changing reaches every
+  plugin as bb's `system:changed` event with `plugins-changed`.
 
 `openIssues` (input `{ keys: string[] }`, each a started manager's `id`)
 returns each manager's open work, keyed by its id:

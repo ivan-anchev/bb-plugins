@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import { MANAGER_LOOKS_TAG } from "../../contract.ts";
-import { AVATAR, COORDINATORS as ANSWER, MALFORMED_COORDINATORS as MALFORMED } from "../../model/fixtures.ts";
+import { AVATAR, COORDINATORS as ANSWER, MALFORMED_COORDINATORS as MALFORMED, PICTURED_COORDINATORS as PICTURED } from "../../model/fixtures.ts";
 import { openManagerLooks } from "./manager-looks.ts";
 
 type Thread = { originPluginId: string | null; parentThreadId: string | null; isArchived?: boolean };
@@ -61,7 +61,15 @@ test("reads each started manager's id, thread, description and avatar from the R
       { id: "mgr_2", threadId: "thr_sb", description: null, avatar: { ...AVATAR, shape: "bunny", hue: "red" } },
     ],
   });
-  assert.deepEqual(calls, [{ pluginId: "regional-manager", method: "coordinators", input: {} }]);
+  assert.deepEqual(calls, [{ pluginId: "regional-manager", method: "coordinators", input: { pictureSize: 36 } }]);
+});
+
+test("passes on each manager's picture when the plugin draws one", async () => {
+  const { looks } = harness(async () => PICTURED);
+  assert.deepEqual(
+    (await looks.read()).looks.map(({ threadId, picture }) => [threadId, picture]),
+    PICTURED.coordinators.map(({ threadId, picture }) => [threadId, picture]),
+  );
 });
 
 test("only open managers' looks are passed on: not an archived one's, nor one whose thread is gone", async () => {
@@ -126,6 +134,14 @@ test("a manager's thread created, archived, unarchived or deleted marks the look
   looks.changed({ originPluginId: null, parentThreadId: null });
   looks.changed({ originPluginId: "notes", parentThreadId: null });
   assert.deepEqual(invalidated, [MANAGER_LOOKS_TAG, MANAGER_LOOKS_TAG], "an agent of a manager, or another thread, changes no look");
+});
+
+test("a plugin updated or its settings changed marks the looks stale; bb's other changes don't", () => {
+  const { looks, invalidated } = harness(async () => ANSWER);
+  looks.systemChanged({ changes: ["config-changed", "ui-preferences-changed"] });
+  assert.deepEqual(invalidated, []);
+  looks.systemChanged({ changes: ["plugins-changed", "provider-registrations-changed"] });
+  assert.deepEqual(invalidated, [MANAGER_LOOKS_TAG]);
 });
 
 const NEW = { id: "thr_new", originPluginId: "regional-manager", parentThreadId: null } as const;

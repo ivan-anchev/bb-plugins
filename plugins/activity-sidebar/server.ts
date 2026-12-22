@@ -18,6 +18,7 @@ export default function plugin(bb: BbPluginApi): void {
   bb.events.on("thread.created", ({ thread }) => looks.created(thread));
   for (const event of MANAGER_EVENTS) bb.events.on(event, ({ thread }) => looks.changed(thread));
   bb.onDispose(bb.sdk.subscribe({ event: "thread:changed", callback: (change) => void looks.threadChanged(change) }));
+  bb.onDispose(bb.sdk.subscribe({ event: "system:changed", callback: looks.systemChanged }));
   bb.onDispose(looks.dispose);
   bb.background.schedule("manager-looks", "* * * * *", looks.stale);
 

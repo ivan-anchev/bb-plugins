@@ -76,7 +76,11 @@ button. Each side owns the whole list under it.
   opens the manager's card beside the list. Pinning or unpinning moves the
   avatar between its row and its tile, growing or shrinking, while the rest
   slide to their places; with Reduce motion on, it all changes at once.
-- **Avatars follow the pointer.** While the pointer is on a manager's row or
+- **Robots or blobs.** An avatar is the robot the Regional Manager plugin
+  draws for the manager, or its blob while that plugin's **Blob avatars**
+  setting is on (or its release is older than the robots here). Switching the
+  setting redraws every manager at once. A robot stays still.
+- **Blobs follow the pointer.** While the pointer is on a manager's row or
   tile, that manager's blob turns its eyes to follow it, and eases them home
   once the pointer leaves; every other avatar, and the one on the card, stays
   still. Touch never sets it off, and with Reduce motion on, no avatar moves.
@@ -121,7 +125,8 @@ button. Each side owns the whole list under it.
   row as it closes.
 - The avatar comes from the Regional Manager plugin. It is read again when a
   manager's thread is created, renamed or archived, and every minute, so an
-  edit shows within about a minute. If the plugin can't be read, each manager
+  edit shows within about a minute; and at once when a plugin is updated or its
+  settings change. If the plugin can't be read, each manager
   shows a plain disc.
 
 ## Folding, the project filter and Compact

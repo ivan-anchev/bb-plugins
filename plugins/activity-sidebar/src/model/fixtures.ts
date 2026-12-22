@@ -61,11 +61,21 @@ export const COORDINATORS = {
   notStarted: [{ id: "mgr_3", name: "Docs", description: null, avatar: AVATAR }],
 };
 
+/** The same answer while the Regional Manager plugin draws robots: each started manager with its picture. */
+export const PICTURED_COORDINATORS = {
+  ...COORDINATORS,
+  coordinators: COORDINATORS.coordinators.map((manager, i) => ({
+    ...manager,
+    picture: { size: 36, paths: [{ fill: "light-dark(#ffffff, #dcdde3)", d: `M${i} 0l4 0 0 4z` }, { fill: "#ffe19c", d: "M9 9l2 0 0 2z" }] },
+  })),
+};
+
 /** Answers the sidebar's copy of the schema refuses: each must leave every manager on its fallback. */
 export const MALFORMED_COORDINATORS: readonly unknown[] = [
   { managers: [] },
   { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null }] },
   { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null, avatar: { ...AVATAR, shape: "octagon" } }] },
+  { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null, avatar: AVATAR, picture: { size: 36, paths: "M0 0z" } }] },
   { coordinators: [{ id: "mgr_1", thread: "thr_pr", description: null, avatar: AVATAR }] },
   { coordinators: [{ threadId: "thr_pr", description: null, avatar: AVATAR }] },
   { coordinators: [COORDINATORS.coordinators[0], { ...COORDINATORS.coordinators[1], threadId: "thr_pr" }] },

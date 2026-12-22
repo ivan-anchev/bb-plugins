@@ -281,13 +281,20 @@
   flex: 0 0 auto;
   pointer-events: none;
 }
+/* why overflow: the Regional Manager plugin draws a picture to its box's edges, and an edge may paint past them. */
+.as-avatar-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
 /* While its look is unknown: a plain disc on the segment's track, filling the frame. */
 .as-avatar-plain {
   border-radius: 999px;
   background: var(--muted);
 }
 /* why: the name's 18px line, this 2px gap and the reply's 16px line make the avatar's 36px
-   (manager-avatar.tsx SIZE), so the name's top meets its top and the line's bottom its bottom. */
+   (manager-look.ts AVATAR_SIZE), so the name's top meets its top and the line's bottom its bottom. */
 .as-manager-words {
   flex: 1 1 auto;
   min-width: 0;
