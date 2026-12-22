@@ -51,17 +51,17 @@ export function agentsStore(db: Db) {
     return row === undefined ? null : toRole(row);
   }
 
-  function agents(coordinatorId: CoordinatorId, id: AgentId | null): Agent[] {
+  function agentsWhere(where: string, ...params: string[]): Agent[] {
     return db()
       .prepare(
         `SELECT a.coordinator_id AS coordinatorId, a.id, a.issue_id AS issueId, a.placement, a.base, a.execution, r.thread_id AS threadId,
                 a.environment_id AS environmentId, a.branch, a.head, a.fix_rounds AS fixRounds, a.started_at AS startedAt,
                 a.ended_how AS endedHow, a.ended_at AS endedAt, a.left_handoff_id AS leftHandoffId
            FROM agents a JOIN roles r ON r.ticket = a.ticket
-          WHERE a.coordinator_id = ? AND (? IS NULL OR a.id = ?)
+          WHERE ${where}
           ORDER BY a.rowid`,
       )
-      .all(coordinatorId, id, id)
+      .all(...params)
       .map(toAgent);
   }
 
@@ -79,9 +79,11 @@ export function agentsStore(db: Db) {
       insertTicket(db, ticket, role, at);
     },
 
-    agents: (coordinatorId: CoordinatorId): Agent[] => agents(coordinatorId, null),
+    agents: (coordinatorId: CoordinatorId): Agent[] => agentsWhere("a.coordinator_id = ?", coordinatorId),
 
-    agent: (coordinatorId: CoordinatorId, id: AgentId): Agent | null => agents(coordinatorId, id)[0] ?? null,
+    agent: (coordinatorId: CoordinatorId, id: AgentId): Agent | null => agentsWhere("a.coordinator_id = ? AND a.id = ?", coordinatorId, id)[0] ?? null,
+
+    holders: (): Agent[] => agentsWhere("a.ended_at IS NULL AND a.coordinator_id IN (SELECT c.id FROM coordinators c JOIN roles cr ON cr.ticket = c.ticket WHERE cr.thread_id IS NOT NULL)"),
 
     issueThreads(coordinatorId: CoordinatorId, issueId: IssueId): { threadId: string; agentId: AgentId | null; kind: Role["kind"] }[] {
       return db()

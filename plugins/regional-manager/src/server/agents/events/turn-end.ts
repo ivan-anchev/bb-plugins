@@ -93,7 +93,7 @@ type WatchBb = JudgeBb & {
 
 type WatchDeps = {
   bb: WatchBb;
-  store: JudgeDeps["store"] & Pick<Store, "roleOfThread" | "agent" | "coordinators" | "agents">;
+  store: JudgeDeps["store"] & Pick<Store, "roleOfThread" | "agent" | "holders">;
   inbox: JudgeDeps["inbox"] & Pick<Inbox, "record">;
   verify: Pick<Verify, "lookAgain">;
   turns: IssueTurns;
@@ -149,7 +149,7 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
 
   return {
     async reconcile(): Promise<void> {
-      for (const agent of store.coordinators().flatMap(({ id }) => store.agents(id).flatMap((each) => standingHolder(each) ?? []))) {
+      for (const agent of store.holders().flatMap((each) => standingHolder(each) ?? [])) {
         const answer = async () => (await bb.sdk.threads.output({ threadId: agent.threadId })).output;
         turns
           .runIfFree(agent.coordinatorId, agent.issueId, async () => {
