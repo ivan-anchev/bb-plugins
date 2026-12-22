@@ -74,7 +74,7 @@ its role.
   the agent tools, starting, messaging, stopping and ending agents, an
   agent's brief, and the thread events that end an agent or refresh the
   board; `execution/` reads bb's provider catalog and what a thread runs on;
-  `tools/` the fleet-wide `crew_` tools, `agent_handoff`, and the catch-up
+  `tools/` the fleet-wide `crew_` tools, `agent_handoff`, `agent_ask_user`, and the catch-up
   texts (its updates, and its memory: `GOAL.md` and `RULES.md` whole in a
   context's first catch-up and once they change, by version otherwise, a
   file the user edited whole once, the rest by name); `verify/` the verify step (a verifier per done handoff, its brief,

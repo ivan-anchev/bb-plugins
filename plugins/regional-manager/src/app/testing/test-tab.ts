@@ -83,7 +83,7 @@ export const FEED: IssueFeed = {
     { kind: "created", at: 1_000, followUpOf: null },
     { kind: "agent-started", at: 2_000, agentId: A1 },
     roundEntry(round(1, A1, 3_000, ["pass", "fail", "fail"], 1)),
-    { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", context: null, options: [{ label: "Keep", details: null }, { label: "Hide", details: null }], recommended: null, at: 3_700, outcome: { kind: "answered", text: "Keep", source: { kind: "feed" }, at: 3_800 }, cap: null } },
+    { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d1"), question: "Keep the row's facts?", context: null, options: [{ label: "Keep", details: null }, { label: "Hide", details: null }], recommended: null, at: 3_700, outcome: { kind: "answered", text: "Keep", source: { kind: "feed" }, at: 3_800 }, cap: null, askedBy: null } },
     roundEntry(round(2, A1, 4_000, ["pass", "pass", "fail"], null)),
     { kind: "decision", decision: { kind: "recorded", text: "a1 loops: hand the issue to a fresh agent.", at: 4_700 } },
     { kind: "agent-ended", at: 4_800, agentId: A1, how: "replaced" },
@@ -92,7 +92,7 @@ export const FEED: IssueFeed = {
     { kind: "pr", at: 6_000, pr: { forge: "github", number: 219, url: "https://github.com/acme/webhooks/pull/219", state: "merged", draft: false, ci: "pass", failedChecks: [] }, changes: ["ci-passed", "merged"] },
     { kind: "thread", at: 6_100, agentId: A2, event: { kind: "reported-back", lastAnswer: "Merged; nothing left." } },
     { kind: "unblocked", at: 6_200, by: id("WEB-7") },
-    { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d2"), question: "Ship #219 to everyone now?", context: null, options: [{ label: "Ship now", details: null }, { label: "Wait a day", details: null }], recommended: null, at: 6_300, outcome: null, cap: null } },
+    { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d2"), question: "Ship #219 to everyone now?", context: null, options: [{ label: "Ship now", details: null }, { label: "Wait a day", details: null }], recommended: null, at: 6_300, outcome: null, cap: null, askedBy: null } },
   ],
 };
 

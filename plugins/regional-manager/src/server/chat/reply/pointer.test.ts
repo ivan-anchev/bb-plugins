@@ -63,6 +63,19 @@ test("a question on an issue posts exactly one line in a turn of its own that en
   assert.deepEqual(kit.desks.problems(), []);
 });
 
+test("an agent's question on its issue posts one line that names the agent as asking, not the manager", async () => {
+  const { kit, coordinatorId, workThreadId, turns, message } = await chatting();
+  const { agentThreadId } = await startedAgent(kit, workThreadId, { title: "Release" });
+  const release = issueIdSchema.parse("WEB-3");
+
+  kit.clock.now += MINUTE;
+  assert.match(textOf(await kit.call("agent_ask_user", { question: "Merge #436 and release 0.74.0?" }, agentThreadId)), /^Asked the user d1 in WEB-3's feed/);
+  await settled();
+
+  const line = `a1 has a question for you on ${issueLinkMarkdown(PLUGIN_ID, { coordinatorId, issueId: release })}: Merge #436 and release 0.74.0?`;
+  assert.deepEqual(turns().at(-1), deskTurn(message(line, line)));
+});
+
 test("a question's line keeps its colons as written, so bb's push reads it as the chat shows it", async () => {
   const { design, pointer, turns, message, ask } = await chatting();
 

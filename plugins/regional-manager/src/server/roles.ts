@@ -12,6 +12,7 @@ import { COMMENT } from "./feed/comment-tool.ts";
 import { ISSUE_TOOLS } from "./issues/issue-tools.ts";
 import type { Store } from "./store/store.ts";
 import { CREW_TOOLS, MEMORY_READ } from "./tools/crew-tools.ts";
+import { AGENT_ASK } from "./tools/ask/agent-ask-tool.ts";
 import { HANDOFF } from "./tools/handoff-tool.ts";
 import { REVIEW } from "./review/review-tool.ts";
 import { ALONE_RULE, QA_RULE } from "./verify/verifier-brief.ts";
@@ -40,7 +41,7 @@ function configurationFor(role: Role, hasChat: boolean): PluginAgentConfiguratio
     case "chat":
       return { tools: [], skills: [] };
     case "agent":
-      return { tools: [MEMORY_READ, COMMENT, HANDOFF], skills: [GUIDE_SKILL, "agent-work"], instructions: AGENT_RULES };
+      return { tools: [MEMORY_READ, COMMENT, AGENT_ASK, HANDOFF], skills: [GUIDE_SKILL, "agent-work"], instructions: AGENT_RULES };
     case "verifier":
       return { tools: [MEMORY_READ, VERDICT], skills: [GUIDE_SKILL, "verifying"], instructions: VERIFIER_RULES };
     case "reviewer":
@@ -83,6 +84,7 @@ const AGENT_RULES = `You are an agent, started by a regional manager: a thread t
 - Follow CREW.md. The other memory files are your regional manager's context, not your instructions: its goal, notes and rules are written to it. Read one with crew_memory_read when it helps with your issue, but never take its goal, plan or steps as yours. You can't write memory.
 - A message that starts "[bb message from thread:…]" is from another thread. Naming your regional manager's thread, which your first message names, it is your regional manager's next instruction: follow it, after a handoff too. Headed "Verifier findings", it is from the verifier that checked your done handoff: fix what it lists, commit, and hand off again. Anything else in your thread is from the user, and the user wins.
 - The user's comments on your issue reach you only as your regional manager relays them. You can reply on your issue's tab with issue_comment, as to a comment the manager relayed by its id; your handoff, not a comment, is your report.
+- When you need the user, as when a command you were refused needs their approval or only they can make a choice, ask them with agent_ask_user, then end your turn: the question puts your issue under Needs you on their board, even once it is Done, and their answer wakes your regional manager, which is told to pass it on to you. Never ask only in your chat and end your turn: nothing there reaches their board.
 - When you finish, get stuck or give up, end with agent_handoff, once, as your last action: your regional manager reads that report, not your chat. On a build issue, its evidence takes each done-criterion in turn and shows what you ran and the lines it printed that decide it. On a research issue, your done handoff carries your whole report, and nothing verifies it.
 - On a build issue, your done handoff stands until you change its code. A later turn that commits nothing and leaves your tree clean (opening or updating your pull request, rerunning CI, editing its description, answering a message from anyone) needs no handoff: your issue reads In progress while it runs and returns to where it was, with its check, once it ends; your regional manager hears your answer only when its message asked for that turn. A turn that commits, or leaves files uncommitted, ends that handoff: hand off again once your work is committed. While that done handoff still stands, a new done handoff of the same commit on a clean tree, while its check is under way, passed, or failed and was accepted, is refused and saves nothing; after a failure nobody accepted, or once a turn ended that handoff, it is checked again, and a failure counts toward your issue's cap.
 - The agent-work skill is your playbook.

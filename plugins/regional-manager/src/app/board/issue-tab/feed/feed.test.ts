@@ -163,7 +163,7 @@ test("once the answer lands the question shows it answered, and focus on the opt
 });
 
 function answeredWith(options: string[], answer: string) {
-  const asked: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d9"), question: "How many retries?", context: null, options: options.map((label) => ({ label, details: null })), recommended: null, at: 6_400, outcome: { kind: "answered", text: answer, source: { kind: "feed" }, at: 6_500 }, cap: null } };
+  const asked: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d9"), question: "How many retries?", context: null, options: options.map((label) => ({ label, details: null })), recommended: null, at: 6_400, outcome: { kind: "answered", text: answer, source: { kind: "feed" }, at: 6_500 }, cap: null, askedBy: null } };
   return { feedOf: () => ({ ...FEED, entries: [...FEED.entries, asked] }) };
 }
 
@@ -570,7 +570,7 @@ test("the brief folds under the description, closed until the reader opens it, s
 
 test("the description, the brief, comments, decisions and an answer in the user's own words go to bb's Markdown as written, which draws their links, code and lists", async () => {
   const md = (what: string) => `${what} [PR](https://github.com/acme/webhooks/pull/219), \`retry.ts\`, and:\n\n- one\n- two`;
-  const answered: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d3"), question: "Cap at five?", context: null, options: [{ label: "Yes", details: null }, { label: "No", details: null }], recommended: null, at: 6_600, outcome: { kind: "answered", text: md("Cap at three, see"), source: { kind: "feed" }, at: 6_700 }, cap: null } };
+  const answered: Entry = { kind: "decision", decision: { kind: "asked", id: decisionIdSchema.parse("d3"), question: "Cap at five?", context: null, options: [{ label: "Yes", details: null }, { label: "No", details: null }], recommended: null, at: 6_600, outcome: { kind: "answered", text: md("Cap at three, see"), source: { kind: "feed" }, at: 6_700 }, cap: null, askedBy: null } };
   const decided: Entry = { kind: "decision", decision: { kind: "recorded", text: `Cap at three. ${md("Rest, see")}`, at: 6_800 } };
   const feed = { ...FEED, description: md("Lost, see"), brief: md("Retry, see"), entries: [answered, decided, comment(1, 6_900, { kind: "user" }, md("Comment, see"), null)] };
   const { tab } = await opened("WEB-4", [issue("WEB-4", {})], { feedOf: () => feed });

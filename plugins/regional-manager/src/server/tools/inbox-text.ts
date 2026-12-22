@@ -1,18 +1,18 @@
 import { sameModel } from "../../model/agent/execution.ts";
-import { issueBranch, type Agent } from "../../model/agent/agent.ts";
+import { issueBranch, type Agent, type AgentId } from "../../model/agent/agent.ts";
 import { answerOf, labelsOf, quotedLabels, type Decision, type DecisionId } from "../../model/decision.ts";
 import { CHAT_RULES, THREAD_RULES } from "../../model/chat/chat-rules.ts";
 import { compactAtText } from "../../model/compaction/compact-at.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
 import { firstLine, type Comment } from "../../model/feed/comment.ts";
-import type { Handoff, HandoffId, Handed } from "../../model/agent/handoff.ts";
+import { latestChecked, type Handoff, type HandoffId, type Handed } from "../../model/agent/handoff.ts";
 import { attachmentsText } from "../../model/attachment.ts";
 import type { StoredEvent } from "../../model/inbox/inbox-event.ts";
 import { filesText } from "../../model/inbox/own-tree.ts";
 import { askedOf, checkedOf, errandEnd, failedVerification, issueName, titled } from "../../model/inbox/wake-text.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import { isClosed } from "../../model/issue/relations.ts";
-import { latestChecked, STATUS_LABELS, type IssueStatus, type IssueView } from "../../model/issue/status.ts";
+import { STATUS_LABELS, type IssueStatus, type IssueView } from "../../model/issue/status.ts";
 import type { MemoryFile } from "../../model/memory-file.ts";
 import { intervalText, type Reminder } from "../../model/reminder.ts";
 import { checkedAgents, type Check, type CheckId, type FinalCheck } from "../../model/verdict/check.ts";
@@ -31,6 +31,7 @@ export type Lookups = {
   check(id: CheckId): Check | null;
   agents(): readonly Agent[];
   decision(id: DecisionId): Decision | null;
+  asking(agentId: AgentId): readonly Decision[];
   comment(id: CommentId): Comment | null;
   record(id: IssueId): readonly Handed[];
   view(id: IssueId): IssueView | null;
@@ -109,11 +110,12 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
       return `### ${on} handed off: done, ${failedVerification(check)}, findings sent back to it\n\n${when} The plugin sent the verifier's findings to ${event.agentId} as its automatic fix round ${event.round}. Nothing to do yet: it fixes them and hands off again, and a new verifier checks that. If that fails too, it comes to you.${instead} Its report, in its own words:\n\n${handoffText(handedOf(subject.handoffId, lookups), lookups)}`;
     }
     case "idle-without-handoff":
-      return `### ${on} ended its turn without a handoff\n\n${when} ${voidedText(event.voided)}${answerText(event.lastAnswer)}`;
+      return `### ${on} ended its turn without a handoff\n\n${when} ${voidedText(event.voided)}${askingText(lookups.asking(event.agentId))}${answerText(event.lastAnswer)}`;
     case "answered": {
       const standing = `the commit of its done handoff checked out on a clean tree, so that handoff still stands: ${event.issueId}'s status and its check are as they were.`;
-      if (event.lastAnswer === null) return `### ${on} ${errandEnd(null)}\n\n${when} bb holds no answer of its for that turn, as when a turn is stopped before the agent answers. It ended that turn with ${standing}`;
-      return `### ${on} ${errandEnd(event.lastAnswer)}\n\n${when} It ended the turn your message started with ${standing} ${answerText(event.lastAnswer)}`;
+      const asking = askingText(lookups.asking(event.agentId));
+      if (event.lastAnswer === null) return `### ${on} ${errandEnd(null)}\n\n${when} ${asking}bb holds no answer of its for that turn, as when a turn is stopped before the agent answers. It ended that turn with ${standing}`;
+      return `### ${on} ${errandEnd(event.lastAnswer)}\n\n${when} It ended the turn your message started with ${standing} ${asking}${answerText(event.lastAnswer)}`;
     }
     case "failed":
       return `### ${on} failed\n\n${when} ${event.error === null ? "bb gave no error message." : `bb's error:\n\n${event.error.trim()}`} Read the issue with issue_read before deciding what to do.`;
@@ -132,6 +134,9 @@ function eventText({ event, at }: StoredEvent, lookups: Lookups): string {
 
 const voidedText = (voided: string | null): string =>
   voided === null ? "" : `Its done handoff no longer stands: ${voided}. Its check, if one was still to come, was dropped; it needs a new done handoff, which is checked afresh. `;
+
+const askingText = (asked: readonly Decision[]): string =>
+  asked.length === 0 ? "" : `It waits for the user's answer to ${asked.map(({ id, question }) => `${id} (${question})`).join(" and ")}, which it asked with agent_ask_user: the issue is under Needs you, and their answer wakes you to pass it on. `;
 
 const answerText = (lastAnswer: string | null): string => (lastAnswer === null ? "It gave no answer." : `Its last answer, in its own words:\n\n${lastAnswer.trim()}`);
 
@@ -207,8 +212,15 @@ function answeredText(decision: Decision, when: string, lookups: Pick<Lookups, "
   if (answer === null) throw new Error(`The decision ${id} is announced as answered, but has no answer.`);
   const offered = quotedLabels(options);
   const theirs = labelsOf(options).includes(answer.text) ? `They chose "${answer.text}".` : `Their answer, in their own words:\n\n${answer.text}`;
+  if (decision.askedBy !== null) return `### The user answered ${decision.askedBy}'s question ${id} on ${decision.issueId}\n\n${when} It asked: ${question} ${options.length === 0 ? "It offered no options." : `It offered: ${offered}.`} ${theirs}\n\n${passOnText(decision.askedBy, lookups.agents())}`;
   if (!isCapQuestion(decision)) return `### The user answered your question ${id}\n\n${when} You asked: ${question} ${options.length === 0 ? "You offered no options." : `You offered: ${offered}.`} ${theirs}`;
   return `### The user answered ${id}, the plugin's question at ${decision.issueId}'s cap\n\n${when} It asked: ${question} It offered: ${offered}. ${theirs}\n\n${capNextStep(decision, lookups)}`;
+}
+
+function passOnText(askedBy: AgentId, agents: readonly Agent[]): string {
+  const asker = agents.find(({ id }) => id === askedBy);
+  if (asker !== undefined && asker.ended === null) return `${askedBy} waits for it: pass it on with agent_message, in their words.`;
+  return `${askedBy} no longer holds ${asker?.issueId ?? "its issue"}, so the answer reaches no agent by itself: act on it, or put it in the brief of the next agent you start there, which sees it among the issue's decisions anyway.`;
 }
 
 export function capNextStep(decision: CapQuestion, { record, view, agents }: Pick<Lookups, "record" | "view" | "agents">): string {
@@ -220,7 +232,7 @@ export function capNextStep(decision: CapQuestion, { record, view, agents }: Pic
 
 export function openDecisionsText(open: readonly Decision[]): string {
   if (open.length === 0) return "## Decisions\n\nNone waiting for the user. Ask one with crew_ask_user when only the user can decide.";
-  const lines = open.map(({ id, issueId, question, options, askedAt }) => `- ${id} on ${issueId ?? "no issue"}, asked ${new Date(askedAt).toISOString()}: ${question}${options.length === 0 ? "" : ` Options: ${quotedLabels(options)}.`}${issueId === null ? UNFILED_ANSWER : ""}`);
+  const lines = open.map(({ id, issueId, question, options, askedAt, askedBy }) => `- ${id} on ${issueId ?? "no issue"}, asked ${askedBy === null ? "" : `by its agent ${askedBy} `}${new Date(askedAt).toISOString()}: ${question}${options.length === 0 ? "" : ` Options: ${quotedLabels(options)}.`}${issueId === null ? UNFILED_ANSWER : ""}`);
   return ["## Decisions\n\nWaiting for the user under Needs you on the board: a question on an issue as that issue's line there, answered in its feed. Their answer there wakes you; don't ask again meanwhile. One they answer in your thread or a comment instead, record with crew_record_answer; withdraw one that's moot with crew_withdraw_question.", ...lines].join("\n\n");
 }
 

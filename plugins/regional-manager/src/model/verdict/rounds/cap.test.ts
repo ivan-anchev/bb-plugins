@@ -72,6 +72,7 @@ const question = (n: number, cap: number, answered: boolean): CapQuestion => ({
   askedAt: 6_000,
   outcome: answered ? { kind: "answered", text: "One more round", source: { kind: "feed" }, at: 7_000 } : null,
   cap,
+  askedBy: null,
 });
 
 const answeredAs = (n: number, cap: number, text: string | null, options: readonly Option[] = CAP_OPTIONS): CapQuestion => ({

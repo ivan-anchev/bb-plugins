@@ -49,7 +49,7 @@ export function createBoard(bb: FactsBb, store: BoardStore) {
         verify: store.verifies(id),
         ownEdits: ownEdits(id),
         prUnavailable: prUnavailable(id, reads),
-        decisions,
+        decisions: decisions.map(({ askedBy, ...shown }) => shown),
         issues: reads.map(rowOf),
       };
     },

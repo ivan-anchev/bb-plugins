@@ -2,8 +2,7 @@ import "./issue-board.css";
 import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { IssueRow as Row } from "../../../contract.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
-import { boardGroups, LANE_LABELS, waitingDecisions, type BoardItem, type Lane } from "../../../model/board/board-groups.ts";
-import type { Decision } from "../../../model/decision.ts";
+import { boardGroups, LANE_LABELS, waitingDecisions, type BoardDecision, type BoardItem, type Lane } from "../../../model/board/board-groups.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { useFocusKeptAcrossGroups } from "../../ui/focus-hand-off.ts";
 import { LaneHeader } from "../../ui/lane-header/lane-header.tsx";
@@ -16,7 +15,7 @@ import type { SubIssueToggle } from "./row/pills.tsx";
 import { SubIssueTree } from "./row/sub-issue-tree.tsx";
 import { UnfiledQuestionRow } from "./unfiled-question-row.tsx";
 
-type IssueBoardProps = { coordinatorId: CoordinatorId; decisions: readonly Decision[]; issues: readonly Row[]; showEmptyStatuses: boolean };
+type IssueBoardProps = { coordinatorId: CoordinatorId; decisions: readonly BoardDecision[]; issues: readonly Row[]; showEmptyStatuses: boolean };
 
 export function IssueBoard({ coordinatorId, decisions, issues, showEmptyStatuses }: IssueBoardProps) {
   const ids = useId();

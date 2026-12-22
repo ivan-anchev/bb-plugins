@@ -10,19 +10,19 @@ import { firstSentence } from "../../../../ui/tab-markdown/first-sentence.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
 import { centerInTabPage } from "../../../../ui/tab-page.tsx";
 import { useAnswer } from "../../../use-answer.ts";
-import { ManagerName, When } from "../byline.tsx";
+import { AgentName, ManagerName, When, type FeedAgents } from "../byline.tsx";
 import { Clamp } from "../clamp.tsx";
 import { pressQuestionKey } from "./options/answer-keys.ts";
 import { OptionRows } from "./options/option-rows.tsx";
 import { QuestionContext } from "./question-context.tsx";
 import { chosenOf, SettledNote } from "./settled.tsx";
 
-type DecisionCardProps = { coordinatorId: CoordinatorId; decision: IssueDecision; status: IssueStatus; onRevealed: (() => void) | null };
+type DecisionCardProps = { coordinatorId: CoordinatorId; agents: FeedAgents; decision: IssueDecision; status: IssueStatus; onRevealed: (() => void) | null };
 
-export function DecisionCard({ coordinatorId, decision, status, onRevealed }: DecisionCardProps) {
+export function DecisionCard({ coordinatorId, agents, decision, status, onRevealed }: DecisionCardProps) {
   switch (decision.kind) {
     case "asked":
-      return <Question coordinatorId={coordinatorId} decision={decision} status={status} onRevealed={onRevealed} />;
+      return <Question coordinatorId={coordinatorId} agents={agents} decision={decision} status={status} onRevealed={onRevealed} />;
     case "recorded":
       return (
         <article className="rmi-decision" aria-label="Decision">
@@ -40,14 +40,14 @@ export function DecisionCard({ coordinatorId, decision, status, onRevealed }: De
   }
 }
 
-function Question({ coordinatorId, decision, status, onRevealed }: Omit<DecisionCardProps, "decision"> & { decision: AskedDecision }) {
+function Question({ coordinatorId, agents, decision, status, onRevealed }: Omit<DecisionCardProps, "decision"> & { decision: AskedDecision }) {
   const { sent, send, error } = useAnswer(coordinatorId, decision.id);
   const open = decision.outcome === null && stillWaits(decision, isClosed(status));
   const card = useRevealed(onRevealed);
   return (
     <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={pressQuestionKey} onAnimationEnd={ringGone}>
       <p {...AVATAR_HOST} className="rmi-decision-head">
-        {decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>} asked you <When at={decision.at} />
+        <Asker coordinatorId={coordinatorId} agents={agents} decision={decision} /> asked you <When at={decision.at} />
       </p>
       <p className="rmi-decision-text">{decision.question}</p>
       {decision.context !== null && <QuestionContext text={decision.context} />}
@@ -60,6 +60,11 @@ function Question({ coordinatorId, decision, status, onRevealed }: Omit<Decision
       )}
     </article>
   );
+}
+
+function Asker({ coordinatorId, agents, decision }: { coordinatorId: CoordinatorId; agents: FeedAgents; decision: AskedDecision }) {
+  if (decision.askedBy !== null) return <AgentName agentId={decision.askedBy} agents={agents} />;
+  return decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>;
 }
 
 function useRevealed(onRevealed: (() => void) | null) {

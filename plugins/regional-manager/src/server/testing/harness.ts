@@ -44,6 +44,7 @@ import { openStore } from "../store/store.ts";
 import { toldWrites } from "../store/told-writes.ts";
 import { registerCommentTool } from "../feed/comment-tool.ts";
 import { registerCrewTools } from "../tools/crew-tools.ts";
+import { registerAgentAskTool } from "../tools/ask/agent-ask-tool.ts";
 import { registerHandoffTool } from "../tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "../attachments/copy-in.ts";
 import { attachmentHandlers } from "../attachments/open-attachment.ts";
@@ -166,6 +167,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     registerIssueTools(bb, { store, issues });
     registerAgentTools(bb, { store, agents });
     registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
+    registerAgentAskTool(bb, { store, turns, copyImages: imageCopier(bb), onChange: refreshIssues });
     registerCommentTool(bb, { store, inbox, turns });
     registerReviewTool(bb, { store, review });
     registerVerdictTool(bb, { store, verify, copyIn: attachmentCopier(bb) });

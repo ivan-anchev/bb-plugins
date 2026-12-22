@@ -64,6 +64,7 @@ function line(event: InboxEvent, lookups: Lookups): string {
 }
 
 function answeredLine(decision: Decision): string {
+  if (decision.askedBy !== null) return `The user answered ${decision.askedBy}'s question ${decision.id} on ${decision.issueId}: ${decision.question}`;
   const asWords = `The user answered your question ${decision.id}: ${decision.question}`;
   if (!isCapQuestion(decision)) return asWords;
   const choice = capChoice(decision);

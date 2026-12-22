@@ -139,7 +139,7 @@ async function readFrom(path: string): Promise<void> {
   const feedRead = async () => coordinatorContract.issueFeed.output.parse(await feeds.feed(manager.id, feedIssue));
   const fewer = await timed(`Feed read of ${feedIssue}, ${decisions} decisions on the manager`, READS, feedRead);
   for (let i = 0; i < EXTRA_DECISIONS; i++) {
-    store.insertDecision(manager.id, { question: `Extra question ${i}?`, context: CONTEXT, details: null, options: [{ label: "Queue", details: OPTION_DETAILS }, { label: "Inline", details: OPTION_DETAILS }], recommended: "Queue", issueId: elsewhere }, [], Date.now());
+    store.insertDecision(manager.id, { question: `Extra question ${i}?`, context: CONTEXT, details: null, options: [{ label: "Queue", details: OPTION_DETAILS }, { label: "Inline", details: OPTION_DETAILS }], recommended: "Queue", issueId: elsewhere, askedBy: null }, [], Date.now());
   }
   const more = await timed(`Feed read of ${feedIssue}, ${decisions + EXTRA_DECISIONS} decisions on the manager`, READS, feedRead);
   console.log(`Feed read grew ${(more / fewer).toFixed(2)}x with ${EXTRA_DECISIONS} more decisions on another issue`);

@@ -121,7 +121,7 @@ function CardView({ coordinatorId, issue, agents, comments, entry, revealing, on
     case "round":
       return <RoundCard coordinatorId={coordinatorId} issueId={issue.id} round={entry.round} agents={agents} open={isOpen(entry.round)} onToggle={() => onToggle(entry.round)} onEngage={() => onEngage(entry.round)} />;
     case "decision":
-      return <DecisionCard coordinatorId={coordinatorId} decision={entry.decision} status={issue.status} onRevealed={entry.decision.kind === "asked" && entry.decision.id === revealing ? onRevealed : null} />;
+      return <DecisionCard coordinatorId={coordinatorId} agents={agents} decision={entry.decision} status={issue.status} onRevealed={entry.decision.kind === "asked" && entry.decision.id === revealing ? onRevealed : null} />;
     case "comment": {
       const { replyTo } = entry.comment;
       return <CommentCard coordinatorId={coordinatorId} entry={entry} answered={replyTo === null ? null : (comments.get(replyTo) ?? null)} agents={agents} />;

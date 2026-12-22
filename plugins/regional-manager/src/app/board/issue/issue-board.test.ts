@@ -34,7 +34,7 @@ const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7
 const IN_CHAT = { ...COORDINATOR, threadId: "thr_chat", workThreadId: "thr_manager" } as const;
 const MANAGER_NAME = "Webhook retries";
 
-const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, details: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null };
+const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, details: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null, askedBy: null };
 
 const ISSUES: IssueRow[] = [
   issue("WEB-1", { status: "in-progress", needsYou: "Failed after its fix round", headline: "✗ Failed after its fix round", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one" } }),

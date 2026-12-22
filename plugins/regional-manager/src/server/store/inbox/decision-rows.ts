@@ -4,14 +4,14 @@ import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import type { Db } from "../rows.ts";
 
-export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, context, details, options, recommended, issueId, cap }: NewDecision, at: number): Decision {
+export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question, context, details, options, recommended, issueId, cap, askedBy }: NewDecision, at: number): Decision {
   const row = db()
     .prepare<unknown[], DecisionRow>(
-      `INSERT INTO decisions (coordinator_id, issue_id, question, context, details, options, recommended, asked_at, cap, chat_pointer)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ? IS NOT NULL AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = ? AND ch.thread_id IS NOT NULL))
+      `INSERT INTO decisions (coordinator_id, issue_id, question, context, details, options, recommended, asked_at, cap, asked_by, chat_pointer)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? IS NOT NULL AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = ? AND ch.thread_id IS NOT NULL))
          RETURNING ${DECISION_COLUMNS}`,
     )
-    .get(coordinatorId, issueId, question, context, details, JSON.stringify(options), recommended, at, cap, issueId, coordinatorId);
+    .get(coordinatorId, issueId, question, context, details, JSON.stringify(options), recommended, at, cap, askedBy, issueId, coordinatorId);
   if (row === undefined) throw new Error("Storing a decision returned no row");
   return toDecision(row);
 }
@@ -66,7 +66,7 @@ const OWES_POINTER = `d.chat_pointer = 1 AND d.outcome IS NULL AND NOT EXISTS (S
   AND EXISTS (SELECT 1 FROM coordinators c JOIN roles ch ON ch.ticket = c.chat_ticket WHERE c.id = d.coordinator_id AND ch.thread_id IS NOT NULL)`;
 export const decisionRowId = (id: DecisionId): number => Number(id.slice(1));
 export const decisionRowIdSchema = z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`));
-const DECISION_COLUMNS = "'d' || id AS id, issue_id AS issueId, question, context, details, options, recommended, asked_at AS askedAt, outcome, cap";
+const DECISION_COLUMNS = "'d' || id AS id, issue_id AS issueId, question, context, details, options, recommended, asked_at AS askedAt, outcome, cap, asked_by AS askedBy";
 type DecisionRow = Omit<Decision, "options" | "outcome"> & { options: string; outcome: string | null };
 const toDecision = ({ options, outcome, ...stored }: DecisionRow): Decision => ({ ...stored, options: JSON.parse(options), outcome: outcome === null ? null : JSON.parse(outcome) });
 const onIssue = (decision: Decision): decision is Decision & { issueId: IssueId } => decision.issueId !== null;

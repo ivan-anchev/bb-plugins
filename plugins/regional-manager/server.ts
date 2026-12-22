@@ -42,6 +42,7 @@ import { openStore } from "./src/server/store/store.ts";
 import { toldWrites } from "./src/server/store/told-writes.ts";
 import { registerCommentTool } from "./src/server/feed/comment-tool.ts";
 import { registerCrewTools } from "./src/server/tools/crew-tools.ts";
+import { registerAgentAskTool } from "./src/server/tools/ask/agent-ask-tool.ts";
 import { registerHandoffTool } from "./src/server/tools/handoff-tool.ts";
 import { attachmentCopier, imageCopier } from "./src/server/attachments/copy-in.ts";
 import { attachmentRoute } from "./src/server/attachments/attachment-route.ts";
@@ -115,6 +116,7 @@ export default function plugin(host: BbPluginApi): void {
   registerIssueTools(bb, { store, issues });
   registerAgentTools(bb, { store, agents });
   registerHandoffTool(bb, { store, verify, prs: prWatch, copyIn: attachmentCopier(bb) });
+  registerAgentAskTool(bb, { store, turns, copyImages: imageCopier(bb), onChange: refreshBoard });
   registerCommentTool(bb, { store, inbox, turns });
   registerReviewTool(bb, { store, review });
   registerVerdictTool(bb, { store, verify, copyIn: attachmentCopier(bb) });

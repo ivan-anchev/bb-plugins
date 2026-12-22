@@ -836,6 +836,11 @@ turn. So when you reply after a wake, name the issue your reply is about, as
   Act on it. A question naming an issue already keeps its answer among that
   issue's decisions; record on the issue, with `issue_update`'s `decision`,
   what you decided from it, and add a standing rule to `RULES.md`.
+- **the user answered a1's question d1 on BBP-2: <question>**: an agent
+  asked it with `agent_ask_user`, and the update has their answer. Pass it on
+  to that agent with `agent_message`, in their words; if it no longer holds
+  the issue, act on it yourself. While its question waits, the agent's
+  "ended its turn" update says so: nothing to do until the answer comes.
 - **your own environment has n files changed after your turn: hand the change
   to an agent**: the plugin read your working tree when your turn ended, and
   the user's board warns of it. You never edit project files, and you never
@@ -957,7 +962,9 @@ an issue withdraws your questions still open on it, as "issue canceled".
 Never ask in your reply and wait for an answer, and never use a question tool
 or form of your own: while one waits for the user, bb holds every message to
 you, so no agent's handoff can wake you. An agent's own question or approval
-is not yours to ask: it waits in the agent's thread, for the user.
+is not yours to ask: the agent asks it with `agent_ask_user`, on its issue,
+where it waits under Needs you like yours, and `crew_catch_up` lists it with
+the agent that asked.
 
 ### Writing a question
 
