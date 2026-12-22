@@ -8,11 +8,10 @@ import { asShown, type ShownTurn } from "./fake-desk.ts";
 const OPENED = "I'll talk with you here from now on. My history, and what I do between your messages, stay in my work thread: open it with Work thread, above the composer.";
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";
 
-/** A started Claude Code manager with its chat on, idle, and read by the user: its work thread read the update that says so. */
+/** A started Claude Code manager with its chat on, idle. */
 async function chatting() {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  await kit.readChat(chatThreadId);
   /** The chat's turns after its first, which only says it opened. */
   const turns = (): ShownTurn[] => kit.desks.turns(chatThreadId).slice(1);
   /** The user sends `text`, and whatever the relay does with it has run. */
@@ -623,7 +622,6 @@ test("crew_reply on a wake before the chat's first turn gave it a provider sessi
 
   await Promise.all(kit.desks.firstTurns.held.splice(0).map((release) => release()));
   await settled();
-  await kit.readChat(chatThreadId);
   assert.match(textOf(await kit.call("crew_reply", { summary: "Hello" }, workThreadId)), /^Sent/, "the refusal's advice works");
   assert.deepEqual(leadsOf(kit.desks.turns(chatThreadId)).map(({ messages }) => messages), [[OPENED], ["Hello"]]);
   assert.deepEqual(kit.desks.problems(), []);

@@ -291,11 +291,11 @@ test("news kept before subjects reads back about none; a note that is half answe
   const store = openStore(storage);
 
   assert.deepEqual(store.waitingNotes(MANAGER), [kept]);
-  const insert = db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency, at, posted_at, unread_summary, about) VALUES (?, ?, 'x', ?, ?, ?, ?, ?)");
-  assert.throws(() => insert.run("a", MANAGER, "answer", null, null, null, "BBP-12"), /CHECK/, "an answer is about nothing");
-  assert.throws(() => insert.run("b", MANAGER, "answer", null, 4_000, null, null), /CHECK/, "an answer is never waiting news");
-  assert.throws(() => insert.run("c", MANAGER, "news", null, null, null, null), /CHECK/, "news has its time");
-  assert.throws(() => insert.run("d", MANAGER, "later", 3_000, null, null, null), /CHECK/);
+  const insert = db.prepare("INSERT INTO chat_notes (id, coordinator_id, summary, urgency, at, posted_at, about) VALUES (?, ?, 'x', ?, ?, ?, ?)");
+  assert.throws(() => insert.run("a", MANAGER, "answer", null, null, "BBP-12"), /CHECK/, "an answer is about nothing");
+  assert.throws(() => insert.run("b", MANAGER, "answer", null, 4_000, null), /CHECK/, "an answer is never waiting news");
+  assert.throws(() => insert.run("c", MANAGER, "news", null, null, null), /CHECK/, "news has its time");
+  assert.throws(() => insert.run("d", MANAGER, "later", 3_000, null, null), /CHECK/);
 });
 
 // A question on an issue asked while the manager's chat is bound owes the chat one line pointing to
