@@ -26,9 +26,13 @@ Object.assign(globalThis, {
 const { issueLinks } = await import("./issue-links.tsx");
 const { paneMarker } = await import("./panes.tsx");
 
+/** Ends each board read a test left unanswered. why: bb's read waits 75 seconds for an answer, and keeps the file's process alive that long. */
+const unanswered: (() => void)[] = [];
+
 afterEach(() => {
   cleanup();
   mock.timers.reset();
+  for (const end of unanswered.splice(0)) end();
 });
 
 const COORDINATOR_ID = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
@@ -80,7 +84,7 @@ function mount(chat: Chat, { focused, board: reading = "reads" }: { focused?: st
   const opened: string[] = [];
   const board = (): Board | Promise<Board> => {
     if (boardState.reading === "fails") throw new Error("bb is restarting");
-    if (boardState.reading === "pending") return new Promise<Board>(() => {});
+    if (boardState.reading === "pending") return new Promise<Board>((_, fail) => unanswered.push(() => fail(new Error("the test ended"))));
     return { verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues };
   };
   const view = renderSlot({ component: Window }, chat, {

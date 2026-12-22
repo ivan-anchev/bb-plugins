@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { fileURLToPath } from "node:url";
+import { timeoutManager } from "@tanstack/react-query";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
 
@@ -32,6 +33,16 @@ Object.defineProperty(window.Element.prototype, "animate", { configurable: true,
 // why: jsdom has no ResizeObserver, and lays nothing out, so nothing resizes; a test that resizes something plays its own.
 Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
 window.Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+// why: renderSlot's query client is never cleared, so each query and mutation a test leaves behind
+// keeps a five-minute garbage-collection timer, and the file's process stays alive long after its last
+// test. Query's timers are its cache's own housekeeping: they still fire while a test runs, but no longer
+// hold the process open once its tests are done.
+timeoutManager.setTimeoutProvider<NodeJS.Timeout>({
+  setTimeout: (callback, delay) => setTimeout(callback, delay).unref(),
+  clearTimeout,
+  setInterval: (callback, delay) => setInterval(callback, delay).unref(),
+  clearInterval,
+});
 
 registerHooks({
   load(url, context, nextLoad) {
