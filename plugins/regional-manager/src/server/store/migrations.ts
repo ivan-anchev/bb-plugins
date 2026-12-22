@@ -235,6 +235,8 @@ export const APPEND_ONLY_MIGRATIONS: readonly string[] = [
 
   `ALTER TABLE coordinators ADD COLUMN caught_up TEXT`,
   `CREATE INDEX decisions_of_issue ON decisions (coordinator_id, issue_id) WHERE issue_id IS NOT NULL`,
+
+  `ALTER TABLE coordinators ADD COLUMN needs_you INTEGER CHECK (needs_you >= 0)`,
 ];
 
 function countIssueWrites(name: string, on: string, manager: string, issue: string): string {

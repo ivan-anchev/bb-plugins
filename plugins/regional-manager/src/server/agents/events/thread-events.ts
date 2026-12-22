@@ -16,10 +16,11 @@ const AGENT_THREAD_EVENTS = [
   "thread.archived",
   "thread.unarchived",
   "thread.deleted",
-  "interaction.pending",
 ] as const satisfies readonly PluginThreadEventName[];
 
 const THREAD_NOW_EVENT = "experimental_thread.events";
+
+const ASKED_EVENT = "interaction.pending";
 
 type ThreadEvent = { thread: ThreadRef };
 
@@ -33,7 +34,7 @@ type EventsBb = ListBb<BoardThread> & {
   pluginId: string;
   log: Pick<PluginLogger, "warn">;
   events: {
-    on(event: (typeof AGENT_THREAD_EVENTS)[number] | typeof THREAD_NOW_EVENT, handler: (payload: ThreadEvent) => void | Promise<void>): void;
+    on(event: (typeof AGENT_THREAD_EVENTS)[number] | typeof THREAD_NOW_EVENT | typeof ASKED_EVENT, handler: (payload: ThreadEvent) => void | Promise<void>): void;
   };
 };
 
@@ -77,6 +78,11 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
       }),
     );
   }
+
+  bb.events.on(
+    ASKED_EVENT,
+    ofAgent((id, { thread }) => void showsSomethingNew(id, thread.id).catch(unread(thread.id))),
+  );
 
   bb.events.on(
     THREAD_NOW_EVENT,
@@ -129,7 +135,7 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
     });
   }
 
-  bb.events.on("interaction.pending", (payload) => {
+  bb.events.on(ASKED_EVENT, (payload) => {
     const role = roleOf(payload);
     if (role?.kind !== "verifier" && role?.kind !== "reviewer") return;
     const { coordinatorId, issueId, kind } = role;

@@ -3,16 +3,17 @@ import { test } from "node:test";
 import { needsYouTag } from "../../contract.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { HEAD } from "../testing/fake-bb/environments.ts";
-import { coordinating, holdingThreadLists, startedAgent } from "../testing/flows.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
 import { ISSUE, settled } from "../testing/helpers.ts";
 import type { InteractionPayload } from "../testing/fake-threads.ts";
 import type { harness } from "../testing/harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
 
 const BLOCKED = { status: "blocked", summary: "Needs the retry budget", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 const QUESTION: InteractionPayload = { kind: "user_question", questions: [{ id: "q1", prompt: "Cap retries at 3 or 5?", shortLabel: "Cap", multiSelect: false, allowFreeText: true, required: true, options: [] }] };
 
-async function needingYou() {
-  const { kit, threadId, coordinatorId } = await coordinating();
+async function needingYou(storage?: ReturnType<typeof memoryStorage>["storage"]) {
+  const { kit, threadId, coordinatorId } = await coordinating({ storage });
   const asking = (await startedAgent(kit, threadId, { title: "Add retries" })).agentThreadId;
   await kit.ask(asking, QUESTION);
   const blocked = (await startedAgent(kit, threadId, { title: "Dead letters" })).agentThreadId;
@@ -22,7 +23,7 @@ async function needingYou() {
   await kit.call("crew_ask_user", { question: "Keep v1 fields?", options: [], issue: "WEB-3" }, threadId);
   await kit.call("issue_create", { ...ISSUE, title: "Backoff docs" }, threadId);
   await settled();
-  return { kit, coordinatorId, asking, blocked };
+  return { kit, threadId, coordinatorId, asking, blocked };
 }
 
 const onBoard = async (kit: ReturnType<typeof harness>, coordinatorId: CoordinatorId) => (await kit.rpc.board({ coordinatorId })).issues.filter(({ needsYou }) => needsYou !== null).map(({ id }) => id);
@@ -44,6 +45,21 @@ test("needsYou counts what the board shows under Needs you, a question pending i
   assert.equal(kit.thread((await kit.rpc.board({ coordinatorId })).issues[0]?.agent?.threadId ?? assert.fail("no agent")).status, "active", "WEB-1's thread kept its status as it asked");
 
   assert.equal(await badgeWithoutBoard(kit, coordinatorId), 3);
+});
+
+test("a question asked in an agent's thread tells an open Board once", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const asking = (await startedAgent(kit, threadId, { title: "Add retries" })).agentThreadId;
+  await kit.threadNow(asking);
+  await settled();
+  const before = kit.invalidated().length;
+
+  await kit.ask(asking, QUESTION);
+  await settled();
+  assert.deepEqual(kit.invalidated().slice(before).filter((tag) => tag === `board:${coordinatorId}`), [`board:${coordinatorId}`]);
+  await kit.threadNow(asking);
+  await settled();
+  assert.deepEqual(kit.invalidated().slice(before).filter((tag) => tag === `board:${coordinatorId}`), [`board:${coordinatorId}`], "the stream event after it shows the same question");
 });
 
 test("a question answered in an agent's thread, with no status change, takes its issue off the badge at the thread's next event", async () => {
@@ -79,15 +95,30 @@ test("a pull request merged tells an open Board to fetch and takes its issue off
   assert.equal(await badgeWithoutBoard(kit, coordinatorId), 2);
 });
 
-test("after a reload, every window's first badge waits on the view watch's one read, and the next one reads nothing", async () => {
+test("after a reload, every window's badge counts from what the store kept of the last read: none reads bb's threads, so none builds the board", async () => {
   const { kit, coordinatorId } = await needingYou();
   kit.reload();
 
-  const { started, release } = await holdingThreadLists(kit, 1, () => Promise.all([kit.rpc.needsYou({ keys: [coordinatorId] }), kit.rpc.needsYou({ keys: [coordinatorId] })]));
-  await settled();
-  assert.equal(kit.threadLists.held.length, 1, "two windows, one read");
-  release();
-  assert.deepEqual(await started, [{ [coordinatorId]: 3 }, { [coordinatorId]: 3 }]);
+  assert.equal(await badgeWithoutBoard(kit, coordinatorId), 3, "the first window");
+  assert.equal(await badgeWithoutBoard(kit, coordinatorId), 3, "the next one");
+  assert.deepEqual(await onBoard(kit, coordinatorId), ["WEB-1", "WEB-2", "WEB-3"]);
+});
 
-  assert.equal(await badgeWithoutBoard(kit, coordinatorId), 3);
+test("a badge whose read fails says so rather than zero, and counts once a read succeeds", async () => {
+  const { db, storage } = memoryStorage();
+  const { kit, threadId, coordinatorId } = await needingYou(storage);
+  db.exec("UPDATE coordinators SET needs_you = NULL");
+  kit.reload();
+  const badge = async () => kit.rpc.needsYou({ keys: [coordinatorId] });
+
+  kit.threadLists.failure = new Error("bb is restarting");
+  await assert.rejects(badge(), /Could not read what [\w-]+'s issues say now/, "a store from before the count was kept, and its first read fails");
+  kit.threadLists.failure = null;
+  assert.deepEqual(await badge(), { [coordinatorId]: 3 });
+
+  kit.threadLists.failure = new Error("bb is restarting");
+  await kit.call("crew_ask_user", { question: "Document the backoff?", options: [], issue: "WEB-4" }, threadId);
+  await assert.rejects(badge(), /Could not read what [\w-]+'s issues say now/, "a question asked since the last read, which fails");
+  kit.threadLists.failure = null;
+  assert.deepEqual(await badge(), { [coordinatorId]: 4 });
 });

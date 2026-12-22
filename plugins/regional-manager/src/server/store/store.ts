@@ -128,6 +128,14 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       return caughtUpRowSchema.parse(db().prepare("SELECT caught_up AS caughtUp FROM coordinators WHERE id = ?").get(id)).caughtUp;
     },
 
+    needsYou(id: CoordinatorId): number | null {
+      return needsYouRowSchema.parse(db().prepare("SELECT needs_you AS needsYou FROM coordinators WHERE id = ?").get(id)).needsYou;
+    },
+
+    countNeedsYou(id: CoordinatorId, count: number): boolean {
+      return db().prepare("UPDATE coordinators SET needs_you = ? WHERE id = ? AND needs_you IS NOT ?").run(count, id, count).changes > 0;
+    },
+
     markCaughtUp(id: CoordinatorId, eventIds: readonly number[], at: number, caughtUp: CaughtUp | null): void {
       db().transaction(() => {
         inbox.markRead(id, eventIds, at);
@@ -249,6 +257,7 @@ const showEmptyStatusesRowSchema = z.object({ show: z.number() });
 const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
 
 const caughtUpRowSchema = z.object({ caughtUp: nullableJson(caughtUpSchema) });
+const needsYouRowSchema = z.object({ needsYou: z.number().int().nonnegative().nullable() });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

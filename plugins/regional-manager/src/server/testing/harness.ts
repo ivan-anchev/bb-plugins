@@ -130,7 +130,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const onRemoved = (id: CoordinatorId) => {
       threadEvents.forget(id);
       issueTags.forget(id);
-      needsYou.forget(id);
       refreshCoordinators();
     };
     const spawner = createSpawner(bb, store, memory, (role) => {
@@ -140,12 +139,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (role.kind === "reviewer" && reviewers.reportAtOnce) void reportsNothing(role.checkId);
     });
     const board = createBoard(bb, store);
-    const needsYou = needsYouCounts({ current: (id) => viewWatch.current(id), publish: (id) => invalidated.push(needsYouTag(id)) });
     const issueTags = issueTagPublisher({ store, invalidate: (tags) => invalidated.push(...tags) });
     const compacted = compactionReading({ bb, store });
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
-    const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: needsYou.observed, now: () => clock.now });
+    const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: (id, views) => needsYou.observed(id, views), now: () => clock.now });
+    const needsYou = needsYouCounts({ store, watch: viewWatch, publish: (id) => invalidated.push(needsYouTag(id)) });
     const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, refreshNote: (id) => invalidated.push(noteTag(id)), signal: instance.signal });
     written.tell((id) => {
       viewWatch.changed(id);

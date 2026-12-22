@@ -84,6 +84,12 @@ test("a read that finds the pull request as it was tells no open Board to fetch;
   assert.equal(boardTold(before), 0, "two reads of the same open pull request, CI still running");
 
   before = kit.invalidated().length;
+  pr({ head: "e".repeat(40) });
+  await minute();
+  assert.equal(runs(), read + 3);
+  assert.equal(boardTold(before), 0, "a new commit pushed, CI still running: the Board shows nothing of its head");
+
+  before = kit.invalidated().length;
   kit.github.failure = Object.assign(new Error("Command failed"), { code: 1, stdout: "", stderr: 'Post "https://api.github.com/graphql": dial tcp: lookup api.github.com: no such host\n' });
   await minute();
   assert.equal(boardTold(before), 1, "the Board shows why the pull request can't be read");
@@ -96,7 +102,7 @@ test("a read that finds the pull request as it was tells no open Board to fetch;
   before = kit.invalidated().length;
   pr({ rollup: "FAILURE", failed: ["test"] });
   await minute();
-  assert.ok(boardTold(before) >= 1, "CI failed on the same branch");
+  assert.equal(boardTold(before), 1, "CI failed on the same branch");
 });
 
 test("a verdict that passes while CI is pending waits under Verifying as waiting for CI, then goes to In review the tick CI passes", async () => {

@@ -77,7 +77,6 @@ export default function plugin(host: BbPluginApi): void {
   const onRemoved = (id: CoordinatorId) => {
     threadEvents.forget(id);
     issueTags.forget(id);
-    needsYou.forget(id);
     refreshCoordinators();
   };
   function onBound(role: Role): void {
@@ -88,12 +87,12 @@ export default function plugin(host: BbPluginApi): void {
   }
   const spawner = createSpawner(bb, store, memory, onBound);
   const board = createBoard(bb, store);
-  const needsYou = needsYouCounts({ current: (id) => viewWatch.current(id), publish: (id) => bb.rpc.experimental_invalidate([needsYouTag(id)]) });
   const issueTags = issueTagPublisher({ store, invalidate: (tags) => bb.rpc.experimental_invalidate(tags) });
   const compacted = compactionReading({ bb, store });
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
-  const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: needsYou.observed, now: Date.now });
+  const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: (id, views) => needsYou.observed(id, views), now: Date.now });
+  const needsYou = needsYouCounts({ store, watch: viewWatch, publish: (id) => bb.rpc.experimental_invalidate([needsYouTag(id)]) });
   const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), signal: instance.signal });
   written.tell((id) => {
     viewWatch.changed(id);

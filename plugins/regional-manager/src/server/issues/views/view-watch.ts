@@ -22,16 +22,17 @@ type Deps = {
 export type ViewWatch = ReturnType<typeof watchViews>;
 
 export function watchViews({ bb, store, views, inbox, publish, observed, now }: Deps, tickWaitMs = TICK_WAIT_MS) {
-  const running = new Map<CoordinatorId, Promise<void>>();
+  const running = new Map<CoordinatorId, Promise<boolean>>();
   const told = new Map<CoordinatorId, number>();
   const covers = new Map<CoordinatorId, number>();
-  const outwaited = new WeakSet<Promise<void>>();
+  const outwaited = new WeakSet<Promise<boolean>>();
   let disposed = false;
   bb.onDispose(() => {
     disposed = true;
   });
 
   const toldOf = (id: CoordinatorId): number => told.get(id) ?? 0;
+  const coversOf = (id: CoordinatorId): number => covers.get(id) ?? 0;
 
   function observe(id: CoordinatorId, current: readonly IssueView[]): number {
     inbox.unblocked(id, current);
@@ -39,28 +40,29 @@ export function watchViews({ bb, store, views, inbox, publish, observed, now }: 
     return store.observeStatuses(id, current, now());
   }
 
-  async function settle(id: CoordinatorId): Promise<void> {
+  async function settle(id: CoordinatorId): Promise<boolean> {
     try {
       for (;;) {
-        if (disposed) return;
+        if (disposed) return false;
         let covered = 0;
         const observed = await views.whileCurrent(id, (current) => {
           covered = toldOf(id);
           return observe(id, current);
         });
-        if (observed === null) return;
+        if (observed === null) return false;
         covers.set(id, covered);
         if (observed.acted > 0) publish(id);
-        if (toldOf(id) === covered) return;
+        if (toldOf(id) === covered) return true;
       }
     } catch (error: unknown) {
       bb.log.warn(`Could not read what ${id}'s issues say now; the next change or tick tries again: ${messageOf(error)}`);
+      return false;
     } finally {
       running.delete(id);
     }
   }
 
-  function settled(id: CoordinatorId): Promise<void> {
+  function settled(id: CoordinatorId): Promise<boolean> {
     const current = running.get(id);
     if (current !== undefined) return current;
     const run = Promise.resolve().then(() => settle(id));
@@ -75,7 +77,8 @@ export function watchViews({ bb, store, views, inbox, publish, observed, now }: 
     },
 
     async current(id: CoordinatorId): Promise<void> {
-      if (running.has(id) || covers.get(id) !== toldOf(id)) await settled(id);
+      if (!running.has(id) && coversOf(id) === toldOf(id)) return;
+      if (!(await settled(id))) throw new Error(`Could not read what ${id}'s issues say now; the next change or tick tries again.`);
     },
 
     async tick(): Promise<void> {

@@ -688,6 +688,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
   db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
+  db.exec("ALTER TABLE coordinators DROP COLUMN needs_you");
   migrated.applied = APPEND_ONLY_MIGRATIONS.findIndex((statement) => statement.includes("ADD COLUMN review"));
   kit.reload();
 
@@ -747,6 +748,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("DROP TABLE chat_replies");
   db.exec("DROP INDEX decisions_of_issue");
   db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
+  db.exec("ALTER TABLE coordinators DROP COLUMN needs_you");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
   const kept = settledBefore.check().verdict;
@@ -849,6 +851,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("DROP TABLE chat_replies");
   before.db.exec("DROP INDEX decisions_of_issue");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
+  before.db.exec("ALTER TABLE coordinators DROP COLUMN needs_you");
   before.db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   before.db.exec("ALTER TABLE checks DROP COLUMN reviewer");
   before.db.exec("ALTER TABLE issues DROP COLUMN reviewer");

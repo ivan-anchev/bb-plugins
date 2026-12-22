@@ -3,13 +3,16 @@ import type { AgentId } from "../../../model/agent/agent.ts";
 import { handoffIdSchema, type HandoffId } from "../../../model/agent/handoff.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
-import { meaningfulChanges, prSnapshotSchema, prUnavailableSchema, type PrSnapshot, type PrStatus, type PrUnavailable } from "../../../model/verdict/pr.ts";
+import { meaningfulChanges, prBadgeSchema, prSnapshotSchema, prUnavailableSchema, type PrSnapshot, type PrStatus, type PrUnavailable } from "../../../model/verdict/pr.ts";
 import { insertEvent } from "../inbox/inbox-store.ts";
 import { json, nullableJson, type Db } from "../rows.ts";
 
 type PolledPr = PrStatus & { polledAt: number };
 
-const shownOnBoard = (status: PolledPr | null): string => JSON.stringify({ snapshot: status?.snapshot ?? null, unavailable: status?.unavailable ?? null });
+const shownOnBoard = (status: PolledPr | null): string => {
+  const snapshot = status?.snapshot ?? null;
+  return JSON.stringify({ pr: snapshot === null ? null : prBadgeSchema.parse(snapshot), unavailable: status?.unavailable ?? null });
+};
 
 export function prStore(db: Db) {
   function prOfBranch(coordinatorId: CoordinatorId, branch: string): PolledPr | null {
@@ -31,11 +34,11 @@ export function prStore(db: Db) {
       .run(coordinatorId, branch, unavailable === null ? null : JSON.stringify(unavailable), at);
   }
 
-  function changesShown(coordinatorId: CoordinatorId, branch: string, write: (before: PolledPr | null) => void): boolean {
+  function changesShown(coordinatorId: CoordinatorId, branch: string, write: (before: PolledPr | null) => { fed: boolean }): boolean {
     return db().transaction(() => {
       const before = prOfBranch(coordinatorId, branch);
-      write(before);
-      return shownOnBoard(prOfBranch(coordinatorId, branch)) !== shownOnBoard(before);
+      const { fed } = write(before);
+      return fed || shownOnBoard(prOfBranch(coordinatorId, branch)) !== shownOnBoard(before);
     })();
   }
 
@@ -45,18 +48,22 @@ export function prStore(db: Db) {
     savePrRead(coordinatorId: CoordinatorId, branch: string, on: { issueId: IssueId; agentId: AgentId }, pr: PrSnapshot | null, handoffAtRead: HandoffId | null, at: number): boolean {
       return changesShown(coordinatorId, branch, (before) => {
         markPolled(coordinatorId, branch, null, at);
-        if (pr === null) return;
+        if (pr === null) return { fed: false };
         const headSeenAt = before !== null && before.snapshot !== null && before.snapshot.headSha === pr.headSha ? before.headSeenAt : at;
         db()
           .prepare("UPDATE pr_snapshots SET snapshot = ?, head_seen_at = ?, read_at = ?, handoff_at_read = ? WHERE coordinator_id = ? AND branch = ?")
           .run(JSON.stringify(pr), headSeenAt, at, handoffAtRead, coordinatorId, branch);
         const changes = meaningfulChanges(before?.snapshot ?? null, pr);
         if (changes.length > 0) insertEvent(db, coordinatorId, { kind: "pr", ...on, pr, changes }, at);
+        return { fed: changes.length > 0 };
       });
     },
 
     markPrUnavailable(coordinatorId: CoordinatorId, branch: string, unavailable: PrUnavailable, at: number): boolean {
-      return changesShown(coordinatorId, branch, () => markPolled(coordinatorId, branch, unavailable, at));
+      return changesShown(coordinatorId, branch, () => {
+        markPolled(coordinatorId, branch, unavailable, at);
+        return { fed: false };
+      });
     },
   };
 }
