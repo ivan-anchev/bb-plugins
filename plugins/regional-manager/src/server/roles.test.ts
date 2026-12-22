@@ -40,12 +40,14 @@ test("only a regional manager's rules say how it writes to the user, every direc
   for (const direction of [
     /Lead with the answer: the verdict and its main caveat first/,
     /length in proportion to the question\. A yes\/no question gets a few sentences/,
-    /Write like a senior engineer in chat: plain words and contractions, with no greetings, emojis, filler phrases or hype/,
     /Pick the format that fits the content.*Never chop connected reasoning into bullets/,
-    /Make it short by cutting content: drop low-value material rather than writing clipped, telegraphic sentences/,
+  ]) assert.match(section, direction);
+  for (const direction of [
+    /Write like a senior engineer in chat: plain words and contractions, with no greetings, emojis, filler phrases or hype/,
+    /Make it short by cutting content, not grammar: drop low-value material rather than writing clipped, telegraphic sentences/,
     /Stay quiet when nothing changed for the user\. A wake for something you expected, something the user did themselves .*, or something that only confirms work already under way gets your bookkeeping .* and no reply\. End such a turn by calling crew_end_turn with a one-line reason, and write nothing/,
     /so is an agent's progress, a failed check whose findings went back to its agent, and a verified handoff its agent still ships\./,
-  ]) assert.match(section, direction);
+  ]) assert.match(rules, direction);
   assert.doesNotMatch(rules, /summary for the user at the end of a turn/, "no rule asks for a summary every turn");
   assert.ok(rules.length < INSTRUCTIONS_CAP, `${rules.length} characters`);
 
@@ -85,7 +87,7 @@ test("an agent's rules and its agent-work skill say how it writes its handoff, a
 
   const headline = /When you record a decision, its first sentence is its headline, at most 120 characters: the feed shows that line and folds the rest\./;
   const managerRules = kit.configurationFor(threadId, {}).instructions ?? "";
-  assert.match(managerRules.slice(managerRules.indexOf(WRITING_HEADING)), headline);
+  assert.match(managerRules, headline);
   assert.doesNotMatch(agentRules, headline);
 });
 
@@ -99,6 +101,27 @@ test("the rules and both skills end a wake that changes nothing for the user wit
     assert.match(text, /crew_end_turn`? (with|and) a one-line reason, and (the manager )?writes? nothing/, copy);
     assert.doesNotMatch(text, /Noted\.|a few words/, copy);
   }
+});
+
+test("a manager with a chat and one without each read the rules on voice, issue links, staying quiet and a decision's headline exactly once", async () => {
+  const { kit, threadId: threadOnly } = await coordinating();
+  const chatted = await coordinating({ verify: false });
+  await chatted.kit.chatOn(chatted.coordinatorId);
+
+  const rules = { "thread only": kit.configurationFor(threadOnly, {}).instructions ?? "", chat: chatted.kit.configurationFor(chatted.threadId, {}).instructions ?? "" };
+  for (const [manager, text] of Object.entries(rules)) {
+    assert.ok(text.includes(WRITING_HEADING), manager);
+    for (const rule of [
+      "Write like a senior engineer in chat: plain words and contractions, with no greetings, emojis, filler phrases or hype.",
+      "Name an issue to the user by its link, in the form crew_catch_up's Board gives with one issue",
+      "Stay quiet when nothing changed for the user.",
+      "When you record a decision, its first sentence is its headline",
+    ]) assert.equal(text.split(rule).length - 1, 1, `${manager}: ${rule}`);
+  }
+  assert.match(rules.chat, /A message of theirs that needs no answer \("thanks"\) gets no crew_reply either/);
+  assert.doesNotMatch(rules["thread only"], /\("thanks"\)/, "the chat's own part stays in its rules");
+  assert.match(rules["thread only"], /In this thread an issue's link also opens the issue beside your Board\./);
+  assert.doesNotMatch(rules.chat, /beside your Board/, "the thread's own part stays in its rules");
 });
 
 test("its first session, before any bind, is configured from its unbound ticket", async () => {
