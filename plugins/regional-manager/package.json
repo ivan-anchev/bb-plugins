@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-regional-manager",
-  "version": "0.69.0",
+  "version": "0.70.0",
   "type": "module",
   "private": true,
   "license": "MIT",
