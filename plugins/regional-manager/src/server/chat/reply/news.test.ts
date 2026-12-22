@@ -7,24 +7,22 @@ import { failWrites } from "../../store/test-store.ts";
 import { coordinating, ISSUE, issueIn, settled, textOf } from "../../test-harness.ts";
 import { asShown } from "../fake-desk.ts";
 
-// Every note of news is a message of its own, in a turn of its own that asks for the user's attention,
-// which bb's push plugin handles like any turn: read or not, nothing joins an earlier message. It goes
-// out as it is written, unless a message
-// of the user's is being answered: then it waits, and goes out after the answer as that turn closes,
-// one message per crew_reply, in order. Driven as bb drives the plugin: the user reads the chat (bb's
-// experimental_thread.read), a wake's turn calls crew_reply, and bb counts a desk's turn as asking for
-// attention a moment after it lands.
+// Every note of news is a message of its own, in a turn of its own, which bb's push plugin handles
+// like any turn: nothing joins an earlier message. It goes out as it is written, unless a message of
+// the user's is being answered: then it waits, and goes out after the answer as that turn closes, one
+// message per crew_reply, in order. Driven as bb drives the plugin: a wake's turn calls crew_reply.
 
 const MINUTE = 60_000;
+/** How bb records a turn the desk completed. */
+const COMPLETED = "completed";
 
-/** A started manager with its chat on, which the user read and then left. */
+/** A started manager with its chat on. */
 async function chatting() {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  await kit.readChat(chatThreadId);
-  /** The chat's turns after its first, which only says it opened: each one's messages, and whether it ended. */
-  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ messages, end }) => ({ messages: messages.map(({ text }) => asShown(text)), ended: end !== null }));
+  /** The chat's turns after its first, which only says it opened: each one's messages, and how it ended (null: still open). */
+  const turns = () => kit.desks.turns(chatThreadId).slice(1).map(({ messages, end }) => ({ messages: messages.map(({ text }) => asShown(text)), end: end?.status ?? null }));
   /** `minutes` pass, then a wake's turn writes `note` with crew_reply and ends; what crew_reply answered. */
   const wake = async (minutes: number, note: { summary: string; details?: string }) => {
     kit.clock.now += minutes * MINUTE;
@@ -34,11 +32,6 @@ async function chatting() {
     await settled();
     return said;
   };
-  /** `minutes` pass, then the user opens the chat and moves in it. */
-  const read = async (minutes: number) => {
-    kit.clock.now += minutes * MINUTE;
-    await kit.readChat(chatThreadId);
-  };
   /** What the directive draws for the chat's last message, read as the app reads it. */
   const opened = async () => (await kit.rpc.chatNotes({ ids: idsIn(turns().at(-1)?.messages.at(-1) ?? "") }))?.message;
   const waiting = () => kit.store.waitingNotes(coordinatorId).map(({ summary }) => summary);
@@ -46,9 +39,7 @@ async function chatting() {
   const idOf = (summary: string) => z.string().parse(storage.db.prepare("SELECT id FROM chat_notes WHERE summary = ?").pluck().get(summary));
   /** Files an issue on the manager's board; its id. */
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
-  /** When the chat last asked for the user's attention: bb pushes as it does. */
-  const attention = () => kit.thread(chatThreadId).latestAttentionAt;
-  return { kit, db: storage.db, coordinatorId, workThreadId, chatThreadId, turns, wake, read, opened, waiting, idOf, filed, attention };
+  return { kit, db: storage.db, coordinatorId, workThreadId, chatThreadId, turns, wake, opened, waiting, idOf, filed };
 }
 
 const idsIn = (message: string): NoteId[] => idsOfDirective(/::rm-notes\{ids="([^"]+)"\}/.exec(message)?.[1]);
@@ -57,47 +48,40 @@ const lead = (message: string | undefined): string | undefined => message?.split
 const SENT = /^Sent to the user's chat as a new message\./;
 const KEPT = "Kept, not sent yet: a message of the user's waits on your answer, so this goes out after that answer, as a message of its own, once its turn closes. Nothing more is needed from you for it. Write nothing more here, and finish only your bookkeeping.";
 
-test("with the chat read, a wake's news goes out at once as a message of its own, with its time under it", async () => {
+test("a wake's news goes out at once as a message of its own, with its time under it", async () => {
   const { kit, turns, wake, opened, idOf } = await chatting();
 
   assert.equal(await wake(5, { summary: "BBP-12 merged." }), "Sent to the user's chat as a new message. Write nothing more here, and finish only your bookkeeping.");
 
-  assert.deepEqual(turns(), [{ messages: [`BBP-12 merged.\n\n::rm-notes{ids="${idOf("BBP-12 merged.")}"}`], ended: true }]);
+  assert.deepEqual(turns(), [{ messages: [`BBP-12 merged.\n\n::rm-notes{ids="${idOf("BBP-12 merged.")}"}`], end: COMPLETED }]);
   const shown = await opened();
   assert.equal(shown?.kind, "note");
   assert.deepEqual(shown?.kind === "note" ? shown.news : null, { at: kit.clock.now, about: null }, "news shows when it was written");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("with the user away, two updates on separate wakes, while the first is still unread, post as two messages, each in a turn of its own that asks for the user's attention, as any turn bb pushes", async () => {
-  const { kit, chatThreadId, turns, wake, opened, waiting, attention } = await chatting();
-  const before = attention();
+test("two updates on separate wakes post as two messages, each in a turn of its own that completes, as any turn bb pushes", async () => {
+  const { kit, turns, wake, opened, waiting } = await chatting();
 
   assert.match(await wake(10, { summary: "BBP-12 merged." }), SENT);
-  const first = attention();
-  assert.ok(first > before, "the first asks for the user's attention: bb pushes it");
-  assert.equal(kit.isRead(chatThreadId), false, "and the user hasn't read it");
-
   assert.match(await wake(10, { summary: "BBP-14's CI is green." }), SENT);
-  assert.ok(attention() > first, "the second asks again, as a turn of its own");
 
-  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [[["BBP-12 merged."], true], [["BBP-14's CI is green."], true]], "two messages, each in a turn of its own");
+  assert.deepEqual(turns().map(({ messages, end }) => [messages.map(lead), end]), [[["BBP-12 merged."], COMPLETED], [["BBP-14's CI is green."], COMPLETED]], "two messages, each in a turn of its own");
   assert.equal((await opened())?.kind, "note", "the last message holds its own note alone, no rows");
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
 
-test("two pieces of news back to back, before bb counts the first unread, post two messages", async () => {
-  const { kit, workThreadId, chatThreadId, turns, waiting } = await chatting();
+test("two pieces of news back to back, with no pause between the wakes, post two messages, each in a turn of its own that completes", async () => {
+  const { kit, workThreadId, turns, waiting } = await chatting();
   kit.clock.now += MINUTE;
 
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-12 merged." }, workThreadId)), SENT);
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  assert.equal(kit.isRead(chatThreadId), true, "bb hasn't counted the first message yet");
   assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-14 merged." }, workThreadId)), SENT);
 
-  assert.deepEqual(turns().map(({ messages }) => messages.map(lead)), [["BBP-12 merged."], ["BBP-14 merged."]]);
+  assert.deepEqual(turns().map(({ messages, end }) => [messages.map(lead), end]), [[["BBP-12 merged."], COMPLETED], [["BBP-14 merged."], COMPLETED]]);
   assert.deepEqual(waiting(), []);
 });
 
@@ -179,9 +163,9 @@ async function dispatched({ kit, workThreadId }: Awaited<ReturnType<typeof chatt
   await settled();
 }
 
-/** The chat's turns after its first, each who opened it, its messages whole, and whether it ended. */
+/** The chat's turns after its first, each who opened it, its messages whole, and how it ended (null: still open). */
 const shownTurns = ({ kit, chatThreadId }: { kit: Awaited<ReturnType<typeof chatting>>["kit"]; chatThreadId: string }) =>
-  kit.desks.turns(chatThreadId).slice(1).map(({ by, messages, end }) => ({ by, messages: messages.map(({ text }) => asShown(text)), ended: end !== null }));
+  kit.desks.turns(chatThreadId).slice(1).map(({ by, messages, end }) => ({ by, messages: messages.map(({ text }) => asShown(text)), end: end?.status ?? null }));
 
 /** How many messages the chat shows after its first. */
 const messagesOf = (chat: Parameters<typeof shownTurns>[0]): number => shownTurns(chat).flatMap(({ messages }) => messages).length;
@@ -191,23 +175,21 @@ const leads = (chat: Parameters<typeof shownTurns>[0]) => shownTurns(chat).map((
 
 test("news written while the user's message is answered posts after the answer, as that turn closes: one message per crew_reply, in order, each in a turn of its own; the answer carries none of it", async () => {
   const chat = await twoWaiting();
-  const { kit, workThreadId, waiting, idOf, attention } = chat;
+  const { kit, workThreadId, waiting, idOf } = chat;
   await dispatched(chat);
 
   const answer = textOf(await kit.call("crew_reply", { summary: "Yes, once BBP-14 merges.", details: "## Order\n\nBBP-14, then BBP-15." }, workThreadId));
   assert.match(answer, /^Posted in the user's chat\./);
   assert.deepEqual(waiting(), ["0.57.0 is out.", "BBP-14's CI is green."], "still waiting while the user's turn is open");
-  const answered = attention();
   await kit.idle(workThreadId, null);
   await settled();
 
   assert.deepEqual(shownTurns(chat), [
-    { by: "desk", messages: [`BBP-12 merged.\n\n::rm-notes{ids="${idOf("BBP-12 merged.")}"}`], ended: true },
-    { by: "user", messages: [`Yes, once BBP-14 merges.\n\n::rm-notes{ids="${idOf("Yes, once BBP-14 merges.")}"}`], ended: true },
-    { by: "desk", messages: [`0.57.0 is out.\n\n::rm-notes{ids="${idOf("0.57.0 is out.")}"}`], ended: true },
-    { by: "desk", messages: [`BBP-14's CI is green.\n\n::rm-notes{ids="${idOf("BBP-14's CI is green.")}"}`], ended: true },
+    { by: "desk", messages: [`BBP-12 merged.\n\n::rm-notes{ids="${idOf("BBP-12 merged.")}"}`], end: COMPLETED },
+    { by: "user", messages: [`Yes, once BBP-14 merges.\n\n::rm-notes{ids="${idOf("Yes, once BBP-14 merges.")}"}`], end: COMPLETED },
+    { by: "desk", messages: [`0.57.0 is out.\n\n::rm-notes{ids="${idOf("0.57.0 is out.")}"}`], end: COMPLETED },
+    { by: "desk", messages: [`BBP-14's CI is green.\n\n::rm-notes{ids="${idOf("BBP-14's CI is green.")}"}`], end: COMPLETED },
   ]);
-  assert.ok(attention() > answered, "the news after the answer asks for the user's attention");
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
@@ -271,11 +253,11 @@ test("an answer while a question's card the manager asked holds the user's turn:
   await settled();
   assert.deepEqual(waiting(), []);
   const shown = shownTurns(chat).slice(1);
-  assert.deepEqual(shown.map(({ by, messages, ended }) => [by, messages.map(lead), ended]), [["user", ["I asked when.", "0.57.0 is out.", "BBP-14's CI is green."], false]], "the answer, then the news, while the card still holds the turn");
+  assert.deepEqual(shown.map(({ by, messages, end }) => [by, messages.map(lead), end]), [["user", ["I asked when.", "0.57.0 is out.", "BBP-14's CI is green."], null]], "the answer, then the news, while the card still holds the turn");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();
 
-  assert.deepEqual(shownTurns(chat).slice(1).map(({ messages, ended }) => [messages.length, ended]), [[3, true]], "the card's turn closes with nothing more");
+  assert.deepEqual(shownTurns(chat).slice(1).map(({ messages, end }) => [messages.length, end]), [[3, COMPLETED]], "the card's turn closes with nothing more");
   assert.deepEqual(kit.desks.problems(), []);
 });
 
@@ -294,8 +276,8 @@ test("news kept while the user's message is read stays kept under the card the m
 
   assert.deepEqual(waiting(), []);
   assert.deepEqual(
-    shownTurns(chat).slice(1).map(({ by, messages, ended }) => [by, messages.map(lead), ended]),
-    [["user", ["0.57.0 is out.", "BBP-14's CI is green."], false]],
+    shownTurns(chat).slice(1).map(({ by, messages, end }) => [by, messages.map(lead), end]),
+    [["user", ["0.57.0 is out.", "BBP-14's CI is green."], null]],
     "no fallback, as the question spoke for the turn; the news above the card, which still holds the turn",
   );
   assert.deepEqual(kit.desks.problems(), []);
@@ -429,7 +411,7 @@ test("news kept while the user's message was on its way goes out at the next tic
   await kit.tick();
   await settled();
 
-  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]), [[["BBP-9 needs your call."], true]]);
+  assert.deepEqual(turns().map(({ messages, end }) => [messages.map(lead), end]), [[["BBP-9 needs your call."], COMPLETED]]);
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });
@@ -445,10 +427,10 @@ test("a message past what bb reads back (8 MiB) is never passed on: the chat say
   await settled();
 
   assert.deepEqual(kit.sent().slice(sends), [], "the work thread never holds it, so every read of its requests stays under bb's cap");
-  assert.deepEqual(turns(), [{ messages: ["I couldn't pass that on to my work thread: your message is 8.0 MiB, and bb reads one back only under 8 MiB. Send it in parts, or attach it as a file."], ended: true }]);
+  assert.deepEqual(turns(), [{ messages: ["I couldn't pass that on to my work thread: your message is 8.0 MiB, and bb reads one back only under 8 MiB. Send it in parts, or attach it as a file."], end: "failed" }], "failed, so bb's Continue sends it again");
 
   assert.match(await wake(10, { summary: "BBP-12 merged." }), /^Sent/);
-  assert.deepEqual(turns().map(({ messages, ended }) => [messages.map(lead), ended]).at(-1), [["BBP-12 merged."], true]);
+  assert.deepEqual(turns().map(({ messages, end }) => [messages.map(lead), end]).at(-1), [["BBP-12 merged."], COMPLETED]);
   assert.deepEqual(waiting(), []);
   assert.deepEqual(kit.desks.problems(), []);
 });

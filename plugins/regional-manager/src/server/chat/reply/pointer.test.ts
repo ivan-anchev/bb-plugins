@@ -11,7 +11,7 @@ import { asShown } from "../fake-desk.ts";
 
 // A question the user is asked on one of a chat manager's issues gets one line in the chat, the
 // plugin's, pointing to it: a now note about the issue. It goes out at once as a message of its own
-// (unread, so bb pushes it), as every note of news does, and nothing joins it later; while the user's
+// (a turn of its own, so bb pushes it), as every note of news does, and nothing joins it later; while the user's
 // own message is being answered, it goes out as that turn closes, after the answer, still alone. A
 // question answered, withdrawn or lapsed before then gets none. Driven through the relay as bb
 // drives it, and asserted as bb holds the chat: every turn, every message whole, and each turn's end.
@@ -24,12 +24,11 @@ const PLUGIN_ID = "regional-manager";
 const COMPLETED = { status: "completed", error: null } as const;
 const d1 = decisionIdSchema.parse("d1");
 
-/** A started manager with its chat on, which the user read and left, and two issues on its board. */
+/** A started manager with its chat on, and two issues on its board. */
 async function chatting(options: { verify?: boolean } = {}) {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: options.verify ?? false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  await kit.readChat(chatThreadId);
   const filed = async (title: string) => issueIn(textOf(await kit.call("issue_create", { ...ISSUE, title }, workThreadId)));
   const [design, ci] = [await filed("Image width"), await filed("CI")];
   /** The pointer's line to `question` on `issueId`. */
@@ -69,16 +68,14 @@ async function chatting(options: { verify?: boolean } = {}) {
 /** A turn the desk opened and completed, holding `messages`. */
 const deskTurn = (...messages: string[]) => ({ by: "desk", user: [], messages, end: COMPLETED });
 
-test("a question on an issue, with the user elsewhere, posts exactly one line in a turn of its own: the issue's link and the question's first sentence; the chat reads unread, so bb pushes it", async () => {
-  const { kit, chatThreadId, design, pointer, turns, message, ask, opened } = await chatting();
+test("a question on an issue posts exactly one line in a turn of its own that ends, so bb pushes it: the issue's link and the question's first sentence", async () => {
+  const { kit, design, pointer, turns, message, ask, opened } = await chatting();
 
   const said = await ask(design, "Cap images at 640px, or let them fill the column? Both keep the board readable.");
 
   assert.match(said, /The plugin posts one line in your chat pointing the user to it, so don't repeat it in crew_reply\./);
   const line = pointer(design, "Cap images at 640px, or let them fill the column?");
   assert.deepEqual(turns(), [deskTurn(message(line, line))]);
-  await settled();
-  assert.equal(kit.isRead(chatThreadId), false, "unread: bb's NEW divider and its push");
   const shown = await opened(line);
   assert.deepEqual(shown?.kind === "note" ? shown.news : shown, { at: kit.store.decision(d1)?.askedAt, about: { kind: "issue", issueId: design } }, "its row is the issue's, timed as it was asked");
   assert.deepEqual(kit.desks.problems(), []);
@@ -110,7 +107,7 @@ test("the manager's one crew_reply is still its own in the work turn that asked"
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
   await ask(design, "Cap images at 640px?");
 
-  assert.match(textOf(await kit.call("crew_reply", { summary: "CI is green again.", now: true }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "CI is green again." }, workThreadId)), /^Sent/);
   await kit.idle(workThreadId, null);
   await settled();
 
@@ -198,21 +195,17 @@ test("a cap question whose issue is canceled while the user's message is answere
   assert.deepEqual([kit.store.owedPointers(coordinatorId), kit.store.managersWithNewsWaiting()], [[], []], "its pointer was taken back");
 });
 
-test("with a news message unread and nothing waiting, a question's line goes out at once as a message of its own, unread", async () => {
-  const { kit, chatThreadId, design, ci, pointer, turns, message, ask, wake } = await chatting();
+test("after a news message, with nothing waiting, a question's line goes out at once as a message of its own, in a turn of its own", async () => {
+  const { design, ci, pointer, turns, message, ask, wake } = await chatting();
   await wake({ summary: `${ci}'s CI is running.` });
-  await settled();
-  assert.equal(kit.isRead(chatThreadId), false, "the news is unread");
 
   await ask(design, "Cap images at 640px?");
 
   const line = pointer(design, "Cap images at 640px?");
   assert.deepEqual(turns(), [deskTurn(message(`${ci}'s CI is running.`, `${ci}'s CI is running.`)), deskTurn(message(line, line))]);
-  await settled();
-  assert.equal(kit.isRead(chatThreadId), false, "still unread: bb pushes it");
 });
 
-test("with news unread, a question's line goes out at once as a message of its own; news after it, on its issue or not, is a message of its own, never a row of it", async () => {
+test("after news, a question's line goes out at once as a message of its own; news after it, on its issue or not, is a message of its own, never a row of it", async () => {
   const { design, ci, pointer, turns, message, ask, wake, opened } = await chatting();
   const [release, running, ready, capped] = ["0.57.0 is released.", `${ci}'s CI is running.`, `${ci} is green.`, `${design} is capped at 640px.`];
   await wake({ summary: release });

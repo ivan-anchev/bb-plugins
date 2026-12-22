@@ -118,9 +118,8 @@ test("a question bb's card can't show, five options, is refused before bb sees i
   assert.deepEqual([kit.store.decisions(coordinatorId), turns(), cards()], [[], [], []]);
 });
 
-test("a wake while the manager's card waits runs at once, and its news goes out above the card at once; a now note goes out alone after it, in the same turn", async () => {
+test("a wake while the manager's card waits runs at once, and its news goes out above the card at once; the next wake's news goes out alone after it, in the same turn", async () => {
   const { kit, workThreadId, chatThreadId, ask, turns, cards } = await chatting();
-  await kit.readChat(chatThreadId);
   await ask({ options: ["09:00", "17:00"] });
 
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
@@ -130,12 +129,12 @@ test("a wake while the manager's card waits runs at once, and its news goes out 
   await settled();
   assert.deepEqual(leads(turns()), [open(["BBP-4 merged."])], "the news doesn't wait for the card");
   await kit.woken(workThreadId, "[Regional Manager] 1 update.");
-  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice.", now: true }, workThreadId)), /^Sent/);
+  assert.match(textOf(await kit.call("crew_reply", { summary: "BBP-5's CI failed twice." }, workThreadId)), /^Sent/);
   await kit.idle(workThreadId, null);
   await settled();
 
   assert.deepEqual(leads(turns()), [open(["BBP-4 merged.", "BBP-5's CI failed twice."])], "each a message in the turn the card holds open");
-  assert.equal(idsOfDirective(/ids="([^"]+)"/.exec(turns()[0]?.messages[1] ?? "")?.[1]).length, 1, "the now note alone");
+  assert.equal(idsOfDirective(/ids="([^"]+)"/.exec(turns()[0]?.messages[1] ?? "")?.[1]).length, 1, "the second note alone");
   assert.equal(cards()[0]?.status, "pending");
   kit.desks.answerCard(chatThreadId, { option: "09:00" });
   await settled();

@@ -82,8 +82,6 @@ type TurnHooks = {
   accepted(threadId: string): void;
   /** bb records that it refused a request at the door, as client/turn/rejected. */
   rejected(threadId: string, requestId: string): void;
-  /** bb marks the thread read as the user sends in it, and says so. */
-  readBySending(threadId: string): Promise<void>;
   /** Throws as bb refuses a message to the thread before taking it: archived or deleted. */
   writable(threadId: string): void;
   /** bb stores a card the desk asks for as the thread's pending interaction, and announces it; returns its id. */
@@ -226,7 +224,6 @@ export function fakeDesks(hooks: TurnHooks) {
     const delivered = [...input, ...mentionContext(input)];
     const initiator = retryOf === null && by !== "bb" ? "user" : "system";
     hooks.requested(threadId, { requestId: clientRequestId, ...(retryOf === null ? {} : { retryOfRequestId: retryOf }), initiator, senderThreadId: null, ...(by === "bb" ? { systemMessageKind: "ownership-assigned" } : {}), input: structuredClone(delivered) });
-    if (by === "user") await hooks.readBySending(threadId);
     const turn = open(thread);
     const text = input.flatMap((part) => (part.type === "text" && part.visibility !== "agent-only" ? [part.text] : []));
     // why a plugin's message too: bb shows what of a spawn's message isn't agent-only as the user's, as a manager's goal opens its chat.
@@ -284,14 +281,13 @@ export function fakeDesks(hooks: TurnHooks) {
     /**
      * The user sends a message in the chat that bb refuses at the door, before the desk hears of it,
      * as it does a turn it can't confirm started (client/turn/rejected, bb 0.52): bb records its
-     * request and marks the chat read, then records its refusal as the test calls what this returns.
+     * request, then records its refusal as the test calls what this returns.
      */
     async refused(threadId: string, input: Input): Promise<() => void> {
       hooks.writable(threadId);
       deskThread(threadId);
       const requestId = `req_${++requests}`;
       hooks.requested(threadId, { requestId, initiator: "user", senderThreadId: null, input: structuredClone(input) });
-      await hooks.readBySending(threadId);
       return () => hooks.rejected(threadId, requestId);
     },
     /** Someone sends the chat a message on `picked`, as `bb thread tell --model` does: bb takes any model and level, and the chat keeps them. */

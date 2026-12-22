@@ -16,12 +16,11 @@ import { coordinating, harness, ISSUE, issueIn, newThreadRequest, settled, textO
 
 const MINUTE = 60_000;
 
-/** A started manager with its chat on, read by the user, and what the tests do in it. */
+/** A started manager with its chat on, and what the tests do in it. */
 async function chatting() {
   const storage = memoryStorage();
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false, storage: storage.storage });
   const chatThreadId = await kit.chatOn(coordinatorId);
-  await kit.readChat(chatThreadId);
   /** The chat's messages after its opening line, each with the seq bb records it under. */
   const messages = () => kit.desks.turns(chatThreadId).slice(1).flatMap((turn) => turn.messages);
   /** Where Show in work thread opens on the chat's message at `seq`. */

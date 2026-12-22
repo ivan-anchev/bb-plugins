@@ -132,7 +132,6 @@ type FakeEvents = {
   "experimental_thread.events": { thread: ThreadNow };
   "message.dispatched": { entry: { id: string; threadId: string } };
   "message.cancelled": { entry: { id: string; threadId: string } };
-  "experimental_thread.read": { thread: ThreadRef };
 };
 type FakeEventName = keyof FakeEvents;
 type Handlers = { [E in FakeEventName]: ((payload: FakeEvents[E]) => void | Promise<void>)[] };
@@ -196,9 +195,6 @@ type FakeThread = HolderThread & {
   compacts: boolean;
   /** bb's latest measurement of its context, scoped to the turn it measured; as bb does, only the latest is kept. A turn's end writes one from `usage`. */
   measurement: { seq: number; turnSeq: number; usedTokens: number } | null;
-  /** When the user last read it (null: never), and when it last asked for their attention: a desk turn ending, or a card shown. Read while lastReadAt >= latestAttentionAt. */
-  lastReadAt: number | null;
-  latestAttentionAt: number;
 };
 
 /** What bb runs a spawn on when it names no provider or model that bb counts. */
@@ -769,14 +765,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
   /** bb's side of the plugin's desks: a desk thread's turns open and end as its desk says, as bb keeps them. */
   const desks = fakeDesks({
     opened: (threadId) => startTurn(fakeThread(threadId)),
-    // As bb does (BBP-262), a desk turn that ends asks for the user's attention: the chat reads unread until they read it.
-    // why a task later: bb counts it as it takes in what the desk emitted, after the desk's call has returned.
-    ended(threadId) {
-      const thread = fakeThread(threadId);
-      endTurn(thread, null);
-      const at = clock.now;
-      setTimeout(() => void (thread.latestAttentionAt = Math.max(thread.latestAttentionAt, at)), 0);
-    },
+    ended: (threadId) => endTurn(fakeThread(threadId), null),
     requested: recordRequest,
     // As bb does, a desk's message is an item/completed event of its chat, which the message's link names by its seq.
     drew(threadId, text) {
@@ -786,8 +775,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     accepted: (threadId) => void acceptances.set(threadId, [...(acceptances.get(threadId) ?? []), ++sequence]),
     rejected: (threadId, requestId) => void rejections.set(threadId, [...(rejections.get(threadId) ?? []), { seq: ++sequence, requestId }]),
-    // As bb does as the user sends in a chat (BBP-262), it marks the chat read, and says so, before the desk hears of the message.
-    readBySending: (threadId) => markRead(threadId),
     writable: refuseUnwritable,
     carded(threadId, payload) {
       const thread = fakeThread(threadId);
@@ -795,7 +782,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       thread.asks.push({ id, status: "pending", origin: { kind: "provider" }, payload });
       thread.hasPendingInteraction = true;
       thread.activityAt = clock.now;
-      thread.latestAttentionAt = clock.now;
       void emit("interaction.pending", { thread: ref(threadId), interaction: { payload } });
       return id;
     },
@@ -808,12 +794,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     pendingCards: (threadId) => fakeThread(threadId).asks.filter(({ status }) => status === "pending").map(({ id, payload }) => ({ id, payload: structuredClone(payload) })),
   });
   let queued = 0;
-
-  /** The user reads the thread: bb moves its read mark to now, and announces it. */
-  function markRead(threadId: string): Promise<void> {
-    fakeThread(threadId).lastReadAt = clock.now;
-    return emit("experimental_thread.read", { thread: ref(threadId) });
-  }
 
   function fakeThread(threadId: string): FakeThread {
     const thread = fakeThreads.get(threadId);
@@ -1045,8 +1025,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       usage: null,
       compacts: false,
       measurement: null,
-      lastReadAt: null,
-      latestAttentionAt: clock.now,
     });
     const picked = { model: execution.model, reasoningLevel: execution.reasoningLevel };
     if (args.sendAt === undefined) await desks.spawned(id, deskId, picked, spawnInput(args));
@@ -1095,8 +1073,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
         usage: null,
         compacts: true,
         measurement: null,
-        lastReadAt: null,
-        latestAttentionAt: clock.now,
       };
       fakeThreads.set(id, thread);
       if (reused === null && provisioning.holding) provisioning.held.push(() => provision(thread));
@@ -1356,9 +1332,9 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (threadReads.failure !== null) throw threadReads.failure;
       const failing = threadReads.failNext.shift() ?? threadReads.byThread.get(threadId);
       if (failing != null) throw failing;
-      const { title, status, visibility, deletedAt, lastReadAt, latestAttentionAt } = fakeThread(threadId);
+      const { title, status, visibility, deletedAt } = fakeThread(threadId);
       if (deletedAt !== null) throw bbHttpError(404, "thread_not_found", "Thread not found");
-      return { title, status, visibility, lastReadAt, latestAttentionAt };
+      return { title, status, visibility };
     },
     // As bb does, a deleted thread refuses an update; an archived one takes it; a thread moves only under a parent neither archived nor deleted;
     // and a model or reasoning level becomes the thread's own for every later turn, refused when its catalog where it runs lacks them (resolveThreadExecutionOverrideUpdate).
@@ -1662,16 +1638,6 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** bb's side of the plugin's desks: the user sends and stops in a chat, and a test reads its turns as bb shows them. */
     desks,
-    /** The user reads the chat in `threadId`, as opening it and moving in it does in bb: its read mark moves to now, and bb says so; the plugin's handlers have run. */
-    async readChat(threadId: string): Promise<void> {
-      await markRead(threadId);
-      await settled();
-    },
-    /** Whether bb counts the thread read: its read mark at or past its latest call for attention. */
-    isRead(threadId: string): boolean {
-      const { lastReadAt, latestAttentionAt } = fakeThread(threadId);
-      return lastReadAt !== null && lastReadAt >= latestAttentionAt;
-    },
     /** The user starts a thread of their own on a desk from bb's new-thread picker, with `text` as its first message: no ticket, no chat. Returns it. */
     async startedOnDesk(deskId: string, text: string): Promise<string> {
       return (await threads.spawn({ projectId: "prj_1", providerId: deskId, environment: { type: "project-default" }, input: [{ type: "text", text, mentions: [] }] })).id;

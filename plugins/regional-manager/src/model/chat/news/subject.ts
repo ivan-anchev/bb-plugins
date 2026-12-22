@@ -11,22 +11,14 @@ export type Subject = { kind: "issue"; issueId: IssueId } | { kind: "words"; wor
 /** A subject that is one of the manager's issues. */
 export type IssueSubject = Extract<Subject, { kind: "issue" }>;
 
-/** The most a subject in words shows: a chip's short name, not a sentence. */
-const MAX_SUBJECT_WORDS = 40;
-
 /**
- * What `about` names, or why it is refused. Anything shaped like an issue id is an issue, in capitals
- * whatever case it was written in, so "bbp-12" and "BBP-12" are one subject; whether the board has
- * it is the caller's to ask. Anything else is words, kept as written.
+ * What a kept `about` names. Anything shaped like an issue id is an issue, in capitals whatever case
+ * it was written in, so "bbp-12" and "BBP-12" are one subject. Anything else is words, kept as written.
+ * why no refusals: crew_reply checked `about` as it was written, and the store reads back only that.
  */
-export function parsedSubject(about: string): Subject | { refused: string } {
+export function parsedSubject(about: string): Subject {
   const text = about.trim();
-  if (ISSUE_SHAPED.test(text)) {
-    const issueId = issueIdSchema.safeParse(text.toUpperCase());
-    return issueId.success ? { kind: "issue", issueId: issueId.data } : { refused: `about names ${text}, which is no issue id: an issue's number starts at 1, as in BBP-1.` };
-  }
-  if (text === "" || /\n/u.test(text)) return { refused: "about is an issue of yours, such as BBP-12, or a short name on one line, such as the release." };
-  return text.length > MAX_SUBJECT_WORDS ? { refused: `about runs ${text.length} characters; it takes at most ${MAX_SUBJECT_WORDS}: name an issue, such as BBP-12, or give it a short name, such as the release.` } : { kind: "words", words: text };
+  return ISSUE_SHAPED.test(text) ? { kind: "issue", issueId: issueIdSchema.parse(text.toUpperCase()) } : { kind: "words", words: text };
 }
 
 /** How the subject is written: the issue's id, or the words. */

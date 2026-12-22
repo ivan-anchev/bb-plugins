@@ -12,7 +12,7 @@ import { z } from "zod";
 import type { CopiedFile } from "../../../model/attachment.ts";
 import type { Decision, DecisionId } from "../../../model/decision.ts";
 import { noteIdSchema, type News, type Note, type NoteId } from "../../../model/chat/note.ts";
-import { parsedSubject, subjectText, type IssueSubject, type Subject } from "../../../model/chat/news/subject.ts";
+import { parsedSubject, subjectText, type IssueSubject } from "../../../model/chat/news/subject.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertFiles } from "../attachments-store.ts";
@@ -181,12 +181,7 @@ function insertNote(db: Db, note: Note, { anchorSeq, posted }: { anchorSeq: numb
 const NOTE_COLUMNS = "id, coordinator_id AS coordinatorId, summary, visual, details, urgency, at, about, decision_id AS asks";
 
 /** A subject as kept: written as the manager's tool took it, so it reads back as it was. */
-const subjectSchema = z.string().transform((about, context): Subject => {
-  const subject = parsedSubject(about);
-  if (!("refused" in subject)) return subject;
-  context.addIssue({ code: "custom", message: subject.refused });
-  return z.NEVER;
-});
+const subjectSchema = z.string().transform(parsedSubject);
 
 const writtenSchema = { id: noteIdSchema, coordinatorId: coordinatorIdSchema, summary: z.string(), visual: z.string().nullable(), details: z.string().nullable() };
 const managersNewsSchema = z.object({ ...writtenSchema, urgency: z.enum(["news", "now"]), at: z.number(), about: subjectSchema.nullable(), asks: z.null() });
