@@ -6,7 +6,7 @@ import type { IssueFeed } from "../../../../contract.ts";
 import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
-import { agent, assignee, FEED, issue, opened, SHA } from "../test-tab.ts";
+import { agent, assignee, FEED, issue, opened, SHA } from "../../../testing/test-tab.ts";
 
 // The issue tab's head as a sheet of properties: its status, its pull request, its Jira ticket and every agent that
 // held it, each its provider's mark and its id, with the working ring on one bb runs a turn of.

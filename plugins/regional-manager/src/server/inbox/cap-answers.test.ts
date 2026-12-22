@@ -7,7 +7,9 @@ import { agentIdSchema } from "../../model/agent/agent.ts";
 import { decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { coordinating, failsVerification, HEAD, isRefusal, settled, startedAgent, textOf, threadIn, toCap } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, failsVerification, startedAgent, toCap } from "../testing/flows.ts";
+import { isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 type Kit = Awaited<ReturnType<typeof coordinating>>["kit"];
 

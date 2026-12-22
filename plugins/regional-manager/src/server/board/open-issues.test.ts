@@ -3,9 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorIdSchema } from "../../model/role.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { askedOnNoIssue } from "../store/test-store.ts";
-import { coordinating, HEAD, ISSUE, settled, startedAgent, textOf, toCap } from "../test-harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { askedOnNoIssue } from "../testing/test-store.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent, toCap } from "../testing/flows.ts";
+import { ISSUE, settled, textOf } from "../testing/helpers.ts";
 
 const REPORT = { summary: "Done", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 

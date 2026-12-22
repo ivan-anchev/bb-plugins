@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import { idsOfDirective } from "../../../model/chat/note.ts";
-import { coordinating, isRefusal, LOCAL_HOST, settled, textOf } from "../../test-harness.ts";
-import { asShown } from "../fake-desk.ts";
+import { LOCAL_HOST } from "../../testing/fake-bb/environments.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { isRefusal, settled, textOf } from "../../testing/helpers.ts";
+import { asShown } from "../../testing/fake-bb/desk.ts";
 
 // crew_reply takes a note the manager writes whole: a summary of one paragraph the chat shows as the
 // message, at most 300 characters as a reader sees them, led by its result, since a push shows only the first 180; at most one picture, shown open; and details,

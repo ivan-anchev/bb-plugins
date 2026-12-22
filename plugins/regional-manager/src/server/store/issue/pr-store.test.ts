@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema } from "../../../model/agent/agent.ts";
 import type { PrSnapshot } from "../../../model/verdict/pr.ts";
-import { failWrites, filedIssue, freshStore, MANAGER, newIssue, startAgent } from "../test-store.ts";
+import { failWrites, filedIssue, freshStore, MANAGER, newIssue, startAgent } from "../../testing/test-store.ts";
 
 const pr = (over: Partial<Extract<PrSnapshot, { forge: "github" }>> = {}): PrSnapshot => ({ forge: "github", number: 12, url: "https://github.com/o/r/pull/12", state: "open", draft: false, review: "none", ci: "pending", headSha: "a".repeat(40), failedChecks: [], ...over });
 

@@ -7,7 +7,8 @@ import { COORDINATORS_TAG, coordinatorContract as contract } from "../../contrac
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { harness, newThreadRequest, settled } from "../test-harness.ts";
+import { harness } from "../testing/harness.ts";
+import { newThreadRequest, settled } from "../testing/helpers.ts";
 
 // A regional manager's record through the RPC the panel calls, as server.ts registers it: created
 // with its profile and no thread, started by the goal sent from its page, edited before and after,

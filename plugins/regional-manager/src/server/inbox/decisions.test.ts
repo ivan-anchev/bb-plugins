@@ -6,9 +6,11 @@ import { boardGroups, laneOf } from "../../model/board/board-groups.ts";
 import { answerOf, decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { askedOnNoIssue } from "../store/test-store.ts";
-import { coordinating, doorbellOf, newSubmission, failsVerification, HEAD, isRefusal, ISSUE, settled, startedAgent, textOf, threadIn, toCap, holdingThreadLists, turnsUntil } from "../test-harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { askedOnNoIssue } from "../testing/test-store.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, failsVerification, startedAgent, toCap, holdingThreadLists } from "../testing/flows.ts";
+import { doorbellOf, newSubmission, isRefusal, ISSUE, settled, textOf, threadIn, turnsUntil } from "../testing/helpers.ts";
 
 const QUESTION = "Target main or release/2?";
 const d1 = decisionIdSchema.parse("d1");

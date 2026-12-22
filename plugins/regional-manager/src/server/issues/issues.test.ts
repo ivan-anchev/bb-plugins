@@ -6,7 +6,10 @@ import { agentIdSchema } from "../../model/agent/agent.ts";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { coordinating, failsVerification, HEAD, type FakePr, holdingThreadLists, isRefusal, ISSUE, settled, startedAgent, textOf, threadIn, toCap, withoutLinks } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { type FakePr } from "../testing/fake-forges.ts";
+import { coordinating, failsVerification, holdingThreadLists, startedAgent, toCap } from "../testing/flows.ts";
+import { isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks } from "../testing/helpers.ts";
 
 const ISSUE_ID = issueIdSchema.parse("WEB-1");
 const REPORT = { summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };

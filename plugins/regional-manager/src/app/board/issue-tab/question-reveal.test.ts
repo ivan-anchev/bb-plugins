@@ -5,7 +5,7 @@ import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { coordinatorContract, type IssueRow } from "../../../contract.ts";
 import { decisionIdSchema, type Decision, type Outcome } from "../../../model/decision.ts";
 import { PROJECT, sidebarThread } from "../../test-sidebar.ts";
-import { agent, COORDINATOR, FEED, id, issue, MANAGER_NAME, opened } from "./test-tab.ts";
+import { agent, COORDINATOR, FEED, id, issue, MANAGER_NAME, opened } from "../../testing/test-tab.ts";
 
 // Pressing an issue's row under Needs you on the Board opens the issue's tab at the question it waits
 // on: the card scrolled to the middle of the tab, by the tab's own page alone, ringed, focus on its

@@ -1,4 +1,4 @@
-import "../../../test-browser.ts";
+import "../../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
@@ -12,7 +12,7 @@ import { HUES } from "../../../../model/profile/avatar.ts";
 import { STATUS_LABELS } from "../../../../model/issue/status.ts";
 import type { PrBadgeFacts, PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { shortTime } from "../../../ui/time.ts";
-import { COORDINATOR, FEED, id, issue, MANAGER_NAME, opened, SHA } from "../test-tab.ts";
+import { COORDINATOR, FEED, id, issue, MANAGER_NAME, opened, SHA } from "../../../testing/test-tab.ts";
 
 // An issue's Activity: every entry of its feed in order, each drawn by its kind, under a filter; and
 // an open question answered from its card.

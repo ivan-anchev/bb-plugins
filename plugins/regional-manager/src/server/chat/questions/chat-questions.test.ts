@@ -4,12 +4,13 @@ import type { Nodes } from "mdast";
 import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { decisionIdSchema } from "../../../model/decision.ts";
 import { parsedMarkdown } from "../../../model/markdown.ts";
-import { coordinating, doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../test-harness.ts";
-import { asShown, type ShownTurn } from "../fake-desk.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { doorbellOf, isRefusal, ISSUE, settled, textOf } from "../../testing/helpers.ts";
+import { asShown, type ShownTurn } from "../../testing/fake-bb/desk.ts";
 
 // A question on no issue, asked by a manager with a chat: the card bb shows there, its answer, and
 // what becomes of it as the user stops it, the manager settles it elsewhere, or the plugin reloads.
-// bb's side is the fake desk, as strict as bb 0.52 measured live (fake-desk.ts).
+// bb's side is the fake desk, as strict as bb 0.52 measured live (testing/fake-bb/desk.ts).
 
 const QUESTION = "Digest at 09:00 or 17:00?";
 const CONTEXT = "You asked for a daily digest of the crew's work.";

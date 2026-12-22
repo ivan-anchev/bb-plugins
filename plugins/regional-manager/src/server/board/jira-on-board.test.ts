@@ -1,7 +1,8 @@
 // What the board's read sends of an issue's Jira ticket: exactly its key and link, or null.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coordinating, ISSUE } from "../test-harness.ts";
+import { coordinating } from "../testing/flows.ts";
+import { ISSUE } from "../testing/helpers.ts";
 
 test("a row sends its Jira ticket as exactly its key and link, or null without one, through the board's RPC", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();

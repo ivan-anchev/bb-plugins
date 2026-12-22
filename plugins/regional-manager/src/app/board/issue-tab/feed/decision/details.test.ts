@@ -1,11 +1,11 @@
-import "../../../../test-browser.ts";
+import "../../../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import { createPortal } from "react-dom";
-import { COORDINATOR } from "../../test-tab.ts";
-import { openQuestion, press, watchFocusDrops, type GivenOption } from "./test-question.ts";
+import { COORDINATOR } from "../../../../testing/test-tab.ts";
+import { openQuestion, press, watchFocusDrops, type GivenOption } from "../../../../testing/test-question.ts";
 
 // A question's options with details, and its context. A press on an option's row, or its number,
 // answers with it at once, with or without details. An option with details has a chevron at its row's

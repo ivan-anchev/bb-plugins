@@ -6,7 +6,9 @@ import { agentIdSchema } from "../../model/agent/agent.ts";
 import { decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
-import { bbHttpError, coordinating, doorbellOf, HEAD, isRefusal, ISSUE, newSubmission, settled, startedAgent, textOf, threadIn, toCap } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent, toCap } from "../testing/flows.ts";
+import { bbHttpError, doorbellOf, isRefusal, ISSUE, newSubmission, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 const RETRIES = { ...ISSUE, brief: "Retry failed webhook deliveries with backoff.", doneCriteria: ["npm test passes", "a failed delivery is retried 3 times"] };
 const REPORT = { summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };

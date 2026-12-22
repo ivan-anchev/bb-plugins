@@ -3,7 +3,7 @@
 // left. It opens WEB-1's tab with d9 open and plays its step: "type" types `words` into the own-words
 // field; "send" sends what the field holds with Enter and follows the answer until it lands. It posts
 // what it saw, and the storage it leaves.
-import "../../../../test-browser.ts";
+import "./test-browser.ts";
 import { parentPort, workerData } from "node:worker_threads";
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { openQuestion, press, watchFocusDrops } from "./test-question.ts";

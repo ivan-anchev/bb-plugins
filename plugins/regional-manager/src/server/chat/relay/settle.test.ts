@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bbHttpError, isRefusal, settled, textOf } from "../../test-harness.ts";
+import { bbHttpError, isRefusal, settled, textOf } from "../../testing/helpers.ts";
 import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
-import type { ShownTurn } from "../fake-desk.ts";
+import type { ShownTurn } from "../../testing/fake-bb/desk.ts";
 import { chatting, type Chatting, answered, textsOf, leadsOf, newsTurn, stalePosts } from "../../testing/chatting.ts";
 
 const NO_WORDS = "I ended that turn without a reply. What I did is in my work thread: open it with Work thread, above the composer.";

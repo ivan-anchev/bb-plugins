@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { laneOf } from "../../model/board/board-groups.ts";
 import type { PluginThreadEventPayloads } from "@get-bb/plugin-sdk";
-import { coordinating, settled, startedAgent, textOf } from "../test-harness.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { settled, textOf } from "../testing/helpers.ts";
 
 async function withAgent() {
   const { kit, threadId, coordinatorId } = await coordinating();

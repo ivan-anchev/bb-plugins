@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { coordinatorContract } from "../../../contract.ts";
 import { laneOf } from "../../../model/board/board-groups.ts";
 import { prRef } from "../../../model/verdict/pr.ts";
-import { assertQuotedHostileName, coordinating, doorbellOf, HOSTILE_CHECK_NAME, settled, startedAgent, textOf, type FakeMr } from "../../test-harness.ts";
+import { type FakeMr } from "../../testing/fake-forges.ts";
+import { coordinating, startedAgent } from "../../testing/flows.ts";
+import { assertQuotedHostileName, doorbellOf, HOSTILE_CHECK_NAME, settled, textOf } from "../../testing/helpers.ts";
 
 const STATION_WS = "ssh://git@gitlab.corp.test:8022/frontend/station-ws.git";
 const HOST = "gitlab.corp.test";

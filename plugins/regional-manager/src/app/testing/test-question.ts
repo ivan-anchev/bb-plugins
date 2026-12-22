@@ -1,12 +1,12 @@
 // Tests only: WEB-1's tab with an open question d9 in its feed, its card's rows and field as they are
 // now, and a watch on focus dropping to the page. Shared by decision.test.ts and the reloaded page it
 // starts (reloaded-page.ts).
-import "../../../../test-browser.ts";
+import "./test-browser.ts";
 import assert from "node:assert/strict";
 import { fireEvent, within } from "@testing-library/react";
-import type { IssueFeed } from "../../../../../contract.ts";
-import { decisionIdSchema, type AskedDecision, type Option, type Outcome } from "../../../../../model/decision.ts";
-import { FEED, issue, opened } from "../../test-tab.ts";
+import type { IssueFeed } from "../../contract.ts";
+import { decisionIdSchema, type AskedDecision, type Option, type Outcome } from "../../model/decision.ts";
+import { FEED, issue, opened } from "./test-tab.ts";
 
 const WEB_1 = [issue("WEB-1", { status: "in-progress", headline: "Round 3 running" })];
 export const OPTIONS = ["Three", "Five", "Seven"];

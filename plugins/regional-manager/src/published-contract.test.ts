@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import plugin from "../server.ts";
-import { harness, newThreadRequest, profileNamed } from "./server/test-harness.ts";
+import { harness } from "./server/testing/harness.ts";
+import { newThreadRequest, profileNamed } from "./server/testing/helpers.ts";
 import type { Profile } from "./model/profile/profile.ts";
 
 const SIDEBAR = { kind: "plugin", pluginId: "activity-sidebar" } as const;

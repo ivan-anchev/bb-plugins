@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { test } from "node:test";
 import { memoryFileSchema, type MemoryFile } from "../../model/memory-file.ts";
-import { freshStore, MANAGER as ID, OTHER_MANAGER } from "../store/test-store.ts";
+import { freshStore, MANAGER as ID, OTHER_MANAGER } from "../testing/test-store.ts";
 import { openMemoryRoot } from "./memory-files.ts";
 
 const NOTES = memoryFileSchema.parse("NOTES.md");

@@ -13,7 +13,7 @@ import { issueViews } from "../../../model/issue/status.ts";
 import type { ReviewFinding } from "../../../model/verdict/review.ts";
 import { judge } from "../../../model/verdict/verdict.ts";
 import { openStore, type Store } from "../store.ts";
-import { EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, startAgent } from "../test-store.ts";
+import { EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, startAgent } from "../../testing/test-store.ts";
 
 const SHA = "a".repeat(40);
 const CLEAN: CheckoutRead = { kind: "read", branch: "bb/thr_1", checkout: { headSha: SHA, changedFiles: [], changedFileCount: 0 } };

@@ -11,9 +11,13 @@ import { issueIdSchema } from "../../model/issue/issue.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import type { Verdict } from "../../model/verdict/verdict.ts";
 import type { InteractionPayload } from "../../model/interaction.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { ANCHOR_RULE_TEXT, bbHttpError, coordinating, doorbellOf, HEAD, isRefusal, failsVerification, levels, LOCAL_HOST, settled, startedAgent, textOf, threadIn, toCap, turnsUntil, withoutLinks, type SendFailure } from "../test-harness.ts";
-import { takeUnread } from "../store/test-store.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { levels } from "../testing/fake-bb/catalog.ts";
+import { HEAD, LOCAL_HOST } from "../testing/fake-bb/environments.ts";
+import { type SendFailure } from "../testing/fake-bb/thread-api.ts";
+import { coordinating, failsVerification, startedAgent, toCap } from "../testing/flows.ts";
+import { ANCHOR_RULE_TEXT, bbHttpError, doorbellOf, isRefusal, settled, textOf, threadIn, turnsUntil, withoutLinks } from "../testing/helpers.ts";
+import { takeUnread } from "../testing/test-store.ts";
 
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");

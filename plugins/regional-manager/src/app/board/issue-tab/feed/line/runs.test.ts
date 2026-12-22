@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { agentIdSchema } from "../../../../../model/agent/agent.ts";
 import { commentIdSchema } from "../../../../../model/feed/comment-id.ts";
 import type { Entry, Filter } from "../../../../../model/feed/entry.ts";
-import { FEED, id } from "../../test-tab.ts";
+import { FEED, id } from "../../../../testing/test-tab.ts";
 import { activityOf } from "./runs.ts";
 
 // An issue's Activity laid out: cards on their own, the quiet rows between two cards on their own

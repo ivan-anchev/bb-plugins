@@ -5,9 +5,10 @@ import { noteIdSchema, visibleText } from "../../../model/chat/note.ts";
 import { decisionIdSchema } from "../../../model/decision.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { issueLinkMarkdown } from "../../../model/issue/link/issue-link.ts";
-import { memoryStorage } from "../../memory-storage.ts";
-import { coordinating, failsVerification, ISSUE, issueIn, settled, startedAgent, textOf, threadIn, toCap } from "../../test-harness.ts";
-import { asShown } from "../fake-desk.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
+import { coordinating, failsVerification, startedAgent, toCap } from "../../testing/flows.ts";
+import { ISSUE, issueIn, settled, textOf, threadIn } from "../../testing/helpers.ts";
+import { asShown } from "../../testing/fake-bb/desk.ts";
 
 // A question the user is asked on one of a chat manager's issues gets one line in the chat, the
 // plugin's, pointing to it: a now note about the issue. It goes out at once as a message of its own

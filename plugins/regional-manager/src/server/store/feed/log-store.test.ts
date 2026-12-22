@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Issue } from "../../../model/issue/issue.ts";
 import type { IssueStatus } from "../../../model/issue/status.ts";
-import { memoryStorage } from "../../memory-storage.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
 import { MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
-import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../test-store.ts";
+import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 
 const seen = (...views: [Issue, IssueStatus][]) => views.map(([issue, status]) => ({ issue, status }));
 

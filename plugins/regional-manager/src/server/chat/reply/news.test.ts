@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
-import { memoryStorage } from "../../memory-storage.ts";
-import { failWrites } from "../../store/test-store.ts";
-import { coordinating, ISSUE, issueIn, settled, textOf } from "../../test-harness.ts";
-import { asShown } from "../fake-desk.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
+import { failWrites } from "../../testing/test-store.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { ISSUE, issueIn, settled, textOf } from "../../testing/helpers.ts";
+import { asShown } from "../../testing/fake-bb/desk.ts";
 
 // Every note of news is a message of its own, in a turn of its own, which bb's push plugin handles
 // like any turn: nothing joins an earlier message. It goes out as it is written, unless a message of

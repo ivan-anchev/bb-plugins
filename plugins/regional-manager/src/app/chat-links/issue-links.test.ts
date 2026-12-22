@@ -1,4 +1,4 @@
-import "../test-browser.ts";
+import "../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import { useBbContext, type BbContext } from "@get-bb/plugin-sdk/app";

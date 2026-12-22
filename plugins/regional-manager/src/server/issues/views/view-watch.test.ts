@@ -7,8 +7,10 @@ import { agentIdSchema } from "../../../model/agent/agent.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import type { IssueView } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
-import { AVATAR, MANAGER, OTHER_MANAGER } from "../../store/test-store.ts";
-import { coordinating, HEAD, settled, startedAgent, textOf } from "../../test-harness.ts";
+import { AVATAR, MANAGER, OTHER_MANAGER } from "../../testing/test-store.ts";
+import { HEAD } from "../../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../../testing/flows.ts";
+import { settled, textOf } from "../../testing/helpers.ts";
 import { watchViews } from "./view-watch.ts";
 
 const WEB_1 = issueIdSchema.parse("WEB-1");

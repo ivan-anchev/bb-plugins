@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { agentIdSchema } from "../../model/agent/agent.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
-import { bbHttpError, coordinating, HEAD, isRefusal, settled, startedAgent, textOf, threadIn } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { bbHttpError, isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 const a1 = agentIdSchema.parse("a1");
 const i1 = issueIdSchema.parse("WEB-1");

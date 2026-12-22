@@ -6,7 +6,10 @@ import { agentIdSchema } from "../model/agent/agent.ts";
 import { issueIdSchema } from "../model/issue/issue.ts";
 import { DISPLAY_NAME } from "../name.ts";
 import { SEEDS } from "./memory/memory-files.ts";
-import { coordinating, harness, HEAD, isRefusal, startedAgent, textOf } from "./test-harness.ts";
+import { HEAD } from "./testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "./testing/flows.ts";
+import { harness } from "./testing/harness.ts";
+import { isRefusal, textOf } from "./testing/helpers.ts";
 import { finalCheckBrief } from "./verify/verifier-brief.ts";
 
 const COORDINATOR_TOOLS = ["crew_catch_up", "crew_memory_read", "crew_memory_write", "crew_remind", "crew_ask_user", "crew_record_answer", "crew_withdraw_question", "crew_end_turn", "crew_reply", "issue_create", "issue_update", "issue_read", "issue_search", "agent_start", "agent_message", "agent_stop", "issue_comment"];

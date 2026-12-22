@@ -10,7 +10,7 @@ import { roundBodyKey } from "../../../../../contract.ts";
 import { decisionIdSchema } from "../../../../../model/decision.ts";
 import type { Entry } from "../../../../../model/feed/entry.ts";
 import type { RoundBody } from "../../../../../model/feed/round.ts";
-import { bodyOf, COORDINATOR, FEED, id, issue, opened, roundKey } from "../../test-tab.ts";
+import { bodyOf, COORDINATOR, FEED, id, issue, opened, roundKey } from "../../../../testing/test-tab.ts";
 
 // A round in an issue's feed: folded to a line, the latest open, its body read only while open and
 // listed a line at a time. A finding's line, its card and its detail are lines/lines.test.ts's; Done

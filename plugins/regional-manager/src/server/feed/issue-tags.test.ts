@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { issueKeySchema } from "../../model/issue/key/issue-key.ts";
-import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../store/test-store.ts";
+import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../testing/test-store.ts";
 import { issueTagPublisher } from "./issue-tags.ts";
 
 test("a write to BBP-19 invalidates BBP-19's tag alone, once; a pass with nothing written invalidates nothing; a manager forgotten is published whole again", () => {

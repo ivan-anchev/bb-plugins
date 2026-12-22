@@ -4,7 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../model/issue/issue.ts";
-import { coordinating, ISSUE } from "../test-harness.ts";
+import { coordinating } from "../testing/flows.ts";
+import { ISSUE } from "../testing/helpers.ts";
 
 const id = (raw: string) => issueIdSchema.parse(raw);
 

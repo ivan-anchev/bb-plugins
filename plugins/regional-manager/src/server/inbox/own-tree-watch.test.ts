@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorContract } from "../../contract.ts";
-import { coordinating, doorbellOf, settled, startedAgent, textOf } from "../test-harness.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { doorbellOf, settled, textOf } from "../testing/helpers.ts";
 
 /** A Coordinator whose first turn is running, in its own environment. */
 async function working() {

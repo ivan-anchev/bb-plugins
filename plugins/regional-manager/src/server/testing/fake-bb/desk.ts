@@ -17,7 +17,7 @@ import type {
   experimental_PluginServerBridgeTurnStartParams as TurnStart,
   PluginProviderDeclaration,
 } from "@get-bb/plugin-sdk";
-import type { InteractionPayload } from "../../model/interaction.ts";
+import type { InteractionPayload } from "../../../model/interaction.ts";
 
 type Delta = Parameters<Host["emit"]>[1][number];
 type CardPayload = Parameters<Host["requestInteraction"]>[0]["payload"];

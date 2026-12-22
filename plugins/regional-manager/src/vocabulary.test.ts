@@ -16,7 +16,8 @@ import { test } from "node:test";
 import { makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
 import plugin from "../server.ts";
 import { coordinatorContract } from "./contract.ts";
-import { harness, newThreadRequest, profileNamed } from "./server/test-harness.ts";
+import { harness } from "./server/testing/harness.ts";
+import { newThreadRequest, profileNamed } from "./server/testing/helpers.ts";
 
 const PLUGIN = join(import.meta.dirname, "..");
 

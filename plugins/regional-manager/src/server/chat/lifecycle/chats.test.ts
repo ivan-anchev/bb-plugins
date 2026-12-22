@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { memoryFileSchema } from "../../../model/memory-file.ts";
 import { createChats } from "./chats.ts";
-import { bbHttpError, coordinating, harness, newThreadRequest, settled, startedAgent, textOf } from "../../test-harness.ts";
-import { asShown } from "../fake-desk.ts";
+import { coordinating, startedAgent } from "../../testing/flows.ts";
+import { harness } from "../../testing/harness.ts";
+import { bbHttpError, newThreadRequest, settled, textOf } from "../../testing/helpers.ts";
+import { asShown } from "../../testing/fake-bb/desk.ts";
 
 // A manager's two threads and its crew kept together, through the Chat switch and bb's archive,
 // unarchive and delete of the chat, as server.ts wires them, against a fake bb as strict as bb 0.52.
@@ -651,7 +653,7 @@ test("a chat deleted after a refused start is forgotten by the relay at the next
   const add = Set.prototype.add;
   Set.prototype.add = function (this: Set<unknown>, value: unknown) {
     // why only the relay's own adds: a set the tick builds to walk them (new Set) calls add too, and goes with the tick.
-    if (value === chatThreadId && /chat\/relay\.ts/.test(new Error().stack?.split("\n")[2] ?? "")) add.call(holding, this);
+    if (value === chatThreadId && /chat\/relay\/state\.ts/.test(new Error().stack?.split("\n")[2] ?? "")) add.call(holding, this);
     return add.call(this, value);
   };
   try {

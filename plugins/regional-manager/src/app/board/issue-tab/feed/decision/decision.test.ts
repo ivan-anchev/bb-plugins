@@ -1,12 +1,12 @@
-import "../../../../test-browser.ts";
+import "../../../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Worker } from "node:worker_threads";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { commentIdSchema } from "../../../../../model/feed/comment-id.ts";
-import { COORDINATOR } from "../../test-tab.ts";
-import type { PageStep } from "./reloaded-page.ts";
-import { OPTIONS, openQuestion, press, watchFocusDrops } from "./test-question.ts";
+import { COORDINATOR } from "../../../../testing/test-tab.ts";
+import type { PageStep } from "../../../../testing/reloaded-page.ts";
+import { OPTIONS, openQuestion, press, watchFocusDrops } from "../../../../testing/test-question.ts";
 
 // An open question answered from its card in the issue's feed: by an option's row, pressed or by its
 // number, or in the user's own words, which the browser keeps until the answer lands. Focus stays in
@@ -140,7 +140,7 @@ test("focus on Send is on the last row: ↑ goes to the last option and ↓ goes
 /** Plays `step` in a page of its own, as a reload makes one: its own document and modules, and the storage given. */
 function inPage(step: PageStep): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const page = new Worker(new URL("./reloaded-page.ts", import.meta.url), { workerData: step });
+    const page = new Worker(new URL("../../../../testing/reloaded-page.ts", import.meta.url), { workerData: step });
     page.once("message", resolve);
     page.once("error", reject);
   });

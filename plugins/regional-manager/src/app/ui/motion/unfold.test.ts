@@ -1,4 +1,4 @@
-import "../../test-browser.ts";
+import "../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import { jiraTicketSchema } from "../../../model/issue/jira/jira-ticket.ts";
-import { memoryStorage } from "../../memory-storage.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
 import { MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
 import { knownCloses, rememberCloses, type IssueEdit } from "./issues-store.ts";
-import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../test-store.ts";
+import { EXECUTION, failOnDirtyTree, failOnMustFix, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../../testing/test-store.ts";
 
 test("issues are numbered WEB-1, WEB-2… within their regional manager, and read back as filed", () => {
   const { store } = freshStore();

@@ -1,4 +1,4 @@
-import "../test-browser.ts";
+import "../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
@@ -8,7 +8,7 @@ import { COORDINATORS_TAG, coordinatorContract as contract, type Coordinator } f
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
-import { coordinating } from "../../server/test-harness.ts";
+import { coordinating } from "../../server/testing/flows.ts";
 import { PROJECT, sidebarThread } from "../test-sidebar.ts";
 
 // The context row of a regional manager's thread names it: its icon and its name, never its
