@@ -86,7 +86,7 @@ picked as Create saves it, so it can differ from the preview New shows;
 choose one by hand, even one another manager has.
 
 - **An avatar makes one small gesture** as the pointer enters it or the row,
-  heading, byline or composer label it sits in, and once on a tap. Scrolling
+  heading, byline or composer it sits in, and once on a tap. Scrolling
   and keyboard focus play nothing, and Reduce motion keeps it still. Where a
   robot is drawn too small for its gesture, only its lamps brighten.
 - **Blob avatars** draws every manager as the still blob it was before the

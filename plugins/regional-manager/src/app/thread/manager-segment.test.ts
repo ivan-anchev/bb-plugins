@@ -4,7 +4,7 @@ import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement, Fragment, useState } from "react";
+import { createElement, useState } from "react";
 import { COORDINATORS_TAG, coordinatorContract as contract, type Coordinator } from "../../contract.ts";
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
@@ -23,7 +23,7 @@ afterEach(() => {
 function ContextRow({ threadId }: { threadId: string }) {
   const [isExpanded, setExpanded] = useState(false);
   const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded, onToggle: () => setExpanded((expanded) => !expanded), toggleRef: () => {}, collapseRef: () => {} };
-  return createElement(Fragment, null, createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
+  return createElement("div", { "data-promptbox-shell": "" }, createElement("textarea", { "aria-label": "Prompt" }), createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
 }
 
 function mount(threadId: string, saved: Promise<void> = Promise.resolve(), avatar: Avatar = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" }) {
@@ -51,10 +51,15 @@ test("a regional manager's thread shows its avatar and its name, and not its des
   assert.equal(view.queryByText("Moves webhooks off cron."), null);
 });
 
-test("a pointer entering the name above the composer plays its avatar's gesture once", async () => {
+test("a pointer entering the thread's composer plays the avatar above it once, and moving on to its name plays nothing more", async () => {
   const { view } = mount("thr_1");
-  await userEvent.setup().hover(await view.findByText("Webhooks"));
+  const name = await view.findByText("Webhooks");
+  const user = userEvent.setup();
+  await user.hover(view.getByRole("textbox", { name: "Prompt" }));
   assert.deepEqual([...new Set(gestures.taken().map(({ mark }) => mark))], ["Umbrella"]);
+  gestures.finish();
+  await user.hover(name);
+  assert.deepEqual(gestures.taken(), []);
 });
 
 test("any other thread shows nothing", async () => {

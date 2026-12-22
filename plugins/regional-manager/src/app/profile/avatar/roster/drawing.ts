@@ -9,7 +9,7 @@ export type Path = { fill: Fill; d: string };
 export type Run = { lit: boolean; paths: readonly Path[] };
 export type Layer = { lamp: boolean; runs: readonly Run[] };
 export type Group = { part: PartName | null; layers: readonly Layer[] };
-export type Drawing = { groups: readonly Group[]; fit: Fit };
+type Drawing = { groups: readonly Group[]; fit: Fit };
 
 const RICH_FROM = 40;
 

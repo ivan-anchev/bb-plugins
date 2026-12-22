@@ -2,7 +2,7 @@ import { HUES, type Avatar } from "../../../../../model/profile/avatar.ts";
 import type { Tone } from "../iso/fill.ts";
 import { labOf, lchOfHex, type Lab, type Lch } from "./oklch.ts";
 
-export type Scheme = "light" | "dark";
+type Scheme = "light" | "dark";
 export type Tones = Record<Tone, Lab>;
 
 export function tonesOf(hue: Avatar["hue"], scheme: Scheme): Tones {

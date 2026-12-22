@@ -3,7 +3,6 @@ import { useCallback, useMemo } from "react";
 import type { Profile } from "../../model/profile/profile.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { ManagerAvatar } from "../profile/avatar/manager-avatar.tsx";
-import { AVATAR_HOST } from "../profile/avatar/avatar-host.ts";
 import { draftOf, profileEditKeyOf, storedDraftSchema, withLook } from "../profile/profile-draft.ts";
 import { ProfileEditor } from "../profile/profile-editor.tsx";
 import { useCoordinatorOfThread, useManager } from "../profile/use-manager.ts";
@@ -35,7 +34,6 @@ function ManagerToggle({ threadId, isExpanded, onToggle }: ExperimentalThreadCon
   );
   return manager === null ? null : (
     <button
-      {...AVATAR_HOST}
       ref={toggleRef}
       type="button"
       aria-expanded={isExpanded}

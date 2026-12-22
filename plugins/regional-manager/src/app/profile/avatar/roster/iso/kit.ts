@@ -28,7 +28,7 @@ export interface Kit {
 
 export type PlacedFace = Face & { part: PartName | null; lamp: boolean };
 
-export type Grain = { grid: number | null; rich: boolean };
+type Grain = { grid: number | null; rich: boolean };
 
 export function assembled(plan: Plan, { grid, rich }: Grain): PlacedFace[] {
   const parts: Part[] = [];
