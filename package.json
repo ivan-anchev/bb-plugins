@@ -18,6 +18,9 @@
   "engines": {
     "node": ">=22.18"
   },
+  "devEngines": {
+    "packageManager": { "name": "npm", "version": "^11.13.0", "onFail": "error" }
+  },
   "workspaces": [
     "plugins/*"
   ],
