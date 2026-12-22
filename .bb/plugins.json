@@ -12,20 +12,12 @@
       "source": "./plugins/boat-sandbox"
     },
     {
-      "name": "bot-wake",
-      "source": "./plugins/bot-wake"
-    },
-    {
       "name": "code-explorer",
       "source": "./plugins/code-explorer"
     },
     {
       "name": "homepage",
       "source": "./plugins/homepage"
-    },
-    {
-      "name": "horizontal-tabs",
-      "source": "./plugins/horizontal-tabs"
     },
     {
       "name": "mdxcn",
@@ -44,16 +36,8 @@
       "source": "./plugins/pr-reviews"
     },
     {
-      "name": "proactive-visuals",
-      "source": "./plugins/proactive-visuals"
-    },
-    {
       "name": "regional-manager",
       "source": "./plugins/regional-manager"
-    },
-    {
-      "name": "subagents-strip",
-      "source": "./plugins/subagents-strip"
     }
   ]
 }
