@@ -11,6 +11,7 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import { NAME_MAX } from "../../model/profile/profile.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
@@ -50,7 +51,7 @@ export function upgradeFrom030(bb: HeldBb, { store, memory, onChange }: Deps): (
   let running: Promise<void> | null = null;
   const failed = (what: string) => (error: unknown) => {
     due = true;
-    bb.log.warn(`Could not ${what}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
+    bb.log.warn(`Could not ${what}; the next tick tries again: ${messageOf(error)}`);
   };
 
   async function upgrade({ id, ticket, threadId, flagged }: ReturnType<Store["upgradeCandidates"]>[number]): Promise<void> {

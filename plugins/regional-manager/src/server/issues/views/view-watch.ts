@@ -9,6 +9,7 @@
 // simply read again on the next change or tick; and a read overtaken by a change is read again,
 // never recorded (current-views.ts).
 import type { PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../../error-text.ts";
 import type { IssueView } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import type { Inbox } from "../../inbox/inbox.ts";
@@ -114,5 +115,3 @@ export function watchViews({ bb, store, views, inbox, publish, now }: Deps, tick
     },
   };
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

@@ -4,6 +4,7 @@
 // wake an agent's sandbox, or keep it from idling. why not bb's record of the branch: bb records the
 // branch an environment was made on and keeps it when the agent checks out another.
 import { z } from "zod";
+import { messageOf } from "../error-text.ts";
 import { checkoutOf, type CheckoutRead } from "../model/verdict/checkout.ts";
 
 /** The commit and branch checked out; null for each that bb's git plugin can't name (detached, unborn, unknown). */
@@ -55,7 +56,7 @@ export async function gitStatusOf(bb: GitStatusBb, environmentId: string, signal
     rows = await bb.sdk.plugins.callRpc({ pluginId: "bb--git", method: "status", input: { keys: [environmentId] }, outputSchema: z.record(z.string(), statusRowSchema), signal });
   } catch (error) {
     // why caught: the git plugin may be off, or the environment's machine unreachable.
-    return unread(error instanceof Error ? error.message : String(error));
+    return unread(messageOf(error));
   }
   // why possibly undefined: bb's git plugin may leave a key out.
   const row: StatusRow | undefined = rows[environmentId];

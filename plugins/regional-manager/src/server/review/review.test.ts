@@ -404,7 +404,7 @@ test("the verifier's brief lists the review's findings, each led by its title; i
 });
 
 test("a verdict that passes every criterion but anchors a must-fix finding fails: the finding goes back to the agent with the verifier's reason as its fix round, a downgraded one only as a count, and the manager's update names the anchored one as the cause", async () => {
-  const { kit, threadId, coordinatorId, agentThreadId, row, check, handOff, reported, returned, catchUp, opened } = await withAgent();
+  const { kit, threadId, agentThreadId, row, check, handOff, reported, returned, catchUp, opened } = await withAgent();
   await handOff();
   await reported([...FINDINGS, { title: "The imports break REVIEW.md's order", file: "src/retry.ts", line: 3, severity: "must-fix", claim: "The imports break REVIEW.md's order." }]);
   await returned({
@@ -464,7 +464,7 @@ test("a verdict that fails on a must-fix finding while CI is still to come says 
 });
 
 test("confirmed should-fix and nit findings, a downgraded must-fix and a rejected one leave a verdict that passes every criterion passed: nothing goes back to the agent, and its pass files the ones that held as a follow-up", async () => {
-  const { kit, coordinatorId, agentThreadId, row, check, handOff, reported, returned, catchUp, opened } = await withAgent();
+  const { kit, agentThreadId, row, check, handOff, reported, returned, catchUp, opened } = await withAgent();
   await handOff();
   await reported([...FINDINGS, { title: "The jitter is computed twice", file: "src/retry.ts", line: 7, severity: "should-fix", claim: "The jitter is computed twice." }, { title: "The import order breaks REVIEW.md", file: "src/retry.ts", line: 3, severity: "must-fix", claim: "The import order breaks REVIEW.md." }]);
   const sentBefore = kit.delivered(agentThreadId).length;

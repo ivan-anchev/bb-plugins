@@ -8,6 +8,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import type { AfterCompaction } from "../../model/compaction/compact-at.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { ThreadRef } from "../agents/events/holder.ts";
@@ -19,7 +20,7 @@ type TurnEventType = "turn/started" | "turn/completed" | "thread/contextWindowUs
 type TurnEvent = { seq: number; scope: { kind: "thread" } | { kind: "turn"; turnId: string }; data: unknown };
 
 /** The parts of bb the reading uses: a thread's events of one type after a sequence, oldest first, and its context use now. */
-export type ReadingBb = {
+type ReadingBb = {
   log: Pick<PluginLogger, "warn">;
   onDispose(hook: () => void): void;
   sdk: {
@@ -150,5 +151,3 @@ export function watchCompactedContext({ bb, store, reading }: WatchDeps): void {
     if (thread.status === "idle") await refresh(thread);
   });
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

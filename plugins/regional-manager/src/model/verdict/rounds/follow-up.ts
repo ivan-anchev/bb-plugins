@@ -12,7 +12,7 @@ import { clipped } from "../../one-line.ts";
 import type { Check } from "../check.ts";
 import { checkNamesText, ciFailureIn, prRef, type CiFailure } from "../pr.ts";
 import { defectText, findingText, severityNow, triageText, type BlockingDefect, type Triaged } from "../review.ts";
-import { checkedPr, ciFailedAt, ciVerdictOf, heldFindings, verifierFindingText, type PrOfBranch, type Verdict, type VerifierFinding } from "../verdict.ts";
+import { checkedPr, ciFailedAt, ciVerdictOf, heldFindings, verifierFindingText, type PrOfBranch, type ShownVerdict, type Verdict, type VerifierFinding } from "../verdict.ts";
 import { findingKey } from "./delta.ts";
 
 /** A round's leftovers, numbered as the issue's feed numbers its rounds: the review's (leftoversOf) and the verifier's own findings (ownFindingsOf). */
@@ -40,8 +40,12 @@ export function leftoversOf({ verdict, acceptedAt }: Pick<Check, "verdict" | "ac
   return acceptedAt === null ? others : [...failing, ...others];
 }
 
-/** The findings a check's verifier made itself, outside the review: every one, as none fails its verdict. [] while its verdict hasn't returned. */
-export const ownFindingsOf = ({ verdict }: Pick<Check, "verdict">): VerifierFinding[] => (verdict.state === "returned" ? verdict.findings : []);
+/**
+ * The findings a check's verifier made itself, outside the review: every one, as none fails its
+ * verdict. Of a stored check, or a round's body as the board is shown it (null verdict: none yet).
+ * [] while its verdict hasn't returned.
+ */
+export const ownFindingsOf = ({ verdict }: { verdict: Verdict | ShownVerdict | null }): VerifierFinding[] => (verdict?.state === "returned" ? verdict.findings : []);
 
 /** Whether leftovers file nothing: none is a confirmed should-fix or a downgraded must-fix, so every one is a nit. The one rule a pass files by. */
 export const onlyNits = (leftovers: readonly Triaged[]): boolean => !leftovers.some(warrantsFollowUp);

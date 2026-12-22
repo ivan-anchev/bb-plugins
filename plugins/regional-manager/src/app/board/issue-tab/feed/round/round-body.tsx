@@ -10,9 +10,10 @@ import { useId, type ReactNode } from "react";
 import { coordinatorContract as contract, roundBodyKey } from "../../../../../contract.ts";
 import type { HandoffBody } from "../../../../../model/agent/handoff.ts";
 import type { DecisionId } from "../../../../../model/decision.ts";
-import type { Round, RoundBody as Body, RoundKey, Step as StepAt } from "../../../../../model/feed/round.ts";
+import type { Round, RoundKey, Step as StepAt } from "../../../../../model/feed/round.ts";
 import type { IssueId } from "../../../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../../../model/role.ts";
+import { ownFindingsOf } from "../../../../../model/verdict/rounds/follow-up.ts";
 import type { Outcome } from "../../../../../model/verdict/verdict.ts";
 import { ReadFailure } from "../../../../ui/read-failure.tsx";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
@@ -94,9 +95,6 @@ const ReviewMissed = ({ why }: { why: string | null }) => (
     <NoteLine tone={null} headline="Review missed" detail={why === null ? null : <p className="rmi-fold-claim">{why}</p>} />
   </ul>
 );
-
-/** The verifier's own findings, once its verdict returned. */
-const ownFindingsOf = ({ verdict }: Body) => (verdict?.state === "returned" ? verdict.findings : []);
 
 /**
  * What became of a returned verdict once it went back to its agent or was made final. why only a

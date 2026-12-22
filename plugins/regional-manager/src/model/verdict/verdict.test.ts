@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { agentIdSchema } from "../agent/agent.ts";
 import { handoffIdSchema } from "../agent/handoff.ts";
 import { ciOf, type PrSnapshot } from "./pr.ts";
-import type { BlockingDefect, Review, ReviewFinding } from "./review.ts";
+import type { BlockingDefect, ReviewFinding } from "./review.ts";
 import { acceptableAsIs, failedOnReviewOnly, failureReasons, judge, outcome, shownVerdict, storedVerdictSchema, withReview, type CriterionResult, type StoredVerdict, type Verdict } from "./verdict.ts";
 
 /** The claimed commit, on a clean tree, as bb's git plugin read it. */

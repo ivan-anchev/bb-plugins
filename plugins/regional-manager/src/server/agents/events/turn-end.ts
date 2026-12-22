@@ -11,6 +11,7 @@
 // while the plugin wasn't listening (reconcile). Each runs in the issue's turn.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { messageOf } from "../../../error-text.ts";
 import type { Agent } from "../../../model/agent/agent.ts";
 import { currencyOf, isJudged, turnEndOf, type Currency, type Handed, type TurnLeft } from "../../../model/agent/handoff.ts";
 import type { CheckoutRead } from "../../../model/verdict/checkout.ts";
@@ -256,5 +257,3 @@ export function watchTurnEnds({ bb, store, inbox, verify, turns }: WatchDeps): {
     },
   };
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

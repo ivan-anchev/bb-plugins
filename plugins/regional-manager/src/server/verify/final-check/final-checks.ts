@@ -13,6 +13,7 @@
 // sees the check the first made, and a sub-issue filed meanwhile is a write that sends the read
 // round again, so neither leaves two open final checks.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../../error-text.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import { isVerified } from "../../../model/issue/kind.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
@@ -76,5 +77,3 @@ export function createFinalChecks({ bb, store, views, turns, verify, defaultBran
     },
   };
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

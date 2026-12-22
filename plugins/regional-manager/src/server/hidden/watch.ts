@@ -11,7 +11,7 @@ import { declineAsks, type AsksBb } from "./asks.ts";
  * minutes (a model reasoning after a long command), and every one returned within 14; a running
  * command streams its output as events, so only a command quiet for half an hour is cut short.
  */
-export const STALL_MS = 30 * 60_000;
+const STALL_MS = 30 * 60_000;
 
 /** The part of bb the read uses: the thread's newest event of any kind. */
 export type ActivityBb = {
@@ -25,7 +25,7 @@ async function stalled(bb: ActivityBb, threadId: string, since: number, now: num
 }
 
 /** What watching a running hidden thread found: it runs on, after the plugin declined what it asked a person (none: it asked nothing); or its work ends, and why. */
-export type Watched = { kind: "running"; declined: string[] } | { kind: "ended"; reason: string };
+type Watched = { kind: "running"; declined: string[] } | { kind: "ended"; reason: string };
 
 /**
  * Watches a running `who`'s thread once: declines whatever it asks a person, and ends it when bb

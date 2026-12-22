@@ -7,6 +7,7 @@
 // the transaction that records what the files belong to.
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, join, relative } from "node:path/posix";
+import { messageOf } from "../../error-text.ts";
 import { aboutSchema, ATTACHMENT_LIMITS, attachmentIdSchema, attachmentType, imageTypeOf, isImage, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, type AttachmentType, type CopiedAttachment, type CopiedFile, type GivenAttachment } from "../../model/attachment.ts";
 import { listedThreads } from "../agents/threads.ts";
 
@@ -156,5 +157,3 @@ const isInside = (root: string, path: string): boolean => {
   // why "../" and not "..": a file named "..notes.txt" inside the root is inside it.
   return within !== "" && within !== ".." && !within.startsWith("../") && !isAbsolute(within);
 };
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

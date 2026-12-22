@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
-import { noteTag } from "../../../contract.ts";
 import { idsOfDirective, type NoteId } from "../../../model/chat/note.ts";
 import { memoryStorage } from "../../memory-storage.ts";
 import { failWrites } from "../../store/test-store.ts";
@@ -103,7 +102,7 @@ test("two pieces of news back to back, before bb counts the first unread, post t
 });
 
 test("about and now from a manager whose session still has the old crew_reply are taken as plain news: a message of its own, about nothing", async () => {
-  const { kit, turns, wake, opened, db, idOf } = await chatting();
+  const { turns, wake, opened, db, idOf } = await chatting();
   await wake(10, { summary: "BBP-12 merged." });
 
   assert.match(await wake(10, { summary: "BBP-9 needs your call.", ...{ about: "BBP-9", now: true } }), SENT);

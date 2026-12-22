@@ -231,7 +231,7 @@ export type Previous = { agent: Agent; environmentId: string | null; branch: str
  * verifier, with its checkout inherited. `cut`: in a new environment of `placement`, on a new branch
  * cut from the previous agent's.
  */
-export type Handover =
+type Handover =
   | { kind: "clean" }
   | { kind: "join"; base: Extract<Base, { kind: "joined" }>; placement: Placement; environment: EnvironmentArgs; checkout: AgentCheckout }
   | { kind: "cut"; base: Cut; placement: Placement };

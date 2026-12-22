@@ -8,9 +8,10 @@ import { join } from "node:path";
 import type { BbPluginApi, PluginAgentConfiguration, PluginAgentConfigurationContext, PluginAgentToolResult, PluginStorage, PluginThreadEventPayloads } from "@get-bb/plugin-sdk";
 import { createFakePluginHost, type FakePluginHarness } from "@get-bb/plugin-sdk/testing";
 import { z } from "zod";
+import { messageOf } from "../error-text.ts";
 import type { EnvironmentProvider } from "../model/agent/agent.ts";
 import type { HolderThread } from "../model/issue/status.ts";
-import { issueTag, noteTag, settingsTag, roundBodyKey, type ComposerRequest, type Coordinator } from "../contract.ts";
+import { issueTag, noteTag, settingsTag, roundBodyKey, type ComposerRequest } from "../contract.ts";
 import type { Profile } from "../model/profile/profile.ts";
 import { roundKeySchema } from "../model/feed/round.ts";
 import type { IssueId } from "../model/issue/issue.ts";
@@ -53,7 +54,7 @@ import { createReview } from "./review/review.ts";
 import { registerReviewTool } from "./review/review-tool.ts";
 import { registerRoles } from "./roles.ts";
 import { createSpawner } from "./spawn.ts";
-import { openStore, type Store } from "./store/store.ts";
+import { openStore } from "./store/store.ts";
 import { toldWrites } from "./store/told-writes.ts";
 import { registerCommentTool } from "./feed/comment-tool.ts";
 import { registerCrewTools } from "./tools/crew-tools.ts";
@@ -1772,7 +1773,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     },
     /** The schedule's once-a-minute pass, as server.ts runs it, at the clock's time. */
     async tick(): Promise<void> {
-      const warned = (pass: string) => (error: unknown) => fakeBb.log.warn(`Could not ${pass}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
+      const warned = (pass: string) => (error: unknown) => fakeBb.log.warn(`Could not ${pass}; the next tick tries again: ${messageOf(error)}`);
       await plugin.chats.reconcile();
       await plugin.agents.reconcile().catch(warned("reconcile the agents"));
       await plugin.turnEnds.reconcile().catch(warned("judge the agents' turns"));

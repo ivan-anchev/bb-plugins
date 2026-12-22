@@ -5,6 +5,7 @@
 // says in its verdict or findings what it couldn't check. And a question, only, in a chat manager's
 // work thread, which the user never reads (chat/work-asks.ts): answered with what to do instead.
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import type { CheckerRole } from "../../model/role.ts";
 import { isNamespaced, questionOf, type InteractionPayload } from "../../model/interaction.ts";
 
@@ -37,7 +38,7 @@ export type AsksBb = {
 };
 
 /** One ask the plugin declined: what it asked, and bb's refusal to take the no (null: taken). */
-export type Declined = { asked: string; refused: string | null };
+type Declined = { asked: string; refused: string | null };
 
 /** Declines every ask pending in the thread of a `who`, each as its kind takes a no (see declineOne). */
 export async function declineAsks(bb: AsksBb, threadId: string, who: CheckerRole["kind"]): Promise<Declined[]> {
@@ -84,7 +85,7 @@ function settleEach(asks: readonly Settling[]): Promise<Declined[]> {
         await settle();
         return { asked, refused: null };
       } catch (error) {
-        return { asked, refused: error instanceof Error ? error.message : String(error) };
+        return { asked, refused: messageOf(error) };
       }
     }),
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentIdSchema, branchOf, cutPlan, environmentOf, handoverOf, placementOf, refOf, type Agent, type EnvironmentProvider, type Handover, type Placement, type Previous } from "./agent.ts";
+import { agentIdSchema, branchOf, cutPlan, environmentOf, handoverOf, placementOf, refOf, type Agent, type EnvironmentProvider, type Placement, type Previous } from "./agent.ts";
 import { issueIdSchema } from "../issue/issue.ts";
 import { coordinatorIdSchema } from "../role.ts";
 import type { CheckoutRead } from "../verdict/checkout.ts";
@@ -93,13 +93,13 @@ test("a first agent, from default, and a kind that ships no code start clean, a 
 });
 
 /** The handover's refusal; fails on anything else. */
-function refusal(handover: Handover | { refused: string }): string {
+function refusal(handover: ReturnType<typeof handoverOf>): string {
   if (!("refused" in handover)) assert.fail(`not refused: ${JSON.stringify(handover)}`);
   return handover.refused;
 }
 
 /** The cut a handover makes, with the environment bb would spawn it in on host_1; fails on anything else. */
-function cutOf(handover: Handover | { refused: string }) {
+function cutOf(handover: ReturnType<typeof handoverOf>) {
   if ("refused" in handover || handover.kind !== "cut") assert.fail(`not a cut: ${JSON.stringify(handover)}`);
   return { base: handover.base, environment: environmentOf(handover.placement, "host_1", refOf(handover.base)) };
 }

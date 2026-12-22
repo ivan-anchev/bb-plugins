@@ -3,6 +3,7 @@
 // only its plan, where it rests, its two closing acts, and the accept of a failure as it is.
 import type { PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import { decisionTextSchema } from "../../model/decision.ts";
 import { requestedExecutionSchema } from "../../model/agent/execution.ts";
 import { briefSchema, descriptionSchema, doneCriteriaSchema, issueIdSchema, managerStatusSchema, restSchema, titleSchema, type Issue, type IssueId } from "../../model/issue/issue.ts";
@@ -111,7 +112,7 @@ export function registerIssueTools(bb: ToolsBb & { pluginId: string }, { store, 
       const found = await issues.search(id, issue.title);
       return relatedText(found.filter(({ searchable }) => searchable.read.view.issue.id !== issue.id));
     } catch (error) {
-      return `Earlier issues that may bear on it weren't looked up: reading your issues from bb failed (${error instanceof Error ? error.message : String(error)}). Look for them with issue_search.`;
+      return `Earlier issues that may bear on it weren't looked up: reading your issues from bb failed (${messageOf(error)}). Look for them with issue_search.`;
     }
   }
 

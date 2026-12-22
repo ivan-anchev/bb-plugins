@@ -1,6 +1,7 @@
 // How the plugin reads its threads from bb: by id, in pages, a thread's latest turn and its turns' ends. The board,
 // the agents, the verify step and the PR watch all read through here, so "listed" and "running"
 // have one meaning.
+import { messageOf } from "../../error-text.ts";
 
 type ListArgs = { threadIds: string[]; includeHidden: true; limit: number };
 
@@ -86,7 +87,7 @@ export async function stopThreads(bb: StopBb, threadIds: readonly string[]): Pro
         const thread = (await threadsById(bb, [threadId])).get(threadId);
         return thread !== undefined && isRunning(thread) ? { threadId, why: `is still ${thread.status}` } : null;
       } catch (error) {
-        return { threadId, why: `couldn't be confirmed stopped: bb answered ${error instanceof Error ? error.message : String(error)}` };
+        return { threadId, why: `couldn't be confirmed stopped: bb answered ${messageOf(error)}` };
       }
     }),
   );

@@ -521,7 +521,7 @@ test("a failed verdict with no fix round left waits for the agent's unjudged tur
 });
 
 test("while the end of the agent's later turn is being judged, no reviewer or verifier starts and no reminder is sent; once judged unchanged they go on", async () => {
-  const { kit, agentThreadId, check, verifier, handOff } = await withAgent({ turnWaitMs: 60_000 });
+  const { kit, agentThreadId, check, verifier } = await withAgent({ turnWaitMs: 60_000 });
   await kit.call("agent_handoff", DONE, agentThreadId);
   await kit.startTurn(agentThreadId); // a message reaches the agent before its turn's end was heard
   kit.git.holding = true;
@@ -679,7 +679,7 @@ test("a tree bb reads with changes fails the verdict with bb's evidence, whateve
 });
 
 test("a commit bb reads other than the claimed one fails the verdict with bb's evidence; failing again after the fix round goes to the coordinating thread", async () => {
-  const { kit, coordinatorId, agentThreadId, doorbells, row, opened, handOff, verifier, verdictReturned } = await withAgent();
+  const { kit, agentThreadId, doorbells, row, opened, handOff, verifier, verdictReturned } = await withAgent();
   kit.git.heads.set(kit.thread(agentThreadId).environmentId ?? assert.fail("no environment"), "f".repeat(40));
   await handOff();
   await verdictReturned(PASSES);

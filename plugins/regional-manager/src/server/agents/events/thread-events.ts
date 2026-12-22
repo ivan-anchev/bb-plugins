@@ -6,6 +6,7 @@
 // verifier asking a person something, has the verify step look at its issue's checks again; the
 // tick's reconcile catches any of those missed.
 import type { PluginLogger, PluginThreadEventName } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../../error-text.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import type { HolderThread } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
@@ -99,7 +100,7 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
     }),
   );
 
-  const warned = (what: string) => (error: unknown) => bb.log.warn(`Could not ${what}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
+  const warned = (what: string) => (error: unknown) => bb.log.warn(`Could not ${what}; the next tick tries again: ${messageOf(error)}`);
 
   bb.events.on("thread.archived", async (payload) => {
     const agent = holderOfThread(bb.pluginId, store, payload.thread);
