@@ -38,6 +38,15 @@ test("a stored decision reads back as stored, with the rules for asking one chec
   assert.deepEqual(store.issueDecisions(MANAGER, issueId).map((decision) => (decision.kind === "asked" ? [decision.options, decision.cap] : null)), [[options, 0]]);
 });
 
+test("decisions read in the order they were asked, d10 after d9", () => {
+  const { store } = freshStore();
+  const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
+  const asked = Array.from({ length: 11 }, (_, n) => store.insertDecision(MANAGER, { question: `Q${n + 1}?`, context: null, details: null, options: [], recommended: null, issueId }, [], 3_000 + n).id);
+
+  assert.deepEqual(store.decisions(MANAGER).map(({ id }) => id), asked);
+  assert.deepEqual(store.issueDecisions(MANAGER, issueId).map((decision) => (decision.kind === "asked" ? decision.id : null)), asked);
+});
+
 test("a question is stored with the bytes of the images its Markdown shows in one transaction: a failed write of either stores neither, and a retry stores both", () => {
   const { db, store } = freshStore();
   const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);

@@ -19,7 +19,7 @@ export function insertDecision(db: Db, coordinatorId: CoordinatorId, { question,
 export function owedPointersOf(db: Db, coordinatorId: CoordinatorId): (Decision & { issueId: IssueId })[] {
   return db()
     .prepare<unknown[], DecisionRow>(
-`SELECT ${DECISION_COLUMNS} FROM decisions d WHERE coordinator_id = ? AND ${OWES_POINTER} ORDER BY id`
+`SELECT ${DECISION_COLUMNS} FROM decisions d WHERE coordinator_id = ? AND ${OWES_POINTER} ORDER BY rowid`
     )
     .all(coordinatorId)
     .map(toDecision)
@@ -41,11 +41,11 @@ export function managersOwingPointers(db: Db): CoordinatorId[] {
 }
 
 export function decisionsOf(db: Db, coordinatorId: CoordinatorId): Decision[] {
-  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY id`).all(coordinatorId).map(toDecision);
+  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY rowid`).all(coordinatorId).map(toDecision);
 }
 
 export function decisionsOfIssue(db: Db, coordinatorId: CoordinatorId, issueId: IssueId): Decision[] {
-  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? AND issue_id = ? ORDER BY id`).all(coordinatorId, issueId).map(toDecision);
+  return db().prepare<unknown[], DecisionRow>(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? AND issue_id = ? ORDER BY rowid`).all(coordinatorId, issueId).map(toDecision);
 }
 
 export function decisionOf(db: Db, id: DecisionId): Decision | null {
