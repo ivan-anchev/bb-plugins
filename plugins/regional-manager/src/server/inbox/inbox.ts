@@ -4,6 +4,7 @@
 // again (on every tick, after a reload) sends only what no doorbell has announced yet. A doorbell
 // compacts the manager's context before it wakes it once its use is past its threshold.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../error-text.ts";
 import type { Agent, AgentId, EndedHow } from "../../model/agent/agent.ts";
 import type { DecisionId, Outcome } from "../../model/decision.ts";
 import type { CommentId } from "../../model/feed/comment-id.ts";
@@ -308,10 +309,11 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
       return inserted;
     },
 
-    /** Gives up on a waiting check at `at` and announces it checked, if it is still where `from` says. */
-    giveUpCheck(checkId: CheckId, from: VerdictFrom, why: GivenUp, at: number): void {
+    /** Gives up on a waiting check at `at` and announces it checked, if it is still where `from` says; says whether it was. */
+    giveUpCheck(checkId: CheckId, from: VerdictFrom, why: GivenUp, at: number): boolean {
       const id = store.giveUpCheck(checkId, from, why, at);
       if (id !== null) recorded(id);
+      return id !== null;
     },
 
     /** Settles a returned verdict as `as` says and announces it, unless it was settled already (see settleReturned, and its `merged`). */
@@ -441,5 +443,3 @@ export function createInbox({ bb, store, memory, reading, onChange }: Deps) {
     },
   };
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

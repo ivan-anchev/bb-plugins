@@ -8,7 +8,7 @@ import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
 import { insertEvent } from "../inbox/inbox-store.ts";
-import { json, type Db } from "../rows.ts";
+import { json, rowIdOf, type Db } from "../rows.ts";
 
 /** A comment to post: its id and time are the store's. `submission`: the tab's Send it came from (null: a tool's). */
 export type NewComment = Pick<Comment, "issueId" | "author" | "text" | "replyTo"> & { submission: SubmissionId | null };
@@ -64,7 +64,6 @@ function announcementOf(author: CommentAuthor, issueId: IssueId, commentId: Comm
 }
 
 /** A comment's row id is its number: `m7` is row 7. */
-const rowIdOf = (id: CommentId): number => Number(id.slice(1));
 const idOfRowSchema = z.number().int().transform((id) => commentIdSchema.parse(`m${id}`));
 const COLUMNS = "id, issue_id AS issueId, at, text, reply_to AS replyTo, author";
 const commentRowSchema = commentSchema.extend({ id: idOfRowSchema, replyTo: idOfRowSchema.nullable(), author: json(commentAuthorSchema) });

@@ -5,14 +5,14 @@ import type { CopiedFile } from "../../../model/attachment.ts";
 import type { Decision, DecisionId, NewDecision, Outcome } from "../../../model/decision.ts";
 import { inboxEventSchema, type InboxEvent, type StoredEvent } from "../../../model/inbox/inbox-event.ts";
 import { ownTreeEventAfter, type OwnTreeEvent } from "../../../model/inbox/own-tree.ts";
-import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
+import type { IssueId } from "../../../model/issue/issue.ts";
 import { unblockedSince } from "../../../model/issue/relations.ts";
 import type { IssueView } from "../../../model/issue/status.ts";
 import { nextDue, reminderIdSchema, type Reminder, type ReminderId } from "../../../model/reminder.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { insertFiles } from "../attachments-store.ts";
 import { knownCloses, rememberCloses } from "../issue/issues-store.ts";
-import { json, type Db } from "../rows.ts";
+import { json, rowIdOf, type Db } from "../rows.ts";
 import { decisionOf, decisionsOf, insertDecision, settle } from "./decision-rows.ts";
 
 /** Records something to tell the regional manager, neither announced nor read yet. Call inside the transaction that records what it tells. */
@@ -236,7 +236,6 @@ const toEvent = (row: unknown): StoredEvent => eventRowSchema.parse(row);
 
 /** A reminder's row id is its number: `r7` is row 7. */
 const reminderRowIdSchema = z.number().int().transform((id) => reminderIdSchema.parse(`r${id}`));
-const rowIdOf = (id: ReminderId): number => Number(id.slice(1));
 const REMINDER_COLUMNS = "id, note, due_at AS dueAt, every_ms AS everyMs";
 const reminderRowSchema = z.object({ id: reminderRowIdSchema, note: z.string(), dueAt: z.number(), everyMs: z.number().nullable() });
 const toReminder = (row: unknown): Reminder => reminderRowSchema.parse(row);

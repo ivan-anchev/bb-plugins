@@ -27,6 +27,7 @@ import {
   type RequestedPlacement,
   type StartFrom,
 } from "../../model/agent/agent.ts";
+import { messageOf } from "../../error-text.ts";
 import { quotedLabels } from "../../model/decision.ts";
 import type { Kind } from "../../model/issue/kind.ts";
 import { catalogRouting, sameModel, type Execution, type RequestedExecution } from "../../model/agent/execution.ts";
@@ -459,7 +460,7 @@ export function createAgents({ bb, store, spawner, inbox, memory, turns, prs, pl
       const threadId = store.agent(coordinatorId, agentId)?.threadId ?? null;
       if (threadId !== null) return started(threadId);
       inbox.endAgent({ coordinatorId, id: agentId, issueId: issue.id }, "spawn-failed", null, false);
-      return { kind: "failed", agentId, error: error instanceof Error ? error.message : String(error), ...succession };
+      return { kind: "failed", agentId, error: messageOf(error), ...succession };
     } finally {
       onChange(coordinatorId);
     }
@@ -724,5 +725,3 @@ function placementText(placement: Placement): string {
       return placement satisfies never;
   }
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

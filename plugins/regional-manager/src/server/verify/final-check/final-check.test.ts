@@ -288,6 +288,27 @@ test("5: a verifier that leaves a dirty tree fails the checkout rule; one idle w
   assert.deepEqual(await offline.row(), at("in-progress", `Couldn't run its final check, as ${unread.reason}`, `Couldn't run its final check, as ${unread.reason}`));
 });
 
+test("a verdict whose worktree can't be read ends the check only while the check still waits for that verifier: moved on meanwhile, the verdict is refused as no longer waited for, and the check stays as it was moved", async () => {
+  const { kit, mergeAll, latest, verifier } = await withParent();
+  await mergeAll();
+  const verifierThreadId = verifier();
+  kit.git.offline.add(kit.environment(verifierThreadId));
+  kit.git.holding = true;
+  const returning = kit.call("issue_verdict", PASSES, verifierThreadId);
+  await settled();
+  assert.equal(kit.git.held.length, 1, "the worktree read is held");
+
+  const meanwhile = "its verifier thread was archived or deleted before it returned a verdict";
+  assert.notEqual(kit.store.giveUpCheck(latest().id, { state: "running", verifierThreadId }, { verifierThreadId, reason: meanwhile }, Date.now()), null);
+  kit.git.held.splice(0).forEach((release) => release());
+  const refused = await returning;
+
+  assert.ok(isRefusal(refused));
+  assert.match(textOf(refused), /this check no longer waits for your verdict/);
+  const { verdict } = latest();
+  assert.deepEqual(verdict.state === "could-not-run" && verdict.reason, meanwhile);
+});
+
 test("6: with verification off no verifier starts, the parent waits In review unverified and is accepted; a research parent never gets a final check", async () => {
   const off = await withParent({ verify: false });
   const spawned = off.kit.spawned();
@@ -382,7 +403,7 @@ test("8: the final check runs on the parent's named verifier unless an agent of 
 });
 
 test("an opened parent sends its final checks as rounds, each with only what its tab shows; its row only its headline", async () => {
-  const { kit, coordinatorId, mergeAll, latest, verifier, returns } = await withParent();
+  const { kit, coordinatorId, mergeAll, verifier, returns } = await withParent();
   await mergeAll();
   const verifierThreadId = verifier();
   await returns(FAILS);

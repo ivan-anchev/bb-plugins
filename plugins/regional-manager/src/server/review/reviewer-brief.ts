@@ -14,7 +14,7 @@ import { decisionsPart, type Scope } from "./checker-brief.ts";
 import { REVIEW } from "./review-tool.ts";
 
 /** The diff to review: the claimed commit, the pull request the agent named (null: none), and the branch it is reviewed against (null: bb records no default branch). */
-export type Diff = Pick<HandoffCheck["subject"], "headSha" | "prUrl"> & { defaultBranch: string | null };
+type Diff = Pick<HandoffCheck["subject"], "headSha" | "prUrl"> & { defaultBranch: string | null };
 
 /** A later round's scope. */
 type After = Extract<Scope, { kind: "after" }>;

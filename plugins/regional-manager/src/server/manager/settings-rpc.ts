@@ -2,7 +2,7 @@
 // threshold beside its model's context window, which bb measures once per turn and the plugin reads
 // from bb each time, and whether its Board shows a status with no issues. Nothing compacts here.
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
-import type { Coordinator, coordinatorContract } from "../../contract.ts";
+import type { coordinatorContract } from "../../contract.ts";
 import { compactAtRefusal } from "../../model/compaction/compact-at.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import type { Store } from "../store/store.ts";

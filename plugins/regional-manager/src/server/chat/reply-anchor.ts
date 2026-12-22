@@ -9,6 +9,7 @@
 // is refreshed (its own, or the 0.61 to 0.65 message it joined as a row), so its row offers the
 // action without a reload.
 import type { PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../error-text.ts";
 import type { Store } from "../store/store.ts";
 import { isShown, wordsOf, type WorkEventsBb } from "./work-events.ts";
 
@@ -59,7 +60,7 @@ export function replyAnchors(bb: WorkEventsBb & { log: Pick<PluginLogger, "warn"
       scans.set(workThreadId, state);
       while (state.again) {
         state.again = false;
-        await scan(workThreadId).catch((error: unknown) => bb.log.warn(`Could not anchor the replies of ${workThreadId}; a later turn's end tries again: ${error instanceof Error ? error.message : String(error)}`));
+        await scan(workThreadId).catch((error: unknown) => bb.log.warn(`Could not anchor the replies of ${workThreadId}; a later turn's end tries again: ${messageOf(error)}`));
       }
       scans.delete(workThreadId);
     },

@@ -7,6 +7,7 @@
 // (answered in words, withdrawn) closes its card, and an answer that lost that race isn't stored.
 import type { PluginLogger, PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import type { coordinatorContract } from "../../../contract.ts";
+import { messageOf } from "../../../error-text.ts";
 import { isOpen, type Decision, type DecisionId, type Outcome } from "../../../model/decision.ts";
 import { clipped } from "../../../model/one-line.ts";
 import type { InteractionPayload } from "../../../model/interaction.ts";
@@ -48,7 +49,7 @@ export function createChatQuestions({ bb, store, relay, answer }: Deps) {
   const again = new Set<DecisionId>();
   /** Cards closing as their question was settled elsewhere, with the words the plugin closed each with. */
   const closing = new Map<DecisionId, string>();
-  const warn = (what: string) => (error: unknown) => bb.log.warn(`${what}: ${error instanceof Error ? error.message : String(error)}`);
+  const warn = (what: string) => (error: unknown) => bb.log.warn(`${what}: ${messageOf(error)}`);
   function requestsOf(id: CoordinatorId): Set<DecisionId> {
     const wanted = requested.get(id) ?? new Set<DecisionId>();
     requested.set(id, wanted);

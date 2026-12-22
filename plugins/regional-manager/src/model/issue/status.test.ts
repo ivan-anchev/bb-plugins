@@ -9,7 +9,7 @@ import type { PrSnapshot } from "../verdict/pr.ts";
 import type { CriterionResult, Verdict } from "../verdict/verdict.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import { issueIdSchema, type Issue } from "./issue.ts";
-import { headlineText, issueViews, placedByLeft, type HolderThread, type IssueFacts, type IssueStatus } from "./status.ts";
+import { headlineText, issueViews, type HolderThread, type IssueFacts, type IssueStatus } from "./status.ts";
 
 const coordinatorId = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 const issue: Issue = {
@@ -184,7 +184,7 @@ test("work that reached Verifying or In review stays there once its agent ended;
   assert.deepEqual(view(stopped({ handoff: done, check: checkOf({ state: "queued", checkout: CLEAN }) })), at("verifying", "Verifying: Retries land with backoff"));
   assert.deepEqual(view({ ...stopped({ handoff: done, check: checkOf(returned(["pass"])) }), pr: pr("open") }), at("in-review", "✓ Verified: Retries land with backoff"));
   assert.deepEqual(view(stopped({ handoff: done, check: checkOf(returned(["fail"])) })), at("todo", "Its agent was stopped"));
-  assert.equal(placedByLeft("build", { handoff: blocked, check: null }, { pr: null, verifierAsks: false }), null);
+  assert.deepEqual(view(stopped({ handoff: blocked, check: null })), at("todo", "Its agent was stopped"));
 });
 
 test("an issue resting in Todo after its agent ended says how it ended; only one no agent ever started reads Not started", () => {

@@ -335,7 +335,7 @@ export const latestChecked = (record: readonly Handed[]): (Handed & { check: Che
  * rests again. why everything but In progress: work that reached Reviewing, Verifying, In review or
  * Done survives its thread being stopped, archived or deleted; anything short of that returns to Todo.
  */
-export function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fixRounds">): Placing | null {
+function placedByLeft(kind: Kind, left: Handed, around: Omit<Around, "fixRounds">): Placing | null {
   const after = byHandoff(kind, left, { ...around, fixRounds: 0 });
   return after.status === "in-progress" ? null : after;
 }
@@ -504,4 +504,3 @@ function passNote(ci: CiVerdict | null): string {
 
 /** What CI said about a settled verdict's commit; null for any other verdict. */
 const ciOfReturned = (verdict: Verdict): CiVerdict | null => (verdict.state === "returned" ? ciVerdictOf(verdict) : null);
-

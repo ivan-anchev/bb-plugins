@@ -2,6 +2,7 @@
 // routing (an environment, a machine, or neither for bb's primary machine). One read per question,
 // so a refusal and a verifier's choice see the same catalog.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../error-text.ts";
 import { executionOf, runnableText, type CatalogModel, type CatalogRouting, type Execution, type ExecutionFacts, type RequestedExecution } from "../../model/agent/execution.ts";
 
 type Providers = BbPluginApi["sdk"]["providers"];
@@ -48,7 +49,7 @@ export async function modelsOf(bb: CatalogBb, routing: CatalogRouting, providerI
   try {
     return loaded(providerId, await bb.sdk.providers.models({ ...routing, providerId })).models;
   } catch (error) {
-    bb.log.warn(`Nothing runs on ${providerId} there: ${error instanceof Error ? error.message : String(error)}`);
+    bb.log.warn(`Nothing runs on ${providerId} there: ${messageOf(error)}`);
     return [];
   }
 }

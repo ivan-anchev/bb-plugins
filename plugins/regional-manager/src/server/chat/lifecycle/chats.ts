@@ -12,12 +12,13 @@
 import { experimental_PluginRpcRefusal as Refusal, type BbPluginApi, type PluginRpcHandlers } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { ComposerRequest, Coordinator, coordinatorContract } from "../../../contract.ts";
+import { messageOf } from "../../../error-text.ts";
 import type { Execution } from "../../../model/agent/execution.ts";
 import { backingOf, CHAT_STAYS, deskIdOf, noChatOn, type ChatProvider } from "../../../model/chat/desks.ts";
 import type { PromptInputs } from "../../../model/chat/prompt-input.ts";
 import { issueKeyOf } from "../../../model/issue/key/issue-key.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
-import { threadsById } from "../../agents/threads.ts";
+import { isLive, threadsById } from "../../agents/threads.ts";
 import { threadExecution, type ThreadExecutionBb } from "../../execution/thread-execution.ts";
 import { serialBy } from "../../manager/in-turn.ts";
 import { DISPLAY_NAME } from "../../../name.ts";
@@ -224,7 +225,10 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
     if (work === undefined || work.deletedAt !== null) return;
     if (work.visibility !== "visible") await bb.sdk.threads.update({ threadId: workThreadId, visibility: "visible" });
     if (work.archivedAt === null) await moveAgents(agents, threads, { from: new Set(chats), to: workThreadId });
-    for (const chatThreadId of chats) if (isLive(threads.get(chatThreadId))) await bb.sdk.threads.archive({ threadId: chatThreadId });
+    for (const chatThreadId of chats) {
+      const chat = threads.get(chatThreadId);
+      if (chat !== undefined && isLive(chat)) await bb.sdk.threads.archive({ threadId: chatThreadId });
+    }
   }
 
   // ---- shared steps ------------------------------------------------------------------------------
@@ -324,7 +328,7 @@ export function createChats({ bb, store, spawner, relay, onChange, onRemoved, on
 
   /** Logs a converge that failed: the next tick runs it again. */
   const warned = (id: CoordinatorId) => (error: unknown) =>
-    bb.log.warn(`Could not align the threads of ${id}; the next tick tries again: ${error instanceof Error ? error.message : String(error)}`);
+    bb.log.warn(`Could not align the threads of ${id}; the next tick tries again: ${messageOf(error)}`);
 
   const handlers: PluginRpcHandlers<Pick<typeof coordinatorContract, "setChat">> = {
     setChat: async ({ coordinatorId, on }) => {
@@ -366,9 +370,6 @@ const stillToSend = (count: number): string =>
 
 /** Whether bb lists the thread, and not as deleted. */
 const isListed = (thread: Listed | undefined): thread is Listed => thread !== undefined && thread.deletedAt === null;
-
-/** Whether bb lists the thread neither archived nor deleted. */
-const isLive = (thread: Listed | undefined): thread is Listed => thread !== undefined && thread.archivedAt === null && thread.deletedAt === null;
 
 /** bb's answer for a thread it doesn't have, or has deleted (requirePublicThread, bb 0.52). */
 const threadNotFoundSchema = z.object({ status: z.literal(404), code: z.literal("thread_not_found") });

@@ -24,6 +24,7 @@
 import { randomUUID } from "node:crypto";
 import { experimental_PluginRpcRefusal as Refusal, type PluginLogger, type experimental_PluginServerBridgeHost as Host, type experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import { holderOf, QUIET, queuedMessageIdSchema, step, stopping, type ChatEvent, type ChatState, type ChatStep, type Close, type Delivery, type Fallback, type QueuedMessageId, type Refused, type Row } from "../../model/chat/chat-turn.ts";
 import { isManagerLevel } from "../../model/chat/desks.ts";
 import { fallbackNote, messageMarkdown, newNoteId, newsMarkdown, noteOfRefused, type News, type Note, type Written } from "../../model/chat/note.ts";
@@ -906,7 +907,6 @@ const newsOf = (chat: Chat, written: Written, at: number): ManagersNews => ({ id
 /** News the manager wrote, not the plugin's pointer to a question. */
 type ManagersNews = Extract<News, { asks: null }>;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** A whole message, as one item opened and closed. */
 const said = (key: { providerItemId: string }, text: string): Delta[] => [

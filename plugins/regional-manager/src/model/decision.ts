@@ -116,7 +116,7 @@ export const outcomeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("withdrawn"), reason: z.string(), at: z.number() }),
 ]);
 export type Outcome = z.infer<typeof outcomeSchema>;
-export type Answered = Extract<Outcome, { kind: "answered" }>;
+type Answered = Extract<Outcome, { kind: "answered" }>;
 
 /**
  * A decision as the board and crew_catch_up read it: the issue it flags Needs you until it is

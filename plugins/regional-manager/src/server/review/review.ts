@@ -9,6 +9,7 @@
 // its verdict saying no review was had. The verify step calls start and follow in the issue's turn
 // (verify.ts reviewInTurn), which owns when the environment changes hands.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../error-text.ts";
 import { sameModel, type Execution } from "../../model/agent/execution.ts";
 import type { HandoffCheck, CheckId } from "../../model/verdict/check.ts";
 import { numberedText } from "../../model/verdict/review.ts";
@@ -244,5 +245,3 @@ function answerTo(earlier: ReviewInput["earlier"], number: number): ReviewReport
   if (answer === undefined) throw new Error(`Earlier blocking finding ${number} has no answer.`);
   return { fixed: answer.fixed, note: answer.note };
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

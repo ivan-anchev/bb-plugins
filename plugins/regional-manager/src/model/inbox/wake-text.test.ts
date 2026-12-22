@@ -6,7 +6,7 @@ import { handoffIdSchema } from "../agent/handoff.ts";
 import { issueIdSchema } from "../issue/issue.ts";
 import { memoryFileSchema } from "../memory-file.ts";
 import { coordinatorIdSchema } from "../role.ts";
-import { checkIdSchema, type Check, type CheckId } from "../verdict/check.ts";
+import { checkIdSchema, type Check } from "../verdict/check.ts";
 import type { CapQuestion } from "../verdict/rounds/cap.ts";
 import type { Verdict } from "../verdict/verdict.ts";
 import { commentIdSchema } from "../feed/comment-id.ts";

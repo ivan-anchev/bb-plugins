@@ -4,6 +4,7 @@
 // caller's role from the plugin's database by its thread id, never from the thread's metadata, which
 // any client, plugin or the thread's own agent can write.
 import { z } from "zod";
+import { messageOf } from "../../error-text.ts";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
 import { answerSchema, contextSchema, decisionIdSchema, isOpen, labelsOf, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
 import { commentIdSchema } from "../../model/feed/comment-id.ts";
@@ -75,7 +76,7 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
       // why read before the board is: every event returned is then older than the read, so what is said of it (a failure's cap question, what locks its issue) is in the read. One recorded during the read waits for the next catch-up, whose doorbell it rings.
       const before = new Set(inbox.unread(id).map((event) => event.id));
       // why caught: the updates and the memory are still worth reading when bb's thread list can't be.
-      const read = await board.issues(id).catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }));
+      const read = await board.issues(id).catch((error: unknown) => ({ error: messageOf(error) }));
       // why read again: a catch-up overlapping this one may have returned some of them during the read, and each is returned once. Nothing is awaited from here to markRead.
       const unread = inbox.unread(id).filter((event) => before.has(event.id));
       const issues = "error" in read ? read : read.reads;

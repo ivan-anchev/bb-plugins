@@ -4,12 +4,11 @@
 // logs and, for a chat, what the plugin's chatNotes RPC draws of each message and, from the plugin's
 // store opened read-only, each note's urgency and question link. Run it on the bb server's machine.
 //
-//   node scripts/chat-noise.ts <thread id> [--since 2026-11-23] [--to-seq 38582] [--bb <bb command>] [--timeline]
+//   node scripts/chat-noise.ts <thread id> [--since 2026-11-23] [--to-seq 38582] [--bb <bb command>]
 //
 // --since     count turns from this UTC day or moment on, as 2026-11-23 or 2026-12-18T17:20:49Z.
 // --to-seq    read the thread's log up to this sequence (a chat's work thread up to that moment).
 // --bb        the bb to ask, such as a wrapper pointed at a throwaway server (default: bb).
-// --timeline  print a one-thread manager's timeline with no words (scripts/chat-noise/timeline.ts) as JSON, instead of the report.
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,14 +19,13 @@ import { idsInMessage } from "../src/model/chat/note.ts";
 import { chatActivity, oneThreadActivity, type Activity, type Shown } from "./chat-noise/activity.ts";
 import { noiseOf } from "./chat-noise/noise.ts";
 import { reportLines } from "./chat-noise/report.ts";
-import { timelineOf } from "./chat-noise/timeline.ts";
 import { eventSchema, turnsOf, type Event, type Role, type Said, type Turn } from "./chat-noise/turns.ts";
 
 type ChatMessage = ChatNotes["message"];
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { since: { type: "string" }, "to-seq": { type: "string" }, bb: { type: "string", default: "bb" }, timeline: { type: "boolean", default: false } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { since: { type: "string" }, "to-seq": { type: "string" }, bb: { type: "string", default: "bb" } } });
 const [threadId] = positionals;
-if (threadId === undefined) throw new Error("usage: node scripts/chat-noise.ts <thread id> [--since 2026-11-23] [--to-seq 38582] [--bb <bb command>] [--timeline]");
+if (threadId === undefined) throw new Error("usage: node scripts/chat-noise.ts <thread id> [--since 2026-11-23] [--to-seq 38582] [--bb <bb command>]");
 const since = values.since === undefined ? 0 : Date.parse(values.since);
 const toSeq = values["to-seq"] === undefined ? Number.POSITIVE_INFINITY : Number(values["to-seq"]);
 
@@ -36,8 +34,7 @@ const thread = threadOf(threadId);
 // why a chat's work thread up front: a chat started with a goal for later has none until that goal is sent.
 const workThreadId = thread.providerId.startsWith("rm-chat-") ? workThreadOf(threadId) : undefined;
 const notesStore = workThreadId === undefined ? null : notesStoreOf();
-if (values.timeline) console.log(JSON.stringify(timelineOf(turnsFrom(log, "one-thread"))));
-else console.log(reportLines(headingOf(log), noiseOf(workThreadId === undefined ? oneThreadActivity(turnsFrom(log, "one-thread")) : chatOf(log, workThreadId))).join("\n"));
+console.log(reportLines(headingOf(log), noiseOf(workThreadId === undefined ? oneThreadActivity(turnsFrom(log, "one-thread")) : chatOf(log, workThreadId))).join("\n"));
 
 // ------------------------------------------------------------------ layer 2
 

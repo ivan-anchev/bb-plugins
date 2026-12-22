@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ringDashes } from "./ring.ts";
+import { ringDashes } from "./ring-dashes.ts";
 
 /** Eight even dashes, 21.9° each, centred on the eighths from 12 o'clock: Zeron's glyph exactly. */
 const STILL = Array.from({ length: 8 }, (_, i) => ({ from: 45 * i - 10.95, to: 45 * i + 10.95, lift: 0 }));

@@ -19,6 +19,7 @@
 // (lookAgain), and the tick looks again for anything missed. A final check's verifier has a worktree of its own and
 // checks no agent's handoff, so nothing waits for it.
 import type { BbPluginApi, PluginLogger } from "@get-bb/plugin-sdk";
+import { messageOf } from "../../error-text.ts";
 import { branchOf, type Agent, type AgentCheckout, type EndedHow } from "../../model/agent/agent.ts";
 import { sameModel, type Execution } from "../../model/agent/execution.ts";
 import { currencyOf, type Currency, type GivenHandoff, type Handoff } from "../../model/agent/handoff.ts";
@@ -581,7 +582,7 @@ export function createVerify({ bb, store, spawner, review, memory, inbox, turns,
         const judged = await judgedOf({ ...check, verdict: check.verdict });
         if ("unread" in judged) {
           const reason = `bb's git plugin couldn't read the verifier's worktree as it returned its verdict (${judged.unread})`;
-          return inbox.giveUpCheck(checkId, { state: "running", verifierThreadId }, { verifierThreadId, reason }, now()) === null ? "not-running" : judged;
+          return inbox.giveUpCheck(checkId, { state: "running", verifierThreadId }, { verifierThreadId, reason }, now()) ? judged : "not-running";
         }
         const ran = await threadExecution(bb, verifierThreadId);
         // why throw: the verifier calls issue_verdict from inside a turn, so bb has its model on record.
@@ -633,5 +634,3 @@ const declinedFinding = (asked: string): VerifierFinding => ({
   title: "The verifier asked a person something, and the plugin declined it",
   detail: `The verifier asked a person "${asked}"; nobody answers a verifier, so the plugin declined it, and the verifier went on without it.`,
 });
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
