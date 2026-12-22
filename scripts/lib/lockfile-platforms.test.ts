@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lockfilePlatformProblems, type PlatformFields, type ReadPublished } from "./lockfile-platforms.ts";
+import { lockfilePlatformProblems, type ReadPublished } from "./lockfile-platforms.ts";
+
+type PlatformFields = Awaited<ReturnType<ReadPublished>>;
 
 const MUSL = "@parcel/watcher-linux-x64-musl";
 const MUSL_PATH = `node_modules/${MUSL}`;

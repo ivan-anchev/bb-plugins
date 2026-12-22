@@ -13,7 +13,7 @@ const platformFieldsSchema = z.object({
   libc: z.array(z.string()).optional(),
 });
 
-export type PlatformFields = z.infer<typeof platformFieldsSchema>;
+type PlatformFields = z.infer<typeof platformFieldsSchema>;
 
 const lockEntrySchema = platformFieldsSchema.extend({
   name: z.string().optional(),
