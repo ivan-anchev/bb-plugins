@@ -1,13 +1,26 @@
 import assert from "node:assert/strict";
+import { readFileSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
+import Database from "better-sqlite3";
 import { coordinatorContract } from "../src/contract.ts";
+import { decisionIdSchema } from "../src/model/decision.ts";
 import { issueIdSchema } from "../src/model/issue/issue.ts";
 import type { CoordinatorId } from "../src/model/role.ts";
+import { createBoard } from "../src/server/board/board.ts";
+import { createFeedReader } from "../src/server/feed/feed-reader.ts";
+import { openStore } from "../src/server/store/store.ts";
+import { APPEND_ONLY_MIGRATIONS } from "../src/server/store/migrations.ts";
 import { HEAD } from "../src/server/testing/fake-bb/environments.ts";
 import { coordinating } from "../src/server/testing/flows.ts";
+import type { Storage } from "../src/server/testing/harness.ts";
 import { settled, textOf, threadIn } from "../src/server/testing/helpers.ts";
+import { memoryStorage } from "../src/server/testing/memory-storage.ts";
 
-const { values } = parseArgs({ options: { issues: { type: "string", default: "360" }, reads: { type: "string", default: "100" }, "extra-decisions": { type: "string", default: "500" } } });
+const USAGE = "usage: node scripts/board-read-bench.ts seed <file> [--issues 360] | read <file> [--manager <id>] [--reads 100] [--extra-decisions 2000]";
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { issues: { type: "string", default: "360" }, reads: { type: "string", default: "100" }, "extra-decisions": { type: "string", default: "2000" }, manager: { type: "string" } } });
+const [mode, file] = positionals;
+if (file === undefined) throw new Error(USAGE);
+
 const ISSUES = Number(values.issues);
 const READS = Number(values.reads);
 const EXTRA_DECISIONS = Number(values["extra-decisions"]);
@@ -41,8 +54,8 @@ const DONE = {
 
 type Kit = Awaited<ReturnType<typeof coordinating>>["kit"];
 
-async function seeded(): Promise<{ kit: Kit; threadId: string; coordinatorId: CoordinatorId }> {
-  const run = await coordinating();
+async function seeded(storage: Storage): Promise<{ kit: Kit; threadId: string; coordinatorId: CoordinatorId }> {
+  const run = await coordinating({ storage });
   const { kit, threadId, coordinatorId } = run;
   const call = async (tool: string, input: object, from = threadId): Promise<string> => textOf(await kit.call(tool, input, from));
   for (let n = 1; n <= ISSUES; n++) {
@@ -55,7 +68,7 @@ async function seeded(): Promise<{ kit: Kit; threadId: string; coordinatorId: Co
 
 async function asked(kit: Kit, coordinatorId: CoordinatorId, call: (tool: string, input: object) => Promise<string>, issue: string, answer: boolean): Promise<void> {
   const text = await call("crew_ask_user", { issue, question: `Where do retries live for ${issue}?`, context: CONTEXT, options: [{ label: "Queue", details: OPTION_DETAILS }, { label: "Inline", details: OPTION_DETAILS }, "Later"], recommended: "Queue" });
-  const decisionId = /Asked the user (d\d+)/.exec(text)?.[1] ?? assert.fail(`not asked: ${text}`);
+  const decisionId = decisionIdSchema.parse(/Asked the user (d\d+)/.exec(text)?.[1]);
   if (answer) await kit.rpc.answerDecision({ coordinatorId, decisionId, answer: "Queue" });
 }
 
@@ -95,21 +108,60 @@ async function timed(label: string, reads: number, read: () => Promise<unknown>)
   return Number(at(0.5));
 }
 
-const seedStart = performance.now();
-const { kit, coordinatorId } = await seeded();
-const board = coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
-const statuses = new Map<string, number>();
-for (const { status } of board.issues) statuses.set(status, (statuses.get(status) ?? 0) + 1);
-console.log(`Seeded ${board.issues.length} issues and ${board.decisions.length} decisions in ${((performance.now() - seedStart) / 1000).toFixed(1)} s: ${[...statuses].map(([status, count]) => `${count} ${status}`).join(", ")}`);
 
-await timed("Board read (handler + output schema)", READS, async () => coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId })));
-
-const feedIssue = issueIdSchema.parse("WEB-2");
-const feedRead = async () => coordinatorContract.issueFeed.output.parse(await kit.rpc.issueFeed({ coordinatorId, issueId: feedIssue }));
-const before = await timed(`Feed read of ${feedIssue}, ${board.decisions.length} decisions on the manager`, READS, feedRead);
-const elsewhere = issueIdSchema.parse("WEB-1");
-for (let i = 0; i < EXTRA_DECISIONS; i++) {
-  kit.store.insertDecision(coordinatorId, { question: `Extra question ${i}?`, context: CONTEXT, details: null, options: [{ label: "Queue", details: OPTION_DETAILS }, { label: "Inline", details: OPTION_DETAILS }], recommended: "Queue", issueId: elsewhere }, [], Date.now());
+async function seedInto(path: string): Promise<void> {
+  const { db, storage } = memoryStorage();
+  const start = performance.now();
+  const { kit, coordinatorId } = await seeded(storage);
+  const board = coordinatorContract.board.output.parse(await kit.rpc.board({ coordinatorId }));
+  const statuses = new Map<string, number>();
+  for (const { status } of board.issues) statuses.set(status, (statuses.get(status) ?? 0) + 1);
+  console.log(`Seeded ${board.issues.length} issues and ${board.decisions.length} decisions in ${((performance.now() - start) / 1000).toFixed(1)} s: ${[...statuses].map(([status, count]) => `${count} ${status}`).join(", ")}`);
+  db.pragma(`user_version = ${APPEND_ONLY_MIGRATIONS.length}`);
+  rmSync(path, { force: true });
+  db.prepare("VACUUM INTO ?").run(path);
 }
-const after = await timed(`Feed read of ${feedIssue}, ${board.decisions.length + EXTRA_DECISIONS} decisions on the manager`, READS, feedRead);
-console.log(`Feed read grew ${(after / before).toFixed(2)}x with ${EXTRA_DECISIONS} more decisions on another issue`);
+
+async function readFrom(path: string): Promise<void> {
+  const db = new Database(readFileSync(path));
+  const applied = Number(db.pragma("user_version", { simple: true }));
+  const store = openStore({ database: () => db, migrate: (handle, statements) => statements.slice(applied).forEach((statement) => handle.exec(statement)) });
+  const manager = store.coordinators().find(({ id }) => values.manager === undefined || id === values.manager);
+  if (manager === undefined) throw new Error(`${path} holds no manager ${values.manager ?? ""}`);
+  const [elsewhere, feedIssue] = store.issues(manager.id).map(({ id }) => id);
+  if (elsewhere === undefined || feedIssue === undefined) throw new Error(`${manager.id} has fewer than two issues`);
+  const board = createBoard(LISTED_IDLE, store);
+  const feeds = createFeedReader(LISTED_IDLE, store);
+  const decisions = store.decisions(manager.id).length;
+  console.log(`${store.issues(manager.id).length} issues, ${decisions} decisions`);
+
+  await timed("Board read (read + output schema)", READS, async () => coordinatorContract.board.output.parse(await board.read(manager.id)));
+
+  const feedRead = async () => coordinatorContract.issueFeed.output.parse(await feeds.feed(manager.id, feedIssue));
+  const fewer = await timed(`Feed read of ${feedIssue}, ${decisions} decisions on the manager`, READS, feedRead);
+  for (let i = 0; i < EXTRA_DECISIONS; i++) {
+    store.insertDecision(manager.id, { question: `Extra question ${i}?`, context: CONTEXT, details: null, options: [{ label: "Queue", details: OPTION_DETAILS }, { label: "Inline", details: OPTION_DETAILS }], recommended: "Queue", issueId: elsewhere }, [], Date.now());
+  }
+  const more = await timed(`Feed read of ${feedIssue}, ${decisions + EXTRA_DECISIONS} decisions on the manager`, READS, feedRead);
+  console.log(`Feed read grew ${(more / fewer).toFixed(2)}x with ${EXTRA_DECISIONS} more decisions on another issue`);
+}
+
+const LISTED_IDLE = {
+  sdk: {
+    threads: {
+      list: async ({ threadIds }: { threadIds: readonly string[] }) => threadIds.map((id) => ({ id, status: "idle" as const, hasPendingInteraction: false, environmentBranchName: null, archivedAt: null, deletedAt: null })),
+      events: { list: async (): Promise<{ seq: number }[]> => [] },
+    },
+  },
+};
+
+switch (mode) {
+  case "seed":
+    await seedInto(file);
+    break;
+  case "read":
+    await readFrom(file);
+    break;
+  default:
+    throw new Error(USAGE);
+}
