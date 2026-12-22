@@ -1,7 +1,7 @@
 // A started manager with its chat on, driven through the fake bb, and how the relay's tests read what its chat shows.
-import { coordinating } from "./flows.ts";
-import { settled, textOf } from "./helpers.ts";
-import { asShown, type ShownTurn } from "./fake-bb/desk.ts";
+import { coordinating } from "../flows.ts";
+import { settled, textOf } from "../helpers.ts";
+import { asShown, type ShownTurn } from "../fake-bb/desk.ts";
 
 export const OPENED = "I'll talk with you here from now on. My history, and what I do between your messages, stay in my work thread: open it with Work thread, above the composer.";
 

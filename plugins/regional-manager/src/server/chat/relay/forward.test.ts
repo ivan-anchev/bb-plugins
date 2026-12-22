@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { coordinating } from "../../testing/flows.ts";
 import { harness } from "../../testing/harness.ts";
 import { newThreadRequest, settled, textOf } from "../../testing/helpers.ts";
-import { OPENED, chatting, answered, textsOf, leadsOf, newsTurn, stalePosts } from "../../testing/chatting.ts";
+import { OPENED, chatting, answered, textsOf, leadsOf, newsTurn, stalePosts } from "../../testing/chat/relay.ts";
 
 test("turning the chat on spawns it on the desk of the manager's provider, hides the work thread, opens the manager there and wakes it with the chat's rules; again, it answers with the same chat", async () => {
   const { kit, threadId: workThreadId, coordinatorId } = await coordinating({ verify: false });

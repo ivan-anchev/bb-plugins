@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { settled } from "../../testing/helpers.ts";
-import { chatting, answered, textsOf, stalePosts } from "../../testing/chatting.ts";
+import { chatting, answered, textsOf, stalePosts } from "../../testing/chat/relay.ts";
 
 const stopped = (user: string[], messages: string[] = []) => ({ by: "user", user, messages, end: { status: "interrupted", error: null } });
 

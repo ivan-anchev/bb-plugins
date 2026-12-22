@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { memoryStorage } from "../../testing/memory-storage.ts";
 import { coordinating } from "../../testing/flows.ts";
 import { isRefusal, settled, textOf } from "../../testing/helpers.ts";
-import { OPENED, chatting, answered, textsOf, leadsOf, newsTurn, stalePosts } from "../../testing/chatting.ts";
+import { OPENED, chatting, answered, textsOf, leadsOf, newsTurn, stalePosts } from "../../testing/chat/relay.ts";
 
 test("a second crew_reply in one work turn is refused and shows nothing; the next work turn may reply again", async () => {
   const { kit, turns, send, reply, workEnds, wake } = await chatting();
