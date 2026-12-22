@@ -452,3 +452,16 @@ test("the feed of an issue accepted as it is sends the manager's accept as a log
   const followUp = await handlers.issueFeed({ coordinatorId: MANAGER, issueId: issueIdSchema.parse("WEB-2") });
   assert.deepStrictEqual(followUp.entries, [{ kind: "created", at: 3_000, followUpOf: { issueId: "WEB-1", when: "accepted" } }]);
 });
+
+test("an issue's feed reads only its own decisions: one stored unreadable on another issue breaks that issue's feed, never this one's", async () => {
+  const { db, store } = freshStore();
+  const own = filedIssue(store, MANAGER, newIssue(), 1_000).id;
+  const other = filedIssue(store, MANAGER, newIssue(), 1_000).id;
+  store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [{ label: "SQS", details: null }], recommended: null, issueId: own }, [], 2_000);
+  db.prepare("INSERT INTO decisions (coordinator_id, issue_id, question, options, asked_at) VALUES (?, ?, 'Unreadable?', '{not json', 2_100)").run(MANAGER, other);
+  const { issueFeed } = feedHandlers({ store, reader: createFeedReader(bb, store), inbox: { commentIssue: () => assert.fail("posted") } });
+
+  const decisions = (await issueFeed({ coordinatorId: MANAGER, issueId: own })).entries.flatMap((entry) => (entry.kind === "decision" && entry.decision.kind === "asked" ? [entry.decision.question] : []));
+  assert.deepEqual(decisions, ["Which queue?"]);
+  await assert.rejects(async () => issueFeed({ coordinatorId: MANAGER, issueId: other }), /Not JSON/);
+});

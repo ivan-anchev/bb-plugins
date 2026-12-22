@@ -684,6 +684,7 @@ test("issues stored before reviews, in every status, load with the same status, 
   db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   db.exec("DROP TABLE chat_notes");
   db.exec("DROP TABLE chat_replies");
+  db.exec("DROP INDEX decisions_of_issue");
   db.exec("ALTER TABLE checks DROP COLUMN review");
   db.exec("UPDATE checks SET verdict = json_remove(verdict, '$.triage', '$.at')");
   db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
@@ -744,6 +745,7 @@ test("a check stores each finding's severity once, on its review; a verdict sett
   db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   db.exec("DROP TABLE chat_notes");
   db.exec("DROP TABLE chat_replies");
+  db.exec("DROP INDEX decisions_of_issue");
   db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
   migrated.applied = BEFORE_MUST_FIX;
   settledBefore.kit.reload();
@@ -845,6 +847,7 @@ async function releasedWith(left: "waiting-for-ci" | "pending", triaged: "confir
   before.db.exec("ALTER TABLE decisions DROP COLUMN chat_pointer");
   before.db.exec("DROP TABLE chat_notes");
   before.db.exec("DROP TABLE chat_replies");
+  before.db.exec("DROP INDEX decisions_of_issue");
   before.db.exec("ALTER TABLE coordinators DROP COLUMN caught_up");
   before.db.exec("ALTER TABLE checks DROP COLUMN accepted_at");
   before.db.exec("ALTER TABLE checks DROP COLUMN reviewer");

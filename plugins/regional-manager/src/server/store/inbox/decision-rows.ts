@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { contextSchema, decisionIdSchema, optionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
-import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
+import { decisionIdSchema, decisionSchema, outcomeSchema, type Decision, type DecisionId, type NewDecision, type Outcome } from "../../../model/decision.ts";
+import type { IssueId } from "../../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../../model/role.ts";
 import { json, nullableJson, type Db } from "../rows.ts";
 
@@ -43,6 +43,10 @@ export function decisionsOf(db: Db, coordinatorId: CoordinatorId): Decision[] {
   return db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? ORDER BY id`).all(coordinatorId).map(toDecision);
 }
 
+export function decisionsOfIssue(db: Db, coordinatorId: CoordinatorId, issueId: IssueId): Decision[] {
+  return db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE coordinator_id = ? AND issue_id = ? ORDER BY id`).all(coordinatorId, issueId).map(toDecision);
+}
+
 export function decisionOf(db: Db, id: DecisionId): Decision | null {
   const row = db().prepare(`SELECT ${DECISION_COLUMNS} FROM decisions WHERE id = ?`).get(decisionRowId(id));
   return row === undefined ? null : toDecision(row);
@@ -62,17 +66,6 @@ const OWES_POINTER = `d.chat_pointer = 1 AND d.outcome IS NULL AND NOT EXISTS (S
 export const decisionRowId = (id: DecisionId): number => Number(id.slice(1));
 export const decisionRowIdSchema = z.number().int().transform((id) => decisionIdSchema.parse(`d${id}`));
 const DECISION_COLUMNS = "id, issue_id AS issueId, question, context, details, options, recommended, asked_at AS askedAt, outcome, cap";
-const decisionRowSchema = z.object({
-  id: decisionRowIdSchema,
-  issueId: issueIdSchema.nullable(),
-  question: z.string(),
-  context: contextSchema.nullable(),
-  details: z.string().nullable(),
-  options: json(z.array(optionSchema)),
-  recommended: z.string().nullable(),
-  askedAt: z.number(),
-  outcome: nullableJson(outcomeSchema),
-  cap: z.number().int().min(1).nullable(),
-});
+const decisionRowSchema = decisionSchema.extend({ id: decisionRowIdSchema, options: json(decisionSchema.shape.options), outcome: nullableJson(outcomeSchema) });
 const toDecision = (row: unknown): Decision => decisionRowSchema.parse(row);
 const onIssue = (decision: Decision): decision is Decision & { issueId: IssueId } => decision.issueId !== null;

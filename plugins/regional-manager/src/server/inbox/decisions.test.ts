@@ -128,13 +128,15 @@ test("crew_ask_user refuses details, context or a diagram past its limit, naming
   assert.match(textOf(await ask({ context: diagram(300) })), /^Asked the user d2/, "a context's one diagram has no limit of its own but the context's (d139)");
 });
 
-test("the board's contract holds an option to its rules: a label on one line of up to 80 characters, details of up to 3,000", () => {
-  const board = (option: object) => coordinatorContract.board.output.shape.decisions.safeParse([{ id: d1, issueId: null, question: QUESTION, context: null, details: null, options: [option], recommended: null, askedAt: 1_000, outcome: null, cap: null }]).success;
-  assert.equal(board({ label: "main", details: "Ships Friday." }), true);
-  assert.equal(board({ label: "main", details: null }), true);
-  assert.equal(board({ label: "main\nrelease/2", details: null }), false);
-  assert.equal(board({ label: "x".repeat(81), details: null }), false);
-  assert.equal(board({ label: "main", details: "x".repeat(3_001) }), false);
+test("crew_ask_user holds an option's label to its rules, one line of up to 80 characters, and asks nothing past them", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
+  await kit.call("issue_create", { ...ISSUE, status: "backlog" }, threadId);
+  const ask = (label: string) => kit.call("crew_ask_user", { question: QUESTION, issue: "WEB-1", options: [label, "hold"] }, threadId);
+
+  await assert.rejects(ask("main\nrelease/2"), /An option is one line/);
+  await assert.rejects(ask("x".repeat(81)), /The limit for an option's label is 80 characters; this is 81/);
+  assert.deepEqual(kit.store.decisions(coordinatorId), []);
+  assert.match(textOf(await ask("x".repeat(80))), /^Asked the user d1/);
 });
 
 test("crew_ask_user from a manager with no chat refuses a question that names no issue and asks nothing; the way forward it names, an issue filed for it, asks", async () => {
