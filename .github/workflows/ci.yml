@@ -13,9 +13,14 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
       # package.json's devEngines pins the npm that may write package-lock.json.
+      # setup-node's `cache: npm` would run Node 22's npm 10 here first, which the pin refuses.
       - run: npm install -g "npm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: npm ci
       # A lockfile written by another npm (npm 10 drops `libc`) fails here.
       - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund && git diff --exit-code package-lock.json
