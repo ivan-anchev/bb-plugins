@@ -22,8 +22,13 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
       - run: npm ci
-      # A lockfile written by another npm (npm 10 drops `libc`) fails here.
-      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund && git diff --exit-code package-lock.json
+      # Fail on a lockfile the pinned npm would write differently, or one whose
+      # os/cpu/libc fields differ from the registry's (npm 10 drops `libc`, and
+      # npm 11 doesn't add it back, so the diff alone can't see that).
+      - run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --exit-code package-lock.json
+          npm run lockfile:platforms
       # bb downloads its plugin build toolchain into ~/.bb/plugins on first use.
       - uses: actions/cache@v4
         with:
@@ -42,6 +47,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - run: npm install -g "npm@$(node -p 'require("./package.json").devEngines.packageManager.version')"
       - run: |
           set -euo pipefail
           shopt -s nullglob
