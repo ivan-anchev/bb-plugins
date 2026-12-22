@@ -232,6 +232,8 @@ export const APPEND_ONLY_MIGRATIONS: readonly string[] = [
 
   `ALTER TABLE chat_notes ADD COLUMN message_id TEXT`,
   `CREATE INDEX chat_notes_of_message ON chat_notes (message_id) WHERE message_id IS NOT NULL`,
+
+  `ALTER TABLE coordinators ADD COLUMN caught_up TEXT`,
 ];
 
 function countIssueWrites(name: string, on: string, manager: string, issue: string): string {

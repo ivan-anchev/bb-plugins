@@ -302,6 +302,8 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       return host.harness;
     },
     thread: world.fakeThread,
+    compactContext: world.compactContext,
+    endSession: world.endSession,
     environment: world.environmentOf,
     spawned: api.spawned,
     sent: () => [...api.sent],

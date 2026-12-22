@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { coordinatorSchema, listedCoordinatorSchema, notStartedSchema, type Coordinator, type ListedCoordinator, type NotStarted } from "../../contract.ts";
+import { caughtUpSchema, type CaughtUp } from "../../model/compaction/caught-up.ts";
 import { afterCompactionSchema, compactAtSchema, type AfterCompaction, type CompactAt } from "../../model/compaction/compact-at.ts";
 import type { NewProfile, Profile } from "../../model/profile/profile.ts";
 import { memoryRevisionSchema, type MemoryFile, type MemoryRevision, type MemoryVersion } from "../../model/memory-file.ts";
@@ -122,6 +123,17 @@ export function openStore(storage: Pick<PluginStorage, "database" | "migrate">) 
       db().prepare("UPDATE coordinators SET after_compaction = ? WHERE id = ?").run(JSON.stringify({ kind: "awaiting", afterTurnSeq } satisfies AfterCompaction), id);
     },
 
+    caughtUp(id: CoordinatorId): CaughtUp | null {
+      return caughtUpRowSchema.parse(db().prepare("SELECT caught_up AS caughtUp FROM coordinators WHERE id = ?").get(id)).caughtUp;
+    },
+
+    markCaughtUp(id: CoordinatorId, eventIds: readonly number[], at: number, caughtUp: CaughtUp | null): void {
+      db().transaction(() => {
+        inbox.markRead(id, eventIds, at);
+        db().prepare("UPDATE coordinators SET caught_up = ? WHERE id = ?").run(jsonOrNull(caughtUp), id);
+      })();
+    },
+
     measuredAfterCompaction(id: CoordinatorId, read: AfterCompaction, next: AfterCompaction): boolean {
       return db().transaction(() => {
         if (!isDeepStrictEqual(afterCompaction(id), read)) return false;
@@ -233,6 +245,8 @@ const toCoordinator = (row: unknown): Coordinator => withAvatar(coordinatorSchem
 const compactAtRowSchema = z.object({ compactAt: nullableJson(compactAtSchema) });
 const showEmptyStatusesRowSchema = z.object({ show: z.number() });
 const afterCompactionRowSchema = z.object({ afterCompaction: nullableJson(afterCompactionSchema) });
+
+const caughtUpRowSchema = z.object({ caughtUp: nullableJson(caughtUpSchema) });
 const notStartedRowSchema = notStartedSchema.extend({ avatar: z.string() });
 const factWritesRowSchema = z.object({ id: coordinatorIdSchema, writes: z.number().int() });
 const issueWritesRowSchema = z.object({ issueId: issueIdSchema, writes: z.number().int() });

@@ -134,7 +134,7 @@ and no tool can turn verification on or off.
 
 | Tool | Thread | What it does |
 | --- | --- | --- |
-| `crew_catch_up` | regional manager | Returns every update since its last catch-up, whole, then its open work (every issue not Done or Canceled, with what blocks it and what it blocks, and the form of an issue's link once), how many issues are closed, the issues ready to start, the questions still waiting, its reminders, `GOAL.md` and `RULES.md` whole with their versions, a file the user edited whole once, and its other memory files by name and size. |
+| `crew_catch_up` | regional manager | Returns every update since its last catch-up, whole, then its open work (every issue not Done or Canceled, with what blocks it and what it blocks, and the form of an issue's link once), how many issues are closed, the issues ready to start, the questions still waiting, its reminders, `GOAL.md` and `RULES.md` with their versions, a file the user edited whole once, and its other memory files by name and size. The first catch-up in the manager's context, after its session starts or it is compacted, lists the Backlog and gives `GOAL.md` and `RULES.md` whole; later ones count the Backlog and give the two files whole only once they change. |
 | `crew_memory_read` | regional manager, agent, verifier | Reads one memory file, such as `NOTES.md` or `notes/api.md`, with its version. |
 | `crew_memory_write` | regional manager | Writes one memory file whole, naming the version it read (null to create one); a stale write returns the current text instead. |
 | `crew_remind` | regional manager | Sets a reminder (`note`, `at`, optional `every`) or cancels one (`cancel`). |

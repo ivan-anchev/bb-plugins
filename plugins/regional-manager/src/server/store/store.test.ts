@@ -585,6 +585,25 @@ test("a threshold set whose event fails to write leaves the threshold as it was;
   assert.deepEqual(store.unannounced(MANAGER).map(({ event }) => event), [{ kind: "compact-at-changed", compactAt: { kind: "percent", percent: 30 } }]);
 });
 
+test("a catch-up marks its events read and keeps what it gave in that context together: either write failing undoes the other, and the same catch-up then takes", () => {
+  const { db, storage, store } = freshStore();
+  store.insertEvent(MANAGER, { kind: "coordinator-edited-files", fileCount: 2 }, 3_000);
+  const events = store.unread(MANAGER);
+  const caughtUp = { threadId: "thr_manager_1", contextStart: 4, whole: [{ file: memoryFileSchema.parse("RULES.md"), version: "8853e7435ced708c" }] };
+
+  for (const table of ["events", "coordinators"]) {
+    const restore = failWrites(db, "UPDATE", table);
+    assert.throws(() => store.markCaughtUp(MANAGER, events.map(({ id }) => id), 3_100, caughtUp), /forced failure/);
+    assert.deepEqual([store.unread(MANAGER), store.caughtUp(MANAGER)], [events, null]);
+    restore();
+  }
+
+  store.markCaughtUp(MANAGER, events.map(({ id }) => id), 3_200, caughtUp);
+  assert.deepEqual([store.unread(MANAGER), openStore(storage).caughtUp(MANAGER), store.caughtUp(OTHER_MANAGER)], [[], caughtUp, null]);
+  store.markCaughtUp(MANAGER, [], 3_300, null);
+  assert.equal(store.caughtUp(MANAGER), null, "a catch-up that can't tell its context keeps nothing");
+});
+
 test("what the plugin's compaction left is written only over the reading it was decided on, survives a reopen, and starts over at each compaction", () => {
   const { storage, store } = freshStore();
   assert.equal(store.afterCompaction(MANAGER), null, "never compacted");

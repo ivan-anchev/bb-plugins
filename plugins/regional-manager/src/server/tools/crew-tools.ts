@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
+import { caughtUpIn, heldSinceContextStart } from "../../model/compaction/caught-up.ts";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
 import { answerSchema, contextSchema, decisionIdSchema, isOpen, labelsOf, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
 import { commentIdSchema } from "../../model/feed/comment-id.ts";
@@ -19,6 +20,7 @@ import { cardOf } from "../chat/questions/question-card.ts";
 import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
 import { boardText } from "../issues/issue-text.ts";
+import { contextStartOf, type ContextStartBb } from "../manager/context-start.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import type { Store } from "../store/store.ts";
 import { capNextStep, openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
@@ -40,8 +42,8 @@ const QUESTION_IMAGES = { max: 6, scope: "one question", counted: "its context, 
 export const CREW_TOOLS = [CATCH_UP, MEMORY_READ, MEMORY_WRITE, REMIND, ASK_USER, RECORD_ANSWER, WITHDRAW_QUESTION, END_TURN];
 
 type Deps = {
-  store: Pick<Store, "roleOfThread" | "speaksInChat" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
-  inbox: Pick<Inbox, "unread" | "markRead" | "settleDecision">;
+  store: Pick<Store, "roleOfThread" | "caughtUp" | "speaksInChat" | "issue" | "issues" | "agent" | "agents" | "handoff" | "check" | "reminders" | "insertReminder" | "cancelReminder" | "decision" | "decisions" | "insertDecision" | "comment" | "commentsOf" | "record" | "prOfBranch">;
+  inbox: Pick<Inbox, "unread" | "caughtUp" | "settleDecision">;
   memory: MemoryRoot;
   board: Pick<BoardReader, "issues">;
   answer: Answer;
@@ -51,22 +53,23 @@ type Deps = {
   chatQuestions: Pick<ChatQuestions, "present">;
 };
 
-export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, spoke, chatQuestions }: Deps): void {
+export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: string }, { store, inbox, memory, board, answer, onChange, copyImages, spoke, chatQuestions }: Deps): void {
   bb.agents.registerTool({
     name: CATCH_UP,
     description:
-      "Catch up: returns every update since your last catch-up in full, each once (agents' handoffs, a done one with its verifier's verdict, agents that failed, wait on the user, stopped without a handoff or ended before their work was done, issues unblocked, pull requests, your reminders that came due, the user's answers to your questions, the user's comments on issues and your agents' replies there, and the user's memory edits and verification switch). Then your open work: the form of an issue's link, and every issue not Done or Canceled, in its lane (Needs you, In review, Verifying, Reviewing, In progress, Todo, Backlog), each sub-issue under its parent, with its agent and thread, what blocks it and what it blocks; how many issues are closed; the issues ready to start; the questions still waiting for the user; your reminders with their ids; GOAL.md and RULES.md whole, and any file the user edited since your last catch-up whole, each with its version; and your other memory files by name and size, without their text. issue_search finds any issue, open or closed, issue_read gives one whole, and crew_memory_read reads NOTES.md, CREW.md or any other file. Call it first on every wake.",
+      "Catch up: returns every update since your last catch-up in full, each once (agents' handoffs, a done one with its verifier's verdict, agents that failed, wait on the user, stopped without a handoff or ended before their work was done, issues unblocked, pull requests, your reminders that came due, the user's answers to your questions, the user's comments on issues and your agents' replies there, and the user's memory edits and verification switch). Then your open work: the form of an issue's link, and every issue not Done or Canceled, in its lane (Needs you, In review, Verifying, Reviewing, In progress, Todo, Backlog), each sub-issue under its parent, with its agent and thread, what blocks it and what it blocks; how many issues are closed; the issues ready to start; the questions still waiting for the user; your reminders with their ids; GOAL.md and RULES.md, each with its version; any file the user edited since your last catch-up whole, with its version; and your other memory files by name and size, without their text. Your context's first catch-up, after your session starts or your context is compacted, lists the Backlog lane's issues and gives GOAL.md and RULES.md whole; a later one gives the Backlog as a count (find its issues with issue_search) and GOAL.md and RULES.md as their versions under Unchanged, each whole again in the first catch-up after it changes. When the plugin can't tell, it gives them all. issue_search finds any issue, open or closed, issue_read gives one whole, and crew_memory_read reads NOTES.md, CREW.md or any other file. Call it first on every wake.",
     presentation: { label: { pending: "Catching up", completed: "Caught up" }, icon: { glyph: "Workflow" } },
     parameters: z.object({}),
-    execute: forManager(store, CATCH_UP, async (id, _, { signal }) => {
+    execute: forManager(store, CATCH_UP, async (id, _, { threadId, signal }) => {
       const before = new Set(inbox.unread(id).map((event) => event.id));
-      const read = await board.issues(id).catch((error: unknown) => ({ error: messageOf(error) }));
+      const [read, contextStart] = await Promise.all([board.issues(id).catch((error: unknown) => ({ error: messageOf(error) })), contextStartOf(bb, threadId).catch(() => null)]);
+      const held = heldSinceContextStart(store.caughtUp(id), contextStart);
       const unread = inbox.unread(id).filter((event) => before.has(event.id));
       const issues = "error" in read ? read : read.reads;
       const readOf = (issueId: IssueId) => ("error" in issues ? null : (issues.find(({ view }) => view.issue.id === issueId) ?? null));
       const decisions = "error" in read ? store.decisions(id) : read.decisions;
       const waiting = "error" in read ? decisions.filter(isOpen) : waitingDecisions(decisions, read.reads.map(({ view }) => ({ id: view.issue.id, status: view.status })));
-      const memoryText = catchUpText(memory.of(id), unread.flatMap(({ event }) => (event.kind === "memory-edited" ? [event.file] : [])));
+      const memoryText = catchUpText(memory.of(id), unread.flatMap(({ event }) => (event.kind === "memory-edited" ? [event.file] : [])), held);
       const updates = updatesText(unread, {
         titles: new Map(store.issues(id).map((issue) => [issue.id, issue.title])),
         handoff: store.handoff,
@@ -80,8 +83,8 @@ export function registerCrewTools(bb: ToolsBb & { pluginId: string }, { store, i
         prOf: (branch) => store.prOfBranch(id, branch)?.snapshot ?? null,
         shown: (file) => memoryText.shown.has(file),
       });
-      const text = `${updates}\n\n${boardText(issues, bb.pluginId)}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${memoryText.text}`;
-      if (!signal.aborted) inbox.markRead(id, unread);
+      const text = `${updates}\n\n${boardText(issues, bb.pluginId, held === null ? "listed" : "counted")}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${memoryText.text}`;
+      if (!signal.aborted) inbox.caughtUp(id, unread, caughtUpIn("error" in issues ? null : contextStart, memoryText.whole));
       return text;
     }),
   });
