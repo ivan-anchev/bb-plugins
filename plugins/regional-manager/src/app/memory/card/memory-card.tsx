@@ -2,16 +2,18 @@ import "./memory-card.css";
 import { Markdown } from "@get-bb/plugin-sdk/app";
 import type { FocusEvent, Ref } from "react";
 import type { MemoryFile } from "../../../model/memory-file.ts";
+import { useNearOnce } from "./near-once.ts";
 
 type MemoryCardProps = {
   ref: Ref<HTMLButtonElement>;
   file: MemoryFile;
   preview: string | null;
+  strip: HTMLElement | null;
   drafted: boolean;
   onOpen(): void;
 };
 
-export function MemoryCard({ ref, file, preview, drafted, onOpen }: MemoryCardProps) {
+export function MemoryCard({ ref, file, preview, strip, drafted, onOpen }: MemoryCardProps) {
   const { name, folder } = placeOf(file);
   return (
     <button ref={ref} type="button" className="rmi-memory-card" onFocus={scrollIntoRow} onClick={onOpen}>
@@ -30,15 +32,18 @@ export function MemoryCard({ ref, file, preview, drafted, onOpen }: MemoryCardPr
         </span>
       )}
       <div className="rmi-memory-card-page">
-        {preview === null ? (
-          <span className="rmi-memory-card-missing">Not in the folder</span>
-        ) : (
-          <div className="rmi-memory-card-preview" inert aria-hidden>
-            <Markdown content={preview} />
-          </div>
-        )}
+        {preview === null ? <span className="rmi-memory-card-missing">Not in the folder</span> : <Preview content={preview} strip={strip} />}
       </div>
     </button>
+  );
+}
+
+function Preview({ content, strip }: { content: string; strip: HTMLElement | null }) {
+  const [near, watch] = useNearOnce(strip);
+  return (
+    <div ref={watch} className="rmi-memory-card-preview" inert aria-hidden>
+      {near && <Markdown content={content} />}
+    </div>
   );
 }
 

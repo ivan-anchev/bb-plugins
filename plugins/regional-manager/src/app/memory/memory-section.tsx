@@ -82,11 +82,12 @@ type Row = { file: MemoryFile; entry: MemoryEntry | null };
 type FileCardsProps = { rows: readonly Row[]; drafted: ReadonlySet<MemoryFile>; cardRef(file: MemoryFile): Ref<HTMLButtonElement>; onOpen(file: MemoryFile): void };
 
 function FileCards({ rows, drafted, cardRef, onOpen }: FileCardsProps) {
+  const [strip, setStrip] = useState<HTMLUListElement | null>(null);
   return (
-    <ul className="rmi-memory-cards">
+    <ul ref={setStrip} className="rmi-memory-cards">
       {rows.map(({ file, entry }) => (
         <li key={file}>
-          <MemoryCard ref={cardRef(file)} file={file} preview={entry?.preview ?? null} drafted={drafted.has(file)} onOpen={() => onOpen(file)} />
+          <MemoryCard ref={cardRef(file)} file={file} preview={entry?.preview ?? null} strip={strip} drafted={drafted.has(file)} onOpen={() => onOpen(file)} />
         </li>
       ))}
     </ul>

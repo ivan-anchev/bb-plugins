@@ -48,10 +48,10 @@ test("each file is a card previewing its text, named under it, a file in a subfo
   const view = mount(rpc);
 
   const notes = await view.findByRole("button", { name: "NOTES.md" });
-  assert.match(within(notes).getByTestId("bb-markdown").textContent ?? "", /^# Working plan\n\nInventory the endpoints, then retire cron\.\n$/);
+  assert.match((await within(notes).findByTestId("bb-markdown")).textContent ?? "", /^# Working plan\n\nInventory the endpoints, then retire cron\.\n$/);
 
   const report = view.getByRole("button", { name: /^i3\.md\s*in\s*reports$/ });
-  assert.match(within(report).getByTestId("bb-markdown").textContent ?? "", /^# Outcome\n\nPrepared the exploration checklist\.\n$/);
+  assert.match((await within(report).findByTestId("bb-markdown")).textContent ?? "", /^# Outcome\n\nPrepared the exploration checklist\.\n$/);
   assert.deepEqual(reads, [], "no card reads its file");
 
   fireEvent.click(report);
@@ -96,6 +96,66 @@ test("a card that takes focus, as Tab gives it, scrolls wholly into the row and 
   act(() => report.focus());
   assert.deepEqual(scrolls, [{ card: "i3.md", options: { block: "nearest", inline: "nearest" } }]);
 });
+
+test("a card renders its preview once it comes near the strip's view, not before, and keeps it once the strip scrolls on", async () => {
+  const strip = stripView();
+  try {
+    strip.near("NOTES.md");
+    const view = mount(server().rpc);
+    const notes = await view.findByRole("button", { name: "NOTES.md" });
+    assert.match((await within(notes).findByTestId("bb-markdown")).textContent ?? "", /^# Working plan/);
+    const report = view.getByRole("button", { name: /^i3\.md\s*in\s*reports$/ });
+    assert.ok(within(report).queryByTestId("bb-markdown") === null, "a card away from the view renders no preview");
+
+    strip.near("i3.md");
+    assert.match((await within(report).findByTestId("bb-markdown")).textContent ?? "", /^# Outcome/);
+    assert.ok(within(notes).queryByTestId("bb-markdown") !== null, "a card that scrolled away keeps its preview");
+  } finally {
+    strip.restore();
+  }
+});
+
+type Watch = { target: Element; root: Element | null; notify(entries: Pick<IntersectionObserverEntry, "target" | "isIntersecting">[]): void };
+
+function stripView() {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+  const watches = new Set<Watch>();
+  let shown = new Set<string>();
+  const isNear = ({ target, root }: Watch) => root !== null && root.contains(target) && shown.has(target.closest(".rmi-memory-card")?.querySelector(".rmi-memory-card-file")?.textContent ?? "");
+  Object.assign(globalThis, {
+    IntersectionObserver: class {
+      #root: Element | null;
+      #notify: Watch["notify"];
+      #mine = new Set<Watch>();
+      constructor(notify: Watch["notify"], { root = null }: { root?: Element | null } = {}) {
+        this.#notify = notify;
+        this.#root = root;
+      }
+      observe(target: Element) {
+        const watch = { target, root: this.#root, notify: this.#notify };
+        this.#mine.add(watch);
+        watches.add(watch);
+        setTimeout(() => watches.has(watch) && watch.notify([{ target, isIntersecting: isNear(watch) }]));
+      }
+      disconnect() {
+        for (const watch of this.#mine) watches.delete(watch);
+        this.#mine.clear();
+      }
+    },
+  });
+  return {
+    near(...cards: string[]) {
+      const before = new Map([...watches].map((watch) => [watch, isNear(watch)]));
+      shown = new Set(cards);
+      act(() => {
+        for (const watch of watches) if (isNear(watch) !== before.get(watch)) watch.notify([{ target: watch.target, isIntersecting: isNear(watch) }]);
+      });
+    },
+    restore() {
+      if (original !== undefined) Object.defineProperty(globalThis, "IntersectionObserver", original);
+    },
+  };
+}
 
 async function expanded(view: ReturnType<typeof mount>): Promise<string | null> {
   return (await view.findByRole("button", { name: /^Memory/ })).getAttribute("aria-expanded");

@@ -2,7 +2,7 @@ import "../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { cleanup, within } from "@testing-library/react";
+import { cleanup, waitFor, within } from "@testing-library/react";
 import { coordinatorContract as contract } from "../../contract.ts";
 import { PROJECT } from "../test-sidebar.ts";
 
@@ -39,5 +39,5 @@ test("the tab shows the board, then Memory below it, which shows each file as a 
   const memory = await view.findByRole("region", { name: /^Memory/ });
   assert.ok(board.compareDocumentPosition(memory) & Node.DOCUMENT_POSITION_FOLLOWING, "Memory comes after the board");
   const card = await within(memory).findByRole("button", { name: /^NOTES\.md/ });
-  assert.match(card.textContent ?? "", /1\. Inventory the endpoints/);
+  await waitFor(() => assert.match(card.textContent ?? "", /1\. Inventory the endpoints/));
 });
