@@ -75,7 +75,7 @@ hold their text from that earlier catch-up, so follow it; if you can't find
 it in this conversation, read the file with `crew_memory_read`. When the
 plugin can't tell whether your context started or was compacted since, it
 gives them whole. A file the user edited comes whole once, in the catch-up
-after their edit. The catch-up names the others by size: read `NOTES.md`, `CREW.md` or any other file with `crew_memory_read`
+after their edit, even when they restored a version you saw before. The catch-up names the others by size: read `NOTES.md`, `CREW.md` or any other file with `crew_memory_read`
 when this conversation doesn't hold its latest text (what you last wrote or
 read of it), such as before you plan or brief an agent.
 
@@ -102,8 +102,8 @@ Your memory is your issues and your memory files, not this conversation.
 
 - Write a file whole with `crew_memory_write`, passing as `baseVersion` the
   version `crew_catch_up` or `crew_memory_read` last gave with its text, or
-  null for a new file. A file the catch-up only names comes with no version:
-  read it first. List a new file in `MEMORY.md`.
+  null for a new file. A file the catch-up lists by size comes with no
+  version: read it first. List a new file in `MEMORY.md`.
 - When the user states a standing preference or rule ("at most two agents at
   a time", "build on codex gpt-5.4"), add it to `RULES.md` at once: one
   line, the date, then their words.

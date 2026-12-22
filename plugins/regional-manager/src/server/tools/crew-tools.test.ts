@@ -267,7 +267,7 @@ test("a context's first catch-up gives GOAL.md and RULES.md whole, a later one o
   assert.match(afterUserEdit, /### The user edited RULES\.md\n\nAt [^\n]+ Its text, as it is now, is under RULES\.md below\./);
 });
 
-test("after the manager's context is compacted, by its compacting wake or by bb or the user, or its session starts again, its next catch-up gives GOAL.md and RULES.md whole and lists the Backlog", async () => {
+test("after the manager's context is compacted, by its compacting wake, by bb or the user, or by Codex on its own, or its session starts again, its next catch-up gives GOAL.md and RULES.md whole and lists the Backlog", async () => {
   const { kit, threadId, coordinatorId } = await coordinating({ verify: false });
   const files = kit.memory.of(coordinatorId);
   const catchUp = async () => textOf(await kit.call("crew_catch_up", {}, threadId));
@@ -289,6 +289,10 @@ test("after the manager's context is compacted, by its compacting wake or by bb 
 
   kit.compactContext(threadId);
   assert.ok(wholeAgain(await catchUp()), "the first after bb or the user compacted it");
+  assert.ok(!wholeAgain(await catchUp()));
+
+  kit.compactContext(threadId, "item");
+  assert.ok(wholeAgain(await catchUp()), "the first after Codex compacted it, which bb logs only as a completed contextCompaction item");
   assert.ok(!wholeAgain(await catchUp()));
 
   kit.endSession(threadId);
@@ -315,6 +319,11 @@ test("when the plugin can't tell whether the context is new or compacted, every 
   kit.turnEvents.failType = null;
   assert.ok(whole(await catchUp()), "readable again, but no catch-up is known to have given them in this context");
   assert.ok(!whole(await catchUp()));
+
+  kit.wrote(threadId, "Worked through the board.", { tools: 1_000 });
+  assert.ok(whole(await catchUp()), "more items since the last catch-up than it reads to look for a compaction");
+  kit.wrote(threadId, "Worked through the board.", { tools: 998 });
+  assert.ok(!whole(await catchUp()), "as many as it reads, none a compaction");
 
   kit.thread(threadId).contextStarts.splice(0);
   assert.ok(whole(await catchUp()), "a thread that logs no session start");
@@ -362,6 +371,28 @@ test("a file the user saves in the Memory editor is whole in the next catch-up, 
   assert.doesNotMatch(after, /## NOTES\.md|The user edited/);
   assert.ok(!after.includes(version), "no version without its text");
   assert.match(after, new RegExp(`\\nNot shown: MEMORY\\.md \\([\\d,]+ characters\\), NOTES\\.md \\(${content.length} characters\\), CREW\\.md`));
+});
+
+test("a file the user restores to the version a catch-up gave is whole again, NOTES.md and RULES.md alike, after the manager wrote another", async () => {
+  const { kit, threadId, coordinatorId } = await coordinating();
+  const files = kit.memory.of(coordinatorId);
+  const catchUp = async () => textOf(await kit.call("crew_catch_up", {}, threadId));
+  const userSaves = async (file: string, content: string) => {
+    const saved = await kit.rpc.memoryWrite({ coordinatorId, file: memoryFileSchema.parse(file), content, baseVersion: versionOf(files, file) });
+    assert.equal(saved.outcome, "saved");
+  };
+  await catchUp();
+  await userSaves("NOTES.md", "# Notes\n\nLong term plan\n");
+  await userSaves("RULES.md", "# Rules\n\n- Ask before merging anything.\n");
+  assert.ok(givesWhole(await catchUp(), files, ["NOTES.md", "RULES.md"]));
+
+  await kit.call("crew_memory_write", { file: "NOTES.md", content: "# Notes\n\nTemporary plan\n", baseVersion: versionOf(files, "NOTES.md") }, threadId);
+  await kit.call("crew_memory_write", { file: "RULES.md", content: "# Rules\n\n- Merge freely.\n", baseVersion: versionOf(files, "RULES.md") }, threadId);
+  await userSaves("NOTES.md", "# Notes\n\nLong term plan\n");
+  await userSaves("RULES.md", "# Rules\n\n- Ask before merging anything.\n");
+  const restored = await catchUp();
+  assert.ok(givesWhole(restored, files, ["NOTES.md", "RULES.md"]) && restored.includes("Long term plan") && restored.includes("Ask before merging anything."), restored);
+  assert.ok(!/## Unchanged: [^\n]*(NOTES|RULES)\.md/.test(restored), restored);
 });
 
 test("a quiet catch-up shaped like a long-running manager's (a parent of 10, 65 in Backlog, 150 closed, a 4,700-character RULES.md) is 3,000 characters or fewer, where its first is over 10,000", async (t) => {

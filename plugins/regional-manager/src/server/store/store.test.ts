@@ -589,7 +589,7 @@ test("a catch-up marks its events read and keeps what it gave in that context to
   const { db, storage, store } = freshStore();
   store.insertEvent(MANAGER, { kind: "coordinator-edited-files", fileCount: 2 }, 3_000);
   const events = store.unread(MANAGER);
-  const caughtUp = { threadId: "thr_manager_1", contextStart: 4, whole: [{ file: memoryFileSchema.parse("RULES.md"), version: "8853e7435ced708c" }] };
+  const caughtUp = { threadId: "thr_manager_1", seq: 4, whole: [{ file: memoryFileSchema.parse("RULES.md"), version: "8853e7435ced708c" }] };
 
   for (const table of ["events", "coordinators"]) {
     const restore = failWrites(db, "UPDATE", table);

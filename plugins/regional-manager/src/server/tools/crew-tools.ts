@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
-import { caughtUpIn, heldSinceContextStart } from "../../model/compaction/caught-up.ts";
+import { caughtUpIn, checkedSince, heldThrough } from "../../model/compaction/caught-up.ts";
 import { waitingDecisions } from "../../model/board/board-groups.ts";
 import { answerSchema, contextSchema, decisionIdSchema, isOpen, labelsOf, optionsSchema, questionSchema, quotedLabels, sourceText, withdrawalReasonSchema, type AnswerSource, type Decision, type DecisionId, type Option } from "../../model/decision.ts";
 import { commentIdSchema } from "../../model/feed/comment-id.ts";
@@ -20,7 +20,7 @@ import { cardOf } from "../chat/questions/question-card.ts";
 import type { BoardReader } from "../board/board.ts";
 import type { Inbox } from "../inbox/inbox.ts";
 import { boardText } from "../issues/issue-text.ts";
-import { contextStartOf, type ContextStartBb } from "../manager/context-start.ts";
+import { contextCheck, type ContextStartBb } from "../manager/context-start.ts";
 import type { MemoryRoot } from "../memory/memory-files.ts";
 import type { Store } from "../store/store.ts";
 import { capNextStep, openDecisionsText, remindersText, reminderText, updatesText } from "./inbox-text.ts";
@@ -62,8 +62,9 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
     parameters: z.object({}),
     execute: forManager(store, CATCH_UP, async (id, _, { threadId, signal }) => {
       const before = new Set(inbox.unread(id).map((event) => event.id));
-      const [read, contextStart] = await Promise.all([board.issues(id).catch((error: unknown) => ({ error: messageOf(error) })), contextStartOf(bb, threadId).catch(() => null)]);
-      const held = heldSinceContextStart(store.caughtUp(id), contextStart);
+      const last = store.caughtUp(id);
+      const [read, context] = await Promise.all([board.issues(id).catch((error: unknown) => ({ error: messageOf(error) })), contextCheck(bb, threadId, checkedSince(last, threadId)).catch(() => null)]);
+      const held = heldThrough(last, context);
       const unread = inbox.unread(id).filter((event) => before.has(event.id));
       const issues = "error" in read ? read : read.reads;
       const readOf = (issueId: IssueId) => ("error" in issues ? null : (issues.find(({ view }) => view.issue.id === issueId) ?? null));
@@ -84,7 +85,7 @@ export function registerCrewTools(bb: ToolsBb & ContextStartBb & { pluginId: str
         shown: (file) => memoryText.shown.has(file),
       });
       const text = `${updates}\n\n${boardText(issues, bb.pluginId, held === null ? "listed" : "counted")}\n\n${openDecisionsText(waiting)}\n\n${remindersText(store.reminders(id))}\n\n${memoryText.text}`;
-      if (!signal.aborted) inbox.caughtUp(id, unread, caughtUpIn("error" in issues ? null : contextStart, memoryText.whole));
+      if (!signal.aborted) inbox.caughtUp(id, unread, caughtUpIn("error" in issues ? null : context, memoryText.whole));
       return text;
     }),
   });

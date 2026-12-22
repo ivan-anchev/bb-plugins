@@ -80,6 +80,7 @@ export type FakeThread = HolderThread & {
   compacts: boolean;
   inSession: boolean;
   contextStarts: number[];
+  compactionItems: number[];
   measurement: { seq: number; turnSeq: number; usedTokens: number } | null;
 };
 
@@ -222,9 +223,12 @@ export function fakeThreads({ clock, environments }: { clock: { now: number }; e
     delivered.push({ threadId: thread.id, text: "/compact" });
   }
 
-  function compactContext(threadId: string): void {
-    fakeThread(threadId).contextStarts.push(next());
+  function compactContext(threadId: string, reported: "event" | "item" = "event"): void {
+    const thread = fakeThread(threadId);
+    (reported === "event" ? thread.contextStarts : thread.compactionItems).push(next());
   }
+
+  const latestSeq = (): number => counts.sequence;
 
   function endSession(threadId: string): void {
     fakeThread(threadId).inSession = false;
@@ -368,6 +372,7 @@ export function fakeThreads({ clock, environments }: { clock: { now: number }; e
     outputOf,
     compactFirst,
     compactContext,
+    latestSeq,
     endSession,
     settleAsk,
     deleteTree,

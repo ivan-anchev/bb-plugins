@@ -10,14 +10,17 @@ const READ_BUDGET_CHARS = 60_000;
 const ALWAYS_WHOLE: readonly MemoryFile[] = [GOAL_FILE, RULES_FILE];
 
 export function catchUpText(memory: Pick<Memory, "read" | "list">, edited: readonly MemoryFile[], held: Held | null): { text: string; shown: ReadonlySet<MemoryFile>; whole: HeldFile[] } {
-  const { sections, given, unchanged } = wholeSections(memory, [...new Set([...ALWAYS_WHOLE, ...edited])], held);
+  const { sections, given, unchanged } = wholeSections(memory, [...new Set([...ALWAYS_WHOLE, ...edited])], unedited(held, edited));
   const shown = new Set(given.map(({ file }) => file));
   const elsewhere = elsewhereText(memory, edited, new Set([...shown, ...unchanged.map(({ file }) => file)]));
   const text = [...sections, unchanged.length === 0 ? null : unchangedText(unchanged), elsewhere].filter((section) => section !== null).join("\n\n");
-  return { text, shown, whole: [...given, ...unchanged] };
+  return { text, shown, whole: [...given, ...unchanged].filter(({ file }) => ALWAYS_WHOLE.includes(file)) };
 }
 
-function wholeSections(memory: Pick<Memory, "read">, files: readonly MemoryFile[], held: Held | null): { sections: string[]; given: HeldFile[]; unchanged: HeldFile[] } {
+const unedited = (held: Held | null, edited: readonly MemoryFile[]): Held =>
+  new Map([...(held ?? [])].filter(([file]) => ALWAYS_WHOLE.includes(file) && !edited.includes(file)));
+
+function wholeSections(memory: Pick<Memory, "read">, files: readonly MemoryFile[], held: Held): { sections: string[]; given: HeldFile[]; unchanged: HeldFile[] } {
   const sections: string[] = [];
   const given: HeldFile[] = [];
   const unchanged: HeldFile[] = [];
@@ -25,7 +28,7 @@ function wholeSections(memory: Pick<Memory, "read">, files: readonly MemoryFile[
   for (const file of files) {
     const text = memory.read(file).text;
     if (text === null) continue;
-    if (held?.get(file) === text.version) {
+    if (held.get(file) === text.version) {
       unchanged.push({ file, version: text.version });
       continue;
     }

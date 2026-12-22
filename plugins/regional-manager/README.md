@@ -55,9 +55,11 @@ its role.
   which compacts the manager's context first once it is past its threshold
   (`compactFirst`, falling back to a plain doorbell when bb refuses;
   `manager/compaction-watch.ts` reads what that compacted wake's own turn
-  ended at, the loop guard's figure, and `manager/context-start.ts` the
-  thread's latest session start, compaction or clear, which tells a
-  catch-up whether its context still holds what an earlier one gave), with the
+  ended at, the loop guard's figure, and `manager/context-start.ts` whether
+  the thread's session started, its context was compacted (a
+  `thread/compacted` event or, from Codex, a completed `contextCompaction`
+  item) or cleared since the last catch-up, which tells a catch-up whether its
+  context still holds what an earlier one gave), with the
   thread watch that turns an agent's idle, failure or question into an
   event, and the own-tree watch that reads the regional manager's working
   tree through `bb--git` when its turn ends; `spawn.ts` mints a ticket and
