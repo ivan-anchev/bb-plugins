@@ -1,11 +1,12 @@
 import type { PluginLogger, PluginThreadEventName } from "@get-bb/plugin-sdk";
 import { messageOf } from "../../../error-text.ts";
 import type { IssueId } from "../../../model/issue/issue.ts";
-import type { HolderThread } from "../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
+import type { FactsBb } from "../../issues/views/issue-facts.ts";
 import type { Store } from "../../store/store.ts";
 import type { Verify } from "../../verify/verify.ts";
 import type { Agents } from "../agents.ts";
+import { threadsById, type ListBb } from "../threads.ts";
 import { holderOfThread, type ThreadRef } from "./holder.ts";
 
 const AGENT_THREAD_EVENTS = [
@@ -22,14 +23,17 @@ const THREAD_NOW_EVENT = "experimental_thread.events";
 
 type ThreadEvent = { thread: ThreadRef };
 
-type ThreadNowEvent = { thread: ThreadEvent["thread"] & Pick<HolderThread, "status"> };
+type BoardThread = Awaited<ReturnType<FactsBb["sdk"]["threads"]["list"]>>[number];
 
-type EventsBb = {
+type ShownOnBoard = Omit<BoardThread, "id">;
+
+const shownOnBoard = ({ status, hasPendingInteraction, environmentBranchName, archivedAt, deletedAt }: BoardThread): ShownOnBoard => ({ status, hasPendingInteraction, environmentBranchName, archivedAt, deletedAt });
+
+type EventsBb = ListBb<BoardThread> & {
   pluginId: string;
   log: Pick<PluginLogger, "warn">;
   events: {
-    on(event: (typeof AGENT_THREAD_EVENTS)[number], handler: (payload: ThreadEvent) => void | Promise<void>): void;
-    on(event: typeof THREAD_NOW_EVENT, handler: (payload: ThreadNowEvent) => void): void;
+    on(event: (typeof AGENT_THREAD_EVENTS)[number] | typeof THREAD_NOW_EVENT, handler: (payload: ThreadEvent) => void | Promise<void>): void;
   };
 };
 
@@ -46,29 +50,40 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
   const roleOf = ({ thread }: ThreadEvent) => (thread.originPluginId === bb.pluginId ? store.roleOfThread(thread.id) : null);
 
   const ofAgent =
-    <P extends ThreadEvent>(then: (id: CoordinatorId, payload: P) => void) =>
-    (payload: P) => {
+    (then: (id: CoordinatorId, payload: ThreadEvent) => void) =>
+    (payload: ThreadEvent) => {
       const role = roleOf(payload);
       if (role?.kind === "agent") then(role.coordinatorId, payload);
     };
-  const statusSeen = new Map<CoordinatorId, Map<string, HolderThread["status"]>>();
+  const shownSeen = new Map<CoordinatorId, Map<string, string>>();
   for (const event of AGENT_THREAD_EVENTS) {
     bb.events.on(
       event,
       ofAgent((id, payload) => {
-        statusSeen.get(id)?.delete(payload.thread.id);
+        shownSeen.get(id)?.delete(payload.thread.id);
         onChange(id);
       }),
     );
   }
 
+  async function showsSomethingNew(id: CoordinatorId, threadId: string): Promise<boolean> {
+    const listed = (await threadsById(bb, [threadId])).get(threadId);
+    const shown = JSON.stringify(listed === undefined ? null : shownOnBoard(listed));
+    const seen = shownSeen.get(id) ?? new Map<string, string>();
+    if (seen.get(threadId) === shown) return false;
+    shownSeen.set(id, seen.set(threadId, shown));
+    return true;
+  }
+
   bb.events.on(
     THREAD_NOW_EVENT,
-    ofAgent((id, { thread }: ThreadNowEvent) => {
-      const seen = statusSeen.get(id) ?? new Map<string, HolderThread["status"]>();
-      if (seen.get(thread.id) === thread.status) return refreshBoard(id);
-      statusSeen.set(id, seen.set(thread.id, thread.status));
-      onChange(id);
+    ofAgent((id, { thread }) => {
+      void showsSomethingNew(id, thread.id).then(
+        (news) => {
+          if (news) onChange(id);
+        },
+        (error: unknown) => bb.log.warn(`Could not read what ${thread.id} shows on the board; its next event reads it again: ${messageOf(error)}`),
+      );
     }),
   );
 
@@ -125,5 +140,5 @@ export function forwardThreadEvents(bb: EventsBb, { store, agents, verify, onCha
       .finally(() => refreshBoard(coordinatorId));
   });
 
-  return { forget: (id) => void statusSeen.delete(id) };
+  return { forget: (id) => void shownSeen.delete(id) };
 }

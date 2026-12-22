@@ -1,5 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
+import { boardTag, needsYouTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
 import { AVATAR_SETTINGS, avatarArtOf } from "./src/model/profile/avatar-art.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
@@ -17,6 +17,7 @@ import { answerer } from "./src/server/board/answer.ts";
 import { boardHandlers, openIssuesHandler } from "./src/server/board/board-rpc.ts";
 import { settingsHandlers } from "./src/server/manager/settings-rpc.ts";
 import { createBoard } from "./src/server/board/board.ts";
+import { needsYouCounts } from "./src/server/board/needs-you.ts";
 import { createFeedReader } from "./src/server/feed/feed-reader.ts";
 import { feedHandlers } from "./src/server/feed/feed-rpc.ts";
 import { issueTagPublisher } from "./src/server/feed/issue-tags.ts";
@@ -76,6 +77,7 @@ export default function plugin(host: BbPluginApi): void {
   const onRemoved = (id: CoordinatorId) => {
     threadEvents.forget(id);
     issueTags.forget(id);
+    needsYou.forget(id);
     refreshCoordinators();
   };
   function onBound(role: Role): void {
@@ -86,11 +88,12 @@ export default function plugin(host: BbPluginApi): void {
   }
   const spawner = createSpawner(bb, store, memory, onBound);
   const board = createBoard(bb, store);
+  const needsYou = needsYouCounts({ bb, store, publish: (id) => bb.rpc.experimental_invalidate([needsYouTag(id)]) });
   const issueTags = issueTagPublisher({ store, invalidate: (tags) => bb.rpc.experimental_invalidate(tags) });
   const compacted = compactionReading({ bb, store });
   const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
   const views = currentViews({ bb, store });
-  const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: Date.now });
+  const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: needsYou.observed, now: Date.now });
   const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: Date.now, refreshNote: (id) => bb.rpc.experimental_invalidate([noteTag(id)]), signal: instance.signal });
   written.tell((id) => {
     viewWatch.changed(id);
@@ -148,7 +151,7 @@ export default function plugin(host: BbPluginApi): void {
     ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }),
     ...chats.handlers,
     ...questionHandlers(chatQuestions),
-    ...boardHandlers({ store, board, inbox, answer }),
+    ...boardHandlers({ store, board, needsYou, inbox, answer }),
     ...settingsHandlers({ bb, store, onChange: (id) => bb.rpc.experimental_invalidate([settingsTag(id)]) }),
     ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }),
     ...memoryHandlers(store, memory, inbox),

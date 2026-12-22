@@ -1,5 +1,4 @@
 import type { Board, IssueRow } from "../../contract.ts";
-import { needsYou } from "../../model/board/board-groups.ts";
 import { openIssues, type OpenIssues } from "../../model/board/open-issues.ts";
 import { warnedFileCount } from "../../model/inbox/own-tree.ts";
 import type { CoordinatorId } from "../../model/role.ts";
@@ -52,11 +51,6 @@ export function createBoard(bb: FactsBb, store: BoardStore) {
         decisions,
         issues: reads.map(rowOf),
       };
-    },
-
-    async needsYou(id: CoordinatorId): Promise<number> {
-      const { reads } = await readBoard(bb, store, id);
-      return needsYou(reads.map(({ view }) => view));
     },
 
     async openIssues(id: CoordinatorId): Promise<OpenIssues> {

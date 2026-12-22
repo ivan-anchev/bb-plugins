@@ -6,17 +6,19 @@ import type { Inbox } from "../inbox/inbox.ts";
 import type { Store } from "../store/store.ts";
 import type { Answer } from "./answer.ts";
 import type { BoardReader } from "./board.ts";
+import type { NeedsYouCounts } from "./needs-you.ts";
 
 type Deps = {
   store: Pick<Store, "startOf">;
-  board: Pick<BoardReader, "read" | "needsYou" | "openIssues">;
+  board: Pick<BoardReader, "read" | "openIssues">;
+  needsYou: Pick<NeedsYouCounts, "count">;
   inbox: Pick<Inbox, "setVerify">;
   answer: Answer;
 };
 
 type BoardMethods = "board" | "needsYou" | "setVerify" | "answerDecision";
 
-export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
+export function boardHandlers({ store, board, needsYou, inbox, answer }: Deps): PluginRpcHandlers<Pick<typeof coordinatorContract, BoardMethods>> {
   const started = (id: CoordinatorId): boolean => store.startOf(id)?.kind === "started";
   function known(id: CoordinatorId): CoordinatorId {
     if (!started(id)) throw new Refusal({ code: "not_found", message: `There is no started regional manager ${id}.` });
@@ -26,7 +28,7 @@ export function boardHandlers({ store, board, inbox, answer }: Deps): PluginRpcH
   return {
     board: ({ coordinatorId }) => board.read(known(coordinatorId)),
 
-    needsYou: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, started(id) ? await board.needsYou(id) : 0] as const))),
+    needsYou: async ({ keys }) => Object.fromEntries(await Promise.all(keys.map(async (id) => [id, started(id) ? await needsYou.count(id) : 0] as const))),
 
     setVerify: ({ coordinatorId, verify }) => {
       inbox.setVerify(known(coordinatorId), verify);

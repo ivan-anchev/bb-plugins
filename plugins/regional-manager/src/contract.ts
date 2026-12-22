@@ -47,6 +47,8 @@ const memoryTags = ({ coordinatorId }: { coordinatorId: CoordinatorId }) => [mem
 
 export const boardTag = (id: CoordinatorId): string => `board:${id}`;
 
+export const needsYouTag = (id: CoordinatorId): string => `needs-you:${id}`;
+
 export const noteTag = (id: string): string => `note:${id}`;
 
 export const settingsTag = (id: CoordinatorId): string => `settings:${id}`;
@@ -237,7 +239,7 @@ export const privateContract = defineRpcContract({
   needsYou: {
     input: z.object({ keys: z.array(coordinatorIdSchema) }),
     output: z.record(z.string(), needsYouSchema),
-    keyTags: (key) => [boardTag(coordinatorIdSchema.parse(key))],
+    keyTags: (key) => [needsYouTag(coordinatorIdSchema.parse(key))],
   },
   memoryList: {
     input: z.object({ coordinatorId: coordinatorIdSchema }),

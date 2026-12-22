@@ -6,7 +6,7 @@ import type { BbPluginApi, PluginAgentConfiguration, PluginAgentConfigurationCon
 import { createFakePluginHost, type FakePluginHarness } from "@get-bb/plugin-sdk/testing";
 import { z } from "zod";
 import { messageOf } from "../../error-text.ts";
-import { issueTag, noteTag, settingsTag, roundBodyKey, type ComposerRequest } from "../../contract.ts";
+import { issueTag, needsYouTag, noteTag, settingsTag, roundBodyKey, type ComposerRequest } from "../../contract.ts";
 import { roundKeySchema } from "../../model/feed/round.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
@@ -22,6 +22,7 @@ import { createFeedReader } from "../feed/feed-reader.ts";
 import { feedHandlers } from "../feed/feed-rpc.ts";
 import { issueTagPublisher } from "../feed/issue-tags.ts";
 import { createBoard } from "../board/board.ts";
+import { needsYouCounts } from "../board/needs-you.ts";
 import { createInbox } from "../inbox/inbox.ts";
 import { watchOwnTree } from "../inbox/own-tree-watch.ts";
 import { compactionReading, watchCompactedContext } from "../manager/compaction-watch.ts";
@@ -129,6 +130,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const onRemoved = (id: CoordinatorId) => {
       threadEvents.forget(id);
       issueTags.forget(id);
+      needsYou.forget(id);
       refreshCoordinators();
     };
     const spawner = createSpawner(bb, store, memory, (role) => {
@@ -138,11 +140,12 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
       if (role.kind === "reviewer" && reviewers.reportAtOnce) void reportsNothing(role.checkId);
     });
     const board = createBoard(bb, store);
+    const needsYou = needsYouCounts({ bb, store, publish: (id) => invalidated.push(needsYouTag(id)) });
     const issueTags = issueTagPublisher({ store, invalidate: (tags) => invalidated.push(...tags) });
     const compacted = compactionReading({ bb, store });
     const inbox = createInbox({ bb, store, memory, reading: compacted, onChange });
     const views = currentViews({ bb, store });
-    const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), now: () => clock.now });
+    const viewWatch = watchViews({ bb, store, views, inbox, publish: (id) => issueTags.publish(id), observed: needsYou.observed, now: () => clock.now });
     const relay = createRelay({ bb, store, views, bind: spawner.bindByMetadata, spawnWork: spawner.work, now: () => clock.now, refreshNote: (id) => invalidated.push(noteTag(id)), signal: instance.signal });
     written.tell((id) => {
       viewWatch.changed(id);
@@ -174,7 +177,7 @@ export function harness(spawns: SpawnBehaviour = { created: true, answer: "threa
     const turnEnds = watchTurnEnds({ bb, store, inbox, verify, turns });
     watchOwnTree({ bb, store, inbox });
     watchCompactedContext({ bb, store, reading: compacted });
-    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) } };
+    return { spawner, inbox, verify, agents, chats, turnEnds, prWatch, finalChecks, viewWatch, issueTags, relay, rpc: { ...memoryHandlers(store, memory, inbox), ...boardHandlers({ store, board, needsYou, inbox, answer }), ...settingsHandlers({ bb, store, onChange: (id) => invalidated.push(settingsTag(id)) }), ...openIssuesHandler({ store, board }), ...feedHandlers({ store, reader: createFeedReader(bb, store), inbox }), ...managerHandlers({ bb, store, chats, onChange: refreshCoordinators }), ...chats.handlers, ...questionHandlers(chatQuestions), ...attachmentHandlers(bb, store), ...notesHandlers(bb, store) } };
   }
   function heldWhileTaken(turns: IssueTurns): IssueTurns {
     const held =

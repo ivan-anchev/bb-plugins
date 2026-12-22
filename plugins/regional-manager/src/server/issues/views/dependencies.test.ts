@@ -281,7 +281,7 @@ test("a research agent's new turn while the announcement reads its turns announc
   assert.deepEqual(await unblocked(), ["WEB-2 by WEB-1 done"]);
 });
 
-test("an agent thread's event that repeats its status reads no issue again, and refreshes the board; a new status reads them", async () => {
+test("an agent thread's event that changes nothing on the board reads its one thread, no issue, and refreshes nothing; a new status reads the issues", async () => {
   const { kit, coordinatorId, text } = await managing();
   await text("issue_create", ISSUE);
   const builder = threadIn(await text("agent_start", { issue: "WEB-1" }));
@@ -289,27 +289,25 @@ test("an agent thread's event that repeats its status reads no issue again, and 
   await kit.threadNow(builder);
   await settled();
 
+  const releaseHeld = async () => {
+    kit.threadLists.held.splice(0).forEach((release) => release());
+    await settled();
+  };
   kit.threadLists.holding = true;
-  const boards = kit.invalidated().length;
+  const before = kit.invalidated().length;
   await kit.threadNow(builder);
   await settled();
-  assert.deepEqual(kit.threadLists.held, []);
-  assert.deepEqual(kit.invalidated().slice(boards), [`board:${coordinatorId}`]);
-  await kit.starting(builder);
-  await settled();
-  assert.equal(kit.threadLists.held.length, 1);
-  await releaseAll(kit.threadLists);
+  assert.equal(kit.threadLists.held.length, 1, "its own thread is read");
+  await releaseHeld();
+  assert.deepEqual(kit.threadLists.held, [], "and no issue");
+  assert.deepEqual(kit.invalidated().slice(before), [], "nothing is refreshed");
 
-  await kit.idle(builder, "Done.");
-  await settled();
-  await releaseAll(kit.threadLists);
-  kit.threadLists.holding = true;
-  await settled();
-  assert.deepEqual(kit.threadLists.held, []);
   await kit.starting(builder);
   await settled();
-  assert.equal(kit.threadLists.held.length, 1, "the next turn's starting read nothing");
+  await releaseHeld();
+  assert.equal(kit.threadLists.held.length, 1, "a new status reads the issues");
   await releaseAll(kit.threadLists);
+  assert.ok(kit.invalidated().slice(before).includes(`board:${coordinatorId}`), "and refreshes the board");
 });
 
 async function reportThenEnd(how: "deleted" | "archived" | "deleted unseen") {

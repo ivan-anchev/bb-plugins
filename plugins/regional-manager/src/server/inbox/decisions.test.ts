@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { needsYouBadge } from "../../app/needs-you-label.ts";
-import { boardTag, coordinatorContract, issueTag } from "../../contract.ts";
+import { boardTag, coordinatorContract, issueTag, needsYouTag } from "../../contract.ts";
 import { boardGroups, laneOf } from "../../model/board/board-groups.ts";
 import { answerOf, decisionIdSchema } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
@@ -330,7 +330,7 @@ test("a cap question whose issue's pull request merged leaves Needs you, on the 
   assert.equal(kit.store.decision(d1)?.outcome, null, "nothing was written: the question is still unanswered");
 });
 
-test("a cap question asked while the board's host read is held arrives with its issue's reason: the badge counts the issue from the read that placed it, as the board shows it", async () => {
+test("a cap question asked while the view watch's host read is held arrives with its issue's reason: the badge counts the issue from the read that placed it, as the board shows it", async () => {
   const { kit, threadId, coordinatorId } = await coordinating();
   const { issue, agentThreadId } = await startedAgent(kit, threadId);
   await failsVerification(kit, coordinatorId, agentThreadId);
@@ -344,15 +344,14 @@ test("a cap question asked while the board's host read is held arrives with its 
   const running = third.verdict.state === "running" ? third.verdict : assert.fail(`the verdict is ${third.verdict.state}`);
   const checkout = running.checkout ?? assert.fail("no checkout");
 
-  kit.threadLists.holding = true;
-  const badge = kit.rpc.needsYou({ keys: [coordinatorId] });
-  await settled();
+  const { release } = await holdingThreadLists(kit, 1, () => kit.emit("thread.active", { thread: kit.ref(fresh) }));
   kit.store.receiveVerdict(third.id, { state: "returned", attachments: [], verifierThreadId: running.verifierThreadId, headSha: HEAD, checkout, criteria: [{ criterion: "npm test passes", result: "fail", shows: "Ran it.", evidence: "# fail 1" }], blocking: [], findings: [], triage: [], model: { providerId: "codex", model: "gpt-default" }, sameModel: false }, Date.now());
   kit.store.settleReturned(third.id, { kind: "checked", refused: null, ci: { kind: "none" } }, Date.now(), null);
-  kit.threadLists.holding = false;
-  for (const release of kit.threadLists.held.splice(0)) release();
+  const published = kit.invalidated().length;
+  release();
+  assert.ok(await turnsUntil(() => kit.invalidated().slice(published).includes(needsYouTag(coordinatorId))), "the badge is told its count moved");
 
-  assert.deepStrictEqual((await badge)[coordinatorId], 1, "the issue the question flags, once");
+  assert.deepStrictEqual((await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId], 1, "the issue the question flags, once");
   const board = await kit.rpc.board({ coordinatorId });
   assert.deepStrictEqual([board.decisions.length, board.issues.map(({ needsYou }) => needsYou)], [1, ["At its cap of 3 failed verifications: ✗ Failed verification: Retries land with backoff"]]);
 });

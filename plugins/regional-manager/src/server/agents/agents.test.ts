@@ -596,6 +596,7 @@ test("while a cap question is open, agent_stop still stops the agent, and the is
   assert.match(textOf(await kit.call("agent_stop", { agent: "a2" }, threadId)), /^a2 is stopped; it no longer holds WEB-1\./);
   const canceled = await kit.call("issue_update", { id: "WEB-1", status: "canceled" }, threadId);
   assert.ok(!isRefusal(canceled), textOf(canceled));
+  await settled();
   assert.deepEqual((await kit.rpc.needsYou({ keys: [coordinatorId] }))[coordinatorId], 0);
   assert.equal(textOf(await start()), "agent_start is refused: WEB-1 is canceled, so no agent can start on it.", "a closed issue is refused as closed: its question no longer locks it");
   await assert.rejects(async () => kit.rpc.answerDecision({ coordinatorId, decisionId: decisionIdSchema.parse("d1"), answer: "One more round" }), /^.*d1 no longer takes an answer: WEB-1 is Canceled, so no round is left for it to allow\.$/);

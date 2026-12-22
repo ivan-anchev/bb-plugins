@@ -15,10 +15,11 @@ type Deps = {
   views: Pick<CurrentViews, "whileCurrent">;
   inbox: Pick<Inbox, "unblocked">;
   publish(id: CoordinatorId): void;
+  observed(id: CoordinatorId, views: readonly IssueView[]): void;
   now(): number;
 };
 
-export function watchViews({ bb, store, views, inbox, publish, now }: Deps, tickWaitMs = TICK_WAIT_MS) {
+export function watchViews({ bb, store, views, inbox, publish, observed, now }: Deps, tickWaitMs = TICK_WAIT_MS) {
   const running = new Map<CoordinatorId, Promise<void>>();
   const told = new Map<CoordinatorId, number>();
   const outwaited = new WeakSet<Promise<void>>();
@@ -31,6 +32,7 @@ export function watchViews({ bb, store, views, inbox, publish, now }: Deps, tick
 
   function observe(id: CoordinatorId, current: readonly IssueView[]): number {
     inbox.unblocked(id, current);
+    observed(id, current);
     return store.observeStatuses(id, current, now());
   }
 
