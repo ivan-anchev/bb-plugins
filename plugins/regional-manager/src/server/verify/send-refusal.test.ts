@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bbHttpError } from "../test-harness.ts";
+import { bbHttpError } from "../testing/helpers.ts";
 import { refusalOf } from "./send-refusal.ts";
 
 test("only bb's answers from before it takes a message prove a refusal, each by its status and code", () => {

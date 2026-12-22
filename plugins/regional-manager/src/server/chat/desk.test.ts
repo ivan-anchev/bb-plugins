@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bbHttpError, harness, levels, newThreadRequest, settled } from "../test-harness.ts";
-import { asShown } from "./fake-desk.ts";
+import { levels } from "../testing/fake-bb/catalog.ts";
+import { harness } from "../testing/harness.ts";
+import { bbHttpError, newThreadRequest, settled } from "../testing/helpers.ts";
+import { asShown } from "../testing/fake-bb/desk.ts";
 
 /**
  * Each provider's catalog in bb for these tests: Claude Code with a model that lists only Low (as
@@ -346,8 +348,8 @@ for (const replaced of [false, true]) {
     const holding = new Set<Set<unknown>>();
     const add = Set.prototype.add;
     Set.prototype.add = function (this: Set<unknown>, value: unknown) {
-      // why only what show() adds: it marks a turn closed failed; the tick's own passing sets come and go.
-      if (value === chatThreadId && /at show \(.*chat\/relay\.ts/.test(new Error().stack ?? "")) add.call(holding, this);
+      // why only what keep() adds: it marks a turn closed failed; the tick's own passing sets come and go.
+      if (value === chatThreadId && /\bkeep \(.*chat\/relay\/state\.ts/.test(new Error().stack ?? "")) add.call(holding, this);
       return add.call(this, value);
     };
     try {

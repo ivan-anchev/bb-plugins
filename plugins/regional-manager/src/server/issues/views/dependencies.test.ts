@@ -4,7 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
-import { coordinating, failsVerification, HEAD, isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks, type FakePr } from "../../test-harness.ts";
+import { HEAD } from "../../testing/fake-bb/environments.ts";
+import { type FakePr } from "../../testing/fake-forges.ts";
+import { coordinating, failsVerification } from "../../testing/flows.ts";
+import { isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks } from "../../testing/helpers.ts";
 
 const RESEARCH = { kind: "research", title: "Pick a card vault", description: "Which vault fits our PCI scope.", brief: "Compare Vault and KMS.", doneCriteria: [] };
 const REPORT = "## Recommendation\n\nVault: it keeps card data inside our PCI scope.";

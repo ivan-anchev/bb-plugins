@@ -7,7 +7,8 @@ import { coordinatorContract } from "../../contract.ts";
 import { decisionIdSchema, type Outcome } from "../../model/decision.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
-import { coordinating, isRefusal, ISSUE, newSubmission, settled, startedAgent, textOf, threadIn, toCap } from "../test-harness.ts";
+import { coordinating, startedAgent, toCap } from "../testing/flows.ts";
+import { isRefusal, ISSUE, newSubmission, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 type Kit = Awaited<ReturnType<typeof coordinating>>["kit"];
 

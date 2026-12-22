@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coordinating, doorbellOf, isRefusal, settled, textOf } from "../test-harness.ts";
+import { coordinating } from "../testing/flows.ts";
+import { doorbellOf, isRefusal, settled, textOf } from "../testing/helpers.ts";
 
 const HOUR = 3_600_000;
 

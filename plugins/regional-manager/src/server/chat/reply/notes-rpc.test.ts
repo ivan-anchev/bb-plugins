@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import { idsInMessage, noteIdSchema } from "../../../model/chat/note.ts";
-import { memoryStorage } from "../../memory-storage.ts";
-import { coordinating, harness, ISSUE, issueIn, newThreadRequest, settled, textOf } from "../../test-harness.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { harness } from "../../testing/harness.ts";
+import { ISSUE, issueIn, newThreadRequest, settled, textOf } from "../../testing/helpers.ts";
 
 // Show in work thread: each message the manager writes in its chat opens its hidden work thread at
 // the work turn that wrote it. A message 0.61 to 0.65 posted with rows, news that joined it while

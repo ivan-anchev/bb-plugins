@@ -1,6 +1,6 @@
 // A message as bb records it in a thread's request (client/turn/requested): its parts, each text,
 // an image or a file. The chat reads one back from bb's events to send the user's message on again
-// (server/chat/relay.ts), so it is parsed here, to the SDK's own PromptInput shape (bb 0.52). Update
+// (server/chat/relay/forward.ts), so it is parsed here, to the SDK's own PromptInput shape (bb 0.52). Update
 // it with the SDK: the compile-time check below fails when the shapes part.
 import type { experimental_PluginServerBridgeTurnStartParams as TurnStart } from "@get-bb/plugin-sdk";
 import { z } from "zod";

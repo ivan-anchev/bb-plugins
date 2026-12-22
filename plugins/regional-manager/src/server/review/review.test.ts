@@ -11,10 +11,13 @@ import type { InteractionPayload } from "../../model/interaction.ts";
 import type { Round } from "../../model/feed/round.ts";
 import type { Review } from "../../model/verdict/review.ts";
 import type { Verdict } from "../../model/verdict/verdict.ts";
-import { memoryStorage } from "../memory-storage.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
 import { MIGRATIONS } from "../store/migrations.ts";
-import { failWrites } from "../store/test-store.ts";
-import { ANCHOR_RULE_TEXT, coordinating, HEAD, isRefusal, levels, settled, startedAgent, textOf, threadIn, toCap } from "../test-harness.ts";
+import { failWrites } from "../testing/test-store.ts";
+import { levels } from "../testing/fake-bb/catalog.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent, toCap } from "../testing/flows.ts";
+import { ANCHOR_RULE_TEXT, isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 const a1 = agentIdSchema.parse("a1");
 const CRITERIA = ["npm test passes", "npm run lint prints no errors"];

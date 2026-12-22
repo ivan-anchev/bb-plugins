@@ -10,7 +10,11 @@ import { issueIdSchema } from "../../model/issue/issue.ts";
 import { issueLinkMarkdown } from "../../model/issue/link/issue-link.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
-import { coordinating, harness, HEAD, isRefusal, ISSUE, issueIn, newSubmission, settled, startedAgent, textOf, type FakePr } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { type FakePr } from "../testing/fake-forges.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { harness } from "../testing/harness.ts";
+import { isRefusal, ISSUE, issueIn, newSubmission, settled, textOf } from "../testing/helpers.ts";
 
 
 const NOTES = memoryFileSchema.parse("NOTES.md");

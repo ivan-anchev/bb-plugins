@@ -14,7 +14,7 @@ import type { CoordinatorId } from "../../../model/role.ts";
 import { keptImages, type CopyImages } from "../../attachments/kept-images.ts";
 import type { Store } from "../../store/store.ts";
 import { failed, forManager, type ToolsBb } from "../../tools/tool-kit.ts";
-import type { Relay } from "../relay.ts";
+import type { Relay } from "../relay/relay.ts";
 
 export const REPLY = "crew_reply";
 

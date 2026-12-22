@@ -9,8 +9,10 @@ import { laneOf } from "../../model/board/board-groups.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { issueIdSchema, MAX_CRITERIA } from "../../model/issue/issue.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { coordinating, isRefusal, ISSUE, LOCAL_HOST, settled, startedAgent, textOf } from "../test-harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { LOCAL_HOST } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { isRefusal, ISSUE, settled, textOf } from "../testing/helpers.ts";
 
 const RETRIES = { ...ISSUE, brief: "Retry failed webhook deliveries with backoff." };
 const REPORT = { summary: "Retries land with backoff", did: ["Added exponential backoff"], evidence: ["npm test: 12 passing"], concerns: [], deviations: [], findings: [] };

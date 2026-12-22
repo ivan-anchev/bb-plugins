@@ -6,10 +6,10 @@ import { noteIdSchema, type News, type Note } from "../../../model/chat/note.ts"
 import { pointerOf } from "../../../model/chat/news/pointer.ts";
 import type { Subject } from "../../../model/chat/news/subject.ts";
 import { issueIdSchema, type IssueId } from "../../../model/issue/issue.ts";
-import { memoryStorage } from "../../memory-storage.ts";
+import { memoryStorage } from "../../testing/memory-storage.ts";
 import { MIGRATIONS } from "../migrations.ts";
 import { openStore } from "../store.ts";
-import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../test-store.ts";
+import { failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER } from "../../testing/test-store.ts";
 import type { Chat } from "./chat-store.ts";
 
 // A note is its work turn's one reply: what it says and the images it shows are kept with that reply

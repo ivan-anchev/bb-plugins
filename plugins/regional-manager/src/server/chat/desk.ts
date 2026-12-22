@@ -1,5 +1,5 @@
 // The chat's provider, one per backing provider (model/chat/desks.ts): server-placed, it runs no model.
-// Its bridge is bb's way into the relay (relay.ts): what the user sends, Stop, a restart, and the
+// Its bridge is bb's way into the relay (relay/relay.ts): what the user sends, Stop, a restart, and the
 // models its picker lists; once it recovers, the questions waiting in its chats come back
 // (questions/chat-questions.ts). It keeps nothing of its own: which thread is whose chat is the
 // store's, and a chat's open turn is the relay's. Experimental: it rests on bb's server bridge.
@@ -8,7 +8,7 @@ import { pickedReasoningLevel, type CatalogModel } from "../../model/agent/execu
 import { CHAT_PROVIDERS, deskIdOf, isManagerLevel, type ChatProvider } from "../../model/chat/desks.ts";
 import { loaded } from "../execution/catalog.ts";
 import type { ChatQuestions } from "./questions/chat-questions.ts";
-import type { Relay } from "./relay.ts";
+import type { Relay } from "./relay/relay.ts";
 
 type SdkCatalog = Awaited<ReturnType<BbPluginApi["sdk"]["providers"]["models"]>>;
 type SdkCatalogModel = SdkCatalog["models"][number];
@@ -70,7 +70,7 @@ export function registerDesks(bb: DeskBb, relay: Relay, questions: Pick<ChatQues
         questions.presentOpen(deskId);
         return { inFlight: [] };
       },
-      // why the backing provider's: the chat's picker offers the models its work thread runs on, and a pick moves the work thread (relay.ts).
+      // why the backing provider's: the chat's picker offers the models its work thread runs on, and a pick moves the work thread (relay/forward.ts).
       // why its selected-only models too: a manager can run on one (an alias such as sonnet), and its chat's picker must show it.
       // why refused when bb can't load them: bb shows the picker's load error with its reason, where its fallbacks would offer models the work thread may not run.
       listModels: async () => {

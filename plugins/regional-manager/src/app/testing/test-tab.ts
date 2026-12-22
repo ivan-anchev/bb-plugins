@@ -3,21 +3,21 @@
 // board's read, its feed from issueFeed and the rounds opened in it from roundBodies. bb hands the
 // same params back after a reload, so a tab mounted with them is the tab that survived one. And a
 // BBP-19-shaped feed to mount it with.
-import "../../test-browser.ts";
+import "./test-browser.ts";
 import assert from "node:assert/strict";
 import type { ExperimentalFilePreviewOptions, JsonValue, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, within } from "@testing-library/react";
-import { coordinatorContract, issueTag, parseRoundBodyKey, type IssueFeed, type IssueRow } from "../../../contract.ts";
-import { agentIdSchema } from "../../../model/agent/agent.ts";
-import { handoffIdSchema } from "../../../model/agent/handoff.ts";
-import { decisionIdSchema } from "../../../model/decision.ts";
-import type { Entry } from "../../../model/feed/entry.ts";
-import { roundKeySchema, type Round, type RoundBody } from "../../../model/feed/round.ts";
-import { issueIdSchema } from "../../../model/issue/issue.ts";
-import { coordinatorIdSchema } from "../../../model/role.ts";
-import type { CriterionResult, ShownVerdict } from "../../../model/verdict/verdict.ts";
-import { PROJECT, PROVIDERS, sidebarThread } from "../../test-sidebar.ts";
+import { coordinatorContract, issueTag, parseRoundBodyKey, type IssueFeed, type IssueRow } from "../../contract.ts";
+import { agentIdSchema } from "../../model/agent/agent.ts";
+import { handoffIdSchema } from "../../model/agent/handoff.ts";
+import { decisionIdSchema } from "../../model/decision.ts";
+import type { Entry } from "../../model/feed/entry.ts";
+import { roundKeySchema, type Round, type RoundBody } from "../../model/feed/round.ts";
+import { issueIdSchema } from "../../model/issue/issue.ts";
+import { coordinatorIdSchema } from "../../model/role.ts";
+import type { CriterionResult, ShownVerdict } from "../../model/verdict/verdict.ts";
+import { PROJECT, PROVIDERS, sidebarThread } from "../test-sidebar.ts";
 
 // why: jsdom has none of these; the working ring asks for Reduce motion and a canvas.
 Object.assign(globalThis, {
@@ -29,7 +29,7 @@ Object.assign(globalThis, {
 });
 HTMLCanvasElement.prototype.getContext = () => null;
 
-export const { issueTab } = await import("./issue-tab.tsx");
+export const { issueTab } = await import("../board/issue-tab/issue-tab.tsx");
 
 export const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_1", workThreadId: "thr_1", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
 /** The name bb shows COORDINATOR's thread by, which names the regional manager. */

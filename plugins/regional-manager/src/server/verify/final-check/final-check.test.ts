@@ -5,7 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import type { FinalCheck } from "../../../model/verdict/check.ts";
-import { coordinating, HEAD, isRefusal, ISSUE, levels, settled, textOf, threadIn, withoutLinks } from "../../test-harness.ts";
+import { levels } from "../../testing/fake-bb/catalog.ts";
+import { HEAD } from "../../testing/fake-bb/environments.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks } from "../../testing/helpers.ts";
 
 const i1 = issueIdSchema.parse("WEB-1");
 const PARENT = { ...ISSUE, title: "Card vault", description: "Cards are stored in a vault, never in our database.", brief: "Split into sub-issues.", doneCriteria: ["npm run vault-suite passes on the default branch"] };

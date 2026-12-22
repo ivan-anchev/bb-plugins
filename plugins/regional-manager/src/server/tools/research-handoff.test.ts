@@ -7,9 +7,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { issueIdSchema } from "../../model/issue/issue.ts";
 import { memoryFileSchema } from "../../model/memory-file.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { failWrites } from "../store/test-store.ts";
-import { coordinating, HEAD, isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks } from "../test-harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { failWrites } from "../testing/test-store.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating } from "../testing/flows.ts";
+import { isRefusal, ISSUE, settled, textOf, threadIn, withoutLinks } from "../testing/helpers.ts";
 
 const RESEARCH = {
   kind: "research",

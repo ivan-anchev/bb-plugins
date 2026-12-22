@@ -7,7 +7,7 @@ import { createElement, type ReactNode } from "react";
 import type { IssueFeed } from "../../../../../contract.ts";
 import type { Entry } from "../../../../../model/feed/entry.ts";
 import type { RoundBody } from "../../../../../model/feed/round.ts";
-import { bodyOf, CRITERIA, FEED, issue, opened, roundKey, SHOWS } from "../../test-tab.ts";
+import { bodyOf, CRITERIA, FEED, issue, opened, roundKey, SHOWS } from "../../../../testing/test-tab.ts";
 
 // An issue's Done when: folded as its Brief is, its head a square per round summing its verdict;
 // opened, each criterion whole as Markdown with a square per round, matched to the words that round

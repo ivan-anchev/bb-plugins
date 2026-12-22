@@ -4,7 +4,7 @@ import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { coordinatorContract, type IssueFeed } from "../../../contract.ts";
 import type { PrSnapshot } from "../../../model/verdict/pr.ts";
-import { agent, COORDINATOR, FEED, headings, id, issue, issueTab, mount, opened, SHA } from "./test-tab.ts";
+import { agent, COORDINATOR, FEED, headings, id, issue, issueTab, mount, opened, SHA } from "../../testing/test-tab.ts";
 
 // An issue's own tab: its head from the board's row, then what its feed read adds, its description and
 // relations; the feed itself is feed/feed.test.ts's.

@@ -108,7 +108,7 @@ export const idsInMessage = (markdown: string): NoteId[] => idsOfDirective(new R
 
 /**
  * The one note the plugin makes of the manager's words: a user's turn that ended with no reply
- * (relay.ts's fallback). why the plugin splits here and nowhere else: no call means no summary was
+ * (relay/settle.ts's fallback). why the plugin splits here and nowhere else: no call means no summary was
  * written, and posting the words whole is the wall a note replaces. Two rules, and no third:
  * a short answer, one that passes as a summary once its references are written inline, is posted
  * as written, with no Details row; anything else leads with the first sentence of the words a reader

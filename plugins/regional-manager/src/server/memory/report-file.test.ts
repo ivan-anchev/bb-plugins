@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { issueIdSchema } from "../../model/issue/issue.ts";
-import { freshStore, MANAGER } from "../store/test-store.ts";
+import { freshStore, MANAGER } from "../testing/test-store.ts";
 import { openMemoryRoot } from "./memory-files.ts";
 import { reportFileOf, storeReport } from "./report-file.ts";
 

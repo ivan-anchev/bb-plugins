@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { attachmentIdSchema, attachmentUrl } from "../../model/attachment.ts";
 import { decisionIdSchema } from "../../model/decision.ts";
 import { markdownImages } from "../../model/markdown.ts";
-import { coordinating, ISSUE, isRefusal, LOCAL_HOST, settled, textOf, threadIn } from "../test-harness.ts";
+import { LOCAL_HOST } from "../testing/fake-bb/environments.ts";
+import { coordinating } from "../testing/flows.ts";
+import { ISSUE, isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
 
 // A question's images: written into its context and options' details as Markdown, ![alt](path), and
 // copied in by crew_ask_user as it asks, each pointed at its copy with its file's name as its title,

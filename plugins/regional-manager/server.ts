@@ -8,7 +8,7 @@ import { createAgents } from "./src/server/agents/agents.ts";
 import { createChats } from "./src/server/chat/lifecycle/chats.ts";
 import { registerDesks } from "./src/server/chat/desk.ts";
 import { createChatQuestions, questionHandlers } from "./src/server/chat/questions/chat-questions.ts";
-import { createRelay } from "./src/server/chat/relay.ts";
+import { createRelay } from "./src/server/chat/relay/relay.ts";
 import { registerReplyTool } from "./src/server/chat/reply/reply-tool.ts";
 import { answerWorkThreadQuestions } from "./src/server/chat/work-asks.ts";
 import { defaultBranchReader, placementFactsReader } from "./src/server/agents/environments.ts";

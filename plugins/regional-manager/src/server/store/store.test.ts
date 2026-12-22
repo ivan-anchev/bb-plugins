@@ -14,13 +14,13 @@ import type { Avatar } from "../../model/profile/avatar.ts";
 import type { NewProfile } from "../../model/profile/profile.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
 import type { StartChoices } from "../../contract.ts";
-import { memoryStorage } from "../memory-storage.ts";
-import { newThreadRequest } from "../test-harness.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
+import { newThreadRequest } from "../testing/helpers.ts";
 import type { Chat } from "./chat/chat-store.ts";
 import type { NewAgent } from "./issue/agents-store.ts";
 import { MIGRATIONS } from "./migrations.ts";
 import { openStore, type Store } from "./store.ts";
-import { AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "./test-store.ts";
+import { AVATAR, EXECUTION, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../testing/test-store.ts";
 
 test("a fresh database holds the design's tables and indexes, and nothing else", () => {
   const { db } = freshStore();

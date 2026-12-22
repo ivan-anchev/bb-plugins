@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { coordinatorContract, typedText } from "./contract.ts";
-import { newThreadRequest } from "./server/test-harness.ts";
+import { newThreadRequest } from "./server/testing/helpers.ts";
 
 const startInput = coordinatorContract.startCoordinator.input;
 const COORDINATOR = "6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10";

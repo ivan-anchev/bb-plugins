@@ -7,10 +7,11 @@ import { test } from "node:test";
 import plugin from "../../../server.ts";
 import { settingsTag, coordinatorContract as contract } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
-import { memoryStorage } from "../memory-storage.ts";
+import { memoryStorage } from "../testing/memory-storage.ts";
 import { MIGRATIONS } from "../store/migrations.ts";
 import { openStore } from "../store/store.ts";
-import { coordinating, doorbellOf, newThreadRequest, settled, textOf } from "../test-harness.ts";
+import { coordinating } from "../testing/flows.ts";
+import { doorbellOf, newThreadRequest, settled, textOf } from "../testing/helpers.ts";
 
 const CODEX_WINDOW = 258_400;
 

@@ -13,10 +13,11 @@ import type { CoordinatorId } from "../../model/role.ts";
 import type { CheckoutRead } from "../../model/verdict/checkout.ts";
 import type { PrSnapshot } from "../../model/verdict/pr.ts";
 import type { Store } from "../store/store.ts";
-import { failOnMustFix, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../store/test-store.ts";
+import { failOnMustFix, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, passWithShouldFix, startAgent } from "../testing/test-store.ts";
 import type { ListBb } from "../agents/threads.ts";
 import { createFeedReader } from "./feed-reader.ts";
-import { coordinating, doorbellOf, failsVerification, ISSUE, isRefusal, issueIn, settled, startedAgent, textOf, threadIn, newSubmission, toCap } from "../test-harness.ts";
+import { coordinating, failsVerification, startedAgent, toCap } from "../testing/flows.ts";
+import { doorbellOf, ISSUE, isRefusal, issueIn, settled, textOf, threadIn, newSubmission } from "../testing/helpers.ts";
 import { feedHandlers } from "./feed-rpc.ts";
 
 const SHA = "a".repeat(40);

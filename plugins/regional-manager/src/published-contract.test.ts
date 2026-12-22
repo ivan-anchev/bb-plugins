@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import plugin from "../server.ts";
-import { harness, newThreadRequest, profileNamed } from "./server/test-harness.ts";
+import { harness } from "./server/testing/harness.ts";
+import { newThreadRequest, profileNamed } from "./server/testing/helpers.ts";
 import type { Profile } from "./model/profile/profile.ts";
 
 const SIDEBAR = { kind: "plugin", pluginId: "activity-sidebar" } as const;
@@ -41,7 +42,7 @@ test("its published output names each started manager's id, threadId, workThread
   assertRequired(started, ["id", "threadId", "workThreadId", "description", "avatar"], "coordinators");
 });
 
-// why only the start's own facts here: a plugin loaded beside the harness gets no desk turns, so its chat never passes its goal on (chats.test.ts covers that).
+// why only the start's own facts here: a plugin loaded beside the harness gets no desk turns, so its chat never passes its goal on (started-in-chat.test.ts covers that).
 test("a started manager is published as exactly its id, threadId, workThreadId, projectId, description and avatar: the chat it opens in, and its work thread, null until the chat passes on its first message", async () => {
   const loaded = harness().load(plugin);
   const profile = profileNamed("Webhooks");

@@ -2,7 +2,9 @@
 // its agents and its verifiers call them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coordinating, HEAD, isRefusal, issueIn, settled, textOf, threadIn } from "../../test-harness.ts";
+import { HEAD } from "../../testing/fake-bb/environments.ts";
+import { coordinating } from "../../testing/flows.ts";
+import { isRefusal, issueIn, settled, textOf, threadIn } from "../../testing/helpers.ts";
 
 const HANDED = { did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 const PR_URL = "https://github.com/acme/webhooks/pull/41";

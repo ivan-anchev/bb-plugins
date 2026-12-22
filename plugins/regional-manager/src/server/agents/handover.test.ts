@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { laneOf } from "../../model/board/board-groups.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
-import { bbHttpError, coordinating, HEAD, isRefusal, LOCAL_HOST, settled, startedAgent, textOf, threadIn } from "../test-harness.ts";
-import { takeUnread } from "../store/test-store.ts";
+import { HEAD, LOCAL_HOST } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { bbHttpError, isRefusal, settled, textOf, threadIn } from "../testing/helpers.ts";
+import { takeUnread } from "../testing/test-store.ts";
 
 const a1 = agentIdSchema.parse("a1");
 const a2 = agentIdSchema.parse("a2");

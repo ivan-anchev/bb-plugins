@@ -6,7 +6,7 @@ import { commentIdSchema } from "../../../model/feed/comment-id.ts";
 import { closesOf } from "../../../model/issue/relations.ts";
 import { issueViews, type IssueView } from "../../../model/issue/status.ts";
 import type { PrSnapshot } from "../../../model/verdict/pr.ts";
-import { askedOnNoIssue, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, takeUnread } from "../test-store.ts";
+import { askedOnNoIssue, failWrites, filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, takeUnread } from "../../testing/test-store.ts";
 
 /** A question's context and options as a manager writes them: Markdown, and one option with no details. */
 const CONTEXT = "Deliveries are lost on restart.\n\n| Queue | Deployed |\n| --- | --- |\n| SQS | yes |";

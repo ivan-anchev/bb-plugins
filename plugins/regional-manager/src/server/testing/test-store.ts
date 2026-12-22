@@ -3,7 +3,7 @@
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import type { PluginStorage } from "@get-bb/plugin-sdk";
-import { memoryStorage } from "../memory-storage.ts";
+import { memoryStorage } from "./memory-storage.ts";
 import { randomUUID } from "node:crypto";
 import type { AgentId } from "../../model/agent/agent.ts";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
@@ -15,7 +15,7 @@ import { issueKeySchema } from "../../model/issue/key/issue-key.ts";
 import type { Avatar } from "../../model/profile/avatar.ts";
 import { coordinatorIdSchema, type CoordinatorId } from "../../model/role.ts";
 import type { StoredEvent } from "../../model/inbox/inbox-event.ts";
-import { openStore, type Store } from "./store.ts";
+import { openStore, type Store } from "../store/store.ts";
 
 export const MANAGER = coordinatorIdSchema.parse("6f1c2a52-6b8e-4c43-9a51-1d6a3c0b7e10");
 export const OTHER_MANAGER = coordinatorIdSchema.parse("9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d");

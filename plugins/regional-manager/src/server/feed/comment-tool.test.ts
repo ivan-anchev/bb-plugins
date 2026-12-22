@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { agentIdSchema } from "../../model/agent/agent.ts";
 import { wakes } from "../../model/inbox/inbox-event.ts";
 import { issueIdSchema } from "../../model/issue/issue.ts";
-import { coordinating, HEAD, isRefusal, ISSUE, issueIn, settled, startedAgent, textOf, newSubmission } from "../test-harness.ts";
+import { HEAD } from "../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../testing/flows.ts";
+import { isRefusal, ISSUE, issueIn, settled, textOf, newSubmission } from "../testing/helpers.ts";
 
 const DONE = { status: "done", summary: "Retries land", did: ["Added retries"], evidence: ["npm test: 12 passing"], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 

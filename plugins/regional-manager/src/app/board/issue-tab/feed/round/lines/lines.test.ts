@@ -6,7 +6,7 @@ import { bodyOf as bodyOfCheck, type RoundBody } from "../../../../../../model/f
 import { checkIdSchema, type Check } from "../../../../../../model/verdict/check.ts";
 import { reviewSchema } from "../../../../../../model/verdict/review.ts";
 import { storedVerdictSchema, withReview, type ShownVerdict } from "../../../../../../model/verdict/verdict.ts";
-import { agent, bodyOf, COORDINATOR, id, issue, opened, SHA } from "../../../test-tab.ts";
+import { agent, bodyOf, COORDINATOR, id, issue, opened, SHA } from "../../../../../testing/test-tab.ts";
 
 // An open round's findings, a line each: its mark, labelled with its severity and what it does to
 // the work, its severity, its title and its place; a card on hover and focus; its claim, the

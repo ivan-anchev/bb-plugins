@@ -58,7 +58,7 @@ type Deps = {
   onChange(id: CoordinatorId): void;
   /** Copies in the images a question shows (copy-in.ts imageCopier). */
   copyImages: CopyImages;
-  /** Runs as the manager speaks to the user other than with crew_reply, ending a turn quietly or asking in its chat: its chat then posts none of that turn's words (chat/relay.ts). */
+  /** Runs as the manager speaks to the user other than with crew_reply, ending a turn quietly or asking in its chat: its chat then posts none of that turn's words (chat/relay/reply.ts). */
   spoke(id: CoordinatorId): Promise<void>;
   /** Shows a question asked on no issue as a card in the manager's chat. */
   chatQuestions: Pick<ChatQuestions, "present">;

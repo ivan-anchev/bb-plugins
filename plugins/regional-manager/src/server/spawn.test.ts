@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BB_DEFAULT, coordinating, harness, isRefusal, ISSUE, newThreadRequest, settled, startedAgent, textOf } from "./test-harness.ts";
+import { BB_DEFAULT } from "./testing/fake-bb/catalog.ts";
+import { coordinating, startedAgent } from "./testing/flows.ts";
+import { harness } from "./testing/harness.ts";
+import { isRefusal, ISSUE, newThreadRequest, settled, textOf } from "./testing/helpers.ts";
 
 const goalOf = (kit: ReturnType<typeof harness>, threadId: string): string => {
   const role = kit.store.roleOfThread(threadId);

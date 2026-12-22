@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { attachmentIdSchema, type CopiedAttachment } from "../../model/attachment.ts";
-import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../store/test-store.ts";
+import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../testing/test-store.ts";
 import { attachmentHandlers } from "./open-attachment.ts";
 
 type OpenAttachmentBb = Parameters<typeof attachmentHandlers>[0];

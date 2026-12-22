@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { attachmentIdSchema, type CopiedAttachment } from "../../model/attachment.ts";
-import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../store/test-store.ts";
+import { filedIssue, freshStore, MANAGER, newIssue, OTHER_MANAGER, startAgent } from "../testing/test-store.ts";
 import { attachmentRoute } from "./attachment-route.ts";
 
 // The route serves an attachment's bytes, as stored with its handoff, only within the manager the URL

@@ -3,7 +3,9 @@ import { test } from "node:test";
 import type { InboxEvent } from "../../../model/inbox/inbox-event.ts";
 import { issueIdSchema } from "../../../model/issue/issue.ts";
 import type { IssueStatus } from "../../../model/issue/status.ts";
-import { coordinating, HEAD, settled, startedAgent, textOf } from "../../test-harness.ts";
+import { HEAD } from "../../testing/fake-bb/environments.ts";
+import { coordinating, startedAgent } from "../../testing/flows.ts";
+import { settled, textOf } from "../../testing/helpers.ts";
 
 const DONE = { status: "done", summary: "Retries land with backoff", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [], headSha: HEAD };
 const PASS = { criteria: [{ criterion: 1, result: "pass", shows: "Ran it.", evidence: "# pass 1" }], findings: [], triage: [] };

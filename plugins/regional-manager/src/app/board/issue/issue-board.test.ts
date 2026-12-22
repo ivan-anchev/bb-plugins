@@ -1,4 +1,4 @@
-import "../../test-browser.ts";
+import "../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";

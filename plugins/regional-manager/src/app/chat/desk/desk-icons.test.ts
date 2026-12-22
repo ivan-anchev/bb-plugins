@@ -1,4 +1,4 @@
-import "../../test-browser.ts";
+import "../../testing/test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import type { PluginProvidersState } from "@get-bb/plugin-sdk/app";
