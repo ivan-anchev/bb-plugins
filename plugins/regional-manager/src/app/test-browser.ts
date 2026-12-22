@@ -6,6 +6,7 @@
 // dynamically, after this, since a static import is loaded before any module runs.
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
@@ -32,6 +33,44 @@ Object.defineProperty(window.Element.prototype, "animate", { configurable: true,
 // why: jsdom has no ResizeObserver, and lays nothing out, so nothing resizes; a test that resizes something plays its own.
 Object.assign(globalThis, { ResizeObserver: class { observe() {} unobserve() {} disconnect() {} } });
 window.Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
+// why: renderSlot's query client is never cleared, so each query and mutation a test leaves behind
+// keeps a five-minute garbage-collection timer that holds the file's process open. Query's timers are
+// noted as they start, and once the file's tests are done, every one still waiting is cancelled. They
+// run on node's own timers, taken here, so a test that mocks setTimeout can't start one on its mock
+// clock and cancel another on it. Query is loaded in a hook, after this module: it decides as it
+// loads whether it runs in a browser, and a static import here would load it before the window exists.
+const queryTimers = new Set<NodeJS.Timeout>();
+const clock = { setTimeout, clearTimeout, setInterval, clearInterval };
+before(async () => {
+  const { timeoutManager } = await import("@tanstack/react-query");
+  timeoutManager.setTimeoutProvider<NodeJS.Timeout>({
+    setTimeout: (callback, delay) => {
+      const timer = clock.setTimeout(() => {
+        queryTimers.delete(timer);
+        callback();
+      }, delay);
+      queryTimers.add(timer);
+      return timer;
+    },
+    clearTimeout: (timer) => {
+      if (timer) queryTimers.delete(timer);
+      clock.clearTimeout(timer);
+    },
+    setInterval: (callback, delay) => {
+      const timer = clock.setInterval(callback, delay);
+      queryTimers.add(timer);
+      return timer;
+    },
+    clearInterval: (timer) => {
+      if (timer) queryTimers.delete(timer);
+      clock.clearInterval(timer);
+    },
+  });
+});
+after(() => {
+  for (const timer of queryTimers) clock.clearTimeout(timer);
+  queryTimers.clear();
+});
 
 registerHooks({
   load(url, context, nextLoad) {

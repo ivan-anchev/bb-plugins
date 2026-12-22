@@ -2,7 +2,7 @@ import "../test-browser.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
-import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { coordinatorContract as contract, type Coordinator } from "../../contract.ts";
 import { coordinatorIdSchema } from "../../model/role.ts";
@@ -50,7 +50,7 @@ for (const [label, threadId, coordinator] of [
   test(`${label} shows no Work thread`, async () => {
     const view = mount(threadId, coordinator);
     await waitFor(() => assert.equal(view.rpcCalls.length, 1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     assert.equal(view.queryByRole("button"), null);
   });
 }
