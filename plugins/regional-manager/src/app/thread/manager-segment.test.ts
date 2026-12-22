@@ -1,9 +1,10 @@
-import "../testing/test-browser.ts";
+import { gestures } from "../testing/gestures.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor } from "@testing-library/react";
-import { createElement, Fragment, useState } from "react";
+import userEvent from "@testing-library/user-event";
+import { createElement, useState } from "react";
 import { COORDINATORS_TAG, coordinatorContract as contract, type Coordinator } from "../../contract.ts";
 import type { Avatar } from "../../model/profile/avatar.ts";
 import type { Profile } from "../../model/profile/profile.ts";
@@ -15,13 +16,14 @@ const { managerSegment } = await import("./manager-segment.tsx");
 
 afterEach(() => {
   cleanup();
+  gestures.reset();
   localStorage.clear();
 });
 
 function ContextRow({ threadId }: { threadId: string }) {
   const [isExpanded, setExpanded] = useState(false);
   const props = { threadId, projectId: PROJECT.id, environment: null, segments: [], isExpanded, onToggle: () => setExpanded((expanded) => !expanded), toggleRef: () => {}, collapseRef: () => {} };
-  return createElement(Fragment, null, createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
+  return createElement("div", { "data-promptbox-shell": "" }, createElement("textarea", { "aria-label": "Prompt" }), createElement(managerSegment.summary, props), createElement(managerSegment.details, props));
 }
 
 function mount(threadId: string, saved: Promise<void> = Promise.resolve(), avatar: Avatar = { kind: "blob", shape: "bear", hue: "green", expression: "neutral" }) {
@@ -41,12 +43,23 @@ function mount(threadId: string, saved: Promise<void> = Promise.resolve(), avata
   return { view, saves };
 }
 
-test("a regional manager's thread shows its blob and its name, and not its description", async () => {
+test("a regional manager's thread shows its avatar and its name, and not its description", async () => {
   const { view } = mount("thr_1");
 
   assert.ok(await view.findByText("Webhooks"));
-  assert.ok(view.container.querySelector('[fill="#5ac078"]'), "its green blob");
+  assert.ok(view.container.querySelector('svg[data-mark="Umbrella"]'), "its avatar");
   assert.equal(view.queryByText("Moves webhooks off cron."), null);
+});
+
+test("a pointer entering the thread's composer plays the avatar above it once, and moving on to its name plays nothing more", async () => {
+  const { view } = mount("thr_1");
+  const name = await view.findByText("Webhooks");
+  const user = userEvent.setup();
+  await user.hover(view.getByRole("textbox", { name: "Prompt" }));
+  assert.deepEqual([...new Set(gestures.taken().map(({ mark }) => mark))], ["Umbrella"]);
+  gestures.finish();
+  await user.hover(name);
+  assert.deepEqual(gestures.taken(), []);
 });
 
 test("any other thread shows nothing", async () => {
@@ -56,7 +69,7 @@ test("any other thread shows nothing", async () => {
   assert.equal(view.container.textContent, "");
 });
 
-test("pressing the blob and name opens the profile's editor on the name, and Save sends the changed profile, closes it and gives the focus back to them", async () => {
+test("pressing the avatar and name opens the profile's editor on the name, and Save sends the changed profile, closes it and gives the focus back to them", async () => {
   const { view, saves } = mount("thr_1");
   const toggle = await view.findByRole("button", { name: "Webhooks, edit profile" });
   toggle.focus();
@@ -66,7 +79,7 @@ test("pressing the blob and name opens the profile's editor on the name, and Sav
   assert.ok(document.activeElement === name, "the focus the toggle had moves to the name");
 
   fireEvent.change(name, { target: { value: "Webhooks v2" } });
-  fireEvent.click(view.getByRole("radio", { name: "Cat" }));
+  fireEvent.click(view.getByRole("radio", { name: "Periscope" }));
   fireEvent.click(view.getByRole("radio", { name: "Teal" }));
   view.getByRole("button", { name: "Save" }).focus();
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Save" })));
@@ -76,7 +89,7 @@ test("pressing the blob and name opens the profile's editor on the name, and Sav
   assert.equal(view.queryByRole("form", { name: "Edit profile" }), null);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   assert.ok(document.activeElement === toggle, "the focus goes back to the toggle");
-  await waitFor(() => assert.ok(view.container.querySelector('[fill="#55b5a4"]'), "the new teal blob"));
+  await waitFor(() => assert.ok(view.container.querySelector('svg[data-mark="Periscope"]'), "the new avatar"));
 });
 
 test("Esc closes an edit nothing changed in, with the focus back on the toggle; Cancel drops one that has changes", async () => {

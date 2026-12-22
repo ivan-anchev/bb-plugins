@@ -3,7 +3,7 @@ import type { AgentId } from "../../../../model/agent/agent.ts";
 import type { CommentAuthor } from "../../../../model/feed/comment.ts";
 import { STATUS_LABELS, type IssueStatus } from "../../../../model/issue/status.ts";
 import type { CoordinatorId } from "../../../../model/role.ts";
-import { AvatarBlob } from "../../../profile/avatar.tsx";
+import { ManagerAvatar } from "../../../profile/avatar/manager-avatar.tsx";
 import { useManager } from "../../../profile/use-manager.ts";
 import { shortTime } from "../../../ui/time.ts";
 import { StatusGlyph } from "../../issue/status-glyph.tsx";
@@ -20,7 +20,7 @@ export function ManagerName({ coordinatorId }: { coordinatorId: CoordinatorId })
   if (profile === null) return <span className="rmi-actor">Regional manager</span>;
   return (
     <span className="rmi-manager">
-      <AvatarBlob avatar={profile.avatar} size="xs" />
+      <ManagerAvatar avatar={profile.avatar} size="xs" />
       <span className="rmi-actor">{profile.name}</span>
     </span>
   );

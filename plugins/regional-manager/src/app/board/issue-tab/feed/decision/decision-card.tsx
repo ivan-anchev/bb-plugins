@@ -5,6 +5,7 @@ import { isClosed } from "../../../../../model/issue/relations.ts";
 import type { IssueStatus } from "../../../../../model/issue/status.ts";
 import { stillWaits } from "../../../../../model/verdict/rounds/cap.ts";
 import type { CoordinatorId } from "../../../../../model/role.ts";
+import { AVATAR_HOST } from "../../../../profile/avatar/avatar-host.ts";
 import { firstSentence } from "../../../../ui/tab-markdown/first-sentence.ts";
 import { TabMarkdown } from "../../../../ui/tab-markdown/tab-markdown.tsx";
 import { centerInTabPage } from "../../../../ui/tab-page.tsx";
@@ -25,7 +26,7 @@ export function DecisionCard({ coordinatorId, decision, status, onRevealed }: De
     case "recorded":
       return (
         <article className="rmi-decision" aria-label="Decision">
-          <p className="rmi-decision-head">
+          <p {...AVATAR_HOST} className="rmi-decision-head">
             <ManagerName coordinatorId={coordinatorId} /> decided <When at={decision.at} />
           </p>
           <Clamp lines={3} whole={firstSentence} className="rmi-decision-text">
@@ -45,7 +46,7 @@ function Question({ coordinatorId, decision, status, onRevealed }: Omit<Decision
   const card = useRevealed(onRevealed);
   return (
     <article ref={card} tabIndex={-1} className="rmi-decision" aria-label={`Question ${decision.id}`} onKeyDown={pressQuestionKey} onAnimationEnd={ringGone}>
-      <p className="rmi-decision-head">
+      <p {...AVATAR_HOST} className="rmi-decision-head">
         {decision.cap === null ? <ManagerName coordinatorId={coordinatorId} /> : <span className="rmi-actor">The plugin</span>} asked you <When at={decision.at} />
       </p>
       <p className="rmi-decision-text">{decision.question}</p>

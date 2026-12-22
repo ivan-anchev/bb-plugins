@@ -1,5 +1,6 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { boardTag, settingsTag, COORDINATORS_TAG, issueTag, memoryTag, noteTag, privateContract, publishedContract } from "./src/contract.ts";
+import { AVATAR_SETTINGS } from "./src/model/profile/avatar-art.ts";
 import type { CoordinatorId, Role } from "./src/model/role.ts";
 import { registerAgentTools } from "./src/server/agents/agent-tools.ts";
 import { createAgents } from "./src/server/agents/agents.ts";
@@ -55,6 +56,7 @@ import { createPrWatch } from "./src/server/watch/pr-watch.ts";
 export default function plugin(host: BbPluginApi): void {
   const instance = pluginInstance(host);
   const { bb } = instance;
+  bb.settings.define(AVATAR_SETTINGS);
   const written = toldWrites(openStore(bb.storage));
   const store = instance.bind(written.store);
   const memory = openMemoryRoot(bb.storage.database().name, store, (id) => bb.rpc.experimental_invalidate([memoryTag(id)]));

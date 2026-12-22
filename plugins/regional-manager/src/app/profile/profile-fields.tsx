@@ -1,7 +1,8 @@
 import { useId, type Ref } from "react";
 import { DESCRIPTION_MAX, NAME_MAX } from "../../model/profile/profile.ts";
-import { AvatarBlob } from "./avatar.tsx";
-import { AvatarPicker } from "./avatar-picker.tsx";
+import { AVATAR_HOST } from "./avatar/avatar-host.ts";
+import { ManagerAvatar } from "./avatar/manager-avatar.tsx";
+import { AvatarPicker } from "./avatar/avatar-picker.tsx";
 import { GrowingTextarea } from "../ui/growing-textarea.tsx";
 import type { ProfileDraft } from "./profile-draft.ts";
 
@@ -19,8 +20,8 @@ export function ProfileFields({ value, onChange, nameError, nameRef }: ProfileFi
   const ids = useId();
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-3">
-        <AvatarBlob avatar={value.avatar} size="lg" />
+      <div {...AVATAR_HOST} className="flex items-start gap-3">
+        <ManagerAvatar avatar={value.avatar} size="lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <input
             ref={nameRef}

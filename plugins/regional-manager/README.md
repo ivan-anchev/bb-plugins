@@ -41,9 +41,13 @@ its role.
   times. `src/model/decision.ts`: a question put to the user, and an issue's
   decisions: those questions naming it and those recorded on it, oldest first.
   `src/model/profile/`: a regional manager's profile (name, description,
-  avatar), and its avatar: a still blob's look, a shape in one of the
+  avatar), and its avatar: a look, one of 21 shapes in one of the
   user's 11 hues, stored once and never taken from the name; the name is the
   thread's title, which bb keeps, and the store keeps the rest.
+  `avatar-art.ts` in it is the plugin's one setting, which picks the art every
+  look is drawn in: `src/app/profile/avatar/roster/`, the isometric robots and
+  their gestures, or `blob.tsx`, the blobs from before them. Both draw the
+  same stored look, so the setting changes no data.
 - `src/server/`: `store/` holds every SQL statement, one file per cluster
   (issues, agents, checks, inbox, pull requests) composed by `store.ts`, and
   `migrations.ts`, the one list of statements, which only grows; `inbox/` is

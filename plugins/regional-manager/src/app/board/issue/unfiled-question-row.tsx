@@ -4,7 +4,8 @@ import type { Ref } from "react";
 import { coordinatorContract as contract } from "../../../contract.ts";
 import type { UnfiledQuestion } from "../../../model/board/board-groups.ts";
 import type { CoordinatorId } from "../../../model/role.ts";
-import { AvatarBlob } from "../../profile/avatar.tsx";
+import { ManagerAvatar } from "../../profile/avatar/manager-avatar.tsx";
+import { AVATAR_HOST } from "../../profile/avatar/avatar-host.ts";
 import { useManager } from "../../profile/use-manager.ts";
 
 type UnfiledQuestionRowProps = { ref: Ref<HTMLButtonElement>; coordinatorId: CoordinatorId; decision: UnfiledQuestion };
@@ -19,6 +20,7 @@ export function UnfiledQuestionRow({ ref, coordinatorId, decision }: UnfiledQues
   return (
     <div className="rmi-rowbox" data-asks>
       <button
+        {...AVATAR_HOST}
         ref={ref}
         type="button"
         className="rmi-row"
@@ -30,7 +32,7 @@ export function UnfiledQuestionRow({ ref, coordinatorId, decision }: UnfiledQues
           if (started.inChat) void show.mutate({ coordinatorId, decisionId: decision.id }).catch(() => {});
         }}
       >
-        <span className="rmi-slot">{profile !== null && <AvatarBlob avatar={profile.avatar} size="xs" />}</span>
+        <span className="rmi-slot">{profile !== null && <ManagerAvatar avatar={profile.avatar} size="xs" />}</span>
         <span className="rmi-unfiled-question">{decision.question}</span>
       </button>
     </div>

@@ -8,7 +8,6 @@ import { decisionIdSchema } from "../../../../model/decision.ts";
 import { commentIdSchema } from "../../../../model/feed/comment-id.ts";
 import type { Comment } from "../../../../model/feed/comment.ts";
 import type { Entry } from "../../../../model/feed/entry.ts";
-import { HUES } from "../../../../model/profile/avatar.ts";
 import { STATUS_LABELS } from "../../../../model/issue/status.ts";
 import type { PrBadgeFacts, PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { shortTime } from "../../../ui/time.ts";
@@ -387,19 +386,18 @@ test("comments are cards in Activity and the Discussion: the user's says where i
 async function managerReplyByline(options: { managerListed: boolean }) {
   const { tab } = await opened("WEB-1", WEB_1, { feedOf: () => COMMENTED, ...options });
   const head = within(activity(tab()).section.getByRole("article", { name: "Comment m2" })).getAllByRole("paragraph")[0] ?? assert.fail("no head");
-  const hue = HUES[COORDINATOR.avatar.hue];
-  return { avatar: head.querySelector(`svg [fill="${hue}"]`) === null ? null : hue, text: head.textContent };
+  return { mark: head.querySelector("svg")?.dataset.mark ?? null, text: head.textContent };
 }
 
 test("the manager's reply names it as its own thread does: by its avatar and its name", async () => {
-  const { avatar, text } = await managerReplyByline({ managerListed: true });
-  assert.equal(avatar, "#895df3", "its purple avatar");
+  const { mark, text } = await managerReplyByline({ managerListed: true });
+  assert.equal(mark, "Antenna");
   assert.match(text ?? "", /^Webhook retries replied to m1/);
 });
 
 test("while bb lists the manager's thread no more, its reply names it by its role, with no avatar", async () => {
-  const { avatar, text } = await managerReplyByline({ managerListed: false });
-  assert.equal(avatar, null);
+  const { mark, text } = await managerReplyByline({ managerListed: false });
+  assert.equal(mark, null);
   assert.match(text ?? "", /^Regional manager replied to m1/);
 });
 
