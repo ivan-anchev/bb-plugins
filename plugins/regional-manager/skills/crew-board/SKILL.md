@@ -1592,7 +1592,8 @@ Two RPC methods are published to other plugins, `coordinators` and
 and called with `bb.sdk.plugins.callRpc({ pluginId: "regional-manager",
 method, input, outputSchema })`.
 
-`coordinators` (input `{ pictureSize?: number }`, 16 to 96) returns:
+`coordinators` (input `{ pictureSize?: number; gestures?: boolean }`, the size
+16 to 96) returns:
 
 ```ts
 {
@@ -1604,11 +1605,15 @@ method, input, outputSchema })`.
     projectId: string;
     description: string | null;
     avatar: { kind: "blob"; shape: string; hue: string; expression: string };
-    picture?: { size: number; paths: { fill: string; d: string }[] }; // only when asked for with pictureSize, and never while Blob avatars is on
+    picture?: { size: number; paths: Path[] } // only when asked for with pictureSize, and never while Blob avatars is on
+      | { size: number; paths: (Part | Path)[]; gestures: Gesture[] }; // when asked for with gestures: true too
   }[];
   // every manager not started yet: its profile, with no thread
   notStarted: { id: string; name: string; description: string | null; avatar: Avatar }[];
 }
+type Path = { fill: string; d: string; outline?: number }; // outline: also stroked this wide, in its fill
+type Part = { part: string; opacity: number; paths: (Part | Path)[] }; // a group, at its opacity while still
+type Gesture = { smallestSize: number; moves: { part: string; ms: number; after: number; frames: Keyframe[] }[] };
 ```
 
 - **The contract:** `id`, `threadId`, `description`, `avatar` and `picture` of each
@@ -1631,6 +1636,13 @@ method, input, outputSchema })`.
   scheme. Pass `pictureSize` to get it, and draw the `avatar`'s blob where it's
   missing: that's what **Blob avatars** asks for, and what releases before
   pictures draw.
+- **`gestures`:** the robot's hover gesture, the very one this plugin's pages
+  play. Draw each `Part` as an SVG group, and as the pointer enters the row
+  play the first gesture whose `smallestSize` is no more than the size you draw
+  at: animate every group of each move's `part` with its `frames`, for `ms`
+  milliseconds after `after`. The last one, for any size, only lights the
+  lamps. A gesture ends at rest, so let it play out when the pointer leaves,
+  and play none under Reduce motion.
 - **Freshness:** the read is one-shot, so another plugin isn't told when a
   profile changes. Read again on a timer, or when a regional manager's thread
   is created, renamed or archived. **Blob avatars** changing reaches every

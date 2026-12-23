@@ -1,9 +1,11 @@
+import { z } from "zod";
 import type { Fit } from "../drawing.ts";
 import type { PartName } from "../iso/part.ts";
 import { project, type Point, type Point3 } from "../iso/plane.ts";
 
 export type Target = PartName | "lamp" | "glow" | "whole";
-export type Pose = (amount: number) => Keyframe;
+export const poseSchema = z.object({ transform: z.string().optional(), transformOrigin: z.string().optional(), opacity: z.number().optional() });
+export type Pose = (amount: number) => z.infer<typeof poseSchema>;
 export type Move = { target: Target; pose(fit: Fit): Pose; ms: number; after: number; sway: number };
 export type Gesture = { smallestSize: number; moves: readonly Move[] };
 

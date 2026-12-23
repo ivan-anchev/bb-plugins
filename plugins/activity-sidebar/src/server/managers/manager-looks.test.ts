@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import { MANAGER_LOOKS_TAG } from "../../contract.ts";
-import { AVATAR, COORDINATORS as ANSWER, MALFORMED_COORDINATORS as MALFORMED, PICTURED_COORDINATORS as PICTURED } from "../../model/fixtures.ts";
+import { AVATAR, COORDINATORS as ANSWER, MALFORMED_COORDINATORS as MALFORMED, MOVING_COORDINATORS as MOVING, PICTURED_COORDINATORS as PICTURED } from "../../model/fixtures.ts";
 import { openManagerLooks } from "./manager-looks.ts";
 
 type Thread = { originPluginId: string | null; parentThreadId: string | null; isArchived?: boolean };
@@ -61,15 +61,13 @@ test("reads each started manager's id, thread, description and avatar from the R
       { id: "mgr_2", threadId: "thr_sb", description: null, avatar: { ...AVATAR, shape: "bunny", hue: "red" } },
     ],
   });
-  assert.deepEqual(calls, [{ pluginId: "regional-manager", method: "coordinators", input: { pictureSize: 36 } }]);
+  assert.deepEqual(calls, [{ pluginId: "regional-manager", method: "coordinators", input: { pictureSize: 36, gestures: true } }]);
 });
 
-test("passes on each manager's picture when the plugin draws one", async () => {
-  const { looks } = harness(async () => PICTURED);
-  assert.deepEqual(
-    (await looks.read()).looks.map(({ threadId, picture }) => [threadId, picture]),
-    PICTURED.coordinators.map(({ threadId, picture }) => [threadId, picture]),
-  );
+test("passes on each manager's picture and its gestures as the plugin sent them, and no gestures from a release that sends none", async () => {
+  const picturesFrom = async (answer: unknown) => (await harness(async () => answer).looks.read()).looks.map(({ picture }) => picture);
+  assert.deepEqual(await picturesFrom(MOVING), MOVING.coordinators.map(({ picture }) => picture));
+  assert.deepEqual(await picturesFrom(PICTURED), PICTURED.coordinators.map(({ picture }) => ({ ...picture, gestures: [] })));
 });
 
 test("only open managers' looks are passed on: not an archived one's, nor one whose thread is gone", async () => {

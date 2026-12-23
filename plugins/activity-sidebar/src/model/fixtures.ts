@@ -61,12 +61,41 @@ export const COORDINATORS = {
   notStarted: [{ id: "mgr_3", name: "Docs", description: null, avatar: AVATAR }],
 };
 
-/** The same answer while the Regional Manager plugin draws robots: each started manager with its picture. */
+/** The same answer from a release that draws robots but knows no gestures: each started manager with its picture, bare paths. */
 export const PICTURED_COORDINATORS = {
   ...COORDINATORS,
   coordinators: COORDINATORS.coordinators.map((manager, i) => ({
     ...manager,
     picture: { size: 36, paths: [{ fill: "light-dark(#ffffff, #dcdde3)", d: `M${i} 0l4 0 0 4z` }, { fill: "#ffe19c", d: "M9 9l2 0 0 2z" }] },
+  })),
+};
+
+const ARM_LIFTS = [{ transform: "translate(0px,0px)", easing: "ease-out" }, { transform: "translate(0px,-2px)", offset: 0.4 }, { transform: "translate(0px,0px)" }];
+const LAMP_GLOWS = [{ opacity: 0 }, { opacity: 0.8, offset: 0.4 }, { opacity: 0 }];
+
+/** The same answer with gestures: a body, an arm that lifts in drawings of 28 and up, and a lamp's glow, unseen at rest. */
+export const MOVING_COORDINATORS = {
+  ...COORDINATORS,
+  coordinators: COORDINATORS.coordinators.map((manager) => ({
+    ...manager,
+    picture: {
+      size: 36,
+      paths: [
+        {
+          part: "whole",
+          opacity: 1,
+          paths: [
+            { fill: "#777777", d: "M0 0l4 0 0 4z" },
+            { part: "arm", opacity: 1, paths: [{ fill: "#ffffff", d: "M9 9l2 0 0 2z" }] },
+            { part: "glow", opacity: 0, paths: [{ fill: "#ffe19c", d: "M5 5l1 0 0 1z", outline: 0.8 }] },
+          ],
+        },
+      ],
+      gestures: [
+        { smallestSize: 28, moves: [{ part: "arm", ms: 460, after: 0, frames: ARM_LIFTS }, { part: "glow", ms: 460, after: 80, frames: LAMP_GLOWS }] },
+        { smallestSize: 0, moves: [{ part: "glow", ms: 460, after: 0, frames: LAMP_GLOWS }] },
+      ],
+    },
   })),
 };
 
@@ -76,6 +105,7 @@ export const MALFORMED_COORDINATORS: readonly unknown[] = [
   { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null }] },
   { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null, avatar: { ...AVATAR, shape: "octagon" } }] },
   { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null, avatar: AVATAR, picture: { size: 36, paths: "M0 0z" } }] },
+  { coordinators: [{ id: "mgr_1", threadId: "thr_pr", description: null, avatar: AVATAR, picture: { size: 36, paths: [], gestures: [{ smallestSize: 0, moves: "wave" }] } }] },
   { coordinators: [{ id: "mgr_1", thread: "thr_pr", description: null, avatar: AVATAR }] },
   { coordinators: [{ threadId: "thr_pr", description: null, avatar: AVATAR }] },
   { coordinators: [COORDINATORS.coordinators[0], { ...COORDINATORS.coordinators[1], threadId: "thr_pr" }] },

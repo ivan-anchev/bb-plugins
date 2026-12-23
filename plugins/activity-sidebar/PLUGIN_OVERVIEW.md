@@ -26,9 +26,10 @@ its plan while it works, and a tree of its subthreads to open.
   message (one line), oldest first; a click opens its thread and right-click opens bb's thread menu.
   Pinned managers leave that list for a grid of tiles above it, at most three
   a row: each its avatar and its name, in bb's pin order, parted from the list
-  by a gap. An avatar is the robot the Regional Manager plugin draws, or, under
-  its Blob avatars setting, a blob whose eyes follow the pointer while it rests
-  on the row or tile.
+  by a gap. An avatar is the robot the Regional Manager plugin draws, which makes
+  one small gesture as the pointer enters its row or tile, or, under that
+  plugin's Blob avatars setting, a blob whose eyes follow the pointer while it
+  rests there.
   Threads is everything below, with the open managers taken out of every
   section but Archived. The choice is remembered in this browser; ← and →
   move between the tabs. Managers' own options hold a Compact switch (off by
