@@ -132,10 +132,10 @@ export type MemoryEntry = z.infer<typeof memoryEntrySchema>;
 
 export const publishedContract = defineRpcContract({
   coordinators: {
-    input: z.object({ pictureSize: pictureSizeSchema.optional() }),
+    input: z.object({ pictureSize: pictureSizeSchema.optional(), gestures: z.boolean().optional() }),
     output: z.object({ coordinators: z.array(listedCoordinatorSchema.extend({ picture: pictureSchema.optional() })), notStarted: z.array(notStartedSchema) }),
     tags: () => [COORDINATORS_TAG],
-    experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name. Given a pictureSize, each started one's robot drawn that many pixels square, unless Blob avatars is on.",
+    experimental_description: "Every regional manager: a started one's thread, the thread its model works in, its project, description and avatar; one not started yet with its name. Given a pictureSize, each started one's robot drawn that many pixels square, unless Blob avatars is on; given gestures too, in named parts, with the gesture they make under the pointer.",
   },
   openIssues: {
     input: z.object({ keys: z.array(coordinatorIdSchema) }),

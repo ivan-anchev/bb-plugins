@@ -105,7 +105,7 @@ export function openManagerLooks({ plugins, threads, rpc, log }: Deps) {
   async function readLooks(): Promise<ManagerLook[]> {
     const { signal } = life;
     try {
-      const { coordinators } = await plugins.callRpc({ pluginId: REGIONAL_MANAGER, method: "coordinators", input: { pictureSize: AVATAR_SIZE }, outputSchema: coordinatorsReadSchema, signal });
+      const { coordinators } = await plugins.callRpc({ pluginId: REGIONAL_MANAGER, method: "coordinators", input: { pictureSize: AVATAR_SIZE, gestures: true }, outputSchema: coordinatorsReadSchema, signal });
       const open = await openThreadIds(coordinators.map((look) => look.threadId));
       return coordinators.filter((look) => open.has(look.threadId));
     } catch (error) {

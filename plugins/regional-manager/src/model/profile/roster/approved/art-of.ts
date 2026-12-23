@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { Picture } from "../picture.ts";
+import type { StillPicture } from "../picture.ts";
 
 export const SCHEMES = ["dark", "light"] as const;
 
-export function artOf(paths: Picture["paths"], scheme: (typeof SCHEMES)[number]): string {
+export function artOf(paths: StillPicture["paths"], scheme: (typeof SCHEMES)[number]): string {
   const strokes = paths.flatMap(({ fill, d }) => {
     const shown = fill.replace(/light-dark\((\S+), (\S+)\)/, scheme === "light" ? "$1" : "$2");
     return d.split(/(?=M)/).map((outline) => `${shown}${outline}`);

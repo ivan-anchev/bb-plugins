@@ -1,10 +1,12 @@
 // A regional manager's avatar: a square frame holding the picture the Regional Manager plugin drew of it;
 // its blob in its hue, when that plugin sent no picture; or, while its look is unknown, a plain disc
-// filling the frame. The row's text aligns to the frame, whatever is painted inside it. A picture is
-// still; a blob is too, unless its row or tile has the pointer (use-following.ts).
+// filling the frame. The row's text aligns to the frame, whatever is painted inside it. Both are still
+// until the pointer enters their row or tile (use-following.ts): a picture then plays its gesture once
+// (gesture.ts), and a blob follows the pointer.
 import { BlobAvatar } from "blob-avatar";
-import type { CSSProperties } from "react";
-import { AVATAR_SIZE, MANAGER_HUE_COLORS, type Avatar, type ManagerLook, type Picture } from "../../../model/manager-look.ts";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { AVATAR_SIZE, MANAGER_HUE_COLORS, type Avatar, type ManagerLook, type Picture, type Piece } from "../../../model/manager-look.ts";
+import { playOnce } from "./gesture.ts";
 import type { Following } from "./use-following.ts";
 
 // why: blob-avatar 2.2.0 draws in a 200-unit box centred on 0, and none of its 21 shapes, in any of its
@@ -26,21 +28,38 @@ export function ManagerAvatar({ look, following, size = AVATAR_SIZE }: Props) {
   if (look === null) return <span className="as-avatar as-avatar-plain" style={frame} aria-hidden />;
   return (
     <span className="as-avatar" style={frame} aria-hidden>
-      {look.picture !== undefined ? <Drawn picture={look.picture} /> : <Blob avatar={look.avatar} following={following} frame={size} />}
+      {look.picture !== undefined ? <Robot picture={look.picture} visited={following === "on"} frame={size} /> : <Blob avatar={look.avatar} following={following} frame={size} />}
     </span>
   );
 }
 
 // ------------------------------------------------------------------ layer 2
 
-function Drawn({ picture: { size, paths } }: { picture: Picture }) {
+function Robot({ picture: { size, paths, gestures }, visited, frame }: { picture: Picture; visited: boolean; frame: number }) {
+  const svg = useRef<SVGSVGElement>(null);
+  // why only `visited`: a visit plays one gesture, so a look read again under a resting pointer plays nothing.
+  useEffect(() => {
+    if (visited && svg.current !== null) playOnce(svg.current, gestures, frame);
+  }, [visited]);
   return (
-    <svg className="as-avatar-picture" viewBox={`0 0 ${size} ${size}`}>
-      {paths.map(({ fill, d }, i) => (
-        <path key={i} fill={fill} d={d} />
-      ))}
+    <svg ref={svg} className="as-avatar-picture" viewBox={`0 0 ${size} ${size}`}>
+      <Pieces pieces={paths} />
     </svg>
   );
+}
+
+const Pieces = ({ pieces }: { pieces: readonly Piece[] }) => pieces.map((piece, i) => <Drawn key={i} piece={piece} />);
+
+function Drawn({ piece }: { piece: Piece }) {
+  if ("part" in piece) {
+    return (
+      <g data-part={piece.part} opacity={piece.opacity}>
+        <Pieces pieces={piece.paths} />
+      </g>
+    );
+  }
+  const { fill, d, outline } = piece;
+  return <path fill={fill} stroke={outline === undefined ? undefined : fill} strokeWidth={outline} d={d} />;
 }
 
 /**

@@ -49,7 +49,9 @@ its role.
   `src/app/profile/avatar/roster/` draws and plays, or
   `src/app/profile/avatar/blob.tsx`, the blobs from before them. Both draw the
   same stored look, so the setting changes no data. `roster/picture.ts` is a
-  robot as plain SVG paths, for the other plugins `coordinators` answers.
+  robot as plain data, its paths in named parts and its gestures as keyframes:
+  this plugin's pages draw and play it, and so do the other plugins
+  `coordinators` answers.
 - `src/server/`: `store/` holds every SQL statement, one file per cluster
   (issues, agents, checks, inbox, pull requests) composed by `store.ts`, and
   `migrations.ts`, the one list of statements, which only grows; `inbox/` is

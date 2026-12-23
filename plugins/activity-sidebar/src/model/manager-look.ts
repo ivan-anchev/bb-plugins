@@ -44,8 +44,46 @@ export type Avatar = z.infer<typeof avatarSchema>;
  */
 export const AVATAR_SIZE = 36;
 
-/** A manager's avatar as the Regional Manager plugin drew it: SVG paths, painted in order in a `size`-square view box. */
-const pictureSchema = z.object({ size: z.number().positive(), paths: z.array(z.object({ fill: z.string(), d: z.string() })) });
+/** One path of a picture; `outline` is the width it is also stroked at, in its own fill. */
+const pathSchema = z.object({ fill: z.string(), d: z.string(), outline: z.number().positive().optional() });
+/** Paths that move together, under the name a gesture moves them by, seen at `opacity` while still. A part can hold others. */
+const partSchema = z.object({
+  part: z.string(),
+  opacity: z.number().min(0).max(1),
+  get paths(): z.ZodArray<z.ZodUnion<[typeof partSchema, typeof pathSchema]>> {
+    return z.array(z.union([partSchema, pathSchema]));
+  },
+});
+export type Piece = z.infer<typeof partSchema>["paths"][number];
+
+/** One play of a robot's hover gesture, for a picture drawn `smallestSize` or larger: what each part does, as Web Animations keyframes. */
+const gestureSchema = z.object({
+  smallestSize: z.number(),
+  moves: z.array(
+    z.object({
+      part: z.string(),
+      ms: z.number().nonnegative(),
+      after: z.number().nonnegative(),
+      frames: z.array(
+        z.object({
+          transform: z.string().optional(),
+          transformOrigin: z.string().optional(),
+          opacity: z.number().optional(),
+          easing: z.string().optional(),
+          offset: z.number().min(0).max(1).optional(),
+        }),
+      ),
+    }),
+  ),
+});
+export type Gesture = z.infer<typeof gestureSchema>;
+
+/**
+ * A manager's avatar as the Regional Manager plugin drew it: SVG paths, painted in order in a `size`-square
+ * view box, and its hover gestures, the one for the largest drawings first. A release from before gestures
+ * sends bare paths alone: a picture that stays still.
+ */
+const pictureSchema = z.object({ size: z.number().positive(), paths: partSchema.shape.paths, gestures: z.array(gestureSchema).default([]) });
 export type Picture = z.infer<typeof pictureSchema>;
 
 /** A description as the Regional Manager plugin keeps it: trimmed, 1 to 500 characters; null for none. */

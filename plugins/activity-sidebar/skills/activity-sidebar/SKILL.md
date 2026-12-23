@@ -1,6 +1,6 @@
 ---
 name: activity-sidebar
-description: Explain the Activity Sidebar plugin, which replaces bb's thread list with one Activity list of every parent thread from every project, latest first, with pinned threads above it, a row at the top while there are regional managers, holding a small Managers | Threads icon segment and the shown view's options (Managers shows pinned managers as a grid of avatar tiles, then lists the rest by avatar, name and the first sentence of the latest message, oldest first; an avatar follows the pointer while it is on its row or tile), the Working, Asleep and Archived shelves folded at its foot, a project filter and a Compact switch for each view, each row showing the thread's agent, project initial, title, running subthreads and its state or age, with a right-click menu (including Sleep and Wake), a hover Archive button and a hover card with the thread's details, its plan while it works and its subthread tree. Use when the user asks what the Activity list shows, why a thread is or isn't in it, what the Managers | Threads segment and the Managers view show, how pinned managers and their grid work, what a row's corner glyph means, what the shelves, the filter and the Compact switch do, how Sleep works and when a sleeping thread wakes, what a row's menu, its hover Archive button and its hover card do, or how to switch back to bb's own list.
+description: Explain the Activity Sidebar plugin, which replaces bb's thread list with one Activity list of every parent thread from every project, latest first, with pinned threads above it, a row at the top while there are regional managers, holding a small Managers | Threads icon segment and the shown view's options (Managers shows pinned managers as a grid of avatar tiles, then lists the rest by avatar, name and the first sentence of the latest message, oldest first; a robot makes one small gesture as the pointer enters its row or tile, and a blob follows the pointer there), the Working, Asleep and Archived shelves folded at its foot, a project filter and a Compact switch for each view, each row showing the thread's agent, project initial, title, running subthreads and its state or age, with a right-click menu (including Sleep and Wake), a hover Archive button and a hover card with the thread's details, its plan while it works and its subthread tree. Use when the user asks what the Activity list shows, why a thread is or isn't in it, what the Managers | Threads segment and the Managers view show, how pinned managers and their grid work, what a row's corner glyph means, what the shelves, the filter and the Compact switch do, how Sleep works and when a sleeping thread wakes, what a row's menu, its hover Archive button and its hover card do, or how to switch back to bb's own list.
 ---
 
 # Activity Sidebar
@@ -79,11 +79,18 @@ button. Each side owns the whole list under it.
 - **Robots or blobs.** An avatar is the robot the Regional Manager plugin
   draws for the manager, or its blob while that plugin's **Blob avatars**
   setting is on (or its release is older than the robots here). Switching the
-  setting redraws every manager at once. A robot stays still.
+  setting redraws every manager at once.
+- **Robots make one small gesture** as the pointer enters their row or tile,
+  the same one they make in the Regional Manager plugin's own pages, and settle
+  back by themselves, even when the pointer has left. On a compact row, a robot
+  too small for its gesture only brightens its lamps. The robot on the card
+  stays still, as does every robot sent by a Regional Manager release from
+  before the sidebar had gestures.
 - **Blobs follow the pointer.** While the pointer is on a manager's row or
   tile, that manager's blob turns its eyes to follow it, and eases them home
   once the pointer leaves; every other avatar, and the one on the card, stays
-  still. Touch never sets it off, and with Reduce motion on, no avatar moves.
+  still. Touch sets off neither robots nor blobs, and with Reduce motion on, no
+  avatar moves.
 - **A manager's card.** Rest the pointer on a manager's row, or move to it
   with ↑/↓ (the card opens at once from the keyboard), and its card opens
   beside it: its avatar and name, its description when it has one, its state

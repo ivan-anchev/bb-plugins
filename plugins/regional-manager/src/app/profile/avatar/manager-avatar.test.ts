@@ -21,7 +21,7 @@ function drawn(avatar: Avatar, size: "xs" | "sm" | "lg", settings: Record<string
   return svgIn(renderSlot({ component: ManagerAvatar }, { avatar, size }, { settings }).container);
 }
 
-const paintedBy = (svg: SVGSVGElement) => [...svg.querySelectorAll('path:not([data-part="glow"])')].map((path) => ({ fill: path.getAttribute("fill") ?? "", d: path.getAttribute("d") ?? "" }));
+const paintedBy = (svg: SVGSVGElement) => [...svg.querySelectorAll('path:not([data-part="glow"] > *)')].map((path) => ({ fill: path.getAttribute("fill") ?? "", d: path.getAttribute("d") ?? "" }));
 
 for (const shape of SHAPES) {
   const { file, hue, art } = approved[shape];

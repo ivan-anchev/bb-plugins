@@ -5,7 +5,7 @@ import { boundsOf, type Loop, type Point, type Span } from "./iso/plane.ts";
 import { remembered } from "./remembered.ts";
 
 export type Fit = { scale: number; dx: number; dy: number };
-export type Path = { fill: Fill; d: string };
+type Path = { fill: Fill; d: string };
 export type Run = { lit: boolean; paths: readonly Path[] };
 export type Layer = { lamp: boolean; runs: readonly Run[] };
 export type Group = { part: PartName | null; layers: readonly Layer[] };
