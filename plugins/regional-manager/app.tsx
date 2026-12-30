@@ -3,6 +3,7 @@ import { boardTab } from "./src/app/board/board-tab.tsx";
 import { issueTab } from "./src/app/board/issue-tab/issue-tab.tsx";
 import { deskIcons } from "./src/app/chat/desk/desk-icons.tsx";
 import { notesDirective } from "./src/app/chat/notes.tsx";
+import { pageTab } from "./src/app/chat/page/page-tab.tsx";
 import { issueLinks } from "./src/app/chat-links/issue-links.tsx";
 import { paneMarker } from "./src/app/chat-links/panes.tsx";
 import { useNeedsYouBadge } from "./src/app/needs-you-badge.ts";
@@ -27,6 +28,7 @@ export default definePluginApp((app) => {
   });
   app.slots.experimental_tab(boardTab);
   app.slots.experimental_tab(issueTab);
+  app.slots.experimental_tab(pageTab);
   app.slots.experimental_threadContextSegment(managerSegment);
   app.slots.experimental_threadContextSegment(workSegment);
   app.slots.experimental_appOverlay(issueLinks);

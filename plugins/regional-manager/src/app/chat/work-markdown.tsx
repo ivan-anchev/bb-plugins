@@ -1,14 +1,20 @@
 import { Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useId, useRef, useState, type MouseEvent } from "react";
 import type { ChatNotes } from "../../contract.ts";
+import { storagePageOf, useOpenPage } from "./page/open-page.ts";
 
 type Work = ChatNotes["work"];
 type InMessage = PluginMessageDirectiveProps["message"];
 
 export function WorkMarkdown({ content, work, message }: { content: string; work: Work; message: InMessage }) {
+  const openPage = usePageOpener(work.threadId, content);
   const openFileLink = useFileLinkOpener(work.hostId);
+  const openWhatWasPressed = (event: MouseEvent<HTMLElement>) => {
+    openPage(event);
+    openFileLink(event);
+  };
   return (
-    <div className="rmi-notes-markdown" onClickCapture={openFileLink}>
+    <div className="rmi-notes-markdown" onClickCapture={openWhatWasPressed}>
       <Markdown
         content={content}
         experimental_message={{ id: message.id, threadId: work.threadId, turnId: null, projectId: work.projectId }}
@@ -26,6 +32,20 @@ export function useFold() {
 }
 
 const NOTE_DOCUMENT = "details.md";
+
+function usePageOpener(threadId: string, content: string) {
+  const openPage = useOpenPage();
+  return (event: MouseEvent<HTMLElement>) => {
+    const control = event.target instanceof Element ? event.target.closest("[aria-label]") : null;
+    const file = control === null || isBrowserPress(control, event) ? null : storagePageOf(control, content);
+    if (file === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    openPage({ threadId, file });
+  };
+}
+
+const isBrowserPress = (control: Element, press: MouseEvent<HTMLElement>): boolean => control.hasAttribute("href") && (press.metaKey || press.ctrlKey || press.shiftKey || press.altKey);
 
 function useFileLinkOpener(hostId: string) {
   const navigate = useBbNavigate();
