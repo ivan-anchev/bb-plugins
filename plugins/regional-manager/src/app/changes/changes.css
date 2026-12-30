@@ -88,6 +88,8 @@
 }
 .rmi-changes-index {
   flex-basis: 100%;
+  font-size: 12px;
+  line-height: 18px;
 }
 .rmi-changes-index ol {
   display: flex;

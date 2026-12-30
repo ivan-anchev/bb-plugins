@@ -1,16 +1,36 @@
 import "./changes.css";
 import type { DiffStat } from "../../model/changes/diff-stat.ts";
 
-export const changesWords = (stat: DiffStat): string => `${stat.additions} lines added, ${stat.deletions} removed, in ${filesWord(stat.fileCount)}`;
+type Lines = Pick<DiffStat, "additions" | "deletions">;
+
+export const changesWords = (stat: DiffStat): string => `${linesWords(stat)}, in ${filesWord(stat.fileCount)}`;
+
+const linesWords = ({ additions, deletions }: Lines): string => `${additions} lines added, ${deletions} removed`;
 
 const filesWord = (count: number): string => (count === 1 ? "1 file" : `${count} files`);
 
 export function DiffCounts({ stat }: { stat: DiffStat }) {
   return (
     <span className="rmi-changes-counts" role="img" aria-label={changesWords(stat)}>
-      <span className="rmi-changes-added">+{stat.additions}</span>
-      <span className="rmi-changes-removed">−{stat.deletions}</span>
+      <LineSpans lines={stat} />
       <span>{filesWord(stat.fileCount)}</span>
     </span>
+  );
+}
+
+export function LineCounts({ lines }: { lines: Lines }) {
+  return (
+    <span className="rmi-changes-counts" role="img" aria-label={linesWords(lines)}>
+      <LineSpans lines={lines} />
+    </span>
+  );
+}
+
+function LineSpans({ lines }: { lines: Lines }) {
+  return (
+    <>
+      <span className="rmi-changes-added">+{lines.additions}</span>
+      <span className="rmi-changes-removed">−{lines.deletions}</span>
+    </>
   );
 }

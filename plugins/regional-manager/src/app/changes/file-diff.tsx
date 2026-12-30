@@ -2,7 +2,7 @@ import { experimental_Diff as Diff, experimental_useRpcKeyedQuery as useRpcKeyed
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { GIT_PLUGIN, gitPlugin, patchRowSchema, type ChangedFile, type FilePatch } from "../../model/changes/git-plugin.ts";
 import { ReadFailure } from "../ui/read-failure.tsx";
-import { DiffCounts } from "./diff-counts.tsx";
+import { LineCounts } from "./diff-counts.tsx";
 
 type FileDiffProps = { file: ChangedFile; patchKey: string; initial: FilePatch | null; targeted: number | null };
 
@@ -27,7 +27,7 @@ export function FileDiff({ file, patchKey, initial, targeted }: FileDiffProps) {
     <section ref={watch} aria-label={file.path} className="rmi-changes-file" data-targeted={targeted !== null || undefined}>
       <header className="rmi-changes-file-head">
         <span className="rmi-changes-path">{file.previousPath === null || file.previousPath === file.path ? file.path : `${file.previousPath} → ${file.path}`}</span>
-        <DiffCounts stat={{ additions: file.additions, deletions: file.deletions, fileCount: 1 }} />
+        <LineCounts lines={file} />
       </header>
       <FileBody file={file} patchKey={patchKey} initial={initial} wanted={near} />
     </section>
