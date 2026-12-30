@@ -102,7 +102,7 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
       return (
         <>
           {failure}
-          <FilesHead coordinatorId={coordinatorId} issueId={issueId} files={listed.files} truncated={listed.truncated} />
+          <FilesHead coordinatorId={coordinatorId} issueId={issueId} files={listed.files} truncated={listed.truncated ? listed.shortstat.trim() : null} />
           {listed.files.map((file) => (
             <FileDiff key={file.path} file={file} patchKey={patchKey(environmentId, target, file)} initial={initial.get(file.path) ?? null} targeted={fileTarget?.path === file.path ? fileTarget.sequence : null} />
           ))}
@@ -120,14 +120,18 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
   }
 }
 
-function FilesHead({ coordinatorId, issueId, files, truncated }: { coordinatorId: CoordinatorId; issueId: IssueId; files: readonly ChangedFile[]; truncated: boolean }) {
+function FilesHead({ coordinatorId, issueId, files, truncated }: { coordinatorId: CoordinatorId; issueId: IssueId; files: readonly ChangedFile[]; truncated: string | null }) {
   const showFile = useShowFile(coordinatorId, issueId);
   const stat = { fileCount: files.length, additions: sum(files, "additions"), deletions: sum(files, "deletions") };
   return (
     <header className="rmi-changes-head">
       <h2>{files.length === 0 ? `${issueId} has no changes` : `${issueId} changes`}</h2>
       {files.length > 0 && <DiffCounts stat={stat} />}
-      {truncated && <p className="rmi-changes-note">bb's git plugin listed only the first {files.length} files.</p>}
+      {truncated !== null && (
+        <p className="rmi-changes-note">
+          bb's git plugin listed only the first {files.length} files, counted here. In all: {truncated}.
+        </p>
+      )}
       {files.length > 0 && (
         <details className="rmi-report-fold rmi-changes-index">
           <summary>
