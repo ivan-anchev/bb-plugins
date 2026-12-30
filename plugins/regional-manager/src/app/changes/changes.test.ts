@@ -80,7 +80,7 @@ const pathOfKey = (key: string): string => {
 };
 
 async function changesChip(row: IssueRow, git: { status: (input: unknown) => unknown }, environment: "ready" | "destroyed" = "ready") {
-  const mounted = await opened(ISSUE_ID, [row], { git, environment });
+  const mounted = await opened(ISSUE_ID, [row], { git, environments: { [ENV]: environment } });
   const countsLive = row.pr === null || row.pr.state === "closed";
   if (countsLive) await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
   await act(async () => {});
@@ -117,10 +117,10 @@ test("with a pull request open or merged, an issue's changes are the pull reques
   assert.equal(closed.chip()?.getAttribute("aria-label"), "1 lines added, 1 removed, in 1 file, live");
 });
 
-test("once its environment is gone, an issue with no pull request shows what its last handoff recorded, and nothing when it recorded none", async () => {
+test("once its environment is gone, an issue with no pull request shows what its last done handoff recorded, and nothing when it recorded none", async () => {
   const atHandoff = { additions: 252, deletions: 28, fileCount: 9 };
   const gone = await changesChip(working({ changesAtHandoff: atHandoff }), { status: statusAnswer(() => GONE) });
-  assert.equal(gone.chip()?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last handoff");
+  assert.equal(gone.chip()?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff");
   cleanup();
   const failing = await opened(ISSUE_ID, [working({ changesAtHandoff: atHandoff })], {
     git: {
@@ -129,7 +129,7 @@ test("once its environment is gone, an issue with no pull request shows what its
       },
     },
   });
-  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /lines added/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last handoff"));
+  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /lines added/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff"));
   cleanup();
   const none = await changesChip(working(), { status: statusAnswer(() => GONE) });
   assert.equal(none.chip(), null);
@@ -143,6 +143,7 @@ test("the Changes chip opens the issue's changes tab beside its issue tab", asyn
 });
 
 const TAB_OPENED = { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } };
+const ENVIRONMENT_READ = { method: "environments.get", args: [{ environmentId: ENV }] };
 const tabsOpened = (view: { experimental_panelCalls: readonly { method: string }[] }) => view.experimental_panelCalls.filter(({ method }) => method === "openTab");
 
 test("once its environment is gone, one click on the Changes chip opens the pull request's files page instead of the tab, even before bb's git plugin answers", async () => {
@@ -151,6 +152,7 @@ test("once its environment is gone, one click on the Changes chip opens the pull
   await waitFor(() => assert.deepEqual(github.view.navigateCalls, [{ method: "openUrl", url: `${PR_URL}/files` }]));
   assert.deepEqual(tabsOpened(github.view), []);
   assert.deepEqual(github.view.rpcCalls.filter(({ method }) => method === "status"), [], "the click waited on no status read");
+  assert.deepEqual(github.view.sdkCalls, [ENVIRONMENT_READ], "the click read the shown agent's environment");
   cleanup();
   const mrUrl = "https://gitlab.example.com/acme/webhooks/-/merge_requests/41";
   const gitlab = await changesChip(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) }, "destroyed");
@@ -164,6 +166,7 @@ test("with a pull request open and its environment still there, the Changes chip
   fireEvent.click(chip() ?? assert.fail("no Changes chip"));
   await waitFor(() => assert.deepEqual(tabsOpened(view), [TAB_OPENED]));
   assert.deepEqual(view.navigateCalls, []);
+  assert.deepEqual(view.sdkCalls, [ENVIRONMENT_READ]);
 });
 
 type Git = { status: (input: unknown) => unknown; files: (input: unknown) => unknown; patches: (input: unknown) => unknown };
@@ -277,7 +280,7 @@ test("a file target, from the opener or the tab's own file list, scrolls the cha
   assert.deepEqual(opener.experimental_panelCalls, [{ method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } }]);
 });
 
-test("once its environment is gone, the changes tab points to the pull request's files page, and with none to what its last handoff recorded", async () => {
+test("once its environment is gone, the changes tab points to the pull request's files page, and with none to what its last done handoff recorded", async () => {
   const noFiles = () => assert.fail("a gone environment has no files to list");
   const withPr = changesTabOf(working({ pr: PR }), { status: statusAnswer(() => GONE), files: noFiles, patches: noFiles });
   const failure = await withPr.findByRole("alert");
@@ -286,7 +289,7 @@ test("once its environment is gone, the changes tab points to the pull request's
   cleanup();
   const withoutPr = changesTabOf(working({ changesAtHandoff: { additions: 252, deletions: 28, fileCount: 9 } }), { status: statusAnswer(() => GONE), files: noFiles, patches: noFiles });
   await withoutPr.findByRole("alert");
-  assert.equal(withoutPr.getByRole("img", { name: "252 lines added, 28 removed, in 9 files" }).closest("p")?.textContent, "At its last handoff: +252−289 files");
+  assert.equal(withoutPr.getByRole("img", { name: "252 lines added, 28 removed, in 9 files" }).closest("p")?.textContent, "At its last done handoff: +252−289 files");
   assert.equal(withoutPr.queryByRole("link"), null);
 });
 

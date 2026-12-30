@@ -80,7 +80,7 @@ function Unreadable({ issue, reason, onRetry }: { issue: IssueRow; reason: strin
       )}
       {issue.pr === null && issue.changesAtHandoff !== null && (
         <p className="rmi-changes-gone">
-          At its last handoff: <DiffCounts stat={issue.changesAtHandoff} />
+          At its last done handoff: <DiffCounts stat={issue.changesAtHandoff} />
         </p>
       )}
     </>

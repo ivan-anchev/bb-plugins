@@ -81,7 +81,7 @@ function sourceWords(issue: IssueRow, { source }: IssueChanges): string {
     case "pr":
       return issue.pr === null ? "on its pull request" : `on ${prName(issue.pr)}`;
     case "handoff":
-      return "at its last handoff";
+      return "at its last done handoff";
     default:
       return source satisfies never;
   }

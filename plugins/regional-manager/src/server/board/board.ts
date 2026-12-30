@@ -27,7 +27,7 @@ const rowOf = ({ view, agent, threadId, environmentId, record }: IssueRead): Iss
   jira: view.issue.jira,
 });
 
-const lastDoneChanges = (record: readonly Handed[]): DiffStat | null => record.flatMap(({ handoff }) => (handoff.status === "done" && handoff.changes !== null ? [handoff.changes] : [])).at(-1) ?? null;
+const lastDoneChanges = (record: readonly Handed[]): DiffStat | null => record.filter(({ handoff }) => handoff.status === "done").at(-1)?.handoff.changes ?? null;
 
 export function createBoard(bb: FactsBb, store: BoardStore) {
   function prUnavailable(id: CoordinatorId, reads: readonly IssueRead[]): Board["prUnavailable"] {

@@ -169,7 +169,7 @@ const environmentRecord = (id: string, status: Environment["status"]): Environme
 
 type MountOptions = {
   git?: Partial<GitAnswers>;
-  environment?: Environment["status"];
+  environments?: Readonly<Record<string, Environment["status"]>>;
   feedOf?: (issueId: string) => IssueFeed;
   bodies?: (key: string) => RoundBody | null;
   comment?: CommentAnswer;
@@ -182,7 +182,7 @@ type MountOptions = {
 export async function mount(
   params: JsonValue | null,
   issues: readonly IssueRow[],
-  { git = {}, environment = "ready", feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
+  { git = {}, environments = {}, feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
 ) {
   const feedReads: unknown[] = [];
   const opens: unknown[] = [];
@@ -198,7 +198,7 @@ export async function mount(
     {
       experimental_rpcContract: { ...coordinatorContract, ...gitPlugin },
       experimental_panel: { openTab: () => true },
-      sdk: { environments: { get: async ({ environmentId }) => environmentRecord(environmentId, environment) } },
+      sdk: { environments: { get: async ({ environmentId }) => environmentRecord(environmentId, environments[environmentId] ?? assert.fail(`no environment ${environmentId} in this test`)) } },
       sidebarThreads: { status: "ready", threads: [...(managerListed ? [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)] : []), ...live], projects: [PROJECT] },
       providers: { status: "ready", providers: PROVIDERS },
       openFilePreview: (options) => {
