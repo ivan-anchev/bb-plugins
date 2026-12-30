@@ -6,6 +6,7 @@ import { PrBadge, prBadgeWords } from "../../issue/badges/pr-badge.tsx";
 import type { HoverCards } from "../../issue/hover-card/use-hover-card.ts";
 import { StatusGlyph } from "../../issue/status-glyph.tsx";
 import { Assignees } from "./assignees.tsx";
+import { ChangesBadge } from "./changes-badge.tsx";
 import { Tipped } from "./property-tip.tsx";
 
 type PropertiesProps = {
@@ -16,19 +17,20 @@ type PropertiesProps = {
 
 export function Properties({ issue, agents, tips }: PropertiesProps) {
   const { pr, jira } = issue;
-  const assigned = issue.subIssues === null && agents !== null;
+  const own = issue.subIssues === null;
   return (
     <div className="rmi-badges" role="group" aria-label="Properties">
       <Tipped tips={tips} tipKey="status" name="Status" text={STATUS_LABELS[issue.status]}>
         <StatusChip status={issue.status} />
       </Tipped>
       {pr !== null && <PrProperty pr={pr} tips={tips} />}
+      {own && <ChangesBadge issue={issue} tips={tips} />}
       {jira !== null && (
         <Tipped tips={tips} tipKey="jira" name="Jira" text={`${jira.key} · opens in a new tab`}>
           <JiraBadge ticket={jira} titled={false} />
         </Tipped>
       )}
-      {assigned && <Assignees agents={agents} tips={tips} />}
+      {own && agents !== null && <Assignees agents={agents} tips={tips} />}
     </div>
   );
 }

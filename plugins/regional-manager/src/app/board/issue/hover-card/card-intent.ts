@@ -41,12 +41,20 @@ function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): Car
   let closedAt = -Infinity;
   let pressing = false;
   let stopped = false;
-  let opening: ReturnType<typeof setTimeout> | undefined;
+  let opening: { key: Key; timer: ReturnType<typeof setTimeout> } | null = null;
   let closing: ReturnType<typeof setTimeout> | undefined;
   let pressed: ReturnType<typeof setTimeout> | undefined;
 
+  const stopOpening = () => {
+    clearTimeout(opening?.timer);
+    opening = null;
+  };
+  const openLater = (key: Key) => {
+    stopOpening();
+    opening = { key, timer: setTimeout(() => open(key), rules.opensAfter) };
+  };
   const cancel = () => {
-    clearTimeout(opening);
+    stopOpening();
     clearTimeout(closing);
   };
   const open = (key: Key) => {
@@ -97,13 +105,12 @@ function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): Car
       hovered = key;
       if (shown === key) return cancel();
       if (rules.focusOutranksHover && focused !== null && onScreen === focused) return;
-      clearTimeout(opening);
       if (rules.opensAtOnceWhenWarm && warm()) open(key);
-      else opening = setTimeout(() => open(key), rules.opensAfter);
+      else openLater(key);
     },
     leave(key) {
       if (hovered === key) hovered = null;
-      clearTimeout(opening);
+      stopOpening();
       if (!rules.focusOutranksHover && shown === key && focused !== null && focused !== key) return open(focused);
       settle(key);
     },
@@ -114,7 +121,7 @@ function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): Car
     },
     blur(key) {
       if (focused === key) focused = null;
-      if (shown === key && hovered !== null && hovered !== key) return open(hovered);
+      if (shown === key && hovered !== null && hovered !== key && opening?.key !== hovered) return open(hovered);
       settle(key);
     },
     press() {

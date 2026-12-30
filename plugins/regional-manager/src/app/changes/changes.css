@@ -27,10 +27,10 @@
   white-space: nowrap;
 }
 .rmi-changes-added {
-  color: var(--success);
+  color: var(--diff-added);
 }
 .rmi-changes-removed {
-  color: var(--destructive-text);
+  color: var(--diff-removed);
 }
 .rmi-changes-file {
   display: flex;

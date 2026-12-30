@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../contract.ts";
@@ -8,7 +8,10 @@ import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
 import { agent, assignee, FEED, issue, opened, SHA } from "../../../testing/test-tab.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.timers.reset();
+});
 
 let reduce = true;
 Object.assign(globalThis, { matchMedia: () => ({ get matches() { return reduce; }, addEventListener() {}, removeEventListener() {} }) });
@@ -161,7 +164,7 @@ test("an issue started from a Jira ticket has a Jira badge between Pull request 
   assert.equal(plain().getByRole("banner").querySelector(".rmi-jira"), null);
 });
 
-const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+const tick = (ms: number) => act(() => mock.timers.tick(ms));
 
 test("each badge names its property in a tip: at once on keyboard focus, and after 400ms on hover", async () => {
   const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
@@ -176,17 +179,18 @@ test("each badge names its property in a tip: at once on keyboard focus, and aft
     act(() => badge.blur());
   }
   assert.deepEqual(tips, ["StatusIn review", "Pull request246 · open · CI passing", "JiraABC-1234 · opens in a new tab", "Assigneea2 · Claude Code", "Earlier assigneea1 · Codex"]);
-  await pause(600);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  tick(600);
 
   const pr = badges(tab())[1] ?? assert.fail("no PR badge");
   assert.equal(pr.getAttribute("title"), null, "no native tooltip beside the tip");
   fireEvent.pointerEnter(pr.parentElement ?? assert.fail("no tip anchor"));
-  await pause(250);
+  tick(399);
   assert.equal(tipOf(pr), null, "not before 400ms");
-  await pause(250);
-  assert.equal(tipOf(pr), "Pull request246 · open · CI passing");
+  tick(1);
+  assert.equal(tipOf(pr), "Pull request246 · open · CI passing", "at 400ms exactly");
   fireEvent.pointerLeave(pr.parentElement ?? assert.fail("no tip anchor"));
-  await pause(250);
+  tick(150);
   assert.equal(tipOf(pr), null, "it goes once the pointer leaves");
 });
 
@@ -197,27 +201,47 @@ test("moving the pointer from badge to badge waits 400ms for each tip, and a hov
   const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
   const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([]) });
   const [status, pr, jiraBadge] = badges(tab());
+  mock.timers.enable({ apis: ["setTimeout"] });
   fireEvent.pointerEnter(anchorOf(status));
-  await pause(500);
+  tick(400);
   assert.equal(shownTip(), "StatusIn review");
   fireEvent.pointerLeave(anchorOf(status));
   fireEvent.pointerEnter(anchorOf(pr));
-  await pause(250);
+  tick(399);
   assert.equal(shownTip(), null, "the next badge's tip waits its own 400ms");
-  await pause(250);
+  tick(1);
   assert.equal(shownTip(), "Pull request246 · open · CI passing");
   fireEvent.pointerLeave(anchorOf(pr));
-  await pause(600);
+  tick(600);
 
   if (!(status instanceof HTMLElement)) assert.fail("a status badge that can't take focus");
   act(() => status.focus());
   assert.equal(shownTip(), "StatusIn review");
   fireEvent.pointerEnter(anchorOf(jiraBadge));
-  await pause(250);
+  tick(399);
   assert.equal(shownTip(), "StatusIn review");
-  await pause(250);
+  tick(1);
   assert.equal(shownTip(), "JiraABC-1234 · opens in a new tab", "a rested pointer outranks keyboard focus");
   fireEvent.pointerLeave(anchorOf(jiraBadge));
-  await pause(50);
   assert.equal(shownTip(), "StatusIn review", "the focused badge's tip comes back");
+});
+
+test("tabbing out of the badge row while the pointer has just come to rest on a badge leaves that badge's tip to its own 400ms", async () => {
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+  const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([]) });
+  const [status, , jiraBadge] = badges(tab());
+  if (!(jiraBadge instanceof HTMLElement)) assert.fail("a Jira badge that can't take focus");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  act(() => jiraBadge.focus());
+  assert.equal(shownTip(), "JiraABC-1234 · opens in a new tab");
+  fireEvent.pointerEnter(anchorOf(status));
+  tick(100);
+  act(() => jiraBadge.blur());
+  assert.notEqual(shownTip(), "StatusIn review", "not at once on blur");
+  tick(298);
+  assert.equal(shownTip(), null, "the focused badge's tip went, and the hovered one's still waits");
+  tick(1);
+  assert.equal(shownTip(), null, "not at 399ms");
+  tick(1);
+  assert.equal(shownTip(), "StatusIn review", "at 400ms after the pointer came to rest");
 });
