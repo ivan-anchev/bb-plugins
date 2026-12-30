@@ -7,7 +7,7 @@ export const countWord = (count: number): string => count.toLocaleString("en-US"
 
 export const changesWords = (stat: DiffStat): string => `${linesWords(stat)}, in ${filesWord(stat.fileCount)}`;
 
-const linesWords = ({ additions, deletions }: Lines): string => `${countWord(additions)} lines added, ${countWord(deletions)} removed`;
+const linesWords = ({ additions, deletions }: Lines): string => `${countWord(additions)} ${additions === 1 ? "line" : "lines"} added, ${countWord(deletions)} removed`;
 
 export const filesWord = (count: number): string => (count === 1 ? "1 file" : `${countWord(count)} files`);
 

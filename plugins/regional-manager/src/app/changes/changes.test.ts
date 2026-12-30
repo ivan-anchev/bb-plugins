@@ -87,7 +87,7 @@ async function changesBadge(row: IssueRow, git: { status: (input: unknown) => un
   const countsLive = row.pr === null || row.pr.state === "closed";
   if (countsLive) await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
   await act(async () => {});
-  return { ...mounted, badge: () => mounted.tab().queryByRole("button", { name: /lines added/ }) };
+  return { ...mounted, badge: () => mounted.tab().queryByRole("button", { name: /added, .* removed/ }) };
 }
 
 test("before a pull request, an issue's changes read live from bb's git plugin, and follow its environment from uncommitted to committed", async () => {
@@ -119,7 +119,7 @@ test("with a pull request open or merged, an issue's changes are the pull reques
   await waitFor(() => assert.equal(open.badge()?.getAttribute("aria-label"), "440 lines added, 104 removed, in 22 files, on PR #445"));
   cleanup();
   const closed = await changesBadge(working({ pr: { ...PR, state: "closed" } }), { status });
-  assert.equal(closed.badge()?.getAttribute("aria-label"), "1 lines added, 1 removed, in 1 file, live");
+  assert.equal(closed.badge()?.getAttribute("aria-label"), "1 line added, 1 removed, in 1 file, live");
 });
 
 test("once its environment is gone, an issue with no pull request shows what its last done handoff recorded, and nothing when it recorded none", async () => {
@@ -134,7 +134,7 @@ test("once its environment is gone, an issue with no pull request shows what its
       },
     },
   });
-  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /lines added/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff"));
+  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /added, .* removed/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff"));
   cleanup();
   const none = await changesBadge(working(), { status: statusAnswer(() => GONE) });
   assert.equal(none.badge(), null);
@@ -239,7 +239,7 @@ test("with no agent environment to show bb's Diff tab, and no pull request, the 
   assert.deepEqual(destroyed.view.navigateCalls, []);
   cleanup();
   const unplaced = await opened(ISSUE_ID, [working({ ...atHandoff, agent: { ...agent("a1"), environmentId: null } })]);
-  const badge = unplaced.tab().getByRole("button", { name: /lines added/ });
+  const badge = unplaced.tab().getByRole("button", { name: /added, .* removed/ });
   fireEvent.click(badge);
   await waitFor(() => assert.deepEqual(tabsOpened(unplaced.view), [TAB_OPENED]));
   assert.deepEqual(unplaced.view.navigateCalls, []);

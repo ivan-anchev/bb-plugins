@@ -57,10 +57,18 @@ function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): Car
     stopOpening();
     clearTimeout(closing);
   };
-  const open = (key: Key) => {
-    cancel();
+  const reveal = (key: Key) => {
     shown = key;
     show(key);
+  };
+  const open = (key: Key) => {
+    cancel();
+    reveal(key);
+  };
+  const openKeepingHover = (key: Key) => {
+    clearTimeout(closing);
+    if (opening?.key === key) stopOpening();
+    reveal(key);
   };
   const hide = () => {
     if (shown === null) return;
@@ -117,7 +125,8 @@ function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): Car
     focus(key) {
       if (pressing) return;
       focused = key;
-      open(key);
+      if (rules.focusOutranksHover) open(key);
+      else openKeepingHover(key);
     },
     blur(key) {
       if (focused === key) focused = null;
