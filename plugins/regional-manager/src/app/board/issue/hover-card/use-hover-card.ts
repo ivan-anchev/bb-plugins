@@ -1,5 +1,5 @@
 import type { FocusEvent, HTMLAttributes, PointerEvent } from "react";
-import { useCardIntent, type CardPresence } from "./card-intent.ts";
+import { useCardIntent, type CardKind, type CardPresence } from "./card-intent.ts";
 
 export type HoverCards = {
   shown: string | null;
@@ -8,8 +8,8 @@ export type HoverCards = {
   presence(key: string): CardPresence;
 };
 
-export function useHoverCards(opensAfter?: number): HoverCards {
-  const { shown, intent } = useCardIntent<string>(opensAfter);
+export function useHoverCards(kind?: CardKind): HoverCards {
+  const { shown, intent } = useCardIntent<string>(kind);
   return {
     shown,
     presence: intent.presence,

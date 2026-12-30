@@ -5,9 +5,7 @@ import type { CardPresence } from "../../issue/hover-card/card-intent.ts";
 import { useFollowingRowPlacement } from "../../issue/hover-card/placement.ts";
 import { useHoverCards, type HoverCards } from "../../issue/hover-card/use-hover-card.ts";
 
-const TIP_DELAY = 400;
-
-export const usePropertyTips = (): HoverCards => useHoverCards(TIP_DELAY);
+export const usePropertyTips = (): HoverCards => useHoverCards("tip");
 
 type TippedProps = { tips: HoverCards; tipKey: string; name: string; text: string; children: ReactNode };
 

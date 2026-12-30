@@ -47,7 +47,7 @@
   display: flex;
   margin-top: 10px;
 }
-.rmi-strip {
+.rmi-change-strip {
   all: unset;
   box-sizing: border-box;
   display: flex;
@@ -67,25 +67,25 @@
   transition: background-color 150ms ease-out;
 }
 @media (hover: hover) {
-  .rmi-strip:hover {
+  .rmi-change-strip:hover {
     background: var(--state-active);
   }
 }
-.rmi-strip:active {
+.rmi-change-strip:active {
   background: var(--surface-selected);
 }
-.rmi-strip:focus-visible {
+.rmi-change-strip:focus-visible {
   box-shadow: 0 0 0 1.5px var(--ring);
 }
-.rmi-strip-files {
+.rmi-change-strip-files {
   color: var(--foreground);
 }
-.rmi-strip .rmi-changes-counts {
+.rmi-change-strip .rmi-changes-counts {
   gap: 4px;
   font-size: 12px;
   line-height: 16px;
 }
-.rmi-strip-chevron {
+.rmi-change-strip-chevron {
   flex: none;
   display: block;
   margin-left: auto;

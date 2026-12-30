@@ -189,3 +189,35 @@ test("each badge names its property in a tip: at once on keyboard focus, and aft
   await pause(250);
   assert.equal(tipOf(pr), null, "it goes once the pointer leaves");
 });
+
+const anchorOf = (badge: Element | undefined) => badge?.parentElement ?? assert.fail("no tip anchor");
+const shownTip = () => document.querySelector(".rmi-tip")?.textContent ?? null;
+
+test("moving the pointer from badge to badge waits 400ms for each tip, and a hovered badge's tip shows over a focused one's until the pointer leaves", async () => {
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+  const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([]) });
+  const [status, pr, jiraBadge] = badges(tab());
+  fireEvent.pointerEnter(anchorOf(status));
+  await pause(500);
+  assert.equal(shownTip(), "StatusIn review");
+  fireEvent.pointerLeave(anchorOf(status));
+  fireEvent.pointerEnter(anchorOf(pr));
+  await pause(250);
+  assert.equal(shownTip(), null, "the next badge's tip waits its own 400ms");
+  await pause(250);
+  assert.equal(shownTip(), "Pull request246 · open · CI passing");
+  fireEvent.pointerLeave(anchorOf(pr));
+  await pause(600);
+
+  if (!(status instanceof HTMLElement)) assert.fail("a status badge that can't take focus");
+  act(() => status.focus());
+  assert.equal(shownTip(), "StatusIn review");
+  fireEvent.pointerEnter(anchorOf(jiraBadge));
+  await pause(250);
+  assert.equal(shownTip(), "StatusIn review");
+  await pause(250);
+  assert.equal(shownTip(), "JiraABC-1234 · opens in a new tab", "a rested pointer outranks keyboard focus");
+  fireEvent.pointerLeave(anchorOf(jiraBadge));
+  await pause(50);
+  assert.equal(shownTip(), "StatusIn review", "the focused badge's tip comes back");
+});

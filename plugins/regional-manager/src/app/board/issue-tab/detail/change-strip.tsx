@@ -17,9 +17,9 @@ export function ChangeStrip({ issue, tips }: ChangeStripProps) {
   const source = sourceWords(issue, changes);
   return (
     <Tipped tips={tips} tipKey="changes" name="Changes" text={`${filesWord(stat.fileCount)} · +${stat.additions} −${stat.deletions} · ${source}`}>
-      <button type="button" className="rmi-strip" onClick={() => open()} aria-label={`${changesWords(stat)}, ${source}`}>
+      <button type="button" className="rmi-change-strip" onClick={() => open()} aria-label={`${changesWords(stat)}, ${source}`}>
         <Squares stat={stat} />
-        <span className="rmi-strip-files">{filesWord(stat.fileCount)}</span>
+        <span className="rmi-change-strip-files">{filesWord(stat.fileCount)}</span>
         <LineCounts lines={stat} />
         <ChevronGlyph />
       </button>
@@ -44,7 +44,7 @@ function Squares({ stat }: { stat: DiffStat }) {
 
 function ChevronGlyph() {
   return (
-    <svg className="rmi-strip-chevron" width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className="rmi-change-strip-chevron" width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="m9 6 6 6-6 6" />
     </svg>
   );
