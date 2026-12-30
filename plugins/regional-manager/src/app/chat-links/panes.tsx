@@ -1,5 +1,6 @@
-import { experimental_useAppPanel, useBbContext, type ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
-import { useEffect, useSyncExternalStore } from "react";
+import { experimental_useAppPanel, experimental_usePanelTabs, useBbContext, type ExperimentalPanelTab, type ExperimentalThreadHeaderRowProps } from "@get-bb/plugin-sdk/app";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { GIT_PLUGIN } from "../../model/changes/git-plugin.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { issueTabOf } from "../board/issue-tab/open-issue.ts";
@@ -9,8 +10,11 @@ import { useCoordinatorOfThread } from "../profile/use-manager.ts";
 export const paneMarker = { id: "pane", component: PaneMarker };
 
 export function openIssueTabIn(threadId: string, issueId: IssueId): void {
-  requested.set(threadId, issueId);
-  notify();
+  request(threadId, { kind: "issue", issueId });
+}
+
+export function openDiffIn(threadId: string): void {
+  request(threadId, { kind: "diff" });
 }
 
 export function threadOfPane(element: Element): string | null {
@@ -23,18 +27,42 @@ export function threadOfPane(element: Element): string | null {
 
 function PaneMarker({ threadId }: ExperimentalThreadHeaderRowProps) {
   useShown(threadId);
-  const issueId = useSyncExternalStore(subscribe, () => requested.get(threadId) ?? null);
+  const asked = useSyncExternalStore(subscribe, () => requested.get(threadId) ?? null);
   return (
     <span hidden data-rmi-pane={threadId}>
-      {issueId !== null && <TabOpener threadId={threadId} issueId={issueId} />}
+      {asked !== null && <RequestOpener threadId={threadId} asked={asked} />}
     </span>
   );
 }
 
+function RequestOpener({ threadId, asked }: { threadId: string; asked: PaneRequest }) {
+  switch (asked.kind) {
+    case "issue":
+      return <TabOpener threadId={threadId} issueId={asked.issueId} />;
+    case "diff":
+      return <DiffTabOpener threadId={threadId} asked={asked} />;
+    default:
+      return asked satisfies never;
+  }
+}
+
 const PANE_ATTRIBUTE = "data-rmi-pane";
 
-const requested = new Map<string, IssueId>();
+type PaneRequest = { kind: "issue"; issueId: IssueId } | { kind: "diff" };
+
+const requested = new Map<string, PaneRequest>();
 const listeners = new Set<() => void>();
+
+function request(threadId: string, asked: PaneRequest): void {
+  requested.set(threadId, asked);
+  notify();
+}
+
+function settle(threadId: string, asked: PaneRequest): void {
+  if (requested.get(threadId) !== asked) return;
+  requested.delete(threadId);
+  notify();
+}
 
 function notify(): void {
   for (const listener of listeners) listener();
@@ -71,10 +99,28 @@ function BoardTabOpener({ threadId, coordinatorId, issueId }: { threadId: string
   const focused = useBbContext().threadId;
   const title = useBoardIssue(coordinatorId, issueId).issue?.title ?? null;
   useEffect(() => {
-    if (!panel.openTab(issueTabOf(issueId, title))) return;
-    if (requested.get(threadId) !== issueId) return;
-    requested.delete(threadId);
-    notify();
+    const asked = requested.get(threadId);
+    if (asked?.kind !== "issue" || asked.issueId !== issueId || !panel.openTab(issueTabOf(issueId, title))) return;
+    settle(threadId, asked);
   }, [title, issueId, panel, threadId, focused]);
   return null;
 }
+
+const DIFF_RETRY_MS = 150;
+const DIFF_ATTEMPTS = 20;
+
+function DiffTabOpener({ threadId, asked }: { threadId: string; asked: PaneRequest }) {
+  const panel = experimental_useAppPanel();
+  const { open, selectedKey, tabs } = experimental_usePanelTabs();
+  const [attempt, setAttempt] = useState(0);
+  const diff = tabs.find(isGitDiff)?.key ?? null;
+  useEffect(() => {
+    if ((diff !== null && open && selectedKey === diff) || attempt >= DIFF_ATTEMPTS) return settle(threadId, asked);
+    if (diff !== null) panel.selectTab(diff);
+    const retry = setTimeout(() => setAttempt(attempt + 1), DIFF_RETRY_MS);
+    return () => clearTimeout(retry);
+  }, [attempt, diff, open, selectedKey, panel, threadId, asked]);
+  return null;
+}
+
+const isGitDiff = ({ detail }: ExperimentalPanelTab): boolean => detail.kind === "plugin" && detail.pluginId === GIT_PLUGIN;

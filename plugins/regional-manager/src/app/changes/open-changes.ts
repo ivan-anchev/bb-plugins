@@ -5,6 +5,7 @@ import type { IssueRow } from "../../contract.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { prFilesUrl } from "../../model/verdict/pr.ts";
+import { openDiffIn } from "../chat-links/panes.tsx";
 
 export const CHANGES_TAB = { id: "changes", context: { kind: "thread" }, availability: "action" } as const;
 
@@ -13,26 +14,32 @@ type ChangesTabParams = z.infer<typeof changesTabParamsSchema>;
 
 type FileTarget = { path: string; sequence: number };
 
-export function useOpenChanges(coordinatorId: CoordinatorId, issue: IssueRow): (path?: string) => void {
+export function useOpenChanges(issue: IssueRow): () => void {
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
   const sdk = useSdk();
-  const openTab = (path: string | undefined) => {
+  const openTab = () => {
     const params: ChangesTabParams = { issueId: issue.id };
     panel.openTab({ tab: CHANGES_TAB, params, title: `${issue.id} changes` });
-    if (path !== undefined) fileTargets.show(targetKey(coordinatorId, issue.id), path);
   };
-  return (path) => {
-    const { pr } = issue;
-    if (pr === null) return openTab(path);
-    void environmentGone(sdk, issue.agent?.environmentId ?? null).then((gone) => (gone ? navigate.openUrl(prFilesUrl(pr)) : openTab(path)));
+  return () => {
+    const { agent, pr } = issue;
+    void threadWithDiff(sdk, agent).then((threadId) => {
+      if (threadId !== null) {
+        openDiffIn(threadId);
+        navigate.toThread(threadId);
+      } else if (pr !== null) navigate.openUrl(prFilesUrl(pr));
+      else openTab();
+    });
   };
 }
 
-async function environmentGone(sdk: PluginBrowserBbSdk, environmentId: string | null): Promise<boolean> {
-  if (environmentId === null) return true;
+async function threadWithDiff(sdk: PluginBrowserBbSdk, agent: IssueRow["agent"]): Promise<string | null> {
+  const threadId = agent?.threadId ?? null;
+  const environmentId = agent?.environmentId ?? null;
+  if (threadId === null || environmentId === null) return null;
   const environment = await sdk.environments.get({ environmentId }).catch(() => null);
-  return environment?.status === "destroyed";
+  return environment === null || environment.status === "destroyed" ? null : threadId;
 }
 
 export function useShowFile(coordinatorId: CoordinatorId, issueId: IssueId): (path: string) => void {

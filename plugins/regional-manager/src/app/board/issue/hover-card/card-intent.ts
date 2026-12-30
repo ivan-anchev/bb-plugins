@@ -11,9 +11,11 @@ export type CardIntent<Key> = {
 
 export type CardPresence = { close(): void; mounted(): () => void };
 
-export function useCardIntent<Key>(): { shown: Key | null; intent: CardIntent<Key> } {
+export type CardKind = "card" | "tip";
+
+export function useCardIntent<Key>(kind: CardKind = "card"): { shown: Key | null; intent: CardIntent<Key> } {
   const [shown, setShown] = useState<Key | null>(null);
-  const intent = useMemo(() => cardIntent<Key>(setShown), []);
+  const intent = useMemo(() => cardIntent<Key>(setShown, KINDS[kind]), [kind]);
   useEffect(() => {
     intent.start();
     return () => intent.stop();
@@ -21,11 +23,17 @@ export function useCardIntent<Key>(): { shown: Key | null; intent: CardIntent<Ke
   return { shown, intent };
 }
 
-const OPEN_DELAY = 500;
+type CardRules = { opensAfter: number; opensAtOnceWhenWarm: boolean; focusOutranksHover: boolean };
+
+const KINDS: Record<CardKind, CardRules> = {
+  card: { opensAfter: 500, opensAtOnceWhenWarm: true, focusOutranksHover: true },
+  tip: { opensAfter: 400, opensAtOnceWhenWarm: false, focusOutranksHover: false },
+};
+
 const CLOSE_DELAY = 150;
 const WARM = 400;
 
-function cardIntent<Key>(show: (key: Key | null) => void): CardIntent<Key> & { start(): void; stop(): void } {
+function cardIntent<Key>(show: (key: Key | null) => void, rules: CardRules): CardIntent<Key> & { start(): void; stop(): void } {
   let shown: Key | null = null;
   let onScreen: Key | null = null;
   let hovered: Key | null = null;
@@ -46,17 +54,20 @@ function cardIntent<Key>(show: (key: Key | null) => void): CardIntent<Key> & { s
     shown = key;
     show(key);
   };
-  const close = () => {
-    cancel();
+  const hide = () => {
     if (shown === null) return;
     shown = null;
     closedAt = performance.now();
     show(null);
   };
+  const close = () => {
+    cancel();
+    hide();
+  };
   const settle = (key: Key) => {
     if (shown !== key || hovered === key || focused === key) return;
     clearTimeout(closing);
-    closing = setTimeout(close, CLOSE_DELAY);
+    closing = setTimeout(hide, CLOSE_DELAY);
   };
   const warm = () => onScreen !== null || performance.now() - closedAt < WARM;
   const presences = new Map<Key, CardPresence>();
@@ -85,14 +96,15 @@ function cardIntent<Key>(show: (key: Key | null) => void): CardIntent<Key> & { s
     enter(key) {
       hovered = key;
       if (shown === key) return cancel();
-      if (focused !== null && onScreen === focused) return;
+      if (rules.focusOutranksHover && focused !== null && onScreen === focused) return;
       clearTimeout(opening);
-      if (warm()) open(key);
-      else opening = setTimeout(() => open(key), OPEN_DELAY);
+      if (rules.opensAtOnceWhenWarm && warm()) open(key);
+      else opening = setTimeout(() => open(key), rules.opensAfter);
     },
     leave(key) {
       if (hovered === key) hovered = null;
       clearTimeout(opening);
+      if (!rules.focusOutranksHover && shown === key && focused !== null && focused !== key) return open(focused);
       settle(key);
     },
     focus(key) {

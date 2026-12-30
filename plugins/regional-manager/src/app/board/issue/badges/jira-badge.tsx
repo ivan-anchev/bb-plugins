@@ -1,10 +1,10 @@
 import "./badges.css";
 import type { JiraTicket } from "../../../../model/issue/jira/jira-ticket.ts";
 
-export function JiraBadge({ ticket }: { ticket: JiraTicket }) {
+export function JiraBadge({ ticket, titled = true }: { ticket: JiraTicket; titled?: boolean }) {
   const said = `Jira ${ticket.key}, opens in a new tab`;
   return (
-    <a className="rmi-jira" href={ticket.url} target="_blank" rel="noreferrer" title={said} aria-label={said}>
+    <a className="rmi-jira" href={ticket.url} target="_blank" rel="noreferrer" title={titled ? said : undefined} aria-label={said}>
       <JiraMark />
       <span className="rmi-jira-key">{ticket.key}</span>
     </a>
