@@ -2,6 +2,7 @@ import "./changes.css";
 import { experimental_useRpcQuery as useRpcQuery, type ExperimentalThreadTabProps, type JsonValue } from "@get-bb/plugin-sdk/app";
 import { useMemo, type ReactNode } from "react";
 import type { IssueRow } from "../../contract.ts";
+import type { DiffStat } from "../../model/changes/diff-stat.ts";
 import { filesInput, filesReadSchema, GIT_PLUGIN, gitPlugin, patchKey, type ChangedFile, type ChangesTarget } from "../../model/changes/git-plugin.ts";
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
@@ -11,7 +12,7 @@ import { useBoardIssue } from "../board/use-board-issue.ts";
 import { useCoordinatorOfThread, useIsManagerThread } from "../profile/use-manager.ts";
 import { ReadFailure } from "../ui/read-failure.tsx";
 import { TabPage } from "../ui/tab-page.tsx";
-import { DiffCounts } from "./diff-counts.tsx";
+import { changesWords, DiffCounts } from "./diff-counts.tsx";
 import { FileDiff } from "./file-diff.tsx";
 import { useLiveChanges } from "./live-changes.ts";
 import { CHANGES_TAB, changesTabParamsSchema, useFileTarget, useShowFile } from "./open-changes.ts";
@@ -57,7 +58,7 @@ function IssueChanges({ coordinatorId, issue }: { coordinatorId: CoordinatorId; 
     case "unreadable":
       return <Unreadable issue={issue} reason={live.reason} onRetry={retry} />;
     case "read":
-      return <ChangedFiles coordinatorId={coordinatorId} issueId={issue.id} environmentId={live.environmentId} target={live.target} />;
+      return <ChangedFiles coordinatorId={coordinatorId} issueId={issue.id} environmentId={live.environmentId} target={live.target} inAll={live.stat} />;
     default:
       return live satisfies never;
   }
@@ -86,9 +87,9 @@ function Unreadable({ issue, reason, onRetry }: { issue: IssueRow; reason: strin
   );
 }
 
-type ChangedFilesProps = { coordinatorId: CoordinatorId; issueId: IssueId; environmentId: string; target: ChangesTarget };
+type ChangedFilesProps = { coordinatorId: CoordinatorId; issueId: IssueId; environmentId: string; target: ChangesTarget; inAll: DiffStat | null };
 
-function ChangedFiles({ coordinatorId, issueId, environmentId, target }: ChangedFilesProps) {
+function ChangedFiles({ coordinatorId, issueId, environmentId, target, inAll }: ChangedFilesProps) {
   const read = useRpcQuery({ pluginId: GIT_PLUGIN, contract: gitPlugin, method: "files", input: filesInput(environmentId, target) });
   const parsed = useMemo(() => (read.data === undefined ? undefined : filesReadSchema.safeParse(read.data)), [read.data]);
   const fileTarget = useFileTarget(coordinatorId, issueId);
@@ -102,7 +103,7 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
       return (
         <>
           {failure}
-          <FilesHead coordinatorId={coordinatorId} issueId={issueId} files={listed.files} truncated={listed.truncated ? listed.shortstat.trim() : null} />
+          <FilesHead coordinatorId={coordinatorId} issueId={issueId} files={listed.files} truncated={listed.truncated} inAll={inAll} />
           {listed.files.map((file) => (
             <FileDiff key={file.path} file={file} patchKey={patchKey(environmentId, target, file)} initial={initial.get(file.path) ?? null} targeted={fileTarget?.path === file.path ? fileTarget.sequence : null} />
           ))}
@@ -120,16 +121,18 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
   }
 }
 
-function FilesHead({ coordinatorId, issueId, files, truncated }: { coordinatorId: CoordinatorId; issueId: IssueId; files: readonly ChangedFile[]; truncated: string | null }) {
+type FilesHeadProps = { coordinatorId: CoordinatorId; issueId: IssueId; files: readonly ChangedFile[]; truncated: boolean; inAll: DiffStat | null };
+
+function FilesHead({ coordinatorId, issueId, files, truncated, inAll }: FilesHeadProps) {
   const showFile = useShowFile(coordinatorId, issueId);
   const stat = { fileCount: files.length, additions: sum(files, "additions"), deletions: sum(files, "deletions") };
   return (
     <header className="rmi-changes-head">
       <h2>{files.length === 0 ? `${issueId} has no changes` : `${issueId} changes`}</h2>
       {files.length > 0 && <DiffCounts stat={stat} />}
-      {truncated !== null && (
+      {truncated && (
         <p className="rmi-changes-note">
-          bb's git plugin listed only the first {files.length} files, counted here. In all: {truncated}.
+          bb's git plugin listed only the first {files.length} files, counted here.{inAll !== null && ` In all, its environment has ${changesWords(inAll)}.`}
         </p>
       )}
       {files.length > 0 && (

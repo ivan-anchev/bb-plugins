@@ -66,7 +66,7 @@ const patchSchema = z.object({ path: z.string(), patch: z.string(), truncated: z
 export type FilePatch = z.infer<typeof patchSchema>;
 
 export const filesReadSchema = z.union([
-  z.object({ outcome: z.literal("available"), files: z.array(changedFileSchema), truncated: z.boolean(), shortstat: z.string(), initialPatches: z.array(patchSchema) }),
+  z.object({ outcome: z.literal("available"), files: z.array(changedFileSchema), truncated: z.boolean(), initialPatches: z.array(patchSchema) }),
   z.object({ outcome: z.literal("not_applicable") }),
   z.object({ outcome: z.literal("unavailable"), failure: z.object({ message: z.string() }) }),
   unreadableRow,

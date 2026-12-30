@@ -68,7 +68,7 @@ const statusAnswer = (row: () => unknown) => (input: unknown) => Object.fromEntr
 type File = { path: string; previousPath: string | null; changeKind: string; additions: number; deletions: number; binary: boolean; origin: "tracked" | "untracked"; loadMode: "auto" | "on_demand" | "too_large"; revision: string };
 const file = (path: string, fields: Partial<File> = {}): File => ({ path, previousPath: null, changeKind: "modified", additions: 2, deletions: 1, binary: false, origin: "tracked", loadMode: "auto", revision: `rev-${path}`, ...fields });
 const patchOf = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,2 @@\n-old ${path}\n+new ${path}\n+more\n`;
-const listed = (files: readonly File[], initial: readonly string[] = [], shortstat: string | null = null) => ({ outcome: "available", files, truncated: shortstat !== null, shortstat: shortstat ?? ` ${files.length} files changed`, mergeBaseRef: "a1b2c3d", initialPatches: initial.map((path) => ({ path, patch: patchOf(path), truncated: false })), repos: [] });
+const listed = (files: readonly File[], initial: readonly string[] = [], truncated = false) => ({ outcome: "available", files, truncated, shortstat: ` ${files.length} files changed`, mergeBaseRef: "a1b2c3d", initialPatches: initial.map((path) => ({ path, patch: patchOf(path), truncated: false })), repos: [] });
 const patchesAnswer = (calls: string[][]) => (input: unknown) => {
   const { keys } = gitPlugin.patches.input.parse(input);
   calls.push(keys);
@@ -214,8 +214,8 @@ test("on a large diff the changes tab says how much bb's git plugin listed, read
   const files = Array.from({ length: 300 }, (_, i) => file(`src/generated/part-${String(i).padStart(3, "0")}.ts`, { additions: 400, deletions: 380 }));
   const answer = patchesAnswer(patchCalls);
   const view = changesTabOf(working(), {
-    status: statusAnswer(() => available({ insertions: 120_000, deletions: 114_000, fileCount: 300 }, null)),
-    files: () => listed(files, [], " 687 files changed, 300045 insertions(+), 270000 deletions(-)"),
+    status: statusAnswer(() => available({ insertions: 300_045, deletions: 270_000, fileCount: 687 }, null)),
+    files: () => listed(files, [], true),
     patches: (input) => {
       if (failing && gitPlugin.patches.input.parse(input).keys.some((key) => pathOfKey(key).endsWith("part-002.ts"))) {
         failing = false;
@@ -226,7 +226,7 @@ test("on a large diff the changes tab says how much bb's git plugin listed, read
   });
   await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
   assert.equal(sections(view).length, 300);
-  assert.equal(view.getByText(/listed only the first/).textContent, "bb's git plugin listed only the first 300 files, counted here. In all: 687 files changed, 300045 insertions(+), 270000 deletions(-).");
+  assert.equal(view.getByText(/listed only the first/).textContent, "bb's git plugin listed only the first 300 files, counted here. In all, its environment has 300045 lines added, 270000 removed, in 687 files.");
   assert.equal(view.getByRole("img", { name: "120000 lines added, 114000 removed, in 300 files" }).closest("header")?.querySelector("h2")?.textContent, "BBP-9 changes");
   await scrollNear(sectionOf(view, "src/generated/part-000.ts"));
   await scrollNear(sectionOf(view, "src/generated/part-001.ts"));
