@@ -1,0 +1,7 @@
+.rmi-page {
+  container-type: inline-size;
+}
+
+.rmi-page [aria-label$=" in sidebar"] {
+  display: none;
+}

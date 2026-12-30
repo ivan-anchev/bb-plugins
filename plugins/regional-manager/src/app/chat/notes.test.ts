@@ -34,7 +34,7 @@ const CHAT_ROW: Coordinator = { ...MANAGER_ROW, threadId: "thr_chat", workThread
 function mount(answer: () => ChatNotes | null | Promise<ChatNotes | null>, clipboard: () => Promise<boolean> = async () => true, managers: Coordinator[] = [CHAT_ROW], ids: readonly string[] = [ID]) {
   const props = { attributes: { ids: ids.join(",") }, source: `::rm-notes{ids="${ids.join(",")}"}`, message: { id: "msg_1", threadId: "thr_chat", turnId: "turn_1", projectId: null }, openWorkspaceFile: null };
   const read = (): Board => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: board.issues });
-  return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read, coordinators: () => ({ coordinators: managers, notStarted: [] }) }, experimental_copyToClipboard: clipboard });
+  return renderSlot(notesDirective, props, { pluginId: "regional-manager", experimental_rpcContract: contract, rpc: { chatNotes: answer, board: read, coordinators: () => ({ coordinators: managers, notStarted: [] }) }, experimental_copyToClipboard: clipboard, experimental_panel: { openTab: () => true } });
 }
 
 async function withLink(href: string) {
@@ -103,15 +103,40 @@ for (const [label, href, path] of [
   });
 }
 
-const WORK_PAGE = "/api/v1/threads/thr_work/thread-storage/files/visuals/diff%20badge.html";
+const PAGES = 'The pages:\n\n::inline-vis{source="thread-storage" file="visuals/chart.html"}\n\n::inline-vis{source="thread-storage" file="./visuals/report.md"}\n\n::inline-vis{file="visuals/workspace.html"}';
+const PAGE_TAB = { id: "page", context: { kind: "thread" }, availability: "action" };
 
-test("Open in sidebar on an inline-vis page from the work thread's storage opens it in bb's preview from the work thread's host, since the chat's side panel opens no other thread's storage", async () => {
-  const { view, link } = await withLink(WORK_PAGE);
+async function withSidebarControl(file: string, kind: "anchor" | "button") {
+  const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: PAGES }, news: null } }));
+  fireEvent.click(await view.findByRole("button", { name: /Details/ }));
+  const control = kind === "anchor" ? Object.assign(document.createElement("a"), { href: `/api/v1/threads/thr_work/thread-storage/files/${file}`, target: "_blank" }) : Object.assign(document.createElement("button"), { type: "button" });
+  control.setAttribute("aria-label", `Open ${file} in sidebar`);
+  control.append(document.createElement("svg"));
+  view.getByTestId("bb-markdown").append(control);
+  return { view, control, press: control.firstElementChild ?? assert.fail("no icon") };
+}
 
-  const opened = fireEvent.click(link);
+const pagesOpened = (view: ReturnType<typeof mount>) => view.inspection.experimental_panelCalls.flatMap((call) => (call.method === "openTab" ? [call.options] : []));
 
-  assert.equal(opened, false, "the press is taken, so the browser opens no tab");
-  assert.deepEqual(view.navigateCalls, [{ method: "experimental_openFilePreview", options: { target: { kind: "host", hostId: "host_local", path: "/storage/thr_work/visuals/diff badge.html" }, location: null } }]);
+test("Open in sidebar on an inline-vis HTML page from the manager's thread storage opens it in the chat's side panel, in the plugin's page tab, since bb's side panel opens no other thread's storage", async () => {
+  const { view, press } = await withSidebarControl("visuals/chart.html", "anchor");
+
+  const followed = fireEvent.click(press);
+
+  assert.equal(followed, false, "the press is taken, so neither bb nor the browser follows it");
+  assert.deepEqual(pagesOpened(view), [{ tab: PAGE_TAB, params: { threadId: "thr_work", file: "visuals/chart.html" }, title: "chart.html" }]);
+});
+
+test("Open in sidebar on an inline-vis Markdown page, a button with no link, opens it in the page tab, on any press", async () => {
+  const { view, press } = await withSidebarControl("visuals/report.md", "button");
+
+  fireEvent.click(press);
+  fireEvent.click(press, { metaKey: true });
+
+  assert.deepEqual(pagesOpened(view), [
+    { tab: PAGE_TAB, params: { threadId: "thr_work", file: "visuals/report.md" }, title: "report.md" },
+    { tab: PAGE_TAB, params: { threadId: "thr_work", file: "visuals/report.md" }, title: "report.md" },
+  ]);
 });
 
 for (const [label, press] of [
@@ -119,23 +144,25 @@ for (const [label, press] of [
   ["a Ctrl-press", { ctrlKey: true }],
   ["a Shift-press", { shiftKey: true }],
 ] as const) {
-  test(`${label} on an inline-vis page from the work thread's storage is left to bb, so the browser opens the page`, async () => {
-    const { view, link } = await withLink(WORK_PAGE);
+  test(`${label} on an HTML page's Open in sidebar is left to the browser, which opens the page`, async () => {
+    const { view, press: icon } = await withSidebarControl("visuals/chart.html", "anchor");
 
-    const opened = fireEvent.click(link, press);
+    const followed = fireEvent.click(icon, press);
 
-    assert.equal(opened, true, "the browser's own handling goes ahead");
-    assert.deepEqual(view.navigateCalls, []);
+    assert.equal(followed, true);
+    assert.deepEqual(pagesOpened(view), []);
   });
 }
 
-test("a press on another thread's storage file is left to bb", async () => {
-  const { view, link } = await withLink("/api/v1/threads/thr_other/thread-storage/files/visuals/diff%20badge.html");
-  link.addEventListener("click", (event) => event.preventDefault());
+test("Open in sidebar on a page that isn't in the manager's thread storage, or isn't one of this note's pages, is left to bb", async () => {
+  const workspace = await withSidebarControl("visuals/workspace.html", "anchor");
+  fireEvent.click(workspace.press);
+  assert.deepEqual(pagesOpened(workspace.view), [], "a workspace page");
+  cleanup();
 
-  fireEvent.click(link);
-
-  assert.deepEqual(view.navigateCalls, []);
+  const other = await withSidebarControl("visuals/other.html", "button");
+  fireEvent.click(other.press);
+  assert.deepEqual(pagesOpened(other.view), [], "a page this note doesn't show");
 });
 
 test("a press on a web link in the details is left to bb", async () => {

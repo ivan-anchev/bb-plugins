@@ -1,14 +1,20 @@
 import { Markdown, useBbNavigate, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import { useId, useRef, useState, type MouseEvent } from "react";
 import type { ChatNotes } from "../../contract.ts";
+import { storagePageOf, useOpenPage } from "./page/open-page.ts";
 
 type Work = ChatNotes["work"];
 type InMessage = PluginMessageDirectiveProps["message"];
 
 export function WorkMarkdown({ content, work, message }: { content: string; work: Work; message: InMessage }) {
-  const openFileLink = useFileLinkOpener(work);
+  const openPage = usePageOpener(work.threadId, content);
+  const openFileLink = useFileLinkOpener(work.hostId);
+  const openWhatWasPressed = (event: MouseEvent<HTMLElement>) => {
+    openPage(event);
+    openFileLink(event);
+  };
   return (
-    <div className="rmi-notes-markdown" onClickCapture={openFileLink}>
+    <div className="rmi-notes-markdown" onClickCapture={openWhatWasPressed}>
       <Markdown
         content={content}
         experimental_message={{ id: message.id, threadId: work.threadId, turnId: null, projectId: work.projectId }}
@@ -27,33 +33,33 @@ export function useFold() {
 
 const NOTE_DOCUMENT = "details.md";
 
-function useFileLinkOpener(work: Work) {
-  const navigate = useBbNavigate();
+function usePageOpener(threadId: string, content: string) {
+  const openPage = useOpenPage();
   return (event: MouseEvent<HTMLElement>) => {
-    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-    const path = link instanceof HTMLAnchorElement ? hostPathOf(new URL(link.href), event, work) : null;
-    if (path === null) return;
+    const control = event.target instanceof Element ? event.target.closest("[aria-label]") : null;
+    const file = control === null || isBrowserPress(control, event) ? null : storagePageOf(control, content);
+    if (file === null) return;
     event.preventDefault();
     event.stopPropagation();
-    navigate.experimental_openFilePreview({ target: { kind: "host", hostId: work.hostId, path }, location: null });
+    openPage({ threadId, file });
   };
 }
 
-function hostPathOf(url: URL, press: MouseEvent<HTMLElement>, work: Work): string | null {
-  if (url.protocol === "file:") return localFilePath(url);
-  return isPlainPress(press) && url.origin === window.location.origin ? workStorageFilePath(url.pathname, work) : null;
+const isBrowserPress = (control: Element, press: MouseEvent<HTMLElement>): boolean => control.hasAttribute("href") && (press.metaKey || press.ctrlKey || press.shiftKey || press.altKey);
+
+function useFileLinkOpener(hostId: string) {
+  const navigate = useBbNavigate();
+  return (event: MouseEvent<HTMLElement>) => {
+    const link = event.target instanceof Element ? event.target.closest("a") : null;
+    if (link === null || !link.href.startsWith("file:")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    navigate.experimental_openFilePreview({ target: { kind: "host", hostId, path: hostPath(new URL(link.href)) }, location: null });
+  };
 }
 
-function localFilePath(url: URL): string {
+function hostPath(url: URL): string {
   const path = decodeURIComponent(url.pathname);
   if (url.host !== "") return `//${url.host}${path}`;
   return /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path;
 }
-
-function workStorageFilePath(pathname: string, { threadId, storageRootPath }: Work): string | null {
-  const served = `/api/v1/threads/${encodeURIComponent(threadId)}/thread-storage/files/`;
-  if (!pathname.startsWith(served)) return null;
-  return [storageRootPath, ...pathname.slice(served.length).split("/").map(decodeURIComponent)].join("/");
-}
-
-const isPlainPress = (press: MouseEvent<HTMLElement>): boolean => press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey;
