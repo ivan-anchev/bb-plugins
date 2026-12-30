@@ -11,9 +11,9 @@ export type CardIntent<Key> = {
 
 export type CardPresence = { close(): void; mounted(): () => void };
 
-export function useCardIntent<Key>(): { shown: Key | null; intent: CardIntent<Key> } {
+export function useCardIntent<Key>(opensAfter = OPEN_DELAY): { shown: Key | null; intent: CardIntent<Key> } {
   const [shown, setShown] = useState<Key | null>(null);
-  const intent = useMemo(() => cardIntent<Key>(setShown), []);
+  const intent = useMemo(() => cardIntent<Key>(setShown, opensAfter), [opensAfter]);
   useEffect(() => {
     intent.start();
     return () => intent.stop();
@@ -25,7 +25,7 @@ const OPEN_DELAY = 500;
 const CLOSE_DELAY = 150;
 const WARM = 400;
 
-function cardIntent<Key>(show: (key: Key | null) => void): CardIntent<Key> & { start(): void; stop(): void } {
+function cardIntent<Key>(show: (key: Key | null) => void, opensAfter: number): CardIntent<Key> & { start(): void; stop(): void } {
   let shown: Key | null = null;
   let onScreen: Key | null = null;
   let hovered: Key | null = null;
@@ -88,7 +88,7 @@ function cardIntent<Key>(show: (key: Key | null) => void): CardIntent<Key> & { s
       if (focused !== null && onScreen === focused) return;
       clearTimeout(opening);
       if (warm()) open(key);
-      else opening = setTimeout(() => open(key), OPEN_DELAY);
+      else opening = setTimeout(() => open(key), opensAfter);
     },
     leave(key) {
       if (hovered === key) hovered = null;

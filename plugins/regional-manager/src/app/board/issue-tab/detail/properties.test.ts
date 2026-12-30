@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
-import { cleanup, fireEvent, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../contract.ts";
 import { jiraTicketSchema } from "../../../../model/issue/jira/jira-ticket.ts";
 import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
@@ -50,19 +50,17 @@ const quietFeedWith = (agents: IssueFeed["agents"]) => () => ({ ...FEED, agents,
 const live = (threadId: string, status: PluginSidebarThread["status"]): PluginSidebarThread => ({ ...sidebarThread(threadId, threadId), status });
 
 const head = (tab: ReturnType<typeof within>) => within(tab.getByRole("banner"));
-const rows = (tab: ReturnType<typeof within>) => {
-  const sheet = tab.getByRole("banner").querySelector("dl") ?? assert.fail("no sheet");
-  return [...sheet.querySelectorAll("dt")].map((label) => label.textContent);
-};
-const chips = (tab: ReturnType<typeof within>) => {
-  const label = [...tab.getByRole("banner").querySelectorAll("dt")].find((dt) => dt.textContent === "Assignee") ?? assert.fail("no Assignee row");
-  return [...(label.nextElementSibling?.querySelectorAll(".rmi-assignee") ?? [])];
-};
+const badgeRow = (tab: ReturnType<typeof within>) => tab.getByRole("group", { name: "Properties" });
+const badges = (tab: ReturnType<typeof within>) => [...badgeRow(tab).querySelectorAll(".rmi-tipped > :first-child")];
+const names = (tab: ReturnType<typeof within>) => badges(tab).map((badge) => badge.getAttribute("aria-label"));
+const chips = (tab: ReturnType<typeof within>) => [...badgeRow(tab).querySelectorAll(".rmi-assignee")];
+const tipOf = (badge: Element) => badge.parentElement?.querySelector(".rmi-tip")?.textContent ?? null;
 
-test("the head is a sheet of Status, Pull request and Assignee; BBP-76's Assignee is a71 then a68, each only its provider's mark and its id", async () => {
+test("the head is one row of badges with no labels: Status, Pull request, then each assignee, BBP-76's a71 before a68, each only its provider's mark and its id", async () => {
   const { tab } = await opened("BBP-76", [BBP_76], { feedOf: feedWith(BBP_76_AGENTS) });
-  assert.deepEqual(rows(tab()), ["Status", "Pull request", "Assignee"]);
-  assert.ok(head(tab()).getByRole("img", { name: "Done" }));
+  assert.deepEqual(names(tab()), ["Status: Done", "Pull request 246, merged, CI passing", "a71, Claude Code, not working. Open its thread", "a68, Claude Code, not working. Open its thread"]);
+  assert.equal(tab().getByRole("banner").querySelectorAll("dl, dt, dd").length, 0, "no labelled list is left");
+  assert.ok(head(tab()).getByRole("img", { name: "Status: Done" }));
   assert.ok(head(tab()).getByRole("link", { name: "Pull request 246, merged, CI passing" }));
 
   const shown = chips(tab());
@@ -81,20 +79,19 @@ test("a holder leads the agents that ended, and only the holder is drawn as hold
   assert.deepEqual(shown.map((chip) => [chip.textContent, chip.hasAttribute("data-earlier")]), [["a4", false], ["a3", true], ["a2", true]]);
 });
 
-test("a parent has no Assignee row, and no agent of its sub-issues shows anywhere in its head; an issue no agent took shows None", async () => {
+test("a parent has no assignee badge, and no agent of its sub-issues shows anywhere in its head; an issue no agent took shows only its status", async () => {
   const parent = issue("WEB-1", { subIssues: { done: 0, total: 2 }, status: "in-progress" });
   const subs = [issue("WEB-2", { parentId: parent.id, agent: agent("a89"), status: "in-progress" }), issue("WEB-3", { parentId: parent.id, agent: agent("a90"), status: "in-progress" })];
   const { tab } = await opened("WEB-1", [parent, ...subs], { feedOf: feedWith([]), live: [live("thr_a89", "active")] });
-  assert.deepEqual(rows(tab()), ["Status"]);
+  assert.deepEqual(names(tab()), ["Status: In progress"]);
   const banner = tab().getByRole("banner");
   assert.equal(banner.querySelectorAll(".rmi-assignee, [data-provider-id], canvas").length, 0);
   assert.doesNotMatch(banner.textContent ?? "", /a89|a90/);
   cleanup();
 
   const { tab: unstarted } = await opened("WEB-4", [issue("WEB-4", {})], { feedOf: feedWith([]) });
-  assert.deepEqual(rows(unstarted()), ["Status", "Assignee"]);
+  assert.deepEqual(names(unstarted()), ["Status: Todo"]);
   assert.deepEqual(chips(unstarted()), []);
-  assert.ok(head(unstarted()).getByText("None"));
 });
 
 test("a chip is a tab stop naming its id, provider and whether it works, and opens its thread; one whose thread is gone is a tab stop but no button", async () => {
@@ -147,22 +144,48 @@ test("with Reduce motion the ring asks for no animation frame and rests on eight
   );
 });
 
-test("an issue started from a Jira ticket has a Jira row between Pull request and Assignee, its ticket's link opening in a new tab; one without has none", async () => {
+test("an issue started from a Jira ticket has a Jira badge between Pull request and the assignees, its ticket's link opening in a new tab; one without has none", async () => {
   const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
   const { tab } = await opened("BBP-76", [{ ...BBP_76, jira }], { feedOf: feedWith(BBP_76_AGENTS) });
-  assert.deepEqual(rows(tab()), ["Status", "Pull request", "Jira", "Assignee"]);
-  const label = [...tab().getByRole("banner").querySelectorAll("dt")].find((dt) => dt.textContent === "Jira") ?? assert.fail("no Jira row");
-  const value = label.nextElementSibling;
-  if (!(value instanceof HTMLElement)) assert.fail("no Jira value");
-  const link = within(value).getByRole("link", { name: "Jira ABC-1234, opens in a new tab" });
+  assert.deepEqual(names(tab()).slice(0, 3), ["Status: Done", "Pull request 246, merged, CI passing", "Jira ABC-1234, opens in a new tab"]);
+  const link = head(tab()).getByRole("link", { name: "Jira ABC-1234, opens in a new tab" });
   assert.deepEqual(
-    ["href", "target", "rel", "class"].map((name) => link.getAttribute(name)),
-    ["https://acme.atlassian.net/browse/ABC-1234", "_blank", "noreferrer", "rmi-jira"],
+    ["href", "target", "rel", "class", "title"].map((name) => link.getAttribute(name)),
+    ["https://acme.atlassian.net/browse/ABC-1234", "_blank", "noreferrer", "rmi-jira", null],
   );
   assert.equal(link.textContent, "ABC-1234", "the mark is hidden; the key is its words");
   cleanup();
 
   const { tab: plain } = await opened("BBP-76", [BBP_76], { feedOf: feedWith(BBP_76_AGENTS) });
-  assert.deepEqual(rows(plain()), ["Status", "Pull request", "Assignee"]);
+  assert.equal(names(plain()).length, 4);
   assert.equal(plain().getByRole("banner").querySelector(".rmi-jira"), null);
+});
+
+const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+test("each badge names its property in a tip: at once on keyboard focus, and after 400ms on hover", async () => {
+  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+  const agents = [assignee("a2", "claude-code", null), assignee("a1", "codex", 1_000)];
+  const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith(agents) });
+  const tips: (string | null)[] = [];
+  for (const badge of badges(tab())) {
+    if (!(badge instanceof HTMLElement)) assert.fail("a badge that can't take focus");
+    act(() => badge.focus());
+    assert.ok(document.activeElement === badge, `${badge.getAttribute("aria-label")} is a tab stop`);
+    tips.push(tipOf(badge));
+    act(() => badge.blur());
+  }
+  assert.deepEqual(tips, ["StatusIn review", "Pull request246 · open · CI passing", "JiraABC-1234 · opens in a new tab", "Assigneea2 · Claude Code", "Earlier assigneea1 · Codex"]);
+  await pause(600);
+
+  const pr = badges(tab())[1] ?? assert.fail("no PR badge");
+  assert.equal(pr.getAttribute("title"), null, "no native tooltip beside the tip");
+  fireEvent.pointerEnter(pr.parentElement ?? assert.fail("no tip anchor"));
+  await pause(250);
+  assert.equal(tipOf(pr), null, "not before 400ms");
+  await pause(250);
+  assert.equal(tipOf(pr), "Pull request246 · open · CI passing");
+  fireEvent.pointerLeave(pr.parentElement ?? assert.fail("no tip anchor"));
+  await pause(250);
+  assert.equal(tipOf(pr), null, "it goes once the pointer leaves");
 });

@@ -7,7 +7,7 @@ export const changesWords = (stat: DiffStat): string => `${linesWords(stat)}, in
 
 const linesWords = ({ additions, deletions }: Lines): string => `${additions} lines added, ${deletions} removed`;
 
-const filesWord = (count: number): string => (count === 1 ? "1 file" : `${count} files`);
+export const filesWord = (count: number): string => (count === 1 ? "1 file" : `${count} files`);
 
 export function DiffCounts({ stat }: { stat: DiffStat }) {
   return (

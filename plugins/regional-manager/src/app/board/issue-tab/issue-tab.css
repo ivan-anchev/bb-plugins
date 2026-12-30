@@ -43,54 +43,154 @@
   color: var(--foreground);
   font-weight: 500;
 }
-.rmi-properties {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  row-gap: 2px;
-  column-gap: 8px;
-  align-items: start;
-  margin: 6px 0 0;
+.rmi-issue-head > .rmi-tipped {
+  display: flex;
+  margin-top: 10px;
 }
-.rmi-properties dt {
-  font-size: 11px;
-  line-height: 24px;
+.rmi-strip {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--surface-recessed);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+@media (hover: hover) {
+  .rmi-strip:hover {
+    background: var(--state-active);
+  }
+}
+.rmi-strip:active {
+  background: var(--surface-selected);
+}
+.rmi-strip:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ring);
+}
+.rmi-strip-files {
+  color: var(--foreground);
+}
+.rmi-strip .rmi-changes-counts {
+  gap: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.rmi-strip-chevron {
+  flex: none;
+  display: block;
+  margin-left: auto;
   color: var(--subtle-foreground);
 }
-.rmi-properties dd {
+.rmi-squares {
+  display: inline-flex;
+  gap: 1.5px;
+}
+.rmi-squares > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  background: var(--muted);
+}
+.rmi-squares > i[data-kind="added"] {
+  background: var(--success);
+}
+.rmi-squares > i[data-kind="removed"] {
+  background: var(--destructive-text);
+}
+.rmi-badges {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  min-width: 0;
-  min-height: 24px;
-  margin: 0;
+  margin-top: 8px;
+}
+.rmi-tipped {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.rmi-badges :is(.rmi-status, .rmi-pr, .rmi-jira, .rmi-assignee) {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rmi-badges :is(.rmi-status, .rmi-assignee) {
+  background: var(--muted);
   color: var(--muted-foreground);
 }
-.rmi-properties-status {
-  margin-left: 2px;
+.rmi-badges .rmi-jira::before {
+  background: var(--muted);
+  opacity: 1;
+}
+@media (hover: hover) {
+  .rmi-badges .rmi-jira:hover::before {
+    background: var(--state-active);
+  }
+}
+.rmi-badges .rmi-jira::after {
+  inset: -2px 0;
+}
+.rmi-badges :is(svg, .rmi-state, .rmi-assignee-mark, .rmi-assignee-mark > *, .rmi-assignee-ring) {
+  flex: 0 0 12px;
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+.rmi-badges .rmi-ci {
+  margin-left: 1px;
+}
+.rmi-badges :is(.rmi-status-label, .rmi-jira-key) {
   color: var(--foreground);
 }
-.rmi-assignee-none {
+.rmi-status {
+  cursor: default;
+  outline: none;
+}
+.rmi-status:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ring);
+}
+.rmi-card.rmi-tip {
+  left: 0;
+  width: max-content;
+  max-width: 300px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 14px;
+  pointer-events: none;
+}
+.rmi-tip-body {
+  padding: 4px 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rmi-tip-body > b {
+  margin-right: 4px;
+  font-weight: 500;
   color: var(--subtle-foreground);
 }
 .rmi-assignee {
   all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 8px 0 6px;
-  border-radius: 6px;
-  background: var(--muted);
-  font-size: 11px;
-  line-height: 14px;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-}
-.rmi-assignee[data-earlier] {
-  background: transparent;
-  box-shadow: inset 0 0 0 0.5px var(--border);
 }
 button.rmi-assignee {
   cursor: pointer;
@@ -98,9 +198,6 @@ button.rmi-assignee {
 @media (hover: hover) {
   button.rmi-assignee:hover .rmi-assignee-id {
     color: var(--foreground);
-  }
-  button.rmi-assignee[data-earlier]:hover {
-    background: var(--state-hover);
   }
 }
 .rmi-assignee:focus-visible {
@@ -111,26 +208,13 @@ button.rmi-assignee:active {
   transform: scale(0.97);
 }
 .rmi-assignee-ring {
-  display: block;
-  flex: none;
   color: var(--muted-foreground);
-}
-.rmi-assignee-mark {
-  display: flex;
-  flex: none;
-  width: 12px;
-  height: 12px;
-}
-.rmi-assignee-mark > * {
-  width: 12px;
-  height: 12px;
 }
 .rmi-assignee[data-earlier] .rmi-assignee-mark {
   opacity: 0.6;
 }
 .rmi-assignee-id {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
   color: var(--foreground);
 }
 .rmi-assignee[data-earlier] .rmi-assignee-id {
@@ -217,35 +301,4 @@ details[open] > summary > .rmi-disclose {
   .rmi-disclose {
     transition: none;
   }
-}
-.rmi-changes-chip {
-  all: unset;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 8px;
-  border-radius: 6px;
-  box-shadow: inset 0 0 0 0.5px var(--border);
-  font-size: 11px;
-  line-height: 14px;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-@media (hover: hover) {
-  .rmi-changes-chip:hover {
-    background: var(--state-hover);
-  }
-}
-.rmi-changes-chip:focus-visible {
-  outline: 1.5px solid var(--ring);
-  outline-offset: 0;
-}
-.rmi-changes-chip:active {
-  transform: scale(0.97);
-}
-.rmi-changes-chip-source {
-  color: var(--subtle-foreground);
 }

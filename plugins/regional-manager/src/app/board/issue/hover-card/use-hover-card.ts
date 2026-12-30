@@ -8,8 +8,8 @@ export type HoverCards = {
   presence(key: string): CardPresence;
 };
 
-export function useHoverCards(): HoverCards {
-  const { shown, intent } = useCardIntent<string>();
+export function useHoverCards(opensAfter?: number): HoverCards {
+  const { shown, intent } = useCardIntent<string>(opensAfter);
   return {
     shown,
     presence: intent.presence,

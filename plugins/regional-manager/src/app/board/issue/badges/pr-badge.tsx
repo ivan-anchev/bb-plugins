@@ -6,20 +6,29 @@ type BadgeState = "open" | "draft" | "merged" | "closed";
 
 const CI_NAME: Record<PrBadgeFacts["ci"], string | null> = { none: null, pending: "CI running", pass: "CI passing", fail: "CI failing", blocked: "CI blocked on a manual job" };
 
-export function PrBadge({ pr }: { pr: PrBadgeFacts }) {
-  const state: BadgeState = pr.state === "open" && pr.draft ? "draft" : pr.state;
-  const ci = CI_NAME[pr.ci];
-  const noun = FORGE[pr.forge].noun;
-  const number = pr.forge === "gitlab" ? prRef(pr) : String(pr.number);
-  const said = [`${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${number}, ${state}`, ci, pr.failedChecks.length > 0 ? `failed: ${pr.failedChecks.join(", ")}` : null].filter((part) => part !== null).join(", ");
+export function PrBadge({ pr, titled = true }: { pr: PrBadgeFacts; titled?: boolean }) {
+  const state = badgeState(pr);
+  const { name, facts } = prBadgeWords(pr);
+  const said = `${name} ${facts.join(", ")}`;
   return (
-    <a className="rmi-pr" data-state={state} href={pr.url} target="_blank" rel="noreferrer" title={said} aria-label={said}>
+    <a className="rmi-pr" data-state={state} href={pr.url} target="_blank" rel="noreferrer" title={titled ? said : undefined} aria-label={said}>
       {GLYPH[state]}
-      <span>{number}</span>
-      {ci !== null && <i className="rmi-ci" data-ci={pr.ci} aria-hidden />}
+      <span>{numberOf(pr)}</span>
+      {pr.ci !== "none" && <i className="rmi-ci" data-ci={pr.ci} aria-hidden />}
     </a>
   );
 }
+
+export function prBadgeWords(pr: PrBadgeFacts): { name: string; facts: string[] } {
+  const noun = FORGE[pr.forge].noun;
+  const failed = pr.failedChecks.length > 0 ? `failed: ${pr.failedChecks.join(", ")}` : null;
+  const facts = [numberOf(pr), badgeState(pr), CI_NAME[pr.ci], failed].filter((part) => part !== null);
+  return { name: `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`, facts };
+}
+
+const badgeState = (pr: PrBadgeFacts): BadgeState => (pr.state === "open" && pr.draft ? "draft" : pr.state);
+
+const numberOf = (pr: PrBadgeFacts): string => (pr.forge === "gitlab" ? prRef(pr) : String(pr.number));
 
 const GLYPH: Record<BadgeState, ReactNode> = {
   open: <PullRequestGlyph />,
