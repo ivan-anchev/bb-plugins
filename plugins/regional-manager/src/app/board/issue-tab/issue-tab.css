@@ -43,70 +43,6 @@
   color: var(--foreground);
   font-weight: 500;
 }
-.rmi-issue-head > .rmi-tipped {
-  display: flex;
-  margin-top: 10px;
-}
-.rmi-change-strip {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--surface-recessed);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 150ms ease-out;
-}
-@media (hover: hover) {
-  .rmi-change-strip:hover {
-    background: var(--state-active);
-  }
-}
-.rmi-change-strip:active {
-  background: var(--surface-selected);
-}
-.rmi-change-strip:focus-visible {
-  box-shadow: 0 0 0 1.5px var(--ring);
-}
-.rmi-change-strip-files {
-  color: var(--foreground);
-}
-.rmi-change-strip .rmi-changes-counts {
-  gap: 4px;
-  font-size: 12px;
-  line-height: 16px;
-}
-.rmi-change-strip-chevron {
-  flex: none;
-  display: block;
-  margin-left: auto;
-  color: var(--subtle-foreground);
-}
-.rmi-squares {
-  display: inline-flex;
-  gap: 1.5px;
-}
-.rmi-squares > i {
-  width: 6px;
-  height: 6px;
-  border-radius: 1.5px;
-  background: var(--muted);
-}
-.rmi-squares > i[data-kind="added"] {
-  background: var(--success);
-}
-.rmi-squares > i[data-kind="removed"] {
-  background: var(--destructive-text);
-}
 .rmi-badges {
   display: flex;
   flex-wrap: wrap;
@@ -119,7 +55,7 @@
   display: flex;
   flex: none;
 }
-.rmi-badges :is(.rmi-status, .rmi-pr, .rmi-jira, .rmi-assignee) {
+.rmi-badges :is(.rmi-status, .rmi-pr, .rmi-changes-badge, .rmi-jira, .rmi-assignee) {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
@@ -134,9 +70,28 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.rmi-badges :is(.rmi-status, .rmi-assignee) {
+.rmi-badges :is(.rmi-status, .rmi-changes-badge, .rmi-assignee) {
   background: var(--muted);
   color: var(--muted-foreground);
+}
+.rmi-changes-badge {
+  all: unset;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+}
+@media (hover: hover) {
+  .rmi-badges .rmi-changes-badge:hover {
+    background: var(--state-active);
+  }
+}
+.rmi-badges .rmi-changes-badge:active {
+  background: var(--surface-selected);
+}
+.rmi-changes-badge:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--ring);
+}
+.rmi-changes-badge .rmi-changes-counts {
+  gap: 4px;
 }
 .rmi-badges .rmi-jira::before {
   background: var(--muted);
@@ -159,7 +114,7 @@
 .rmi-badges .rmi-ci {
   margin-left: 1px;
 }
-.rmi-badges :is(.rmi-status-label, .rmi-jira-key) {
+.rmi-badges :is(.rmi-status-label, .rmi-changes-files, .rmi-jira-key) {
   color: var(--foreground);
 }
 .rmi-status {

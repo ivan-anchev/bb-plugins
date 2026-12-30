@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 import type { PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import type { IssueFeed } from "../../../../contract.ts";
@@ -8,7 +8,10 @@ import type { PrSnapshot } from "../../../../model/verdict/pr.ts";
 import { sidebarThread } from "../../../test-sidebar.ts";
 import { agent, assignee, FEED, issue, opened, SHA } from "../../../testing/test-tab.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.timers.reset();
+});
 
 let reduce = true;
 Object.assign(globalThis, { matchMedia: () => ({ get matches() { return reduce; }, addEventListener() {}, removeEventListener() {} }) });
@@ -161,7 +164,7 @@ test("an issue started from a Jira ticket has a Jira badge between Pull request 
   assert.equal(plain().getByRole("banner").querySelector(".rmi-jira"), null);
 });
 
-const pause = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+const tick = (ms: number) => act(() => mock.timers.tick(ms));
 
 test("each badge names its property in a tip: at once on keyboard focus, and after 400ms on hover", async () => {
   const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
@@ -176,17 +179,18 @@ test("each badge names its property in a tip: at once on keyboard focus, and aft
     act(() => badge.blur());
   }
   assert.deepEqual(tips, ["StatusIn review", "Pull request246 · open · CI passing", "JiraABC-1234 · opens in a new tab", "Assigneea2 · Claude Code", "Earlier assigneea1 · Codex"]);
-  await pause(600);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  tick(600);
 
   const pr = badges(tab())[1] ?? assert.fail("no PR badge");
   assert.equal(pr.getAttribute("title"), null, "no native tooltip beside the tip");
   fireEvent.pointerEnter(pr.parentElement ?? assert.fail("no tip anchor"));
-  await pause(250);
+  tick(399);
   assert.equal(tipOf(pr), null, "not before 400ms");
-  await pause(250);
-  assert.equal(tipOf(pr), "Pull request246 · open · CI passing");
+  tick(1);
+  assert.equal(tipOf(pr), "Pull request246 · open · CI passing", "at 400ms exactly");
   fireEvent.pointerLeave(pr.parentElement ?? assert.fail("no tip anchor"));
-  await pause(250);
+  tick(150);
   assert.equal(tipOf(pr), null, "it goes once the pointer leaves");
 });
 
@@ -197,27 +201,69 @@ test("moving the pointer from badge to badge waits 400ms for each tip, and a hov
   const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
   const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([]) });
   const [status, pr, jiraBadge] = badges(tab());
+  mock.timers.enable({ apis: ["setTimeout"] });
   fireEvent.pointerEnter(anchorOf(status));
-  await pause(500);
+  tick(400);
   assert.equal(shownTip(), "StatusIn review");
   fireEvent.pointerLeave(anchorOf(status));
   fireEvent.pointerEnter(anchorOf(pr));
-  await pause(250);
+  tick(399);
   assert.equal(shownTip(), null, "the next badge's tip waits its own 400ms");
-  await pause(250);
+  tick(1);
   assert.equal(shownTip(), "Pull request246 · open · CI passing");
   fireEvent.pointerLeave(anchorOf(pr));
-  await pause(600);
+  tick(600);
 
   if (!(status instanceof HTMLElement)) assert.fail("a status badge that can't take focus");
   act(() => status.focus());
   assert.equal(shownTip(), "StatusIn review");
   fireEvent.pointerEnter(anchorOf(jiraBadge));
-  await pause(250);
+  tick(399);
   assert.equal(shownTip(), "StatusIn review");
-  await pause(250);
+  tick(1);
   assert.equal(shownTip(), "JiraABC-1234 · opens in a new tab", "a rested pointer outranks keyboard focus");
   fireEvent.pointerLeave(anchorOf(jiraBadge));
-  await pause(50);
   assert.equal(shownTip(), "StatusIn review", "the focused badge's tip comes back");
 });
+
+type Badge = "status" | "pr" | "jira" | "a2";
+type Step = [at: number, act: "focus" | "blur" | "enter" | "leave", badge: Badge];
+const TIP_OF = { status: "StatusIn review", pr: "Pull request246 · open · CI passing", jira: "JiraABC-1234 · opens in a new tab", a2: "Assigneea2 · Claude Code" };
+const TAB_PATHS: { path: string; steps: Step[]; shows: [at: number, tip: Badge | null][] }[] = [
+  { path: "Tab out of the row from a focused badge", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "blur", "jira"]], shows: [[399, null], [400, "status"]] },
+  { path: "Tab through the last badge and out", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "focus", "a2"], [200, "blur", "a2"]], shows: [[399, null], [400, "status"]] },
+  { path: "Tab onto the hovered badge, then on and out", steps: [[0, "focus", "pr"], [0, "enter", "jira"], [100, "focus", "jira"], [200, "focus", "a2"], [300, "blur", "a2"]], shows: [[399, null], [400, "jira"]] },
+  { path: "focus first, then hover", steps: [[0, "focus", "pr"], [0, "enter", "jira"]], shows: [[399, "pr"], [400, "jira"]] },
+  { path: "hover first, then Tab onto another badge", steps: [[0, "enter", "status"], [100, "focus", "jira"]], shows: [[399, "jira"], [400, "status"]] },
+  {
+    path: "focus a badge, rest on it, then Tab on twice and leave",
+    steps: [[0, "focus", "status"], [0, "enter", "status"], [500, "focus", "pr"], [600, "focus", "jira"], [700, "leave", "status"]],
+    shows: [[399, "status"], [400, "status"], [500, "pr"], [600, "jira"], [700, "jira"]],
+  },
+  { path: "rest, Tab on, then Tab out of the row", steps: [[0, "enter", "status"], [500, "focus", "a2"], [600, "blur", "a2"]], shows: [[400, "status"], [500, "a2"], [600, "status"]] },
+];
+
+const issueWithJira = () => ({ ...BBP_76, status: "in-review" as const, pr: { ...PR, state: "open" as const }, jira: jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" }) });
+
+for (const { path, steps, shows } of TAB_PATHS) {
+  test(`${path}: a hovered badge's tip waits its 400ms from pointerenter, and the newer of resting and focus wins`, async () => {
+    const { tab } = await opened("BBP-76", [issueWithJira()], { feedOf: quietFeedWith([assignee("a2", "claude-code", null)]) });
+    const [status, pr, jira, a2] = badges(tab());
+    const named = { status, pr, jira, a2 };
+    mock.timers.enable({ apis: ["setTimeout"] });
+    const events = [...steps.map(([at, act, badge]) => ({ at, run: () => perform(act, named[badge]) })), ...shows.map(([at, tip]) => ({ at, run: () => assert.equal(shownTip(), tip === null ? null : TIP_OF[tip], `at ${at}ms`) }))];
+    let now = 0;
+    for (const { at, run } of events.sort((x, y) => x.at - y.at)) {
+      tick(at - now);
+      now = at;
+      run();
+    }
+  });
+}
+
+function perform(action: Step[1], badge: Element | undefined): void {
+  if (!(badge instanceof HTMLElement)) assert.fail("a badge that can't take focus");
+  if (action === "enter") fireEvent.pointerEnter(anchorOf(badge));
+  else if (action === "leave") fireEvent.pointerLeave(anchorOf(badge));
+  else act(() => (action === "focus" ? badge.focus() : badge.blur()));
+}

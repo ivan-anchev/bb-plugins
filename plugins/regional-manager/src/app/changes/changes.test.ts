@@ -82,29 +82,29 @@ const pathOfKey = (key: string): string => {
   return typeof path === "string" ? path : assert.fail(`no path in ${key}`);
 };
 
-async function changesStrip(row: IssueRow, git: { status: (input: unknown) => unknown }, environment: "ready" | "destroyed" = "ready") {
+async function changesBadge(row: IssueRow, git: { status: (input: unknown) => unknown }, environment: "ready" | "destroyed" = "ready") {
   const mounted = await opened(ISSUE_ID, [row], { git, environments: { [ENV]: environment } });
   const countsLive = row.pr === null || row.pr.state === "closed";
   if (countsLive) await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
   await act(async () => {});
-  return { ...mounted, strip: () => mounted.tab().queryByRole("button", { name: /lines added/ }) };
+  return { ...mounted, badge: () => mounted.tab().queryByRole("button", { name: /added, .* removed/ }) };
 }
 
 test("before a pull request, an issue's changes read live from bb's git plugin, and follow its environment from uncommitted to committed", async () => {
   let tally: Tally = { insertions: 3, deletions: 1, fileCount: 2 };
-  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available(tally)) });
-  assert.equal(strip()?.getAttribute("aria-label"), "3 lines added, 1 removed, in 2 files, live");
-  assert.equal(strip()?.textContent, "2 files+3−1", "squares, files and lines, with no source text");
-  act(() => strip()?.focus());
-  assert.equal(strip()?.parentElement?.querySelector(".rmi-tip")?.textContent, "Changes2 files · +3 −1 · live", "its tip names the source");
+  const { badge, view } = await changesBadge(working(), { status: statusAnswer(() => available(tally)) });
+  assert.equal(badge()?.getAttribute("aria-label"), "3 lines added, 1 removed, in 2 files, live");
+  assert.equal(badge()?.textContent, "2+3−1", "the file count and lines beside the file-diff glyph, with no word and no source");
+  act(() => badge()?.focus());
+  assert.equal(badge()?.parentElement?.querySelector(".rmi-tip")?.textContent, "Changes2 files · +3 −1 · live", "its tip names the source");
   tally = { insertions: 40, deletions: 7, fileCount: 5 };
   await view.experimental_invalidateRpc([`status:${ENV}`], "bb--git");
-  await waitFor(() => assert.equal(strip()?.getAttribute("aria-label"), "40 lines added, 7 removed, in 5 files, live"));
+  await waitFor(() => assert.equal(badge()?.getAttribute("aria-label"), "40 lines added, 7 removed, in 5 files, live"));
 });
 
 test("an issue with no changes shows none, whether its environment counts none or it has no agent", async () => {
-  const counted = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 0, deletions: 0, fileCount: 0 })) });
-  assert.equal(counted.strip(), null);
+  const counted = await changesBadge(working(), { status: statusAnswer(() => available({ insertions: 0, deletions: 0, fileCount: 0 })) });
+  assert.equal(counted.badge(), null);
   assert.equal(counted.tab().queryByText("Changes"), null);
   cleanup();
   const unstarted = await opened(ISSUE_ID, [issue(ISSUE_ID, {})], { git: { status: statusAnswer(() => assert.fail("an issue with no agent has no environment to read")) } });
@@ -113,19 +113,19 @@ test("an issue with no changes shows none, whether its environment counts none o
 
 test("with a pull request open or merged, an issue's changes are the pull request's numbers, whatever its environment counts", async () => {
   const status = statusAnswer(() => available({ insertions: 1, deletions: 1, fileCount: 1 }));
-  const open = await changesStrip(working({ pr: PR }), { status });
-  assert.equal(open.strip()?.getAttribute("aria-label"), "439 lines added, 104 removed, in 22 files, on PR #445");
+  const open = await changesBadge(working({ pr: PR }), { status });
+  assert.equal(open.badge()?.getAttribute("aria-label"), "439 lines added, 104 removed, in 22 files, on PR #445");
   await open.reread([working({ pr: { ...PR, state: "merged", diff: { additions: 440, deletions: 104, fileCount: 22 } } })]);
-  await waitFor(() => assert.equal(open.strip()?.getAttribute("aria-label"), "440 lines added, 104 removed, in 22 files, on PR #445"));
+  await waitFor(() => assert.equal(open.badge()?.getAttribute("aria-label"), "440 lines added, 104 removed, in 22 files, on PR #445"));
   cleanup();
-  const closed = await changesStrip(working({ pr: { ...PR, state: "closed" } }), { status });
-  assert.equal(closed.strip()?.getAttribute("aria-label"), "1 lines added, 1 removed, in 1 file, live");
+  const closed = await changesBadge(working({ pr: { ...PR, state: "closed" } }), { status });
+  assert.equal(closed.badge()?.getAttribute("aria-label"), "1 line added, 1 removed, in 1 file, live");
 });
 
 test("once its environment is gone, an issue with no pull request shows what its last done handoff recorded, and nothing when it recorded none", async () => {
   const atHandoff = { additions: 252, deletions: 28, fileCount: 9 };
-  const gone = await changesStrip(working({ changesAtHandoff: atHandoff }), { status: statusAnswer(() => GONE) });
-  assert.equal(gone.strip()?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff");
+  const gone = await changesBadge(working({ changesAtHandoff: atHandoff }), { status: statusAnswer(() => GONE) });
+  assert.equal(gone.badge()?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff");
   cleanup();
   const failing = await opened(ISSUE_ID, [working({ changesAtHandoff: atHandoff })], {
     git: {
@@ -134,10 +134,43 @@ test("once its environment is gone, an issue with no pull request shows what its
       },
     },
   });
-  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /lines added/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff"));
+  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /added, .* removed/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last done handoff"));
   cleanup();
-  const none = await changesStrip(working(), { status: statusAnswer(() => GONE) });
-  assert.equal(none.strip(), null);
+  const none = await changesBadge(working(), { status: statusAnswer(() => GONE) });
+  assert.equal(none.badge(), null);
+});
+
+const rowNames = (tab: ReturnType<typeof within>) => [...tab.getByRole("group", { name: "Properties" }).querySelectorAll(".rmi-tipped > :first-child")].map((badge) => badge.getAttribute("aria-label"));
+
+test("the changes badge sits in the badge row right after the pull request, or after Status with none, and no strip is left under the title", async () => {
+  const onPr = await changesBadge(working({ pr: PR }), { status: statusAnswer(() => available({ insertions: 1, deletions: 1, fileCount: 1 })) });
+  assert.deepEqual(rowNames(onPr.tab()).slice(0, 3), ["Status: In progress", "Pull request 445, open, CI passing", "439 lines added, 104 removed, in 22 files, on PR #445"]);
+  const banner = onPr.tab().getByRole("banner");
+  assert.deepEqual([...banner.children].map((child) => child.className), ["rmi-issue-meta", "rmi-issue-title", "rmi-issue-headline", "rmi-badges"], "nothing between the headline and the badge row");
+  assert.equal(onPr.badge()?.closest("[role=group]")?.getAttribute("aria-label"), "Properties");
+  cleanup();
+  const beforePr = await changesBadge(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  assert.deepEqual(rowNames(beforePr.tab()).slice(0, 2), ["Status: In progress", "3 lines added, 1 removed, in 2 files, live"]);
+});
+
+test("a large change reads with thousands separators on the badge, in its tip and in its name", async () => {
+  const large = { ...PR, number: 428, url: "https://github.com/ivan-anchev/bb-plugins/pull/428", diff: { additions: 5982, deletions: 5409, fileCount: 1_400 } };
+  const { badge } = await changesBadge(working({ pr: large }), { status: statusAnswer(() => GONE) });
+  assert.equal(badge()?.textContent, "1,400+5,982−5,409");
+  assert.equal(badge()?.getAttribute("aria-label"), "5,982 lines added, 5,409 removed, in 1,400 files, on PR #428");
+  act(() => badge()?.focus());
+  assert.equal(badge()?.parentElement?.querySelector(".rmi-tip")?.textContent, "Changes1,400 files · +5,982 −5,409 · on PR #428");
+});
+
+test("a changes badge that goes while the pointer rests on it takes its hover along, so the focused badge keeps its tip", async () => {
+  const onPr = await changesBadge(working({ pr: PR }), { status: statusAnswer(() => available({ insertions: 1, deletions: 1, fileCount: 1 })) });
+  const status = onPr.tab().getByRole("img", { name: "Status: In progress" });
+  act(() => status.focus());
+  fireEvent.pointerEnter(onPr.badge()?.parentElement ?? assert.fail("no changes badge"));
+  await onPr.reread([working({ pr: { ...PR, diff: { additions: 0, deletions: 0, fileCount: 0 } } })]);
+  await waitFor(() => assert.ok(onPr.badge() === null, "the changes badge went"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+  assert.equal(document.querySelector(".rmi-tip")?.textContent, "StatusIn progress");
 });
 
 const TAB_OPENED = { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } };
@@ -178,9 +211,9 @@ function agentPane(tabs: readonly ExperimentalPanelTab[], refusals = 0) {
   return { view, panel, selections: () => view.experimental_panelCalls.filter(({ method }) => method === "selectTab") };
 }
 
-test("with its agent's environment there, the changes strip opens the agent's thread, whose pane selects bb's Diff tab until it shows, then stops", async () => {
-  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
-  fireEvent.click(strip() ?? assert.fail("no changes strip"));
+test("with its agent's environment there, the changes badge opens the agent's thread, whose pane selects bb's Diff tab until it shows, then stops", async () => {
+  const { badge, view } = await changesBadge(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  fireEvent.click(badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
   assert.deepEqual(tabsOpened(view), []);
   assert.deepEqual(environmentReads(view), [ENVIRONMENT_READ]);
@@ -196,8 +229,8 @@ test("with its agent's environment there, the changes strip opens the agent's th
 });
 
 test("a pane with no Diff tab stops waiting for one after three seconds", async () => {
-  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
-  fireEvent.click(strip() ?? assert.fail("no changes strip"));
+  const { badge, view } = await changesBadge(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  fireEvent.click(badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
   mock.timers.enable({ apis: ["setTimeout"] });
   const pane = agentPane([INFO_TAB]);
@@ -209,38 +242,38 @@ test("a pane with no Diff tab stops waiting for one after three seconds", async 
   assert.deepEqual(pane.panel.selectedKey, INFO_TAB.key);
 });
 
-test("with no agent environment to show bb's Diff tab, and no pull request, the changes strip opens the changes tab with what its last done handoff recorded", async () => {
+test("with no agent environment to show bb's Diff tab, and no pull request, the changes badge opens the changes tab with what its last done handoff recorded", async () => {
   const atHandoff = { changesAtHandoff: { additions: 252, deletions: 28, fileCount: 9 } };
-  const destroyed = await changesStrip(working(atHandoff), { status: statusAnswer(() => GONE) }, "destroyed");
-  fireEvent.click(destroyed.strip() ?? assert.fail("no changes strip"));
+  const destroyed = await changesBadge(working(atHandoff), { status: statusAnswer(() => GONE) }, "destroyed");
+  fireEvent.click(destroyed.badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(tabsOpened(destroyed.view), [TAB_OPENED]));
   assert.deepEqual(destroyed.view.navigateCalls, []);
   cleanup();
   const unplaced = await opened(ISSUE_ID, [working({ ...atHandoff, agent: { ...agent("a1"), environmentId: null } })]);
-  const strip = unplaced.tab().getByRole("button", { name: /lines added/ });
-  fireEvent.click(strip);
+  const badge = unplaced.tab().getByRole("button", { name: /added, .* removed/ });
+  fireEvent.click(badge);
   await waitFor(() => assert.deepEqual(tabsOpened(unplaced.view), [TAB_OPENED]));
   assert.deepEqual(unplaced.view.navigateCalls, []);
   assert.deepEqual(environmentReads(unplaced.view), [], "an agent with no environment has none to read");
 });
 
-test("once its environment is gone, one click on the changes strip opens the pull request's files page instead of the tab, even before bb's git plugin answers", async () => {
-  const github = await changesStrip(working({ pr: PR }), { status: () => new Promise(() => {}) }, "destroyed");
-  fireEvent.click(github.strip() ?? assert.fail("no changes strip"));
+test("once its environment is gone, one click on the changes badge opens the pull request's files page instead of the tab, even before bb's git plugin answers", async () => {
+  const github = await changesBadge(working({ pr: PR }), { status: () => new Promise(() => {}) }, "destroyed");
+  fireEvent.click(github.badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(github.view.navigateCalls, [{ method: "openUrl", url: `${PR_URL}/files` }]));
   assert.deepEqual(tabsOpened(github.view), []);
   assert.deepEqual(github.view.rpcCalls.filter(({ method }) => method === "status"), [], "the click waited on no status read");
   assert.deepEqual(environmentReads(github.view), [ENVIRONMENT_READ], "the click read the shown agent's environment");
   cleanup();
   const mrUrl = "https://gitlab.example.com/acme/webhooks/-/merge_requests/41";
-  const gitlab = await changesStrip(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) }, "destroyed");
-  fireEvent.click(gitlab.strip() ?? assert.fail("no changes strip"));
+  const gitlab = await changesBadge(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) }, "destroyed");
+  fireEvent.click(gitlab.badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(gitlab.view.navigateCalls, [{ method: "openUrl", url: `${mrUrl}/diffs` }]));
 });
 
-test("with a pull request open and its agent's environment still there, the changes strip opens the agent's thread on bb's Diff tab, not the pull request", async () => {
-  const { strip, view } = await changesStrip(working({ pr: PR }), { status: statusAnswer(() => ({ outcome: "failed", message: "Git status unavailable." })) });
-  fireEvent.click(strip() ?? assert.fail("no changes strip"));
+test("with a pull request open and its agent's environment still there, the changes badge opens the agent's thread on bb's Diff tab, not the pull request", async () => {
+  const { badge, view } = await changesBadge(working({ pr: PR }), { status: statusAnswer(() => ({ outcome: "failed", message: "Git status unavailable." })) });
+  fireEvent.click(badge() ?? assert.fail("no changes badge"));
   await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
   assert.deepEqual(tabsOpened(view), []);
 });
@@ -287,7 +320,7 @@ test("the changes tab lists every changed file with its diff: small ones at once
   await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
   assert.deepEqual(filesRead, [{ environmentId: ENV, target: { type: "all", mergeBaseBranch: "main" }, ignoreWhitespace: false }]);
   assert.deepEqual(sections(view), ["src/retry.ts", "src/backoff.ts", "docs/flow.png", "package-lock.json", "src/new-name.ts"]);
-  assert.equal(view.getByRole("img", { name: "9034 lines added, 4002 removed, in 5 files" }).textContent, "+9034−40025 files");
+  assert.equal(view.getByRole("img", { name: "9,034 lines added, 4,002 removed, in 5 files" }).textContent, "+9,034−4,0025 files");
   assert.equal(diffIn(sectionOf(view, "src/retry.ts")), patchOf("src/retry.ts"));
   assert.equal(within(sectionOf(view, "docs/flow.png")).getByText("Binary file, not shown.").tagName, "P");
   assert.equal(within(sectionOf(view, "package-lock.json")).getByText("Too large to show here.").tagName, "P");
@@ -318,8 +351,8 @@ test("on a large diff the changes tab says how much bb's git plugin listed, read
   });
   await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
   assert.equal(sections(view).length, 300);
-  assert.equal(view.getByText(/listed only the first/).textContent, "bb's git plugin listed only the first 300 files, counted here. In all, its environment has 300045 lines added, 270000 removed, in 687 files.");
-  assert.equal(view.getByRole("img", { name: "120000 lines added, 114000 removed, in 300 files" }).closest("header")?.querySelector("h2")?.textContent, "BBP-9 changes");
+  assert.equal(view.getByText(/listed only the first/).textContent, "bb's git plugin listed only the first 300 files, counted here. In all, its environment has 300,045 lines added, 270,000 removed, in 687 files.");
+  assert.equal(view.getByRole("img", { name: "120,000 lines added, 114,000 removed, in 300 files" }).closest("header")?.querySelector("h2")?.textContent, "BBP-9 changes");
   await scrollNear(sectionOf(view, "src/generated/part-000.ts"));
   await scrollNear(sectionOf(view, "src/generated/part-001.ts"));
   await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/generated/part-001.ts")), patchOf("src/generated/part-001.ts")));

@@ -6,6 +6,7 @@ export type HoverCards = {
   trigger(key: string): HTMLAttributes<HTMLElement>;
   board: HTMLAttributes<HTMLDivElement>;
   presence(key: string): CardPresence;
+  gone(key: string): void;
 };
 
 export function useHoverCards(kind?: CardKind): HoverCards {
@@ -13,6 +14,7 @@ export function useHoverCards(kind?: CardKind): HoverCards {
   return {
     shown,
     presence: intent.presence,
+    gone: intent.gone,
     trigger: (key) => ({
       onPointerEnter: (event: PointerEvent) => {
         if (event.pointerType !== "touch") intent.enter(key);

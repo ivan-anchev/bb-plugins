@@ -1,6 +1,5 @@
 import type { IssueFeed, IssueRow } from "../../../contract.ts";
 import { PIPELINES } from "../../../model/issue/kind.ts";
-import { ChangeStrip } from "./detail/change-strip.tsx";
 import { Properties } from "./detail/properties.tsx";
 import { usePropertyTips } from "./detail/property-tip.tsx";
 
@@ -23,7 +22,6 @@ export function IssueHeader({ issue, agents }: IssueHeaderProps) {
           {issue.headline}
         </p>
       )}
-      {issue.subIssues === null && <ChangeStrip issue={issue} tips={tips} />}
       <Properties issue={issue} agents={agents} tips={tips} />
     </header>
   );
