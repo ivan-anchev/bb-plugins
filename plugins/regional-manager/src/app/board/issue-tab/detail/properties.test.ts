@@ -226,42 +226,35 @@ test("moving the pointer from badge to badge waits 400ms for each tip, and a hov
   assert.equal(shownTip(), "StatusIn review", "the focused badge's tip comes back");
 });
 
-test("tabbing out of the badge row while the pointer has just come to rest on a badge leaves that badge's tip to its own 400ms", async () => {
-  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
-  const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([]) });
-  const [status, , jiraBadge] = badges(tab());
-  if (!(jiraBadge instanceof HTMLElement)) assert.fail("a Jira badge that can't take focus");
-  mock.timers.enable({ apis: ["setTimeout"] });
-  act(() => jiraBadge.focus());
-  assert.equal(shownTip(), "JiraABC-1234 · opens in a new tab");
-  fireEvent.pointerEnter(anchorOf(status));
-  tick(100);
-  act(() => jiraBadge.blur());
-  assert.notEqual(shownTip(), "StatusIn review", "not at once on blur");
-  tick(298);
-  assert.equal(shownTip(), null, "the focused badge's tip went, and the hovered one's still waits");
-  tick(1);
-  assert.equal(shownTip(), null, "not at 399ms");
-  tick(1);
-  assert.equal(shownTip(), "StatusIn review", "at 400ms after the pointer came to rest");
-});
+type Step = [at: number, act: "focus" | "blur" | "enter", badge: "status" | "pr" | "jira" | "a2"];
+const TAB_PATHS: { path: string; steps: Step[]; hovered: "status" | "jira"; at399: string | null }[] = [
+  { path: "Tab out of the row from a focused badge", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "blur", "jira"]], hovered: "status", at399: null },
+  { path: "Tab through the last badge and out", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "focus", "a2"], [200, "blur", "a2"]], hovered: "status", at399: null },
+  { path: "Tab onto the hovered badge, then on and out", steps: [[0, "focus", "pr"], [0, "enter", "jira"], [100, "focus", "jira"], [200, "focus", "a2"], [300, "blur", "a2"]], hovered: "jira", at399: null },
+  { path: "focus first, then hover", steps: [[0, "focus", "pr"], [0, "enter", "jira"]], hovered: "jira", at399: "Pull request246 · open · CI passing" },
+  { path: "hover first, then Tab onto another badge", steps: [[0, "enter", "status"], [100, "focus", "jira"]], hovered: "status", at399: "JiraABC-1234 · opens in a new tab" },
+];
+const TIPS = { status: "StatusIn review", jira: "JiraABC-1234 · opens in a new tab" };
 
-test("tabbing on through the badge row and out of it keeps the hovered badge's 400ms: no tip for it at 399ms, its tip at 400ms", async () => {
-  const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
-  const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([assignee("a2", "claude-code", null)]) });
-  const [status, , jiraBadge, a2] = badges(tab());
-  if (!(jiraBadge instanceof HTMLElement && a2 instanceof HTMLElement)) assert.fail("badges that can't take focus");
-  mock.timers.enable({ apis: ["setTimeout"] });
-  act(() => jiraBadge.focus());
-  fireEvent.pointerEnter(anchorOf(status));
-  tick(100);
-  act(() => a2.focus());
-  assert.equal(shownTip(), "Assigneea2 · Claude Code", "the next focused badge's tip shows at once");
-  tick(100);
-  act(() => a2.blur());
-  assert.notEqual(shownTip(), "StatusIn review", "not at once on tabbing out");
-  tick(199);
-  assert.equal(shownTip(), null, "not at 399ms");
-  tick(1);
-  assert.equal(shownTip(), "StatusIn review", "at 400ms after the pointer came to rest");
-});
+for (const { path, steps, hovered, at399 } of TAB_PATHS) {
+  test(`${path}: the hovered badge's tip waits its 400ms from pointerenter, whatever focus does`, async () => {
+    const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
+    const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([assignee("a2", "claude-code", null)]) });
+    const [status, pr, jiraBadge, a2] = badges(tab());
+    const named = { status, pr, jira: jiraBadge, a2 };
+    mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 0;
+    for (const [at, action, name] of steps) {
+      tick(at - now);
+      now = at;
+      const badge = named[name];
+      if (!(badge instanceof HTMLElement)) assert.fail(`${name} can't take focus`);
+      if (action === "enter") fireEvent.pointerEnter(anchorOf(badge));
+      else act(() => (action === "focus" ? badge.focus() : badge.blur()));
+    }
+    tick(399 - now);
+    assert.equal(shownTip(), at399, "at 399ms the hovered badge's tip has not shown");
+    tick(1);
+    assert.equal(shownTip(), TIPS[hovered], "at 400ms it shows");
+  });
+}
