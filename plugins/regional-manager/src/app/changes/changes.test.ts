@@ -79,9 +79,10 @@ const pathOfKey = (key: string): string => {
   return typeof path === "string" ? path : assert.fail(`no path in ${key}`);
 };
 
-async function changesChip(row: IssueRow, git: { status: (input: unknown) => unknown }) {
-  const mounted = await opened(ISSUE_ID, [row], { git });
-  await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
+async function changesChip(row: IssueRow, git: { status: (input: unknown) => unknown }, environment: "ready" | "destroyed" = "ready") {
+  const mounted = await opened(ISSUE_ID, [row], { git, environment });
+  const countsLive = row.pr === null || row.pr.state === "closed";
+  if (countsLive) await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
   await act(async () => {});
   return { ...mounted, chip: () => mounted.tab().queryByRole("button", { name: /lines added/ }) };
 }
@@ -141,16 +142,28 @@ test("the Changes chip opens the issue's changes tab beside its issue tab", asyn
   assert.deepEqual(view.navigateCalls, []);
 });
 
-test("once its environment is gone, the Changes chip opens the pull request's files page instead of the tab", async () => {
-  const github = await changesChip(working({ pr: PR }), { status: statusAnswer(() => GONE) });
+const TAB_OPENED = { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } };
+const tabsOpened = (view: { experimental_panelCalls: readonly { method: string }[] }) => view.experimental_panelCalls.filter(({ method }) => method === "openTab");
+
+test("once its environment is gone, one click on the Changes chip opens the pull request's files page instead of the tab, even before bb's git plugin answers", async () => {
+  const github = await changesChip(working({ pr: PR }), { status: () => new Promise(() => {}) }, "destroyed");
   fireEvent.click(github.chip() ?? assert.fail("no Changes chip"));
-  assert.deepEqual(github.view.navigateCalls, [{ method: "openUrl", url: `${PR_URL}/files` }]);
-  assert.equal(github.view.experimental_panelCalls.filter(({ method }) => method === "openTab").length, 0);
+  await waitFor(() => assert.deepEqual(github.view.navigateCalls, [{ method: "openUrl", url: `${PR_URL}/files` }]));
+  assert.deepEqual(tabsOpened(github.view), []);
+  assert.deepEqual(github.view.rpcCalls.filter(({ method }) => method === "status"), [], "the click waited on no status read");
   cleanup();
   const mrUrl = "https://gitlab.example.com/acme/webhooks/-/merge_requests/41";
-  const gitlab = await changesChip(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) });
+  const gitlab = await changesChip(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) }, "destroyed");
   fireEvent.click(gitlab.chip() ?? assert.fail("no Changes chip"));
-  assert.deepEqual(gitlab.view.navigateCalls, [{ method: "openUrl", url: `${mrUrl}/diffs` }]);
+  await waitFor(() => assert.deepEqual(gitlab.view.navigateCalls, [{ method: "openUrl", url: `${mrUrl}/diffs` }]));
+});
+
+test("with a pull request open and its environment still there, the Changes chip opens the tab even when bb's git plugin fails to read it, so its Retry is one click away", async () => {
+  const failed = { outcome: "failed", message: "Git status unavailable." };
+  const { chip, view } = await changesChip(working({ pr: PR }), { status: statusAnswer(() => failed) });
+  fireEvent.click(chip() ?? assert.fail("no Changes chip"));
+  await waitFor(() => assert.deepEqual(tabsOpened(view), [TAB_OPENED]));
+  assert.deepEqual(view.navigateCalls, []);
 });
 
 type Git = { status: (input: unknown) => unknown; files: (input: unknown) => unknown; patches: (input: unknown) => unknown };
@@ -253,8 +266,6 @@ test("a file target, from the opener or the tab's own file list, scrolls the cha
     return createElement("button", { type: "button", onClick: () => open("src/b.ts") }, "Open src/b.ts");
   }
   const opener = renderSlot({ component: Opener }, {}, { experimental_rpcContract: CONTRACT, rpc: git });
-  await waitFor(() => assert.ok(opener.rpcCalls.some(({ method }) => method === "status")));
-  await act(async () => {});
   fireEvent.click(opener.getByRole("button", { name: "Open src/b.ts" }));
   await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts")]));
   await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts")));

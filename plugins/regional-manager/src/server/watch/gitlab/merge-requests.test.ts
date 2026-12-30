@@ -26,14 +26,16 @@ const DIFF_STATS = { additions: 12, changes: 15, deletions: 3, fileCount: 2 };
 
 const NEWER = ["detailedMergeStatus", "resolvableDiscussionsCount", "resolvedDiscussionsCount", "diffStatsSummary"];
 
-const node = ({ iid = "41", state = "opened", draft = false, approved = false, approvers = 0, mergeStatus = "MERGEABLE", discussions = { resolvable: 0, resolved: 0 }, pipeline = null, diffStats = DIFF_STATS }: Node, asked: boolean) => ({
+const node = ({ iid = "41", state = "opened", draft = false, approved = false, approvers = 0, mergeStatus = "MERGEABLE", discussions = { resolvable: 0, resolved: 0 }, pipeline = null, diffStats = DIFF_STATS }: Node, query: string) => ({
   iid,
   webUrl: `https://${HOST}/frontend/station-ws/-/merge_requests/${iid}`,
   state,
   draft,
   approved,
   approvedBy: { nodes: approvers > 0 ? [{ id: "gid://gitlab/User/7" }] : [] },
-  ...(asked ? { detailedMergeStatus: mergeStatus, resolvableDiscussionsCount: discussions.resolvable, resolvedDiscussionsCount: discussions.resolved, diffStatsSummary: diffStats } : {}),
+  ...Object.fromEntries(
+    Object.entries({ detailedMergeStatus: mergeStatus, resolvableDiscussionsCount: discussions.resolvable, resolvedDiscussionsCount: discussions.resolved, diffStatsSummary: diffStats }).filter(([field]) => query.includes(field)),
+  ),
   diffHeadSha: HEAD,
   headPipeline: pipeline === null ? null : { status: pipeline.status, jobs: { nodes: pipeline.jobs ?? [] } },
 });
@@ -46,12 +48,11 @@ function glabAnswering(nodes: ReadonlyMap<string, Node>, lacks: readonly string[
     const query = args.find((arg) => arg.startsWith("query=")) ?? "";
     const lacking = lacks.filter((field) => query.includes(field));
     if (lacking.length > 0) throw Object.assign(new Error("Command failed: glab api graphql"), { code: 1, stdout: "", stderr: `glab: ${lacking.map((field) => `Field '${field}' doesn't exist on type 'MergeRequest'`).join("\n")}\n` });
-    const asked = NEWER.every((field) => query.includes(field));
     const branches = args.flatMap((arg) => {
       const match = /^(b\d+)=(.*)$/s.exec(arg);
       return match === null ? [] : [[match[1] ?? "", match[2] ?? ""] as const];
     });
-    return JSON.stringify({ data: { project: Object.fromEntries(branches.map(([alias, branch]) => [alias, { nodes: nodes.has(branch) ? [node(nodes.get(branch) ?? {}, asked)] : [] }])) } });
+    return JSON.stringify({ data: { project: Object.fromEntries(branches.map(([alias, branch]) => [alias, { nodes: nodes.has(branch) ? [node(nodes.get(branch) ?? {}, query)] : [] }])) } });
   };
   return { run, runs };
 }
@@ -95,15 +96,16 @@ test("discussions: review feedback reads the blocking first: changes requested, 
   for (const [name, fields, review] of cases) assert.equal((await one(fields))?.review, review, name);
 });
 
-test("discussions: an older GitLab lacking a discussion count is read again without the feedback fields, on that host only, from then on, still reading its merge requests and their CI", async () => {
-  const newerAsked = (args: readonly string[]) => NEWER.some((field) => args.some((arg) => arg.startsWith("query=") && arg.includes(field)));
+test("discussions: an older GitLab lacking the discussion counts is read again without them alone, on that host only, from then on, still reading its review, diff and CI", async () => {
+  const asked = (args: readonly string[]) => NEWER.filter((field) => args.some((arg) => arg.startsWith("query=") && arg.includes(field)));
   const nodes = new Map<string, Node>([["feat", { approved: true, approvers: 1, discussions: { resolvable: 2, resolved: 0 }, pipeline: { status: "FAILED", jobs: [{ name: "unit-tests", allowFailure: false }] } }]]);
   const glab = glabAnswering(nodes, ["resolvableDiscussionsCount", "resolvedDiscussionsCount"]);
   const read = createGitLabReader(glab.run);
-  for (let i = 0; i < 2; i++) assert.deepEqual(await read(REPO, ["feat"]), { kind: "read", prs: new Map([["feat", { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "approved", unresolvedDiscussions: null, ci: "fail", headSha: HEAD, failedChecks: ["unit-tests"], diff: null }]]) });
-  assert.deepEqual(glab.runs.map(newerAsked), [true, false, false], "asked once, then never again on that host");
+  for (let i = 0; i < 2; i++) assert.deepEqual(await read(REPO, ["feat"]), { kind: "read", prs: new Map([["feat", { forge: "gitlab", number: 41, url: `https://${HOST}/frontend/station-ws/-/merge_requests/41`, state: "open", draft: false, review: "approved", unresolvedDiscussions: null, ci: "fail", headSha: HEAD, failedChecks: ["unit-tests"], diff: { additions: 12, deletions: 3, fileCount: 2 } }]]) });
+  const kept = ["detailedMergeStatus", "diffStatsSummary"];
+  assert.deepEqual(glab.runs.map(asked), [NEWER, kept, kept], "the counts asked once, then never again on that host; the other newer fields still asked");
   await read({ ...REPO, host: "gitlab.com" }, ["feat"]);
-  assert.deepEqual(glab.runs.slice(3).map(newerAsked), [true, false], "another host is asked for them on its own");
+  assert.deepEqual(glab.runs.slice(3).map(asked), [NEWER, kept], "another host is asked for them on its own");
 });
 
 test("a GitLab head pipeline's status is the merge request's CI: a manual job blocks it, an unknown status is pending, skipped or none is no checks", async () => {
@@ -182,10 +184,11 @@ test("lines and files changed: the query asks diffStatsSummary for fields gitlab
   assert.equal((await one({ diffStats: null }))?.diff, null, "GitLab may answer no summary");
 });
 
-test("lines and files changed: a GitLab whose schema lacks diffStatsSummary is read again without the newer fields, its merge request read with no diff", async () => {
-  const glab = glabAnswering(new Map([["feat", {}]]), ["diffStatsSummary"]);
+test("lines and files changed: a GitLab whose schema lacks diffStatsSummary is read again without it alone, its merge request read with no diff and its discussions still counted", async () => {
+  const glab = glabAnswering(new Map([["feat", { discussions: { resolvable: 2, resolved: 1 } }]]), ["diffStatsSummary"]);
   const read = await readGitLab(glab.run, REPO, ["feat"]);
-  assert.equal(read.kind === "read" ? read.prs.get("feat")?.diff : "unread", null);
+  const pr = read.kind === "read" ? read.prs.get("feat") : assert.fail("unread");
+  assert.deepEqual(pr?.forge === "gitlab" ? [pr.diff, pr.unresolvedDiscussions] : "not GitLab", [null, 1]);
   assert.equal(glab.runs.length, 2);
 });
 

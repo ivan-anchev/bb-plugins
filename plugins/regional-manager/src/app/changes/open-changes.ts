@@ -1,11 +1,10 @@
-import { experimental_useAppPanel, useBbNavigate } from "@get-bb/plugin-sdk/app";
+import { experimental_useAppPanel, useBbNavigate, useSdk, type PluginBrowserBbSdk } from "@get-bb/plugin-sdk/app";
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
 import type { IssueRow } from "../../contract.ts";
 import { issueIdSchema, type IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { prFilesUrl } from "../../model/verdict/pr.ts";
-import { useLiveChanges } from "./live-changes.ts";
 
 export const CHANGES_TAB = { id: "changes", context: { kind: "thread" }, availability: "action" } as const;
 
@@ -17,16 +16,23 @@ type FileTarget = { path: string; sequence: number };
 export function useOpenChanges(coordinatorId: CoordinatorId, issue: IssueRow): (path?: string) => void {
   const panel = experimental_useAppPanel();
   const navigate = useBbNavigate();
-  const { live } = useLiveChanges(issue.agent?.environmentId ?? null);
-  return (path) => {
-    if (live.kind === "unreadable" && issue.pr !== null) {
-      navigate.openUrl(prFilesUrl(issue.pr));
-      return;
-    }
+  const sdk = useSdk();
+  const openTab = (path: string | undefined) => {
     const params: ChangesTabParams = { issueId: issue.id };
     panel.openTab({ tab: CHANGES_TAB, params, title: `${issue.id} changes` });
     if (path !== undefined) fileTargets.show(targetKey(coordinatorId, issue.id), path);
   };
+  return (path) => {
+    const { pr } = issue;
+    if (pr === null) return openTab(path);
+    void environmentGone(sdk, issue.agent?.environmentId ?? null).then((gone) => (gone ? navigate.openUrl(prFilesUrl(pr)) : openTab(path)));
+  };
+}
+
+async function environmentGone(sdk: PluginBrowserBbSdk, environmentId: string | null): Promise<boolean> {
+  if (environmentId === null) return true;
+  const environment = await sdk.environments.get({ environmentId }).catch(() => null);
+  return environment?.status === "destroyed";
 }
 
 export function useShowFile(coordinatorId: CoordinatorId, issueId: IssueId): (path: string) => void {

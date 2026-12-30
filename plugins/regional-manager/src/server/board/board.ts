@@ -23,11 +23,11 @@ const rowOf = ({ view, agent, threadId, environmentId, record }: IssueRead): Iss
   headline: view.headline,
   agent: agent === null ? null : { id: agent.id, threadId, environmentId },
   pr: view.pr,
-  changesAtHandoff: latestChanges(record),
+  changesAtHandoff: lastDoneChanges(record),
   jira: view.issue.jira,
 });
 
-const latestChanges = (record: readonly Handed[]): DiffStat | null => record.flatMap(({ handoff }) => (handoff.changes === null ? [] : [handoff.changes])).at(-1) ?? null;
+const lastDoneChanges = (record: readonly Handed[]): DiffStat | null => record.flatMap(({ handoff }) => (handoff.status === "done" && handoff.changes !== null ? [handoff.changes] : [])).at(-1) ?? null;
 
 export function createBoard(bb: FactsBb, store: BoardStore) {
   function prUnavailable(id: CoordinatorId, reads: readonly IssueRead[]): Board["prUnavailable"] {

@@ -1,6 +1,6 @@
 import "./test-browser.ts";
 import assert from "node:assert/strict";
-import type { ExperimentalFilePreviewOptions, JsonValue, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import type { ExperimentalFilePreviewOptions, JsonValue, PluginBrowserBbSdk, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, within } from "@testing-library/react";
 import { coordinatorContract, issueTag, parseRoundBodyKey, type IssueFeed, type IssueRow } from "../../contract.ts";
@@ -138,8 +138,38 @@ const unanswered = (method: string) => () => {
   throw new Error(`bb's git plugin has no ${method} answer in this test`);
 };
 const NO_GIT: GitAnswers = { status: unanswered("status"), files: unanswered("files"), patches: unanswered("patches") };
+type Environment = Awaited<ReturnType<PluginBrowserBbSdk["environments"]["get"]>>;
+
+const environmentRecord = (id: string, status: Environment["status"]): Environment => ({
+  id,
+  name: null,
+  projectId: PROJECT.id,
+  hostId: "host_1",
+  path: status === "ready" ? "/work/retries" : null,
+  additionalPaths: [],
+  isGitRepo: true,
+  isWorktree: true,
+  branchName: "bb/retries",
+  baseBranch: null,
+  defaultBranch: "main",
+  mergeBaseBranch: "origin/main",
+  status,
+  statusMessage: null,
+  environmentProviderId: "git-worktree",
+  lifecycle: { phase: status === "destroyed" ? "destroyed" : "active", retireAt: null, teardown: null },
+  hostLifecycle: "active",
+  environmentProviderSelection: null,
+  environmentProviderInstanceKey: null,
+  managed: true,
+  heldBy: null,
+  workspaceProvisionType: "managed-worktree",
+  createdAt: 0,
+  updatedAt: 0,
+});
+
 type MountOptions = {
   git?: Partial<GitAnswers>;
+  environment?: Environment["status"];
   feedOf?: (issueId: string) => IssueFeed;
   bodies?: (key: string) => RoundBody | null;
   comment?: CommentAnswer;
@@ -152,7 +182,7 @@ type MountOptions = {
 export async function mount(
   params: JsonValue | null,
   issues: readonly IssueRow[],
-  { git = {}, feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
+  { git = {}, environment = "ready", feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
 ) {
   const feedReads: unknown[] = [];
   const opens: unknown[] = [];
@@ -168,6 +198,7 @@ export async function mount(
     {
       experimental_rpcContract: { ...coordinatorContract, ...gitPlugin },
       experimental_panel: { openTab: () => true },
+      sdk: { environments: { get: async ({ environmentId }) => environmentRecord(environmentId, environment) } },
       sidebarThreads: { status: "ready", threads: [...(managerListed ? [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)] : []), ...live], projects: [PROJECT] },
       providers: { status: "ready", providers: PROVIDERS },
       openFilePreview: (options) => {
