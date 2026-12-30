@@ -2,19 +2,20 @@ import type { CardPresence, StoppableIntent } from "./card-intent.ts";
 
 const RESTS_AFTER = 400;
 
-type Hover<Key> = { key: Key; rested: boolean; dismissed: boolean; timer: ReturnType<typeof setTimeout> };
-type Focus<Key> = { key: Key; dismissed: boolean };
+type Hover<Key> = { key: Key; restedAt: number | null; dismissed: boolean; timer: ReturnType<typeof setTimeout> };
+type Focus<Key> = { key: Key; at: number; dismissed: boolean };
 
 export function tipIntent<Key>(show: (key: Key | null) => void): StoppableIntent<Key> {
   let hover: Hover<Key> | null = null;
   let focus: Focus<Key> | null = null;
+  let events = 0;
   let pressing = false;
-  let stopped = false;
   let pressed: ReturnType<typeof setTimeout> | undefined;
 
+  const restedSinceFocus = (resting: Hover<Key> | null): resting is Hover<Key> => resting !== null && resting.restedAt !== null && (focus === null || resting.restedAt > focus.at);
   const shownTip = (): Key | null => {
-    if (hover !== null && hover.rested && !hover.dismissed) return hover.key;
-    return focus !== null && !focus.dismissed ? focus.key : null;
+    const latest = restedSinceFocus(hover) ? hover : focus;
+    return latest !== null && !latest.dismissed ? latest.key : null;
   };
   const render = () => show(shownTip());
   const endHover = () => {
@@ -22,7 +23,7 @@ export function tipIntent<Key>(show: (key: Key | null) => void): StoppableIntent
     hover = null;
   };
   const rest = (resting: Hover<Key>) => {
-    resting.rested = true;
+    resting.restedAt = ++events;
     render();
   };
   const dismiss = () => {
@@ -30,25 +31,13 @@ export function tipIntent<Key>(show: (key: Key | null) => void): StoppableIntent
     if (focus !== null) focus.dismissed = true;
     render();
   };
-  const forget = (key: Key) => {
-    if (hover?.key === key) endHover();
-    if (focus?.key === key) focus = null;
-    render();
-  };
-  const presences = new Map<Key, CardPresence>();
-  const presenceOf = (key: Key): CardPresence => ({
-    close: dismiss,
-    mounted: () => () =>
-      queueMicrotask(() => {
-        if (!stopped && shownTip() === key) forget(key);
-      }),
-  });
+  const presence: CardPresence = { close: dismiss, mounted: () => () => {} };
 
   return {
     enter(key) {
       if (hover?.key === key) return;
       endHover();
-      const entered: Hover<Key> = { key, rested: false, dismissed: false, timer: setTimeout(() => rest(entered), RESTS_AFTER) };
+      const entered: Hover<Key> = { key, restedAt: null, dismissed: false, timer: setTimeout(() => rest(entered), RESTS_AFTER) };
       hover = entered;
     },
     leave(key) {
@@ -58,7 +47,7 @@ export function tipIntent<Key>(show: (key: Key | null) => void): StoppableIntent
     },
     focus(key) {
       if (pressing) return;
-      focus = { key, dismissed: false };
+      focus = { key, at: ++events, dismissed: false };
       render();
     },
     blur(key) {
@@ -72,16 +61,14 @@ export function tipIntent<Key>(show: (key: Key | null) => void): StoppableIntent
       pressed = setTimeout(() => (pressing = false));
       dismiss();
     },
-    presence(key) {
-      const known = presences.get(key) ?? presenceOf(key);
-      presences.set(key, known);
-      return known;
+    gone(key) {
+      if (hover?.key === key) endHover();
+      if (focus?.key === key) focus = null;
+      render();
     },
-    start() {
-      stopped = false;
-    },
+    presence: () => presence,
+    start() {},
     stop() {
-      stopped = true;
       endHover();
       clearTimeout(pressed);
     },

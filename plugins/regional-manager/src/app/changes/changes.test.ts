@@ -162,6 +162,17 @@ test("a large change reads with thousands separators on the badge, in its tip an
   assert.equal(badge()?.parentElement?.querySelector(".rmi-tip")?.textContent, "Changes1,400 files · +5,982 −5,409 · on PR #428");
 });
 
+test("a changes badge that goes while the pointer rests on it takes its hover along, so the focused badge keeps its tip", async () => {
+  const onPr = await changesBadge(working({ pr: PR }), { status: statusAnswer(() => available({ insertions: 1, deletions: 1, fileCount: 1 })) });
+  const status = onPr.tab().getByRole("img", { name: "Status: In progress" });
+  act(() => status.focus());
+  fireEvent.pointerEnter(onPr.badge()?.parentElement ?? assert.fail("no changes badge"));
+  await onPr.reread([working({ pr: { ...PR, diff: { additions: 0, deletions: 0, fileCount: 0 } } })]);
+  await waitFor(() => assert.ok(onPr.badge() === null, "the changes badge went"));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 450)));
+  assert.equal(document.querySelector(".rmi-tip")?.textContent, "StatusIn progress");
+});
+
 const TAB_OPENED = { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } };
 const ENVIRONMENT_READ = { method: "environments.get", args: [{ environmentId: ENV }] };
 const environmentReads = (view: { sdkCalls: readonly { method: string }[] }) => view.sdkCalls.filter(({ method }) => method === "environments.get");

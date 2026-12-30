@@ -10,6 +10,8 @@ export const usePropertyTips = (): HoverCards => useHoverCards("tip");
 type TippedProps = { tips: HoverCards; tipKey: string; name: string; text: string; children: ReactNode };
 
 export function Tipped({ tips, tipKey, name, text, children }: TippedProps) {
+  const { gone } = tips;
+  useEffect(() => () => gone(tipKey), [gone, tipKey]);
   return (
     <div className="rmi-tipped" {...tips.trigger(tipKey)}>
       {children}

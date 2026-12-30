@@ -7,6 +7,7 @@ export type CardIntent<Key> = {
   focus(key: Key): void;
   blur(key: Key): void;
   press(): void;
+  gone(key: Key): void;
   presence(key: Key): CardPresence;
 };
 
@@ -118,6 +119,11 @@ function cardIntent<Key>(show: (key: Key | null) => void): StoppableIntent<Key> 
       clearTimeout(pressed);
       pressed = setTimeout(() => (pressing = false));
       close();
+    },
+    gone(key) {
+      if (hovered !== key) return;
+      hovered = null;
+      clearTimeout(opening);
     },
     presence: (key) => presences.get(key) ?? presenceOf(key),
     start() {

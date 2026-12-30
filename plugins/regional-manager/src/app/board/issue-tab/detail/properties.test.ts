@@ -226,35 +226,44 @@ test("moving the pointer from badge to badge waits 400ms for each tip, and a hov
   assert.equal(shownTip(), "StatusIn review", "the focused badge's tip comes back");
 });
 
-type Step = [at: number, act: "focus" | "blur" | "enter", badge: "status" | "pr" | "jira" | "a2"];
-const TAB_PATHS: { path: string; steps: Step[]; hovered: "status" | "jira"; at399: string | null }[] = [
-  { path: "Tab out of the row from a focused badge", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "blur", "jira"]], hovered: "status", at399: null },
-  { path: "Tab through the last badge and out", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "focus", "a2"], [200, "blur", "a2"]], hovered: "status", at399: null },
-  { path: "Tab onto the hovered badge, then on and out", steps: [[0, "focus", "pr"], [0, "enter", "jira"], [100, "focus", "jira"], [200, "focus", "a2"], [300, "blur", "a2"]], hovered: "jira", at399: null },
-  { path: "focus first, then hover", steps: [[0, "focus", "pr"], [0, "enter", "jira"]], hovered: "jira", at399: "Pull request246 · open · CI passing" },
-  { path: "hover first, then Tab onto another badge", steps: [[0, "enter", "status"], [100, "focus", "jira"]], hovered: "status", at399: "JiraABC-1234 · opens in a new tab" },
+type Badge = "status" | "pr" | "jira" | "a2";
+type Step = [at: number, act: "focus" | "blur" | "enter" | "leave", badge: Badge];
+const TIP_OF = { status: "StatusIn review", pr: "Pull request246 · open · CI passing", jira: "JiraABC-1234 · opens in a new tab", a2: "Assigneea2 · Claude Code" };
+const TAB_PATHS: { path: string; steps: Step[]; shows: [at: number, tip: Badge | null][] }[] = [
+  { path: "Tab out of the row from a focused badge", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "blur", "jira"]], shows: [[399, null], [400, "status"]] },
+  { path: "Tab through the last badge and out", steps: [[0, "focus", "jira"], [0, "enter", "status"], [100, "focus", "a2"], [200, "blur", "a2"]], shows: [[399, null], [400, "status"]] },
+  { path: "Tab onto the hovered badge, then on and out", steps: [[0, "focus", "pr"], [0, "enter", "jira"], [100, "focus", "jira"], [200, "focus", "a2"], [300, "blur", "a2"]], shows: [[399, null], [400, "jira"]] },
+  { path: "focus first, then hover", steps: [[0, "focus", "pr"], [0, "enter", "jira"]], shows: [[399, "pr"], [400, "jira"]] },
+  { path: "hover first, then Tab onto another badge", steps: [[0, "enter", "status"], [100, "focus", "jira"]], shows: [[399, "jira"], [400, "status"]] },
+  {
+    path: "focus a badge, rest on it, then Tab on twice and leave",
+    steps: [[0, "focus", "status"], [0, "enter", "status"], [500, "focus", "pr"], [600, "focus", "jira"], [700, "leave", "status"]],
+    shows: [[399, "status"], [400, "status"], [500, "pr"], [600, "jira"], [700, "jira"]],
+  },
+  { path: "rest, Tab on, then Tab out of the row", steps: [[0, "enter", "status"], [500, "focus", "a2"], [600, "blur", "a2"]], shows: [[400, "status"], [500, "a2"], [600, "status"]] },
 ];
-const TIPS = { status: "StatusIn review", jira: "JiraABC-1234 · opens in a new tab" };
 
-for (const { path, steps, hovered, at399 } of TAB_PATHS) {
-  test(`${path}: the hovered badge's tip waits its 400ms from pointerenter, whatever focus does`, async () => {
-    const jira = jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" });
-    const { tab } = await opened("BBP-76", [{ ...BBP_76, status: "in-review", pr: { ...PR, state: "open" }, jira }], { feedOf: quietFeedWith([assignee("a2", "claude-code", null)]) });
-    const [status, pr, jiraBadge, a2] = badges(tab());
-    const named = { status, pr, jira: jiraBadge, a2 };
+const issueWithJira = () => ({ ...BBP_76, status: "in-review" as const, pr: { ...PR, state: "open" as const }, jira: jiraTicketSchema.parse({ key: "ABC-1234", url: "https://acme.atlassian.net/browse/ABC-1234" }) });
+
+for (const { path, steps, shows } of TAB_PATHS) {
+  test(`${path}: a hovered badge's tip waits its 400ms from pointerenter, and the newer of resting and focus wins`, async () => {
+    const { tab } = await opened("BBP-76", [issueWithJira()], { feedOf: quietFeedWith([assignee("a2", "claude-code", null)]) });
+    const [status, pr, jira, a2] = badges(tab());
+    const named = { status, pr, jira, a2 };
     mock.timers.enable({ apis: ["setTimeout"] });
+    const events = [...steps.map(([at, act, badge]) => ({ at, run: () => perform(act, named[badge]) })), ...shows.map(([at, tip]) => ({ at, run: () => assert.equal(shownTip(), tip === null ? null : TIP_OF[tip], `at ${at}ms`) }))];
     let now = 0;
-    for (const [at, action, name] of steps) {
+    for (const { at, run } of events.sort((x, y) => x.at - y.at)) {
       tick(at - now);
       now = at;
-      const badge = named[name];
-      if (!(badge instanceof HTMLElement)) assert.fail(`${name} can't take focus`);
-      if (action === "enter") fireEvent.pointerEnter(anchorOf(badge));
-      else act(() => (action === "focus" ? badge.focus() : badge.blur()));
+      run();
     }
-    tick(399 - now);
-    assert.equal(shownTip(), at399, "at 399ms the hovered badge's tip has not shown");
-    tick(1);
-    assert.equal(shownTip(), TIPS[hovered], "at 400ms it shows");
   });
+}
+
+function perform(action: Step[1], badge: Element | undefined): void {
+  if (!(badge instanceof HTMLElement)) assert.fail("a badge that can't take focus");
+  if (action === "enter") fireEvent.pointerEnter(anchorOf(badge));
+  else if (action === "leave") fireEvent.pointerLeave(anchorOf(badge));
+  else act(() => (action === "focus" ? badge.focus() : badge.blur()));
 }
