@@ -103,6 +103,41 @@ for (const [label, href, path] of [
   });
 }
 
+const WORK_PAGE = "/api/v1/threads/thr_work/thread-storage/files/visuals/diff%20badge.html";
+
+test("Open in sidebar on an inline-vis page from the work thread's storage opens it in bb's preview from the work thread's host, since the chat's side panel opens no other thread's storage", async () => {
+  const { view, link } = await withLink(WORK_PAGE);
+
+  const opened = fireEvent.click(link);
+
+  assert.equal(opened, false, "the press is taken, so the browser opens no tab");
+  assert.deepEqual(view.navigateCalls, [{ method: "experimental_openFilePreview", options: { target: { kind: "host", hostId: "host_local", path: "/storage/thr_work/visuals/diff badge.html" }, location: null } }]);
+});
+
+for (const [label, press] of [
+  ["a ⌘-press", { metaKey: true }],
+  ["a Ctrl-press", { ctrlKey: true }],
+  ["a Shift-press", { shiftKey: true }],
+] as const) {
+  test(`${label} on an inline-vis page from the work thread's storage is left to bb, so the browser opens the page`, async () => {
+    const { view, link } = await withLink(WORK_PAGE);
+
+    const opened = fireEvent.click(link, press);
+
+    assert.equal(opened, true, "the browser's own handling goes ahead");
+    assert.deepEqual(view.navigateCalls, []);
+  });
+}
+
+test("a press on another thread's storage file is left to bb", async () => {
+  const { view, link } = await withLink("/api/v1/threads/thr_other/thread-storage/files/visuals/diff%20badge.html");
+  link.addEventListener("click", (event) => event.preventDefault());
+
+  fireEvent.click(link);
+
+  assert.deepEqual(view.navigateCalls, []);
+});
+
 test("a press on a web link in the details is left to bb", async () => {
   const view = mount(() => ({ coordinatorId: MANAGER, work: WORK, message: { kind: "note", note: { id: ID, visual: null, details: "See the docs." }, news: null } }));
   fireEvent.click(await view.findByRole("button", { name: /Details/ }));

@@ -6,7 +6,7 @@ type Work = ChatNotes["work"];
 type InMessage = PluginMessageDirectiveProps["message"];
 
 export function WorkMarkdown({ content, work, message }: { content: string; work: Work; message: InMessage }) {
-  const openFileLink = useFileLinkOpener(work.hostId);
+  const openFileLink = useFileLinkOpener(work);
   return (
     <div className="rmi-notes-markdown" onClickCapture={openFileLink}>
       <Markdown
@@ -27,19 +27,33 @@ export function useFold() {
 
 const NOTE_DOCUMENT = "details.md";
 
-function useFileLinkOpener(hostId: string) {
+function useFileLinkOpener(work: Work) {
   const navigate = useBbNavigate();
   return (event: MouseEvent<HTMLElement>) => {
-    const link = event.target instanceof Element ? event.target.closest("a") : null;
-    if (link === null || !link.href.startsWith("file:")) return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    const path = link instanceof HTMLAnchorElement ? hostPathOf(new URL(link.href), event, work) : null;
+    if (path === null) return;
     event.preventDefault();
     event.stopPropagation();
-    navigate.experimental_openFilePreview({ target: { kind: "host", hostId, path: hostPath(new URL(link.href)) }, location: null });
+    navigate.experimental_openFilePreview({ target: { kind: "host", hostId: work.hostId, path }, location: null });
   };
 }
 
-function hostPath(url: URL): string {
+function hostPathOf(url: URL, press: MouseEvent<HTMLElement>, work: Work): string | null {
+  if (url.protocol === "file:") return localFilePath(url);
+  return isPlainPress(press) && url.origin === window.location.origin ? workStorageFilePath(url.pathname, work) : null;
+}
+
+function localFilePath(url: URL): string {
   const path = decodeURIComponent(url.pathname);
   if (url.host !== "") return `//${url.host}${path}`;
   return /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path;
 }
+
+function workStorageFilePath(pathname: string, { threadId, storageRootPath }: Work): string | null {
+  const served = `/api/v1/threads/${encodeURIComponent(threadId)}/thread-storage/files/`;
+  if (!pathname.startsWith(served)) return null;
+  return [storageRootPath, ...pathname.slice(served.length).split("/").map(decodeURIComponent)].join("/");
+}
+
+const isPlainPress = (press: MouseEvent<HTMLElement>): boolean => press.button === 0 && !press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey;
