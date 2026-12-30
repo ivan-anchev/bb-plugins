@@ -29,6 +29,10 @@ export function useOpenChanges(coordinatorId: CoordinatorId, issue: IssueRow): (
   };
 }
 
+export function useShowFile(coordinatorId: CoordinatorId, issueId: IssueId): (path: string) => void {
+  return (path) => fileTargets.show(targetKey(coordinatorId, issueId), path);
+}
+
 export function useFileTarget(coordinatorId: CoordinatorId, issueId: IssueId): FileTarget | null {
   const key = targetKey(coordinatorId, issueId);
   return useSyncExternalStore(fileTargets.subscribe, () => fileTargets.get(key));

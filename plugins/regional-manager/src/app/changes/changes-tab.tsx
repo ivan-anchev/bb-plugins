@@ -6,6 +6,7 @@ import { filesInput, filesReadSchema, GIT_PLUGIN, gitPlugin, patchKey, type Chan
 import type { IssueId } from "../../model/issue/issue.ts";
 import type { CoordinatorId } from "../../model/role.ts";
 import { prFilesUrl, prName } from "../../model/verdict/pr.ts";
+import { DiscloseGlyph } from "../board/issue-tab/detail/disclose-glyph.tsx";
 import { useBoardIssue } from "../board/use-board-issue.ts";
 import { useCoordinatorOfThread, useIsManagerThread } from "../profile/use-manager.ts";
 import { ReadFailure } from "../ui/read-failure.tsx";
@@ -13,7 +14,7 @@ import { TabPage } from "../ui/tab-page.tsx";
 import { DiffCounts } from "./diff-counts.tsx";
 import { FileDiff } from "./file-diff.tsx";
 import { useLiveChanges } from "./live-changes.ts";
-import { CHANGES_TAB, changesTabParamsSchema, useFileTarget } from "./open-changes.ts";
+import { CHANGES_TAB, changesTabParamsSchema, useFileTarget, useShowFile } from "./open-changes.ts";
 
 export const changesTab = {
   ...CHANGES_TAB,
@@ -101,7 +102,7 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
       return (
         <>
           {failure}
-          <FilesHead issueId={issueId} files={listed.files} truncated={listed.truncated} />
+          <FilesHead coordinatorId={coordinatorId} issueId={issueId} files={listed.files} truncated={listed.truncated} />
           {listed.files.map((file) => (
             <FileDiff key={file.path} file={file} patchKey={patchKey(environmentId, target, file)} initial={initial.get(file.path) ?? null} targeted={fileTarget?.path === file.path ? fileTarget.sequence : null} />
           ))}
@@ -119,13 +120,31 @@ function ChangedFiles({ coordinatorId, issueId, environmentId, target }: Changed
   }
 }
 
-function FilesHead({ issueId, files, truncated }: { issueId: IssueId; files: readonly ChangedFile[]; truncated: boolean }) {
+function FilesHead({ coordinatorId, issueId, files, truncated }: { coordinatorId: CoordinatorId; issueId: IssueId; files: readonly ChangedFile[]; truncated: boolean }) {
+  const showFile = useShowFile(coordinatorId, issueId);
   const stat = { fileCount: files.length, additions: sum(files, "additions"), deletions: sum(files, "deletions") };
   return (
     <header className="rmi-changes-head">
       <h2>{files.length === 0 ? `${issueId} has no changes` : `${issueId} changes`}</h2>
       {files.length > 0 && <DiffCounts stat={stat} />}
       {truncated && <p className="rmi-changes-note">bb's git plugin listed only the first {files.length} files.</p>}
+      {files.length > 0 && (
+        <details className="rmi-report-fold rmi-changes-index">
+          <summary>
+            <DiscloseGlyph />
+            Files
+          </summary>
+          <ol>
+            {files.map(({ path }) => (
+              <li key={path}>
+                <button type="button" onClick={() => showFile(path)}>
+                  {path}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </header>
   );
 }

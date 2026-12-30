@@ -86,3 +86,36 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.rmi-changes-index {
+  flex-basis: 100%;
+}
+.rmi-changes-index ol {
+  display: flex;
+  flex-direction: column;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.rmi-changes-index button {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .rmi-changes-index button:hover {
+    background: var(--state-hover);
+    color: var(--foreground);
+  }
+}
+.rmi-changes-index button:focus-visible {
+  outline: 1.5px solid var(--ring);
+}

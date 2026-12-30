@@ -239,7 +239,7 @@ test("on a large diff the changes tab reads only the patches of files near the v
   assert.equal(sections(view).filter((path) => path !== null && diffIn(sectionOf(view, path)) !== null).length, 3);
 });
 
-test("a file target opens the changes tab scrolled to that file, its patch read even before it scrolls near", async () => {
+test("a file target, from the opener or the tab's own file list, scrolls the changes tab to that file and reads its patch", async () => {
   const patchCalls: string[][] = [];
   const row = working();
   const git: Git = { status: statusAnswer(() => available({ insertions: 6, deletions: 3, fileCount: 3 })), files: () => listed([file("src/a.ts"), file("src/b.ts"), file("src/c.ts")]), patches: patchesAnswer(patchCalls) };
@@ -257,6 +257,10 @@ test("a file target opens the changes tab scrolled to that file, its patch read 
   await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts")]));
   await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts")));
   assert.deepEqual(patchCalls.flat().map(pathOfKey), ["src/b.ts"]);
+  fireEvent.click(within(view.getByRole("group")).getByRole("button", { name: "src/c.ts" }));
+  await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts"), sectionOf(view, "src/c.ts")]));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/c.ts")), patchOf("src/c.ts")));
+  assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts"), "a file scrolled away from keeps its diff");
   assert.deepEqual(opener.experimental_panelCalls, [{ method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } }]);
 });
 

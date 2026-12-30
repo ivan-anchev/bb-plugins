@@ -19,7 +19,9 @@ export function FileDiff({ file, patchKey, initial, targeted }: FileDiffProps) {
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
-    if (targeted !== null) section.current?.scrollIntoView({ block: "start" });
+    if (targeted === null) return;
+    section.current?.scrollIntoView({ block: "start" });
+    setNear(true);
   }, [targeted]);
   return (
     <section ref={watch} aria-label={file.path} className="rmi-changes-file" data-targeted={targeted !== null || undefined}>
@@ -27,7 +29,7 @@ export function FileDiff({ file, patchKey, initial, targeted }: FileDiffProps) {
         <span className="rmi-changes-path">{file.previousPath === null || file.previousPath === file.path ? file.path : `${file.previousPath} → ${file.path}`}</span>
         <DiffCounts stat={{ additions: file.additions, deletions: file.deletions, fileCount: 1 }} />
       </header>
-      <FileBody file={file} patchKey={patchKey} initial={initial} wanted={near || targeted !== null} />
+      <FileBody file={file} patchKey={patchKey} initial={initial} wanted={near} />
     </section>
   );
 }
