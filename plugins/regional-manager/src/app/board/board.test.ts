@@ -34,10 +34,11 @@ const issue = (id: string, fields: Partial<IssueRow>): IssueRow => ({
   headline: "Not started",
   agent: null,
   pr: null,
+  changesAtHandoff: null,
   jira: null,
   ...fields,
 });
-const agent = (id: string) => ({ id: agentIdSchema.parse(id), threadId: `thr_${id}` });
+const agent = (id: string) => ({ id: agentIdSchema.parse(id), threadId: `thr_${id}`, environmentId: `env_${id}` });
 const decision = (id: string, answered: boolean): Decision => ({
   id: decisionIdSchema.parse(id),
   issueId: null,

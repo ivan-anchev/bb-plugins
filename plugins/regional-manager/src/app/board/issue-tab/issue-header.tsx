@@ -1,13 +1,15 @@
 import type { IssueFeed, IssueRow } from "../../../contract.ts";
 import { PIPELINES } from "../../../model/issue/kind.ts";
+import type { CoordinatorId } from "../../../model/role.ts";
 import { Properties } from "./detail/properties.tsx";
 
 type IssueHeaderProps = {
+  coordinatorId: CoordinatorId;
   issue: IssueRow;
   agents: IssueFeed["agents"] | null;
 };
 
-export function IssueHeader({ issue, agents }: IssueHeaderProps) {
+export function IssueHeader({ coordinatorId, issue, agents }: IssueHeaderProps) {
   return (
     <header className="rmi-issue-head">
       <div className="rmi-issue-meta">
@@ -20,7 +22,7 @@ export function IssueHeader({ issue, agents }: IssueHeaderProps) {
           {issue.headline}
         </p>
       )}
-      <Properties issue={issue} agents={agents} />
+      <Properties coordinatorId={coordinatorId} issue={issue} agents={agents} />
     </header>
   );
 }

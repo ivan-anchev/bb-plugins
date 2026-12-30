@@ -27,7 +27,7 @@ afterEach(cleanup);
 const SHA = "3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39";
 
 function issue(id: string, fields: Partial<IssueRow>): IssueRow {
-  return { id: issueIdSchema.parse(id), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${id}`, status: "todo", needsYou: null, headline: "Planned", agent: null, pr: null, jira: null, ...fields };
+  return { id: issueIdSchema.parse(id), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${id}`, status: "todo", needsYou: null, headline: "Planned", agent: null, pr: null, changesAtHandoff: null, jira: null, ...fields };
 }
 
 const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10"), threadId: "thr_manager", workThreadId: "thr_manager", projectId: PROJECT.id, description: null, avatar: { kind: "blob", shape: "circle", hue: "purple", expression: "neutral" } } as const;
@@ -37,12 +37,12 @@ const MANAGER_NAME = "Webhook retries";
 const QUESTION: OpenDecision = { id: decisionIdSchema.parse("d1"), issueId: null, question: "Which license should the repo use?", context: null, details: null, options: [{ label: "MIT", details: null }, { label: "Apache-2.0", details: null }], recommended: null, askedAt: 1_000, outcome: null, cap: null, askedBy: null };
 
 const ISSUES: IssueRow[] = [
-  issue("WEB-1", { status: "in-progress", needsYou: "Failed after its fix round", headline: "✗ Failed after its fix round", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one" } }),
+  issue("WEB-1", { status: "in-progress", needsYou: "Failed after its fix round", headline: "✗ Failed after its fix round", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one", environmentId: null } }),
   issue("WEB-2", {
     status: "in-review",
     headline: "✓ Verified: added the hello note",
-    agent: { id: agentIdSchema.parse("a2"), threadId: "thr_two" },
-    pr: { forge: "github", number: 41, url: "https://github.com/acme/notes/pull/41", state: "open", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [] },
+    agent: { id: agentIdSchema.parse("a2"), threadId: "thr_two", environmentId: null },
+    pr: { forge: "github", number: 41, url: "https://github.com/acme/notes/pull/41", state: "open", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [], diff: null },
   }),
   issue("WEB-3", { status: "verifying", headline: "Waiting for CI on #43" }),
   issue("WEB-4", { status: "in-progress", headline: "Working" }),
@@ -168,7 +168,7 @@ test("the open stages fill one ring clockwise from 12 o'clock, Todo empty, In pr
 test("a row's pills: how many block it and how many it blocks, a count even for one, never an id; never a word on its title's line", () => {
   const blocked = (ids: string[]) => ids.map((each) => issueIdSchema.parse(each));
   const { view } = mount([
-    issue("WEB-1", { status: "in-progress", needsYou: "Blocked: Needs a staging key", headline: "Blocked: Needs a staging key", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one" } }),
+    issue("WEB-1", { status: "in-progress", needsYou: "Blocked: Needs a staging key", headline: "Blocked: Needs a staging key", agent: { id: agentIdSchema.parse("a1"), threadId: "thr_one", environmentId: null } }),
     issue("WEB-5", { headline: "Not started", blockedBy: blocked(["WEB-6"]) }),
     issue("WEB-8", { headline: "Not started", blockedBy: blocked(["WEB-6", "WEB-7", "WEB-9"]) }),
     issue("WEB-6", { headline: "Not started", blocks: blocked(["WEB-5", "WEB-8"]) }),
@@ -230,7 +230,7 @@ test("a row's pull request links it, apart from opening the issue", () => {
 
 test("a row's merge request on GitLab reads !41 and links it; a pipeline blocked on a manual job shows the running dot and says so", () => {
   const url = "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/41";
-  const { view } = mount([issue("WEB-2", { status: "in-review", pr: { forge: "gitlab", number: 41, url, state: "open", draft: false, review: "none", unresolvedDiscussions: 0, ci: "blocked", headSha: SHA, failedChecks: [] } })]);
+  const { view } = mount([issue("WEB-2", { status: "in-review", pr: { forge: "gitlab", number: 41, url, state: "open", draft: false, review: "none", unresolvedDiscussions: 0, ci: "blocked", headSha: SHA, failedChecks: [], diff: null } })]);
   const mr = view.getByRole("link", { name: "Merge request !41, open, CI blocked on a manual job" });
   assert.equal(mr.getAttribute("title"), "Merge request !41, open, CI blocked on a manual job", "the tooltip reads the number as the badge shows it");
   assert.equal(mr.getAttribute("href"), url);
@@ -282,7 +282,7 @@ const STAGING = "Blocked: Needs a staging key";
 const SPLIT: IssueRow[] = [
   issue("WEB-1", { title: "Card vault", status: "in-progress", subIssues: { done: 1, total: 3 }, headline: null }),
   issue("WEB-2", { parentId: I1, status: "done", headline: "Merged #12" }),
-  issue("WEB-3", { parentId: I1, status: "in-progress", needsYou: STAGING, headline: STAGING, agent: { id: agentIdSchema.parse("a3"), threadId: "thr_three" } }),
+  issue("WEB-3", { parentId: I1, status: "in-progress", needsYou: STAGING, headline: STAGING, agent: { id: agentIdSchema.parse("a3"), threadId: "thr_three", environmentId: null } }),
   issue("WEB-4", { parentId: I1, status: "todo", headline: "Not started", blockedBy: [issueIdSchema.parse("WEB-5")] }),
   issue("WEB-5", { status: "todo", headline: "Not started", blocks: [issueIdSchema.parse("WEB-4")] }),
 ];

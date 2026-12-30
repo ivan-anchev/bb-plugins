@@ -1,5 +1,7 @@
 import type { Board, IssueRow } from "../../contract.ts";
+import type { Handed } from "../../model/agent/handoff.ts";
 import { needsYou } from "../../model/board/board-groups.ts";
+import type { DiffStat } from "../../model/changes/diff-stat.ts";
 import { openIssues, type OpenIssues } from "../../model/board/open-issues.ts";
 import { warnedFileCount } from "../../model/inbox/own-tree.ts";
 import type { CoordinatorId } from "../../model/role.ts";
@@ -8,7 +10,7 @@ import type { Store } from "../store/store.ts";
 
 type BoardStore = FactsStore & Pick<Store, "verifies" | "lastOwnTreeEvent">;
 
-const rowOf = ({ view, agent, threadId }: IssueRead): IssueRow => ({
+const rowOf = ({ view, agent, threadId, environmentId, record }: IssueRead): IssueRow => ({
   id: view.issue.id,
   kind: view.issue.kind,
   parentId: view.issue.parentId,
@@ -19,10 +21,13 @@ const rowOf = ({ view, agent, threadId }: IssueRead): IssueRow => ({
   status: view.status,
   needsYou: view.needsYou,
   headline: view.headline,
-  agent: agent === null ? null : { id: agent.id, threadId },
+  agent: agent === null ? null : { id: agent.id, threadId, environmentId },
   pr: view.pr,
+  changesAtHandoff: lastDoneChanges(record),
   jira: view.issue.jira,
 });
+
+const lastDoneChanges = (record: readonly Handed[]): DiffStat | null => record.filter(({ handoff }) => handoff.status === "done").at(-1)?.handoff.changes ?? null;
 
 export function createBoard(bb: FactsBb, store: BoardStore) {
   function prUnavailable(id: CoordinatorId, reads: readonly IssueRead[]): Board["prUnavailable"] {

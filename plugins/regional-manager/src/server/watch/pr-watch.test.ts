@@ -243,12 +243,12 @@ test("a repository is read every tick while CI runs or a verdict waits for it, e
   assert.equal(runs(), 6, "a closed issue is never read");
 });
 
-test("on a github.com remote the watch runs gh with exactly the arguments it ran before GitLab was read, with no --hostname, and never runs glab", async () => {
+test("on a github.com remote the watch runs gh with exactly the arguments it ran before GitLab was read, plus lines and files changed, with no --hostname, and never runs glab", async () => {
   const { kit, branch, pr, minute } = await agentOnGitHub();
   pr();
   await minute();
   await minute();
-  const fields = `number url state isDraft reviewDecision
+  const fields = `number url state isDraft reviewDecision additions deletions changedFiles
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
     __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }`;
   const query = `query($owner: String!, $name: String!, $b0: String!) { repository(owner: $owner, name: $name) {\nb0: pullRequests(headRefName: $b0, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ${fields} } }\n} }`;

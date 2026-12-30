@@ -565,7 +565,7 @@ test("an accept succeeds while the agent's thread works on its fix round, and af
 });
 
 function newerHandoff(store: Awaited<ReturnType<typeof managing>>["kit"]["store"], coordinatorId: CoordinatorId): void {
-  const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: agentIdSchema.parse("a1"), at: Date.now(), turnSeq: 99, ...REPORT };
+  const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: agentIdSchema.parse("a1"), at: Date.now(), turnSeq: 99, changes: null, ...REPORT };
   store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha: HEAD, prUrl: null } }, { kind: "read", branch: null, checkout: { headSha: HEAD, changedFiles: [], changedFileCount: 0 } }, null);
 }
 

@@ -247,7 +247,7 @@ test("the manager's own working tree is recorded once per state", () => {
 });
 
 function mergedOrNot(store: ReturnType<typeof freshStore>["store"]) {
-  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "merged", draft: false, review: "none", ci: "pass", headSha: "0123456789abcdef0123456789abcdef01234567", failedChecks: [] };
+  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "merged", draft: false, review: "none", ci: "pass", headSha: "0123456789abcdef0123456789abcdef01234567", failedChecks: [], diff: null };
   return (merged: boolean): IssueView[] => issueViews(store.issues(MANAGER).map((issue) => ({ issue, holder: null, ended: null, accepted: null, openDecisions: [], finalCheck: null, verifierAsks: false, pr: merged && issue.id === "WEB-1" ? pr : null })));
 }
 

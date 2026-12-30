@@ -1,33 +1,13 @@
 import { z } from "zod";
 import { messageOf } from "../error-text.ts";
+import type { DiffStat } from "../model/changes/diff-stat.ts";
+import { GIT_PLUGIN, statusRowSchema, type StatusRow } from "../model/changes/git-plugin.ts";
 import { checkoutOf, type CheckoutRead } from "../model/verdict/checkout.ts";
-
-const checkoutRowSchema = z.union([
-  z.object({ kind: z.literal("branch"), branchName: z.string().min(1), headSha: z.string().min(1).nullable() }).transform(({ branchName, headSha }) => ({ branch: branchName, headSha })),
-  z.object({ kind: z.literal("detached"), headSha: z.string().min(1).nullable() }).transform(({ headSha }) => ({ branch: null, headSha })),
-  z.object({ kind: z.string() }).transform(() => ({ branch: null, headSha: null })),
-]);
-
-const statusRowSchema = z.union([
-  z.object({
-    outcome: z.literal("available"),
-    workspace: z.object({
-      checkout: checkoutRowSchema,
-      workingTree: z.object({ fileCount: z.number().int().min(0), files: z.array(z.object({ path: z.string(), status: z.string() })) }),
-    }),
-  }),
-  z.object({ outcome: z.literal("not_applicable") }),
-  z.object({ outcome: z.literal("unavailable"), failure: z.object({ message: z.string() }) }),
-  z.object({ outcome: z.literal("failed"), message: z.string() }),
-  z.object({ outcome: z.string() }).transform(({ outcome }) => ({ outcome: "unreadable" as const, answered: outcome })),
-]);
-
-type StatusRow = z.infer<typeof statusRowSchema>;
 
 type ChangedFile = { path: string; status: string };
 
 export type GitStatus =
-  | { kind: "read"; branch: string | null; headSha: string | null; changedFiles: ChangedFile[]; changedFileCount: number }
+  | { kind: "read"; branch: string | null; headSha: string | null; changedFiles: ChangedFile[]; changedFileCount: number; allChanges: DiffStat | null }
   | { kind: "not-git" }
   | { kind: "unread"; reason: string };
 
@@ -38,7 +18,7 @@ export type GitStatusBb = {
 export async function gitStatusOf(bb: GitStatusBb, environmentId: string, signal?: AbortSignal): Promise<GitStatus> {
   let rows: Record<string, StatusRow>;
   try {
-    rows = await bb.sdk.plugins.callRpc({ pluginId: "bb--git", method: "status", input: { keys: [environmentId] }, outputSchema: z.record(z.string(), statusRowSchema), signal });
+    rows = await bb.sdk.plugins.callRpc({ pluginId: GIT_PLUGIN, method: "status", input: { keys: [environmentId] }, outputSchema: z.record(z.string(), statusRowSchema), signal });
   } catch (error) {
     return unread(messageOf(error));
   }
@@ -46,8 +26,8 @@ export async function gitStatusOf(bb: GitStatusBb, environmentId: string, signal
   if (row === undefined) return unread("bb's git plugin returned no row for it");
   switch (row.outcome) {
     case "available": {
-      const { checkout, workingTree } = row.workspace;
-      return { kind: "read", ...checkout, changedFiles: workingTree.files, changedFileCount: workingTree.fileCount };
+      const { checkout, workingTree, allChanges } = row.workspace;
+      return { kind: "read", ...checkout, changedFiles: workingTree.files, changedFileCount: workingTree.fileCount, allChanges };
     }
     case "not_applicable":
       return { kind: "not-git" };

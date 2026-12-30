@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AgentId } from "./agent.ts";
+import type { DiffStat } from "../changes/diff-stat.ts";
 import { attachmentsSchema, givenAttachmentsSchema, storedAttachmentsSchema, type Copied, type Unattached } from "../attachment.ts";
 import type { IssueId } from "../issue/issue.ts";
 import { PIPELINES, type Kind } from "../issue/kind.ts";
@@ -91,7 +92,7 @@ export type GivenReport = Copied<
   | (Omit<Extract<HandoffReport, { status: "done" }>, "delivery"> & { delivery: z.infer<typeof commitDeliverySchema> | z.infer<typeof givenReportSchema> })
 >;
 
-type Made = { id: HandoffId; coordinatorId: CoordinatorId; issueId: IssueId; agentId: AgentId; at: number; turnSeq: number };
+type Made = { id: HandoffId; coordinatorId: CoordinatorId; issueId: IssueId; agentId: AgentId; at: number; turnSeq: number; changes: DiffStat | null };
 
 type Standing = { standsThrough: number | null };
 

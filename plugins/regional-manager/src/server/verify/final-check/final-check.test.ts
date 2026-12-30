@@ -415,7 +415,7 @@ test("an opened parent sends its final checks as rounds, each with only what its
     "no model and no triage: a final check has no review",
   );
   const row = (await kit.rpc.board({ coordinatorId })).issues[0] ?? assert.fail("no row");
-  assert.deepEqual(Object.keys(row).sort(), ["agent", "blockedBy", "blocks", "headline", "id", "jira", "kind", "needsYou", "parentId", "pr", "status", "subIssues", "title"]);
+  assert.deepEqual(Object.keys(row).sort(), ["agent", "blockedBy", "blocks", "changesAtHandoff", "headline", "id", "jira", "kind", "needsYou", "parentId", "pr", "status", "subIssues", "title"]);
   assert.deepEqual((await kit.opened(coordinatorId, issueIdSchema.parse("WEB-2"))).rounds, [], "a sub-issue has none");
 });
 

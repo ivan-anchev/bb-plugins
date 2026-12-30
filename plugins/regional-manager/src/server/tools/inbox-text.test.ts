@@ -27,7 +27,7 @@ const handoff: Handoff = {
   issueId,
   agentId,
   at: 1_000,
-  turnSeq: 1,
+  turnSeq: 1, changes: null,
   standsThrough: 1,
   status: "done",
   summary: "Retries land with backoff",
@@ -209,7 +209,7 @@ test("catch-up's pass line names the follow-up its settling filed, and the round
 });
 
 test("catch-up's merge line says how many held findings no follow-up collected, and says nothing when a follow-up collected them all", () => {
-  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/o/r/pull/41", state: "merged", draft: false, review: "none", ci: "pass", failedChecks: [], headSha: SHA };
+  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/o/r/pull/41", state: "merged", draft: false, review: "none", ci: "pass", failedChecks: [], diff: null, headSha: SHA };
   const merged: StoredEvent = { id: 2, at: 6_000, event: { kind: "pr", issueId, agentId, pr, changes: ["merged"] } };
   const failedEarlier = confirmedAll([LOG_IT, NAME_IT], "fail");
   const nitLeft = confirmedAll([NAME_IT], "pass");
@@ -222,7 +222,7 @@ test("catch-up's merge line says how many held findings no follow-up collected, 
 });
 
 test("catch-up's merge line counts a held finding that failed the latest verdict, when nothing fixed it before the merge", () => {
-  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/o/r/pull/41", state: "merged", draft: false, review: "none", ci: "pass", failedChecks: [], headSha: SHA };
+  const pr: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/o/r/pull/41", state: "merged", draft: false, review: "none", ci: "pass", failedChecks: [], diff: null, headSha: SHA };
   const merged: StoredEvent = { id: 2, at: 6_000, event: { kind: "pr", issueId, agentId, pr, changes: ["merged"] } };
   const blocker = { title: "No cap", file: "src/retry.ts", line: 4, severity: "must-fix", claim: "No cap.", origin: "new" } as const;
   const review: Review = { state: "reported", at: 4_000, reviewerThreadId: "thr_r", findings: [blocker], earlier: [], model: { providerId: "claude-code", model: "sonnet" } };

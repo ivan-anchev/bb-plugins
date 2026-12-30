@@ -157,7 +157,7 @@ const HEAD = "a".repeat(40);
 const PR_URL = "https://github.com/octo-org/widgets/pull/12";
 type GitHubPr = Extract<PrSnapshot, { forge: "github" }>;
 const passed = () => returned(["pass", "pass"], { kind: "pending" });
-const snapshot = (fields: Partial<GitHubPr>): PrSnapshot => ({ forge: "github", number: 12, url: PR_URL, state: "open", draft: false, review: "none", ci: "pending", headSha: HEAD, failedChecks: [], ...fields });
+const snapshot = (fields: Partial<GitHubPr>): PrSnapshot => ({ forge: "github", number: 12, url: PR_URL, state: "open", draft: false, review: "none", ci: "pending", headSha: HEAD, failedChecks: [], diff: null, ...fields });
 const HANDOFF = handoffIdSchema.parse("6f1c2a54-0b8e-4c3e-9d7a-2f5e8b1c4d90");
 const claim = (prUrl: string | null) => ({ id: HANDOFF, headSha: HEAD, prUrl });
 const seen = (fields: Partial<GitHubPr>) => ({ snapshot: snapshot(fields), headSeenAt: 0, readAt: 60_000, handoffAtRead: HANDOFF, unavailable: null });

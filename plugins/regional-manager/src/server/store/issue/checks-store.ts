@@ -3,6 +3,7 @@ import { z } from "zod";
 import { agentIdSchema, type AgentId } from "../../../model/agent/agent.ts";
 import { executionSchema } from "../../../model/agent/execution.ts";
 import type { Copied } from "../../../model/attachment.ts";
+import { diffStatSchema } from "../../../model/changes/diff-stat.ts";
 import { handoffIdSchema, handoffReportSchema, type HandoffId, type Handoff, type NewHandoff, type Handed } from "../../../model/agent/handoff.ts";
 import { doneCriteriaSchema, issueIdSchema, type Issue, type IssueId } from "../../../model/issue/issue.ts";
 import { isVerified, kindSchema } from "../../../model/issue/kind.ts";
@@ -257,14 +258,14 @@ export function checksStore(db: Db) {
     },
 
     insertHandoff(handoff: Copied<NewHandoff>, checkout: CheckoutRead, branch: string | null): Check | null {
-      const { id, coordinatorId, issueId, agentId, at, turnSeq, attachments: copied, ...report } = handoff;
+      const { id, coordinatorId, issueId, agentId, at, turnSeq, changes, attachments: copied, ...report } = handoff;
       return db().transaction(() => {
         const stored = handoffReportSchema.parse({ ...report, attachments: insertAttachments(db, coordinatorId, copied) });
         db().prepare("UPDATE handoffs SET stands_through = NULL WHERE coordinator_id = ? AND agent_id = ? AND stands_through IS NOT NULL").run(coordinatorId, agentId);
         supersedeChecks(db, coordinatorId, issueId);
         db()
-          .prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, stands_through, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(id, coordinatorId, issueId, agentId, JSON.stringify(stored), turnSeq, turnSeq, at);
+          .prepare("INSERT INTO handoffs (id, coordinator_id, issue_id, agent_id, report, turn_seq, stands_through, changes, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, coordinatorId, issueId, agentId, JSON.stringify(stored), turnSeq, turnSeq, changes === null ? null : JSON.stringify(changes), at);
         if (stored.status !== "done") {
           insertEvent(db, coordinatorId, { kind: "handoff", issueId, agentId, handoffId: id, status: stored.status }, at);
           return null;
@@ -529,7 +530,7 @@ function toOpenCheck(check: Check | null): OpenCheck {
   return { ...check, verdict };
 }
 
-const HANDOFF_COLUMNS = "h.id, h.coordinator_id AS coordinatorId, h.issue_id AS issueId, h.agent_id AS agentId, h.report, h.turn_seq AS turnSeq, h.stands_through AS standsThrough, h.at";
+const HANDOFF_COLUMNS = "h.id, h.coordinator_id AS coordinatorId, h.issue_id AS issueId, h.agent_id AS agentId, h.report, h.turn_seq AS turnSeq, h.stands_through AS standsThrough, h.changes, h.at";
 const handoffRowSchema = z.object({
   id: handoffIdSchema,
   coordinatorId: coordinatorIdSchema,
@@ -538,6 +539,7 @@ const handoffRowSchema = z.object({
   report: json(handoffReportSchema),
   turnSeq: z.number().int(),
   standsThrough: z.number().int().nullable(),
+  changes: nullableJson(diffStatSchema),
   at: z.number(),
 });
 

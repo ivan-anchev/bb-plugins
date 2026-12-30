@@ -41,7 +41,7 @@ const context: Drawn = {
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => context });
 
 const at = (hhmm: string) => Date.parse(`2026-11-25T${hhmm}:00Z`);
-const PR: PrSnapshot = { forge: "github", number: 246, url: "https://github.com/ivan-anchev/bb-plugins/pull/246", state: "merged", draft: false, review: "approved", ci: "pass", headSha: SHA, failedChecks: [] };
+const PR: PrSnapshot = { forge: "github", number: 246, url: "https://github.com/ivan-anchev/bb-plugins/pull/246", state: "merged", draft: false, review: "approved", ci: "pass", headSha: SHA, failedChecks: [], diff: null };
 const BBP_76 = issue("BBP-76", { title: "Rounds 01: cap an issue at three failed verdicts", status: "done", headline: "Merged #246", agent: agent("a71"), pr: PR });
 const BBP_76_AGENTS = [assignee("a68", "claude-code", at("20:09")), assignee("a71", "claude-code", at("21:04"))];
 

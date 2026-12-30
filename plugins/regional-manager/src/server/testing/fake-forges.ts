@@ -8,7 +8,10 @@ export type FakePr = {
   head: string;
   rollup: "SUCCESS" | "FAILURE" | "PENDING" | null;
   failed: string[];
+  diff?: { additions: number; deletions: number; changedFiles: number };
 };
+
+const NO_DIFF = { additions: 0, deletions: 0, changedFiles: 0 };
 
 function graphqlAnswer(args: string[], prs: ReadonlyMap<string, FakePr>): string {
   const branches = args.flatMap((arg) => {
@@ -26,6 +29,7 @@ function graphqlAnswer(args: string[], prs: ReadonlyMap<string, FakePr>): string
               state: pr.state,
               isDraft: pr.isDraft,
               reviewDecision: pr.reviewDecision,
+              ...(pr.diff ?? NO_DIFF),
               commits: {
                 nodes: [
                   {
@@ -63,6 +67,7 @@ export type FakeMr = {
   resolvedDiscussionsCount: number;
   head: string;
   pipeline: { status: string; jobs: { name: string; allowFailure: boolean }[] } | null;
+  diffStatsSummary?: { additions: number; changes: number; deletions: number; fileCount: number } | null;
 };
 
 type FakeSignIn = { state: "success" } | { state: "error"; error: string };
@@ -117,6 +122,7 @@ function graphql(args: readonly string[], host: string, rest: readonly string[],
     approved: mr.approved,
     approvedBy: { nodes: mr.approvers > 0 ? [{ id: "gid://gitlab/User/1" }] : [] },
     ...Object.fromEntries(MR_FEEDBACK.filter((field) => query.includes(field)).map((field) => [field, mr[field]])),
+    ...(query.includes("diffStatsSummary { additions deletions fileCount }") ? { diffStatsSummary: mr.diffStatsSummary ?? null } : {}),
     diffHeadSha: mr.head,
     headPipeline: mr.pipeline === null ? null : { status: mr.pipeline.status, jobs: { nodes: mr.pipeline.jobs.slice(0, 10) } },
   });

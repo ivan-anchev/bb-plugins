@@ -39,8 +39,9 @@ test("agent_handoff from a thread that is not an agent is refused, and nothing i
   assert.deepEqual(kit.sent(), []);
 });
 
-test("a handoff is stored whole, trimmed, with its turn and a waived verdict, and reads back as written", async () => {
+test("a handoff is stored whole, trimmed, with its turn, the lines and files bb's git plugin counts in its environment against the merge base, and a waived verdict, and reads back as written", async () => {
   const { kit, coordinatorId, agentThreadId } = await withAgent({ verify: false });
+  kit.git.allChanges.set(kit.environment(agentThreadId), { insertions: 439, deletions: 104, fileCount: 22 });
   const result = await kit.call("agent_handoff", { ...DONE, summary: "  Retries land with backoff ", prUrl: "https://github.com/acme/webhooks/pull/7" }, agentThreadId);
   assert.match(textOf(result), /^Handed off\. Your regional manager has your report, marked unverified/);
 
@@ -53,12 +54,33 @@ test("a handoff is stored whole, trimmed, with its turn and a waived verdict, an
     agentId: a1,
     turnSeq: kit.thread(agentThreadId).turns.at(-1),
     standsThrough: kit.thread(agentThreadId).turns.at(-1),
+    changes: { additions: 439, deletions: 104, fileCount: 22 },
     ...report,
     attachments: [],
     delivery: { kind: "commit", headSha: HEAD, prUrl: "https://github.com/acme/webhooks/pull/7" },
   });
   assert.deepEqual(check?.verdict, { state: "waived" });
   assert.deepEqual(kit.store.handoff(id), kit.store.latestHandoff(coordinatorId, a1));
+});
+
+test("a handoff whose environment bb's git plugin can't read records no changes, nor does one from a bb whose status counts none; each blocked handoff records what it reads", async () => {
+  const { kit, coordinatorId, agentThreadId } = await withAgent({ verify: false });
+  const environmentId = kit.environment(agentThreadId);
+  const changesOfLatest = () => kit.store.latestHandoff(coordinatorId, a1)?.handoff.changes;
+  kit.git.allChanges.set(environmentId, { insertions: 252, deletions: 28, fileCount: 9 });
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked", attachments: [] }, agentThreadId);
+  assert.deepEqual(changesOfLatest(), { additions: 252, deletions: 28, fileCount: 9 });
+
+  await kit.startTurn(agentThreadId);
+  kit.git.offline.add(environmentId);
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked", attachments: [] }, agentThreadId);
+  assert.equal(changesOfLatest(), null, "unread");
+
+  await kit.startTurn(agentThreadId);
+  kit.git.offline.delete(environmentId);
+  kit.git.newer.set(environmentId, { outcome: "available", workspace: { checkout: { kind: "branch", branchName: "retries", headSha: HEAD }, workingTree: { fileCount: 0, files: [] } } });
+  await kit.call("agent_handoff", { ...REPORT, status: "blocked", attachments: [] }, agentThreadId);
+  assert.equal(changesOfLatest(), null, "a status with no allChanges");
 });
 
 test("a handoff keeps each file it could copy in as its record, and its result names each file it couldn't under Not attached with why; it records either way", async () => {
@@ -236,7 +258,7 @@ test("a handoff stored under the old caps, 50 items of 2,000 characters in each 
   const lists = { did: items("d"), evidence: items("e"), concerns: items("c"), deviations: items("v"), findings: items("f") };
   const turnSeq = kit.thread(agentThreadId).turns.at(-1) ?? assert.fail("no turn");
   const at = Date.now();
-  kit.store.insertHandoff({ id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: a1, at, turnSeq, ...REPORT, ...lists, attachments: [], status: "done", delivery: { kind: "commit", headSha: HEAD, prUrl: null } }, { kind: "unread", reason: "stored before the caps" }, null);
+  kit.store.insertHandoff({ id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId: ISSUE_ID, agentId: a1, at, turnSeq, changes: null, ...REPORT, ...lists, attachments: [], status: "done", delivery: { kind: "commit", headSha: HEAD, prUrl: null } }, { kind: "unread", reason: "stored before the caps" }, null);
 
   for (const text of [textOf(await kit.call("crew_catch_up", {}, threadId)), textOf(await kit.call("issue_read", { id: "WEB-1" }, threadId))]) {
     for (const item of Object.values(lists).flat()) assert.ok(text.includes(`- ${item}`), `item ${item.slice(0, 3)} is missing or cut`);

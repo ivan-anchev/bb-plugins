@@ -400,7 +400,7 @@ test("the board's rows carry each issue's parent and a parent's count of Done su
   await text("issue_create", RESEARCH);
   await text("issue_create", { ...RESEARCH, title: "Vault", parent: "WEB-1" });
   const rows = async () => (await kit.rpc.board({ coordinatorId })).issues;
-  const unstarted = { needsYou: null, agent: null, pr: null, jira: null };
+  const unstarted = { needsYou: null, agent: null, pr: null, changesAtHandoff: null, jira: null };
   assert.deepEqual(await rows(), [
     { id: "WEB-1", kind: "research", parentId: null, subIssues: { done: 0, total: 1 }, blockedBy: [], blocks: [], title: "Pick a card vault", status: "todo", headline: null, ...unstarted },
     { id: "WEB-2", kind: "research", parentId: "WEB-1", subIssues: null, blockedBy: [], blocks: [], title: "Vault", status: "todo", headline: "Not started", ...unstarted },
@@ -422,8 +422,9 @@ test("the board's rows carry each issue's parent and a parent's count of Done su
       status: "done",
       needsYou: null,
       headline: "Handed off: Vault fits our PCI scope",
-      agent: { id: "a1", threadId: researcher },
+      agent: { id: "a1", threadId: researcher, environmentId: kit.environment(researcher) },
       pr: null,
+      changesAtHandoff: null,
       jira: null,
     },
   ]);

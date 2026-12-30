@@ -4,7 +4,7 @@ import { agentIdSchema } from "../../../model/agent/agent.ts";
 import type { PrSnapshot } from "../../../model/verdict/pr.ts";
 import { failWrites, filedIssue, freshStore, MANAGER, newIssue, startAgent } from "../../testing/test-store.ts";
 
-const pr = (over: Partial<Extract<PrSnapshot, { forge: "github" }>> = {}): PrSnapshot => ({ forge: "github", number: 12, url: "https://github.com/o/r/pull/12", state: "open", draft: false, review: "none", ci: "pending", headSha: "a".repeat(40), failedChecks: [], ...over });
+const pr = (over: Partial<Extract<PrSnapshot, { forge: "github" }>> = {}): PrSnapshot => ({ forge: "github", number: 12, url: "https://github.com/o/r/pull/12", state: "open", draft: false, review: "none", ci: "pending", headSha: "a".repeat(40), failedChecks: [], diff: null, ...over });
 
 test("a branch's pull request is one snapshot, whichever agent's read finds it, and each meaningful change is announced naming that agent", () => {
   const { store } = freshStore();
@@ -67,7 +67,7 @@ test("a PR read whose change fails to be told keeps the snapshot as last read, a
 
 test("a GitLab snapshot saved before the unresolved count was kept reads with none known, and its first read after wakes no one for the discussions it had, even once requested changes stop masking them; the next new one does", () => {
   const url = "https://gitlab.corp.test/frontend/station-ws/-/merge_requests/41";
-  const mr = (fields: Pick<Extract<PrSnapshot, { forge: "gitlab" }>, "review" | "draft" | "unresolvedDiscussions">): PrSnapshot => ({ forge: "gitlab", number: 41, url, state: "open", ci: "pending", headSha: "a".repeat(40), failedChecks: [], ...fields });
+  const mr = (fields: Pick<Extract<PrSnapshot, { forge: "gitlab" }>, "review" | "draft" | "unresolvedDiscussions">): PrSnapshot => ({ forge: "gitlab", number: 41, url, state: "open", ci: "pending", headSha: "a".repeat(40), failedChecks: [], diff: null, ...fields });
   const cases = [
     { saved: "unresolved-discussions", draft: false, had: 2 },
     { saved: "changes-requested", draft: true, had: 1 },
@@ -76,7 +76,7 @@ test("a GitLab snapshot saved before the unresolved count was kept reads with no
     const { db, store } = freshStore();
     const { id: issueId } = filedIssue(store, MANAGER, newIssue(), 2_000);
     const on = { issueId, agentId: startAgent(store, issueId, "agent-1") };
-    const savedBefore = JSON.stringify({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: saved, ci: "pending", headSha: "a".repeat(40), failedChecks: [] });
+    const savedBefore = JSON.stringify({ forge: "gitlab", number: 41, url, state: "open", draft: false, review: saved, ci: "pending", headSha: "a".repeat(40), failedChecks: [], diff: null });
     db.prepare("INSERT INTO pr_snapshots (coordinator_id, branch, snapshot, head_seen_at, read_at, handoff_at_read, unavailable, polled_at) VALUES (?, ?, ?, 3000, 3000, NULL, NULL, 3000)").run(MANAGER, "bb/retries", savedBefore);
 
     assert.deepEqual(store.prOfBranch(MANAGER, "bb/retries")?.snapshot, mr({ review: saved, draft: false, unresolvedDiscussions: null }), saved);

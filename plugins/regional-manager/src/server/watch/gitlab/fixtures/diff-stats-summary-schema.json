@@ -1,0 +1,63 @@
+{
+ "recordedFrom": "https://gitlab.com/api/graphql introspection, 2026-12-30",
+ "MergeRequest": [
+  {
+   "name": "diffStatsSummary",
+   "type": {
+    "kind": "OBJECT",
+    "name": "DiffStatsSummary",
+    "ofType": null
+   }
+  }
+ ],
+ "DiffStatsSummary": [
+  {
+   "name": "additions",
+   "type": {
+    "kind": "NON_NULL",
+    "name": null,
+    "ofType": {
+     "kind": "SCALAR",
+     "name": "Int",
+     "ofType": null
+    }
+   }
+  },
+  {
+   "name": "changes",
+   "type": {
+    "kind": "NON_NULL",
+    "name": null,
+    "ofType": {
+     "kind": "SCALAR",
+     "name": "Int",
+     "ofType": null
+    }
+   }
+  },
+  {
+   "name": "deletions",
+   "type": {
+    "kind": "NON_NULL",
+    "name": null,
+    "ofType": {
+     "kind": "SCALAR",
+     "name": "Int",
+     "ofType": null
+    }
+   }
+  },
+  {
+   "name": "fileCount",
+   "type": {
+    "kind": "NON_NULL",
+    "name": null,
+    "ofType": {
+     "kind": "SCALAR",
+     "name": "Int",
+     "ofType": null
+    }
+   }
+  }
+ ]
+}

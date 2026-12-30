@@ -7,13 +7,13 @@ import type { CoordinatorId } from "../../../model/role.ts";
 import type { Store } from "../../store/store.ts";
 import { endedSince, isLive, latestTurnSeq, threadsById, type ListBb, type TurnEndsBb, type TurnsBb } from "../../agents/threads.ts";
 
-type ListedThread = HolderThread & { id: string; environmentBranchName: string | null; archivedAt: number | null; deletedAt: number | null };
+type ListedThread = HolderThread & { id: string; environmentId: string | null; environmentBranchName: string | null; archivedAt: number | null; deletedAt: number | null };
 
 export type FactsBb = ListBb<ListedThread> & TurnsBb & TurnEndsBb;
 
 export type FactsStore = Pick<Store, "issues" | "agents" | "decisions" | "record" | "prOfBranch" | "finalChecks" | "openChecks">;
 
-export type IssueRead = { view: IssueView; agent: Agent | null; threadId: string | null; branch: string | null; record: readonly Handed[] };
+export type IssueRead = { view: IssueView; agent: Agent | null; threadId: string | null; environmentId: string | null; branch: string | null; record: readonly Handed[] };
 
 export const readIssues = async (bb: FactsBb, store: FactsStore, coordinatorId: CoordinatorId): Promise<IssueRead[]> => (await readBoard(bb, store, coordinatorId)).reads;
 
@@ -41,12 +41,13 @@ export async function readBoard(bb: FactsBb, store: FactsStore, coordinatorId: C
         finalCheck: store.finalChecks(coordinatorId, issue.id).at(-1) ?? null,
         verifierAsks: verifiers.some(({ issueId, threadId }) => issueId === issue.id && threads.get(threadId)?.hasPendingInteraction === true),
       };
-      const live = latest === null ? null : threadOf(latest);
-      return { facts, agent: latest, threadId: live !== null && isLive(live) ? live.id : null, branch, record };
+      const listed = latest === null ? null : threadOf(latest);
+      const environmentId = listed?.environmentId ?? latest?.checkout.environmentId ?? null;
+      return { facts, agent: latest, threadId: listed !== null && isLive(listed) ? listed.id : null, environmentId, branch, record };
     }),
   );
   const views = issueViews(reads.map(({ facts }) => facts));
-  return { reads: reads.map(({ agent, threadId, branch, record }, i) => ({ view: viewAt(views, i), agent, threadId, branch, record })), decisions };
+  return { reads: reads.map(({ facts: _, ...read }, i) => ({ view: viewAt(views, i), ...read })), decisions };
 }
 
 async function holderOf(bb: TurnsBb & TurnEndsBb, own: readonly Agent[], threadOf: (agent: Agent) => ListedThread | null, record: readonly Handed[]): Promise<IssueFacts["holder"]> {

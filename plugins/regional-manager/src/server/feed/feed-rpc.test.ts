@@ -46,7 +46,7 @@ function sentBack(store: Store, coordinatorId: CoordinatorId, issueId: IssueId, 
     issueId,
     agentId,
     at: 3_000,
-    turnSeq: 1,
+    turnSeq: 1, changes: null,
     summary: "Retries land",
     did: ["Added retries"],
     evidence: ["npm test → 12 pass"],
@@ -98,7 +98,7 @@ function seeded() {
   store.observeStatuses(MANAGER, [{ issue: store.issue(MANAGER, issueId) ?? assert.fail("no issue"), status: "in-progress" }], 3_650);
   store.insertDecision(MANAGER, { question: "Which queue?", context: CONTEXT, details: null, options: [{ label: "SQS", details: SQS_DETAILS }, { label: "Redis", details: null }], recommended: "SQS", issueId, askedBy: null }, [], 3_700);
   store.updateIssue(MANAGER, issueId, { decision: { text: "SQS: it is already deployed.", at: 3_800 } }, { requireUnheld: false, closes: new Map(), at: 3_000 });
-  const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [] };
+  const pr: PrSnapshot = { forge: "github", number: 7, url: "https://github.com/acme/webhooks/pull/7", state: "open", draft: false, review: "none", ci: "pending", headSha: SHA, failedChecks: [], diff: null };
   store.insertEvent(MANAGER, { kind: "pr", issueId, agentId, pr, changes: ["opened"] }, 3_900);
   store.insertEvent(MANAGER, { kind: "idle-without-handoff", issueId, agentId, lastAnswer: "Still on it.", voided: null }, 4_000);
   store.insertEvent(MANAGER, { kind: "unblocked", issueId, by: dependency, closedAs: "done" }, 4_100);

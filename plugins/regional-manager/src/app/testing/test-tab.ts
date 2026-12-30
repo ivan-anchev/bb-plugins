@@ -1,10 +1,11 @@
 import "./test-browser.ts";
 import assert from "node:assert/strict";
-import type { ExperimentalFilePreviewOptions, JsonValue, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
+import type { ExperimentalFilePreviewOptions, JsonValue, PluginBrowserBbSdk, PluginSidebarThread } from "@get-bb/plugin-sdk/app";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, within } from "@testing-library/react";
 import { coordinatorContract, issueTag, parseRoundBodyKey, type IssueFeed, type IssueRow } from "../../contract.ts";
 import { agentIdSchema } from "../../model/agent/agent.ts";
+import { gitPlugin } from "../../model/changes/git-plugin.ts";
 import { handoffIdSchema } from "../../model/agent/handoff.ts";
 import { decisionIdSchema } from "../../model/decision.ts";
 import type { Entry } from "../../model/feed/entry.ts";
@@ -29,8 +30,8 @@ export const COORDINATOR = { id: coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9
 export const MANAGER_NAME = "Webhook retries";
 export const SHA = "4b1d9e0c2a7f3e5d6c8b9a0f1e2d3c4b5a697881";
 export const id = (raw: string) => issueIdSchema.parse(raw);
-export const agent = (raw: string) => ({ id: agentIdSchema.parse(raw), threadId: `thr_${raw}` });
-export const assignee = (raw: string, providerId: string, endedAt: number | null): IssueFeed["agents"][number] => ({ ...agent(raw), providerId, ended: endedAt === null ? null : { at: endedAt } });
+export const agent = (raw: string) => ({ id: agentIdSchema.parse(raw), threadId: `thr_${raw}`, environmentId: `env_${raw}` });
+export const assignee = (raw: string, providerId: string, endedAt: number | null): IssueFeed["agents"][number] => ({ id: agentIdSchema.parse(raw), threadId: `thr_${raw}`, providerId, ended: endedAt === null ? null : { at: endedAt } });
 
 export const issue = (raw: string, fields: Partial<IssueRow>): IssueRow => ({
   id: id(raw),
@@ -45,6 +46,7 @@ export const issue = (raw: string, fields: Partial<IssueRow>): IssueRow => ({
   headline: "Not started",
   agent: null,
   pr: null,
+  changesAtHandoff: null,
   jira: null,
   ...fields,
 });
@@ -131,7 +133,43 @@ function bodyOfKey(key: string): RoundBody | null {
 }
 
 type CommentAnswer = (input: unknown) => unknown;
+type GitAnswers = Record<keyof typeof gitPlugin, (input: unknown) => unknown>;
+const unanswered = (method: string) => () => {
+  throw new Error(`bb's git plugin has no ${method} answer in this test`);
+};
+const NO_GIT: GitAnswers = { status: unanswered("status"), files: unanswered("files"), patches: unanswered("patches") };
+type Environment = Awaited<ReturnType<PluginBrowserBbSdk["environments"]["get"]>>;
+
+const environmentRecord = (id: string, status: Environment["status"]): Environment => ({
+  id,
+  name: null,
+  projectId: PROJECT.id,
+  hostId: "host_1",
+  path: status === "ready" ? "/work/retries" : null,
+  additionalPaths: [],
+  isGitRepo: true,
+  isWorktree: true,
+  branchName: "bb/retries",
+  baseBranch: null,
+  defaultBranch: "main",
+  mergeBaseBranch: "origin/main",
+  status,
+  statusMessage: null,
+  environmentProviderId: "git-worktree",
+  lifecycle: { phase: status === "destroyed" ? "destroyed" : "active", retireAt: null, teardown: null },
+  hostLifecycle: "active",
+  environmentProviderSelection: null,
+  environmentProviderInstanceKey: null,
+  managed: true,
+  heldBy: null,
+  workspaceProvisionType: "managed-worktree",
+  createdAt: 0,
+  updatedAt: 0,
+});
+
 type MountOptions = {
+  git?: Partial<GitAnswers>;
+  environments?: Readonly<Record<string, Environment["status"]>>;
   feedOf?: (issueId: string) => IssueFeed;
   bodies?: (key: string) => RoundBody | null;
   comment?: CommentAnswer;
@@ -144,7 +182,7 @@ type MountOptions = {
 export async function mount(
   params: JsonValue | null,
   issues: readonly IssueRow[],
-  { feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
+  { git = {}, environments = {}, feedOf = () => FEED, bodies = bodyOfKey, comment = () => ({ commentId: "m9" }), managerListed = true, live = [], openAttachment = opensInManagerStorage, preview = true }: MountOptions = {},
 ) {
   const feedReads: unknown[] = [];
   const opens: unknown[] = [];
@@ -158,8 +196,9 @@ export async function mount(
     { component: issueTab.component },
     { threadId: COORDINATOR.threadId, environment: null, params },
     {
-      experimental_rpcContract: coordinatorContract,
+      experimental_rpcContract: { ...coordinatorContract, ...gitPlugin },
       experimental_panel: { openTab: () => true },
+      sdk: { environments: { get: async ({ environmentId }) => environmentRecord(environmentId, environments[environmentId] ?? assert.fail(`no environment ${environmentId} in this test`)) } },
       sidebarThreads: { status: "ready", threads: [...(managerListed ? [sidebarThread(COORDINATOR.threadId, MANAGER_NAME)] : []), ...live], projects: [PROJECT] },
       providers: { status: "ready", providers: PROVIDERS },
       openFilePreview: (options) => {
@@ -167,6 +206,8 @@ export async function mount(
         return preview;
       },
       rpc: {
+        ...NO_GIT,
+        ...git,
         coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
         board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: currentIssues }),
         settings: () => ({ compactAt: null, modelContextWindow: null, showEmptyStatuses: false }),

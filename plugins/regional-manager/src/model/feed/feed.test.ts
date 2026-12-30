@@ -29,7 +29,7 @@ const SHA = "a".repeat(40);
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 function handoff(n: number, agentId: AgentId, at: number, status: Handoff["status"] = "done"): Handoff {
-  const made = { id: handoffIdSchema.parse(uuid(n)), coordinatorId: MANAGER, issueId: BBP_19, agentId, at, turnSeq: n, standsThrough: n, summary: `Round ${n}`, did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
+  const made = { id: handoffIdSchema.parse(uuid(n)), coordinatorId: MANAGER, issueId: BBP_19, agentId, at, turnSeq: n, changes: null, standsThrough: n, summary: `Round ${n}`, did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
   return status === "done" ? { ...made, status, delivery: { kind: "commit", headSha: SHA, prUrl: null } } : { ...made, status };
 }
 
@@ -60,7 +60,7 @@ function handed(made: Handoff, verdict: Verdict | null, review: Review = { state
 
 const checkIdOf = ({ check }: Handed) => check?.id ?? assert.fail("no check");
 const stored = (events: [number, InboxEvent][]): StoredEvent[] => events.map(([at, event], i) => ({ id: i + 1, at, event }));
-const pr = (state: PrSnapshot["state"], ci: PrSnapshot["ci"]): PrSnapshot => ({ forge: "github", number: 219, url: "https://github.com/ivan-anchev/bb-plugins/pull/219", state, draft: false, review: "none", ci, headSha: SHA, failedChecks: [] });
+const pr = (state: PrSnapshot["state"], ci: PrSnapshot["ci"]): PrSnapshot => ({ forge: "github", number: 219, url: "https://github.com/ivan-anchev/bb-plugins/pull/219", state, draft: false, review: "none", ci, headSha: SHA, failedChecks: [], diff: null });
 const agent = (id: AgentId, startedAt: number, ended: Agent["ended"]): FeedFacts["agents"][number] => ({ id, startedAt, ended });
 
 function bbp19(): FeedFacts {

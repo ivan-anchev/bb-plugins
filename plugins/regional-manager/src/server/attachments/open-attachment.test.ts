@@ -18,7 +18,7 @@ function opener() {
   const issue = filedIssue(store, MANAGER, newIssue(), 2_000);
   const agentId = startAgent(store, issue.id, "agent-1");
   store.insertHandoff(
-    { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: issue.id, agentId, at: 3_000, turnSeq: 1, status: "blocked", summary: "Stuck", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [MD, PNG] },
+    { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: issue.id, agentId, at: 3_000, turnSeq: 1, changes: null, status: "blocked", summary: "Stuck", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [MD, PNG] },
     { kind: "unread", reason: "unused" },
     null,
   );
