@@ -19,7 +19,7 @@ export function IssueDetail({ coordinatorId, issue, issues }: IssueDetailProps) 
   const feed = read.data;
   return (
     <>
-      <IssueHeader coordinatorId={coordinatorId} issue={issue} agents={feed?.agents ?? null} />
+      <IssueHeader issue={issue} agents={feed?.agents ?? null} />
       {read.error !== null && <ReadFailure onRetry={() => void read.refetch()}>Could not read {issue.id}: {read.error.message}</ReadFailure>}
       {feed === undefined && read.error === null && <p className="rmi-description">Loading…</p>}
       {feed !== undefined && (

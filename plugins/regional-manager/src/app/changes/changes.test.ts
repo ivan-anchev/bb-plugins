@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
+import type { ExperimentalPanelTab, ExperimentalPanelTabs } from "@get-bb/plugin-sdk/app";
 import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
-import { createElement } from "react";
 import { coordinatorContract, type IssueRow } from "../../contract.ts";
 import { gitPlugin } from "../../model/changes/git-plugin.ts";
 import type { PrSnapshot } from "../../model/verdict/pr.ts";
 import { agent, COORDINATOR, issue, opened, SHA } from "../testing/test-tab.ts";
-import { useOpenChanges } from "./open-changes.ts";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mock.timers.reset();
+});
 
 const near = new Map<Element, { observer: IntersectionObserver; callback: IntersectionObserverCallback }>();
 class FakeIntersectionObserver implements IntersectionObserver {
@@ -42,6 +44,7 @@ Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
 };
 
 const { changesTab } = await import("./changes-tab.tsx");
+const { paneMarker } = await import("../chat-links/panes.tsx");
 
 const CONTRACT = { ...coordinatorContract, ...gitPlugin };
 const ENV = "env_a1";
@@ -137,17 +140,89 @@ test("once its environment is gone, an issue with no pull request shows what its
   assert.equal(none.strip(), null);
 });
 
-test("the changes strip opens the issue's changes tab beside its issue tab", async () => {
-  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
-  fireEvent.click(strip() ?? assert.fail("no changes strip"));
-  assert.deepEqual(view.experimental_panelCalls.at(-1), { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } });
-  assert.deepEqual(view.navigateCalls, []);
-});
-
 const TAB_OPENED = { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } };
 const ENVIRONMENT_READ = { method: "environments.get", args: [{ environmentId: ENV }] };
 const environmentReads = (view: { sdkCalls: readonly { method: string }[] }) => view.sdkCalls.filter(({ method }) => method === "environments.get");
 const tabsOpened = (view: { experimental_panelCalls: readonly { method: string }[] }) => view.experimental_panelCalls.filter(({ method }) => method === "openTab");
+const AGENT_THREAD = "thr_a1";
+const TO_AGENT = { method: "toThread", threadId: AGENT_THREAD };
+
+const INFO_TAB: ExperimentalPanelTab = { key: "info", title: "Info", status: null, closable: false, detail: { kind: "info" } };
+const DIFF_TAB: ExperimentalPanelTab = { key: "plugin-fixed:bb--git:diff", title: "Diff", status: null, closable: false, detail: { kind: "plugin", pluginId: "bb--git", tab: { id: "diff", context: { kind: "thread" }, availability: "fixed" }, params: null } };
+
+function agentPane(tabs: readonly ExperimentalPanelTab[], refusals = 0) {
+  const panel: { -readonly [K in keyof ExperimentalPanelTabs]: ExperimentalPanelTabs[K] } = { open: false, selectedKey: INFO_TAB.key, tabs };
+  let refused = 0;
+  const selectTab = (key: string) => {
+    if (refused < refusals) {
+      refused += 1;
+      return false;
+    }
+    if (!panel.tabs.some((tab) => tab.key === key)) return false;
+    panel.open = true;
+    panel.selectedKey = key;
+    return true;
+  };
+  const panelTabs: ExperimentalPanelTabs = {
+    get open() {
+      return panel.open;
+    },
+    get selectedKey() {
+      return panel.selectedKey;
+    },
+    get tabs() {
+      return panel.tabs;
+    },
+  };
+  const view = renderSlot({ component: paneMarker.component }, { threadId: AGENT_THREAD, projectId: "prj_1", environment: null }, { experimental_panel: { selectTab }, experimental_panelTabs: panelTabs });
+  return { view, panel, selections: () => view.experimental_panelCalls.filter(({ method }) => method === "selectTab") };
+}
+
+test("with its agent's environment there, the changes strip opens the agent's thread, whose pane selects bb's Diff tab until it shows, then stops", async () => {
+  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  fireEvent.click(strip() ?? assert.fail("no changes strip"));
+  await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
+  assert.deepEqual(tabsOpened(view), []);
+  assert.deepEqual(environmentReads(view), [ENVIRONMENT_READ]);
+  const pane = agentPane([INFO_TAB, DIFF_TAB], 1);
+  await waitFor(() => assert.deepEqual(pane.panel, { open: true, selectedKey: DIFF_TAB.key, tabs: [INFO_TAB, DIFF_TAB] }));
+  assert.deepEqual(pane.selections(), [{ method: "selectTab", key: DIFF_TAB.key }, { method: "selectTab", key: DIFF_TAB.key }], "a refused selection is tried again");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.equal(pane.selections().length, 2, "a shown Diff tab is selected no more");
+  pane.view.unmount();
+  const later = agentPane([INFO_TAB, DIFF_TAB]);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+  assert.deepEqual(later.selections(), [], "the shown Diff tab dropped the request");
+});
+
+test("a pane with no Diff tab stops waiting for one after three seconds", async () => {
+  const { strip, view } = await changesStrip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  fireEvent.click(strip() ?? assert.fail("no changes strip"));
+  await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const pane = agentPane([INFO_TAB]);
+  for (let waited = 0; waited < 3000; waited += 150) await act(async () => mock.timers.tick(150));
+  assert.deepEqual(pane.selections(), []);
+  pane.panel.tabs = [INFO_TAB, DIFF_TAB];
+  await act(async () => mock.timers.tick(150));
+  assert.deepEqual(pane.selections(), [], "a Diff tab that turns up after the wait is left alone");
+  assert.deepEqual(pane.panel.selectedKey, INFO_TAB.key);
+});
+
+test("with no agent environment to show bb's Diff tab, and no pull request, the changes strip opens the changes tab with what its last done handoff recorded", async () => {
+  const atHandoff = { changesAtHandoff: { additions: 252, deletions: 28, fileCount: 9 } };
+  const destroyed = await changesStrip(working(atHandoff), { status: statusAnswer(() => GONE) }, "destroyed");
+  fireEvent.click(destroyed.strip() ?? assert.fail("no changes strip"));
+  await waitFor(() => assert.deepEqual(tabsOpened(destroyed.view), [TAB_OPENED]));
+  assert.deepEqual(destroyed.view.navigateCalls, []);
+  cleanup();
+  const unplaced = await opened(ISSUE_ID, [working({ ...atHandoff, agent: { ...agent("a1"), environmentId: null } })]);
+  const strip = unplaced.tab().getByRole("button", { name: /lines added/ });
+  fireEvent.click(strip);
+  await waitFor(() => assert.deepEqual(tabsOpened(unplaced.view), [TAB_OPENED]));
+  assert.deepEqual(unplaced.view.navigateCalls, []);
+  assert.deepEqual(environmentReads(unplaced.view), [], "an agent with no environment has none to read");
+});
 
 test("once its environment is gone, one click on the changes strip opens the pull request's files page instead of the tab, even before bb's git plugin answers", async () => {
   const github = await changesStrip(working({ pr: PR }), { status: () => new Promise(() => {}) }, "destroyed");
@@ -163,13 +238,11 @@ test("once its environment is gone, one click on the changes strip opens the pul
   await waitFor(() => assert.deepEqual(gitlab.view.navigateCalls, [{ method: "openUrl", url: `${mrUrl}/diffs` }]));
 });
 
-test("with a pull request open and its environment still there, the changes strip opens the tab even when bb's git plugin fails to read it, so its Retry is one click away", async () => {
-  const failed = { outcome: "failed", message: "Git status unavailable." };
-  const { strip, view } = await changesStrip(working({ pr: PR }), { status: statusAnswer(() => failed) });
+test("with a pull request open and its agent's environment still there, the changes strip opens the agent's thread on bb's Diff tab, not the pull request", async () => {
+  const { strip, view } = await changesStrip(working({ pr: PR }), { status: statusAnswer(() => ({ outcome: "failed", message: "Git status unavailable." })) });
   fireEvent.click(strip() ?? assert.fail("no changes strip"));
-  await waitFor(() => assert.deepEqual(tabsOpened(view), [TAB_OPENED]));
-  assert.deepEqual(view.navigateCalls, []);
-  assert.deepEqual(environmentReads(view), [ENVIRONMENT_READ]);
+  await waitFor(() => assert.deepEqual(view.navigateCalls, [TO_AGENT]));
+  assert.deepEqual(tabsOpened(view), []);
 });
 
 type Git = { status: (input: unknown) => unknown; files: (input: unknown) => unknown; patches: (input: unknown) => unknown };
@@ -260,19 +333,13 @@ test("on a large diff the changes tab says how much bb's git plugin listed, read
   assert.equal(sections(view).filter((path) => path !== null && diffIn(sectionOf(view, path)) !== null).length, 3);
 });
 
-test("a file target, from the opener or the tab's own file list, scrolls the changes tab to that file and reads its patch", async () => {
+test("a file picked in the changes tab's own file list scrolls the tab to that file and reads its patch", async () => {
   const patchCalls: string[][] = [];
-  const row = working();
   const git: Git = { status: statusAnswer(() => available({ insertions: 6, deletions: 3, fileCount: 3 })), files: () => listed([file("src/a.ts"), file("src/b.ts"), file("src/c.ts")]), patches: patchesAnswer(patchCalls) };
-  const view = changesTabOf(row, git);
+  const view = changesTabOf(working(), git);
   await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
   assert.deepEqual(scrolledTo, []);
-  function Opener() {
-    const open = useOpenChanges(COORDINATOR.id, row);
-    return createElement("button", { type: "button", onClick: () => open("src/b.ts") }, "Open src/b.ts");
-  }
-  const opener = renderSlot({ component: Opener }, {}, { experimental_rpcContract: CONTRACT, rpc: git });
-  fireEvent.click(opener.getByRole("button", { name: "Open src/b.ts" }));
+  fireEvent.click(within(view.getByRole("group")).getByRole("button", { name: "src/b.ts" }));
   await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts")]));
   await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts")));
   assert.deepEqual(patchCalls.flat().map(pathOfKey), ["src/b.ts"]);
@@ -280,7 +347,6 @@ test("a file target, from the opener or the tab's own file list, scrolls the cha
   await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts"), sectionOf(view, "src/c.ts")]));
   await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/c.ts")), patchOf("src/c.ts")));
   assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts"), "a file scrolled away from keeps its diff");
-  assert.deepEqual(opener.experimental_panelCalls, [{ method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } }]);
 });
 
 test("once its environment is gone, the changes tab points to the pull request's files page, and with none to what its last done handoff recorded", async () => {

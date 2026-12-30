@@ -1,6 +1,5 @@
 import type { IssueRow } from "../../../../contract.ts";
 import type { DiffStat } from "../../../../model/changes/diff-stat.ts";
-import type { CoordinatorId } from "../../../../model/role.ts";
 import { prName } from "../../../../model/verdict/pr.ts";
 import { changesWords, filesWord, LineCounts } from "../../../changes/diff-counts.tsx";
 import { useIssueChanges, type IssueChanges } from "../../../changes/issue-changes.ts";
@@ -8,11 +7,11 @@ import { useOpenChanges } from "../../../changes/open-changes.ts";
 import type { HoverCards } from "../../issue/hover-card/use-hover-card.ts";
 import { Tipped } from "./property-tip.tsx";
 
-type ChangeStripProps = { coordinatorId: CoordinatorId; issue: IssueRow; tips: HoverCards };
+type ChangeStripProps = { issue: IssueRow; tips: HoverCards };
 
-export function ChangeStrip({ coordinatorId, issue, tips }: ChangeStripProps) {
+export function ChangeStrip({ issue, tips }: ChangeStripProps) {
   const changes = useIssueChanges(issue);
-  const open = useOpenChanges(coordinatorId, issue);
+  const open = useOpenChanges(issue);
   if (changes === null) return null;
   const { stat } = changes;
   const source = sourceWords(issue, changes);
