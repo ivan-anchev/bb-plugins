@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { commitSchema, type HandoffId } from "../agent/handoff.ts";
+import { diffStatSchema } from "../changes/diff-stat.ts";
 
 export const forgeSchema = z.enum(["github", "gitlab"]);
 export type Forge = z.infer<typeof forgeSchema>;
 
 export const FORGE = {
-  github: { name: "GitHub", cli: "gh", short: "PR", noun: "pull request", sigil: "#", close: "gh pr close" },
-  gitlab: { name: "GitLab", cli: "glab", short: "MR", noun: "merge request", sigil: "!", close: "glab mr close" },
-} as const satisfies Record<Forge, { name: string; cli: string; short: string; noun: string; sigil: string; close: string }>;
+  github: { name: "GitHub", cli: "gh", short: "PR", noun: "pull request", sigil: "#", close: "gh pr close", filesPath: "/files" },
+  gitlab: { name: "GitLab", cli: "glab", short: "MR", noun: "merge request", sigil: "!", close: "glab mr close", filesPath: "/diffs" },
+} as const satisfies Record<Forge, { name: string; cli: string; short: string; noun: string; sigil: string; close: string; filesPath: string }>;
 
 const prNumberShape = { forge: forgeSchema.default("github"), number: z.number().int().positive() };
 export const prNumberSchema = z.object(prNumberShape);
@@ -16,6 +17,8 @@ export type PrNumber = z.infer<typeof prNumberSchema>;
 export const prRef = (pr: PrNumber): string => `${FORGE[pr.forge].sigil}${pr.number}`;
 
 export const prName = (pr: PrNumber): string => `${FORGE[pr.forge].short} ${prRef(pr)}`;
+
+export const prFilesUrl = (pr: Pick<PrSnapshot, "forge" | "url">): string => `${pr.url}${FORGE[pr.forge].filesPath}`;
 
 const ciSchema = z.enum(["none", "pending", "pass", "fail", "blocked"]);
 
@@ -28,6 +31,7 @@ const prReadShape = {
   ci: ciSchema,
   headSha: commitSchema,
   failedChecks: z.array(z.string()),
+  diff: diffStatSchema.nullable().default(null),
 };
 
 export const prSnapshotSchema = z.union([

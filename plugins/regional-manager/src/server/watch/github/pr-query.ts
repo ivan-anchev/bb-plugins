@@ -15,7 +15,7 @@ export async function readGitHub(run: RunCli, repo: string, branches: readonly s
   return prs === null ? { kind: "unavailable", unavailable: UNREADABLE_ANSWER } : { kind: "read", prs };
 }
 
-const PR_FIELDS = `number url state isDraft reviewDecision
+const PR_FIELDS = `number url state isDraft reviewDecision additions deletions changedFiles
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
     __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } }`;
 
@@ -68,6 +68,9 @@ const prNodeSchema = z
     state: z.enum(["OPEN", "MERGED", "CLOSED"]),
     isDraft: z.boolean(),
     reviewDecision: z.enum(["APPROVED", "CHANGES_REQUESTED"]).nullable().catch(null),
+    additions: z.number().int().nonnegative(),
+    deletions: z.number().int().nonnegative(),
+    changedFiles: z.number().int().nonnegative(),
     commits: z.object({
       nodes: z.tuple([z.object({ commit: z.object({ oid: commitSchema, statusCheckRollup: z.object({ state: rollupStateSchema, contexts: z.object({ nodes: z.array(contextSchema) }) }).nullable() }) })]),
     }),
@@ -86,6 +89,7 @@ const prNodeSchema = z
       ci,
       headSha: commit.oid,
       failedChecks: ci === "fail" && rollup !== null ? rollup.contexts.nodes.flatMap((check) => (check?.failed ? [check.name] : [])) : [],
+      diff: { additions: pr.additions, deletions: pr.deletions, fileCount: pr.changedFiles },
     };
   });
 

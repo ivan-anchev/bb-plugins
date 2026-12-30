@@ -1,5 +1,6 @@
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
 import { boardTab } from "./src/app/board/board-tab.tsx";
+import { changesTab } from "./src/app/changes/changes-tab.tsx";
 import { issueTab } from "./src/app/board/issue-tab/issue-tab.tsx";
 import { deskIcons } from "./src/app/chat/desk/desk-icons.tsx";
 import { notesDirective } from "./src/app/chat/notes.tsx";
@@ -29,6 +30,7 @@ export default definePluginApp((app) => {
   app.slots.experimental_tab(boardTab);
   app.slots.experimental_tab(issueTab);
   app.slots.experimental_tab(pageTab);
+  app.slots.experimental_tab(changesTab);
   app.slots.experimental_threadContextSegment(managerSegment);
   app.slots.experimental_threadContextSegment(workSegment);
   app.slots.experimental_appOverlay(issueLinks);

@@ -275,7 +275,7 @@ test("a pull request's row leads with its badge as that moment found it, linking
     { kind: "pr", at: 6_000, pr: opened219, changes: ["opened"] },
     { kind: "pr", at: 6_100, pr: { ...opened219, state: "merged", ci: "pass" }, changes: ["ci-passed", "merged"] },
   ];
-  const now: PrSnapshot = { forge: "github", number: 220, url: "https://github.com/acme/webhooks/pull/220", state: "open", draft: false, review: "none", ci: "none", headSha: SHA, failedChecks: [] };
+  const now: PrSnapshot = { forge: "github", number: 220, url: "https://github.com/acme/webhooks/pull/220", state: "open", draft: false, review: "none", ci: "none", headSha: SHA, failedChecks: [], diff: null };
   const { tab } = await opened("WEB-1", [issue("WEB-1", { status: "reviewing", pr: now })], { feedOf: () => ({ ...FEED, entries: rows }) });
   activity(tab()).unfold();
   const [open, merged] = activity(tab()).lines();

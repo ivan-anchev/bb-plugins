@@ -192,7 +192,7 @@ test("no accepted follow-up claims every criterion passed", () => {
 test("an accepted check whose verdict settled before CI lists the CI failure its pull request shows on the checked commit, and not one on another commit", () => {
   const subject: Check["subject"] = { ...HANDOFF, branch: "bb/thr_1" };
   const verdict = verdictOf("fail", []);
-  const snapshot: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "open", draft: false, review: "none", ci: "fail", headSha: SHA, failedChecks: ["late-test"] };
+  const snapshot: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "open", draft: false, review: "none", ci: "fail", headSha: SHA, failedChecks: ["late-test"], diff: null };
   const planOf = (headSha: string) =>
     followUpPlan(ORIGIN, { id: ORIGIN, title: "Add retries" }, [], { when: "accepted", unmet: unmetOf({ subject, verdict }, 3, (branch) => (branch === "bb/thr_1" ? { ...snapshot, headSha } : null)) });
   assert.match(planOf(SHA)?.brief ?? "", /- CI failed on #41: `late-test`\./);

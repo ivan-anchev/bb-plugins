@@ -5,7 +5,8 @@ import type { Cli } from "../host-command.ts";
 import { parsePrHead, parsePrUrl, prHeadQueryArgs, readGitHub } from "./pr-query.ts";
 
 const RECORDED = readFileSync(new URL("./fixtures/bb-plugins-prs.json", import.meta.url), "utf8");
-const RECORDED_BRANCHES = ["fix-pr-reviews-sticky-gap", "release-pr-reviews-0.2.6", "pr-reviews/tooltip-popover-roles", "no-such-branch-08"];
+const PR_445_BRANCH = "bb/robots-in-the-activity-sidebar-play-their-hover-thr_dp8gxvcagy";
+const RECORDED_BRANCHES = ["fix-pr-reviews-sticky-gap", "release-pr-reviews-0.2.6", "pr-reviews/tooltip-popover-roles", "no-such-branch-08", PR_445_BRANCH];
 
 function ghAnswering(stdout: string) {
   const runs: [Cli, string[]][] = [];
@@ -21,7 +22,7 @@ async function parsed(stdout: string, branches: readonly string[]) {
   return read.kind === "read" ? read.prs : null;
 }
 
-test("a real answer parses into each branch's pull request, and null for a branch with none", async () => {
+test("a real answer parses into each branch's pull request with its lines and files changed, and null for a branch with none", async () => {
   const prs = await parsed(RECORDED, RECORDED_BRANCHES);
   assert.deepEqual(prs?.get("fix-pr-reviews-sticky-gap"), {
     forge: "github",
@@ -33,8 +34,10 @@ test("a real answer parses into each branch's pull request, and null for a branc
     ci: "pass",
     headSha: "e5d6348a11486b29901faac2409e07a7a3491be4",
     failedChecks: [],
+    diff: { additions: 5, deletions: 4, fileCount: 4 },
   });
   assert.equal(prs?.get("pr-reviews/tooltip-popover-roles")?.number, 138);
+  assert.deepEqual(prs?.get(PR_445_BRANCH)?.diff, { additions: 439, deletions: 104, fileCount: 22 }, "#445 as GitHub counts it: +439 −104 in 22 files");
   assert.equal(prs?.get("no-such-branch-08"), null);
 });
 
@@ -65,6 +68,9 @@ const answer = (node: { state?: string; isDraft?: boolean; reviewDecision?: stri
               state: node.state ?? "OPEN",
               isDraft: node.isDraft ?? false,
               reviewDecision: node.reviewDecision ?? null,
+              additions: 12,
+              deletions: 3,
+              changedFiles: 2,
               commits: { nodes: [{ commit: { oid: "c".repeat(40), statusCheckRollup: node.rollup === undefined ? null : node.rollup } }] },
             },
           ],
@@ -110,13 +116,13 @@ test("review decisions and draft state", async () => {
   assert.equal((await one({ state: "CLOSED" }))?.state, "closed");
 });
 
-test("discussions: a github.com pull request's review still reads only approved or changes requested, from gh's query as issue 01 sent it", async () => {
+test("discussions: a github.com pull request's review still reads only approved or changes requested, from gh's query as issue 01 sent it with lines and files changed added", async () => {
   const reviews = await Promise.all([null, "APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"].map(async (reviewDecision) => (await one({ reviewDecision }))?.review));
   assert.deepEqual(reviews, ["none", "approved", "changes-requested", "none"]);
   const gh = ghAnswering(RECORDED);
   await readGitHub(gh.run, "octo-org/widgets", ["feat"]);
   const query = `query($owner: String!, $name: String!, $b0: String!) { repository(owner: $owner, name: $name) {
-b0: pullRequests(headRefName: $b0, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number url state isDraft reviewDecision
+b0: pullRequests(headRefName: $b0, first: 1, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number url state isDraft reviewDecision additions deletions changedFiles
   commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 100) { nodes {
     __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } } } } } } } } }
 } }`;

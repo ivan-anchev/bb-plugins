@@ -140,7 +140,7 @@ test("removing a regional manager removes everything it owns, and nothing of ano
     const { id } = filedIssue(store, manager, newIssue(), 2_000);
     const agentId = startAgent(store, id, `agent-of-${manager}`, manager);
     store.insertHandoff(
-      { id: handoffIdSchema.parse(randomUUID()), coordinatorId: manager, issueId: id, agentId, at: 3_000, turnSeq: 1, status: "blocked", summary: "Stuck", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] },
+      { id: handoffIdSchema.parse(randomUUID()), coordinatorId: manager, issueId: id, agentId, at: 3_000, turnSeq: 1, changes: null, status: "blocked", summary: "Stuck", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] },
       { kind: "unread", reason: "unused" },
       null,
     );
@@ -226,7 +226,7 @@ test("every write to what an issue's view is read from counts for its regional m
   const agentId = counted("an agent started", () => store.insertAgent(next)) ?? assert.fail("no agent");
   counted("its thread bound", () => store.bindTicket("agent-1", "thr_agent-1", 1_000));
   const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
-  const done: Copied<NewHandoff> = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: i1, agentId, at: 3_000, turnSeq: 1, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
+  const done: Copied<NewHandoff> = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: i1, agentId, at: 3_000, turnSeq: 1, changes: null, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
   counted("a done handoff", () => store.insertHandoff(done, { kind: "unread", reason: "unused" }, null));
   counted("a pull request read", () => store.savePrRead(MANAGER, "bb/retries", { issueId: i1, agentId }, null, null, 3_000));
   const decision = counted("a decision asked", () => store.insertDecision(MANAGER, { question: "Which queue?", context: null, details: null, options: [], recommended: null, issueId: i1, askedBy: null }, [], 3_000));
@@ -247,7 +247,7 @@ function handingOver() {
   const holder = { coordinatorId: MANAGER, id: startAgent(store, issueId, "agent-1"), issueId };
   const handoffId = handoffIdSchema.parse(randomUUID());
   const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
-  const done: Copied<NewHandoff> = { id: handoffId, coordinatorId: MANAGER, issueId, agentId: holder.id, at: 3_000, turnSeq: 1, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
+  const done: Copied<NewHandoff> = { id: handoffId, coordinatorId: MANAGER, issueId, agentId: holder.id, at: 3_000, turnSeq: 1, changes: null, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } };
   const check = store.insertHandoff(done, { kind: "read", branch: null, checkout: { headSha: "a".repeat(40), changedFiles: [], changedFileCount: 0 } }, null) ?? assert.fail("no check");
   store.insertCheckerTicket("verifier-1", { kind: "verifier", coordinatorId: MANAGER, issueId, checkId: check.id }, 3_000);
   store.bindTicket("verifier-1", "thr_verifier", 1_000);
@@ -316,7 +316,7 @@ test("every write to what an issue's feed reads counts for that issue as it comm
   };
   const agentId = startAgent(store, bbp19, "agent-1");
   const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
-  const done = (at: number): Copied<NewHandoff> => ({ id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: bbp19, agentId, at, turnSeq: at, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } });
+  const done = (at: number): Copied<NewHandoff> => ({ id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId: bbp19, agentId, at, turnSeq: at, changes: null, ...report, status: "done", delivery: { kind: "commit", headSha: "a".repeat(40), prUrl: null } });
   const unheld = { requireUnheld: false, closes: new Map(), at: 3_000 };
 
   assert.deepEqual(moved(() => store.insertHandoff(done(3_000), { kind: "unread", reason: "unused" }, null)), [bbp19], "a handoff");
@@ -499,10 +499,10 @@ test("a snapshot, a pr event, a settled CI verdict and an unavailable reason sto
   db.prepare("INSERT INTO checks (id, coordinator_id, issue_id, subject, criteria, verdict, review, at) VALUES (?, ?, ?, ?, '[\"npm test passes\"]', ?, '{\"state\":\"queued\"}', 3000)").run(id, MANAGER, issue.id, JSON.stringify(subject), JSON.stringify(verdict));
 
   const reopened = openStore(storage);
-  assert.deepEqual(reopened.prOfBranch(MANAGER, "bb/retries"), { snapshot: { ...snapshot, forge: "github" }, headSeenAt: 2_000, readAt: 2_050, handoffAtRead: null, unavailable: { ...unavailable, forge: null }, polledAt: 2_100 });
+  assert.deepEqual(reopened.prOfBranch(MANAGER, "bb/retries"), { snapshot: { ...snapshot, forge: "github", diff: null }, headSeenAt: 2_000, readAt: 2_050, handoffAtRead: null, unavailable: { ...unavailable, forge: null }, polledAt: 2_100 });
   assert.deepEqual(
     reopened.unannounced(MANAGER).map(({ event }) => event),
-    [{ kind: "pr", issueId: issue.id, agentId, pr: { ...snapshot, forge: "github" }, changes: ["ci-failed"] }],
+    [{ kind: "pr", issueId: issue.id, agentId, pr: { ...snapshot, forge: "github", diff: null }, changes: ["ci-failed"] }],
   );
   const check = reopened.check(checkIdSchema.parse(id)) ?? assert.fail("no check");
   assert.deepEqual(check.verdict.state === "returned" && check.verdict.settlement, { kind: "checked", refused: null, ci: { ...ci, forge: "github" } });

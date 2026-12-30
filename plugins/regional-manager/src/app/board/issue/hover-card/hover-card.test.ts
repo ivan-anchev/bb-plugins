@@ -28,7 +28,7 @@ const id = (raw: string) => issueIdSchema.parse(raw);
 const COORDINATOR = coordinatorIdSchema.parse("6f1c2b0e-8d4a-4c1e-9f3b-2a7d5e8c9b10");
 
 function issue(raw: string, fields: Partial<IssueRow>): IssueRow {
-  return { id: id(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: "Not started", agent: null, pr: null, jira: null, ...fields };
+  return { id: id(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: "Not started", agent: null, pr: null, changesAtHandoff: null, jira: null, ...fields };
 }
 
 const ASK = "Blocked: Slack or email for the daily digest? I need one before I wire the sender.";
@@ -36,8 +36,8 @@ const ASK = "Blocked: Slack or email for the daily digest? I need one before I w
 const ISSUES: IssueRow[] = [
   issue("WEB-1", { title: "Regional manager 0.7", status: "in-progress", subIssues: { done: 1, total: 2 }, headline: null }),
   issue("WEB-2", { parentId: id("WEB-1"), status: "done", headline: "Merged #12" }),
-  issue("WEB-3", { parentId: id("WEB-1"), status: "in-progress", needsYou: ASK, headline: ASK, agent: { id: agentIdSchema.parse("a17"), threadId: "thr_a17" } }),
-  issue("WEB-4", { title: "Carry what each issue blocks", status: "in-review", headline: "✓ Verified: 4 of 4 criteria passed", agent: { id: agentIdSchema.parse("a14"), threadId: "thr_a14" }, blocks: [id("WEB-5")] }),
+  issue("WEB-3", { parentId: id("WEB-1"), status: "in-progress", needsYou: ASK, headline: ASK, agent: { id: agentIdSchema.parse("a17"), threadId: "thr_a17", environmentId: "env_a17" } }),
+  issue("WEB-4", { title: "Carry what each issue blocks", status: "in-review", headline: "✓ Verified: 4 of 4 criteria passed", agent: { id: agentIdSchema.parse("a14"), threadId: "thr_a14", environmentId: "env_a14" }, blocks: [id("WEB-5")] }),
   issue("WEB-5", { title: "Draw the blocking badges", blockedBy: [id("WEB-4")] }),
 ];
 

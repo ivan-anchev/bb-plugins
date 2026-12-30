@@ -14,6 +14,7 @@ const pr = (fields: Partial<Extract<PrSnapshot, { forge: "github" }>> = {}): PrS
   ci: "pending",
   headSha: HEAD,
   failedChecks: [],
+  diff: null,
   ...fields,
 });
 const mr = (fields: Partial<Extract<PrSnapshot, { forge: "gitlab" }>> = {}): PrSnapshot => ({
@@ -27,6 +28,7 @@ const mr = (fields: Partial<Extract<PrSnapshot, { forge: "gitlab" }>> = {}): PrS
   ci: "pending",
   headSha: HEAD,
   failedChecks: [],
+  diff: null,
   ...fields,
 });
 

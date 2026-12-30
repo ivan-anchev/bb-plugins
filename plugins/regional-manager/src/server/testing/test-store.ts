@@ -103,7 +103,7 @@ function settledRound(
 ): Check {
   const headSha = "a".repeat(40);
   const checkout = { headSha, changedFiles, changedFileCount: changedFiles.length };
-  const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId, agentId, at, turnSeq: n, summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
+  const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId, issueId, agentId, at, turnSeq: n, changes: null, summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
   const check = store.insertHandoff({ ...handoff, status: "done", delivery: { kind: "commit", headSha, prUrl: null } }, { kind: "read", branch: null, checkout }, null);
   if (check === null) throw new Error(`${issueId}'s done handoff made no check`);
   const on = { coordinatorId, issueId, checkId: check.id };

@@ -148,7 +148,7 @@ async function readFrom(path: string): Promise<void> {
 const LISTED_IDLE = {
   sdk: {
     threads: {
-      list: async ({ threadIds }: { threadIds: readonly string[] }) => threadIds.map((id) => ({ id, status: "idle" as const, hasPendingInteraction: false, environmentBranchName: null, archivedAt: null, deletedAt: null })),
+      list: async ({ threadIds }: { threadIds: readonly string[] }) => threadIds.map((id) => ({ id, status: "idle" as const, hasPendingInteraction: false, environmentId: `env_${id}`, environmentBranchName: null, archivedAt: null, deletedAt: null })),
       events: { list: async (): Promise<{ seq: number }[]> => [] },
     },
   },

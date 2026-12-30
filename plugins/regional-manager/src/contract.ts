@@ -3,6 +3,7 @@ import type { NewThreadRequest } from "@get-bb/plugin-sdk/app";
 import { z } from "zod";
 import { agentIdSchema } from "./model/agent/agent.ts";
 import { attachmentIdSchema } from "./model/attachment.ts";
+import { diffStatSchema } from "./model/changes/diff-stat.ts";
 import { compactAtSchema } from "./model/compaction/compact-at.ts";
 import { needsYouSchema } from "./model/board/board-groups.ts";
 import { openIssuesSchema } from "./model/board/open-issues.ts";
@@ -53,6 +54,8 @@ export const settingsTag = (id: CoordinatorId): string => `settings:${id}`;
 
 const shownAgentSchema = z.object({ id: agentIdSchema, threadId: z.string().nullable() });
 
+const workingAgentSchema = shownAgentSchema.extend({ environmentId: z.string().nullable() });
+
 export const issueTag = (coordinatorId: CoordinatorId, issueId: IssueId): string => `issue:${coordinatorId}/${issueId}`;
 
 const assigneeSchema = shownAgentSchema.extend({ providerId: executionSchema.shape.providerId, ended: z.object({ at: z.number() }).nullable() });
@@ -87,8 +90,9 @@ const issueRowSchema = z.object({
   status: issueStatusSchema,
   needsYou: z.string().nullable(),
   headline: z.string().nullable(),
-  agent: shownAgentSchema.nullable(),
+  agent: workingAgentSchema.nullable(),
   pr: prSnapshotSchema.nullable(),
+  changesAtHandoff: diffStatSchema.nullable(),
   jira: jiraTicketSchema.nullable(),
 });
 export type IssueRow = z.infer<typeof issueRowSchema>;

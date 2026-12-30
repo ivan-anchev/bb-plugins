@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Agent, AgentCheckout, EndedHow } from "../../model/agent/agent.ts";
 import { handoffFieldsSchema, handoffIdSchema, reportOf, type GivenReport } from "../../model/agent/handoff.ts";
+import type { DiffStat } from "../../model/changes/diff-stat.ts";
 import { ATTACHMENT_LIMITS, type GivenAttachment, type Unattached } from "../../model/attachment.ts";
 import type { Issue, IssueId } from "../../model/issue/issue.ts";
 import type { Check, Repeated } from "../../model/verdict/check.ts";
@@ -65,7 +66,7 @@ export function registerHandoffTool(bb: HandoffBb, { store, verify, prs, copyIn 
       const { copied, refused } = await copyIn(threadId, given);
       const checkout = reading === null ? NOT_READ : checkoutRead(environment);
       const published = await publishedBranch(caller, environment, report);
-      const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: caller.coordinatorId, issueId: issue.id, agentId: caller.id, at: Date.now(), turnSeq, ...report, attachments: copied };
+      const handoff = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: caller.coordinatorId, issueId: issue.id, agentId: caller.id, at: Date.now(), turnSeq, changes: changesIn(environment), ...report, attachments: copied };
       const outcome = await verify.handoff({ handoff, checkout, seen: environment === null ? null : checkoutSeen(caller, environment, published), environmentBranchName: environment?.environmentBranchName ?? null, execution });
       if ("busy" in outcome) return refusedBusy(HANDOFF, outcome);
       if ("ended" in outcome) return endedText(issue.id, outcome.ended);
@@ -99,6 +100,8 @@ type EnvironmentRead = { environmentId: string; environmentBranchName: string | 
 function checkoutSeen(agent: Agent, { environmentId, status }: EnvironmentRead, published: string | null): AgentCheckout {
   return status.kind === "read" ? { environmentId, branch: status.branch ?? published ?? agent.checkout.branch, head: status.headSha ?? agent.checkout.head } : { ...agent.checkout, environmentId };
 }
+
+const changesIn = (environment: EnvironmentRead | null): DiffStat | null => (environment?.status.kind === "read" ? environment.status.allChanges : null);
 
 const checkoutRead = (environment: EnvironmentRead | null): CheckoutRead =>
   environment === null ? { kind: "unread", reason: "the agent's thread has no environment" } : checkoutReadOf(environment.status);

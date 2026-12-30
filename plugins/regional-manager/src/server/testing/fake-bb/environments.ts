@@ -25,6 +25,7 @@ export function fakeEnvironments() {
     checkouts: Map<string, string>;
     heads: Map<string, string>;
     changedFiles: Map<string, number>;
+    allChanges: Map<string, { insertions: number; deletions: number; fileCount: number }>;
     nonGit: Set<string>;
     offline: Set<string>;
     newer: Map<string, object>;
@@ -35,6 +36,7 @@ export function fakeEnvironments() {
     checkouts: new Map(),
     heads: new Map(),
     changedFiles: new Map(),
+    allChanges: new Map(),
     nonGit: new Set(),
     offline: new Set(),
     newer: new Map(),
@@ -73,6 +75,7 @@ export function fakeEnvironments() {
       workspace: {
         checkout: branchName === undefined ? { kind: "detached", headSha } : { kind: "branch", branchName, headSha },
         workingTree: { fileCount, files: Array.from({ length: fileCount }, (_, i) => ({ path: `scratch-${i + 1}.txt`, status: "??", insertions: null, deletions: null })) },
+        allChanges: { lineStatsComplete: true, ...(git.allChanges.get(environmentId) ?? { insertions: 0, deletions: 0, fileCount }) },
       },
     };
   }

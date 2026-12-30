@@ -1,0 +1,288 @@
+import assert from "node:assert/strict";
+import { afterEach, test } from "node:test";
+import { renderSlot } from "@get-bb/plugin-sdk/testing/app";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
+import { coordinatorContract, type IssueRow } from "../../contract.ts";
+import { gitPlugin } from "../../model/changes/git-plugin.ts";
+import type { PrSnapshot } from "../../model/verdict/pr.ts";
+import { agent, COORDINATOR, issue, opened, SHA } from "../testing/test-tab.ts";
+import { useOpenChanges } from "./open-changes.ts";
+
+afterEach(cleanup);
+
+const near = new Map<Element, { observer: IntersectionObserver; callback: IntersectionObserverCallback }>();
+class FakeIntersectionObserver implements IntersectionObserver {
+  readonly root = null;
+  readonly rootMargin: string;
+  readonly thresholds = [0];
+  readonly #callback: IntersectionObserverCallback;
+  constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit = {}) {
+    this.#callback = callback;
+    this.rootMargin = options.rootMargin ?? "0px";
+  }
+  observe(target: Element): void {
+    near.set(target, { observer: this, callback: this.#callback });
+  }
+  unobserve(target: Element): void {
+    near.delete(target);
+  }
+  disconnect(): void {
+    for (const [target, watcher] of near) if (watcher.observer === this) near.delete(target);
+  }
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+Object.assign(globalThis, { IntersectionObserver: FakeIntersectionObserver });
+
+const scrolledTo: Element[] = [];
+Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+  scrolledTo.push(this);
+};
+
+const { changesTab } = await import("./changes-tab.tsx");
+
+const CONTRACT = { ...coordinatorContract, ...gitPlugin };
+const ENV = "env_a1";
+const ISSUE_ID = "BBP-9";
+const PR_URL = "https://github.com/ivan-anchev/bb-plugins/pull/445";
+const PR: PrSnapshot = { forge: "github", number: 445, url: PR_URL, state: "open", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [], diff: { additions: 439, deletions: 104, fileCount: 22 } };
+const working = (fields: Partial<IssueRow> = {}) => issue(ISSUE_ID, { status: "in-progress", headline: "Working", agent: agent("a1"), ...fields });
+
+type Tally = { insertions: number; deletions: number; fileCount: number };
+const available = (allChanges: Tally, mergeBaseBranch: string | null = "main") => ({
+  outcome: "available",
+  workspace: {
+    workingTree: { fileCount: 1, files: [{ path: "src/retry.ts", status: "modified" }] },
+    checkout: { kind: "branch", branchName: "bb/retries", headSha: SHA },
+    branch: { name: "bb/retries", upstream: null },
+    mergeBase: mergeBaseBranch === null ? null : { mergeBaseBranch, baseRef: `origin/${mergeBaseBranch}`, aheadCount: 1, behindCount: 0, commits: [], insertions: allChanges.insertions, deletions: allChanges.deletions, lineStatsComplete: true, fileCount: allChanges.fileCount, files: [] },
+    allChanges: { ...allChanges, lineStatsComplete: true },
+  },
+});
+const GONE = { outcome: "unavailable", failure: { code: "environment_missing", workspacePath: "/tmp/gone", message: "Environment no longer exists." } };
+
+const statusAnswer = (row: () => unknown) => (input: unknown) => Object.fromEntries(gitPlugin.status.input.parse(input).keys.map((key) => [key, row()]));
+
+type File = { path: string; previousPath: string | null; changeKind: string; additions: number; deletions: number; binary: boolean; origin: "tracked" | "untracked"; loadMode: "auto" | "on_demand" | "too_large"; revision: string };
+const file = (path: string, fields: Partial<File> = {}): File => ({ path, previousPath: null, changeKind: "modified", additions: 2, deletions: 1, binary: false, origin: "tracked", loadMode: "auto", revision: `rev-${path}`, ...fields });
+const patchOf = (path: string) => `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1,2 @@\n-old ${path}\n+new ${path}\n+more\n`;
+const listed = (files: readonly File[], initial: readonly string[] = []) => ({ outcome: "available", files, truncated: false, shortstat: `${files.length} files changed`, mergeBaseRef: "a1b2c3d", initialPatches: initial.map((path) => ({ path, patch: patchOf(path), truncated: false })), repos: [] });
+const patchesAnswer = (calls: string[][]) => (input: unknown) => {
+  const { keys } = gitPlugin.patches.input.parse(input);
+  calls.push(keys);
+  return Object.fromEntries(keys.map((key) => [key, { outcome: "available", patch: { path: pathOfKey(key), patch: patchOf(pathOfKey(key)), truncated: false } }]));
+};
+const pathOfKey = (key: string): string => {
+  const [, , , path] = JSON.parse(key);
+  return typeof path === "string" ? path : assert.fail(`no path in ${key}`);
+};
+
+async function changesChip(row: IssueRow, git: { status: (input: unknown) => unknown }) {
+  const mounted = await opened(ISSUE_ID, [row], { git });
+  await waitFor(() => assert.ok(mounted.view.rpcCalls.some(({ method }) => method === "status"), "bb--git status was read"));
+  await act(async () => {});
+  return { ...mounted, chip: () => mounted.tab().queryByRole("button", { name: /lines added/ }) };
+}
+
+test("before a pull request, an issue's changes read live from bb's git plugin, and follow its environment from uncommitted to committed", async () => {
+  let tally: Tally = { insertions: 3, deletions: 1, fileCount: 2 };
+  const { chip, view } = await changesChip(working(), { status: statusAnswer(() => available(tally)) });
+  assert.equal(chip()?.getAttribute("aria-label"), "3 lines added, 1 removed, in 2 files, live");
+  assert.equal(chip()?.textContent, "+3−12 fileslive");
+  tally = { insertions: 40, deletions: 7, fileCount: 5 };
+  await view.experimental_invalidateRpc([`status:${ENV}`], "bb--git");
+  await waitFor(() => assert.equal(chip()?.getAttribute("aria-label"), "40 lines added, 7 removed, in 5 files, live"));
+});
+
+test("an issue with no changes shows none, whether its environment counts none or it has no agent", async () => {
+  const counted = await changesChip(working(), { status: statusAnswer(() => available({ insertions: 0, deletions: 0, fileCount: 0 })) });
+  assert.equal(counted.chip(), null);
+  assert.equal(counted.tab().queryByText("Changes"), null);
+  cleanup();
+  const unstarted = await opened(ISSUE_ID, [issue(ISSUE_ID, {})], { git: { status: statusAnswer(() => assert.fail("an issue with no agent has no environment to read")) } });
+  assert.equal(unstarted.tab().queryByText("Changes"), null);
+});
+
+test("with a pull request open or merged, an issue's changes are the pull request's numbers, whatever its environment counts", async () => {
+  const status = statusAnswer(() => available({ insertions: 1, deletions: 1, fileCount: 1 }));
+  const open = await changesChip(working({ pr: PR }), { status });
+  assert.equal(open.chip()?.getAttribute("aria-label"), "439 lines added, 104 removed, in 22 files, on PR #445");
+  await open.reread([working({ pr: { ...PR, state: "merged", diff: { additions: 440, deletions: 104, fileCount: 22 } } })]);
+  await waitFor(() => assert.equal(open.chip()?.getAttribute("aria-label"), "440 lines added, 104 removed, in 22 files, on PR #445"));
+  cleanup();
+  const closed = await changesChip(working({ pr: { ...PR, state: "closed" } }), { status });
+  assert.equal(closed.chip()?.getAttribute("aria-label"), "1 lines added, 1 removed, in 1 file, live");
+});
+
+test("once its environment is gone, an issue with no pull request shows what its last handoff recorded, and nothing when it recorded none", async () => {
+  const atHandoff = { additions: 252, deletions: 28, fileCount: 9 };
+  const gone = await changesChip(working({ changesAtHandoff: atHandoff }), { status: statusAnswer(() => GONE) });
+  assert.equal(gone.chip()?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last handoff");
+  cleanup();
+  const failing = await opened(ISSUE_ID, [working({ changesAtHandoff: atHandoff })], {
+    git: {
+      status: () => {
+        throw new Error("Environment no longer exists.");
+      },
+    },
+  });
+  await waitFor(() => assert.equal(failing.tab().queryByRole("button", { name: /lines added/ })?.getAttribute("aria-label"), "252 lines added, 28 removed, in 9 files, at its last handoff"));
+  cleanup();
+  const none = await changesChip(working(), { status: statusAnswer(() => GONE) });
+  assert.equal(none.chip(), null);
+});
+
+test("the Changes chip opens the issue's changes tab beside its issue tab", async () => {
+  const { chip, view } = await changesChip(working(), { status: statusAnswer(() => available({ insertions: 3, deletions: 1, fileCount: 2 })) });
+  fireEvent.click(chip() ?? assert.fail("no Changes chip"));
+  assert.deepEqual(view.experimental_panelCalls.at(-1), { method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } });
+  assert.deepEqual(view.navigateCalls, []);
+});
+
+test("once its environment is gone, the Changes chip opens the pull request's files page instead of the tab", async () => {
+  const github = await changesChip(working({ pr: PR }), { status: statusAnswer(() => GONE) });
+  fireEvent.click(github.chip() ?? assert.fail("no Changes chip"));
+  assert.deepEqual(github.view.navigateCalls, [{ method: "openUrl", url: `${PR_URL}/files` }]);
+  assert.equal(github.view.experimental_panelCalls.filter(({ method }) => method === "openTab").length, 0);
+  cleanup();
+  const mrUrl = "https://gitlab.example.com/acme/webhooks/-/merge_requests/41";
+  const gitlab = await changesChip(working({ pr: { ...PR, forge: "gitlab", number: 41, url: mrUrl, unresolvedDiscussions: 0 } }), { status: statusAnswer(() => GONE) });
+  fireEvent.click(gitlab.chip() ?? assert.fail("no Changes chip"));
+  assert.deepEqual(gitlab.view.navigateCalls, [{ method: "openUrl", url: `${mrUrl}/diffs` }]);
+});
+
+type Git = { status: (input: unknown) => unknown; files: (input: unknown) => unknown; patches: (input: unknown) => unknown };
+
+function changesTabOf(row: IssueRow, git: Git) {
+  return renderSlot(
+    { component: changesTab.component },
+    { threadId: COORDINATOR.threadId, environment: null, params: { issueId: ISSUE_ID } },
+    {
+      experimental_rpcContract: CONTRACT,
+      rpc: {
+        ...git,
+        coordinators: () => ({ coordinators: [COORDINATOR], notStarted: [] }),
+        board: () => ({ verify: true, ownEdits: null, prUnavailable: null, decisions: [], issues: [row] }),
+      },
+    },
+  );
+}
+
+const sections = (view: ReturnType<typeof changesTabOf>) => [...view.container.querySelectorAll("section")].map((section) => section.getAttribute("aria-label"));
+const sectionOf = (view: ReturnType<typeof changesTabOf>, path: string) => view.getByRole("region", { name: path });
+const diffIn = (section: HTMLElement) => section.querySelector('[data-testid="bb-diff"]')?.textContent ?? null;
+
+async function scrollNear(section: Element) {
+  const watcher = near.get(section) ?? assert.fail("the section is not watched");
+  const box = section.getBoundingClientRect();
+  await act(async () => watcher.callback([{ boundingClientRect: box, intersectionRatio: 1, intersectionRect: box, isIntersecting: true, rootBounds: null, target: section, time: 0 }], watcher.observer));
+}
+
+test("the changes tab lists every changed file with its diff: small ones at once, the rest only as they scroll near", async () => {
+  const filesRead: unknown[] = [];
+  const patchCalls: string[][] = [];
+  const files = [file("src/retry.ts"), file("src/backoff.ts", { changeKind: "added", additions: 30, deletions: 0 }), file("docs/flow.png", { binary: true, additions: 0, deletions: 0 }), file("package-lock.json", { loadMode: "too_large", additions: 9000, deletions: 4000 }), file("src/new-name.ts", { changeKind: "renamed", previousPath: "src/old-name.ts" })];
+  const view = changesTabOf(working(), {
+    status: statusAnswer(() => available({ insertions: 9034, deletions: 4002, fileCount: 5 })),
+    files: (input) => {
+      filesRead.push(input);
+      return listed(files, ["src/retry.ts"]);
+    },
+    patches: patchesAnswer(patchCalls),
+  });
+  await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
+  assert.deepEqual(filesRead, [{ environmentId: ENV, target: { type: "all", mergeBaseBranch: "main" }, ignoreWhitespace: false }]);
+  assert.deepEqual(sections(view), ["src/retry.ts", "src/backoff.ts", "docs/flow.png", "package-lock.json", "src/new-name.ts"]);
+  assert.equal(view.getByRole("img", { name: "9034 lines added, 4002 removed, in 5 files" }).textContent, "+9034−40025 files");
+  assert.equal(diffIn(sectionOf(view, "src/retry.ts")), patchOf("src/retry.ts"));
+  assert.equal(within(sectionOf(view, "docs/flow.png")).getByText("Binary file, not shown.").tagName, "P");
+  assert.equal(within(sectionOf(view, "package-lock.json")).getByText("Too large to show here.").tagName, "P");
+  assert.equal(within(sectionOf(view, "src/new-name.ts")).getByText("src/old-name.ts → src/new-name.ts").tagName, "SPAN");
+  assert.equal(diffIn(sectionOf(view, "src/backoff.ts")), null);
+  assert.deepEqual(patchCalls, [], "no patch is read before its file scrolls near");
+  await scrollNear(sectionOf(view, "src/backoff.ts"));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/backoff.ts")), patchOf("src/backoff.ts")));
+  assert.deepEqual(patchCalls, [[JSON.stringify([ENV, { type: "all", mergeBaseBranch: "main" }, false, "src/backoff.ts", "rev-src/backoff.ts"])]]);
+  assert.equal(diffIn(sectionOf(view, "src/new-name.ts")), null);
+});
+
+test("on a large diff the changes tab reads only the patches of files near the view, and a failed patch retries on its own", async () => {
+  const patchCalls: string[][] = [];
+  let failing = true;
+  const files = Array.from({ length: 300 }, (_, i) => file(`src/generated/part-${String(i).padStart(3, "0")}.ts`, { additions: 400, deletions: 380 }));
+  const answer = patchesAnswer(patchCalls);
+  const view = changesTabOf(working(), {
+    status: statusAnswer(() => available({ insertions: 120_000, deletions: 114_000, fileCount: 300 }, null)),
+    files: () => listed(files),
+    patches: (input) => {
+      if (failing && gitPlugin.patches.input.parse(input).keys.some((key) => pathOfKey(key).endsWith("part-002.ts"))) {
+        failing = false;
+        throw new Error("git diff timed out");
+      }
+      return answer(input);
+    },
+  });
+  await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
+  assert.equal(sections(view).length, 300);
+  await scrollNear(sectionOf(view, "src/generated/part-000.ts"));
+  await scrollNear(sectionOf(view, "src/generated/part-001.ts"));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/generated/part-001.ts")), patchOf("src/generated/part-001.ts")));
+  await scrollNear(sectionOf(view, "src/generated/part-002.ts"));
+  const failed = await within(sectionOf(view, "src/generated/part-002.ts")).findByRole("alert");
+  assert.match(failed.textContent ?? "", /Could not read src\/generated\/part-002\.ts: git diff timed out/);
+  fireEvent.click(within(failed).getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/generated/part-002.ts")), patchOf("src/generated/part-002.ts")));
+  assert.deepEqual(patchCalls.flat().map(pathOfKey), ["src/generated/part-000.ts", "src/generated/part-001.ts", "src/generated/part-002.ts"]);
+  assert.equal(JSON.parse(patchCalls[0]?.[0] ?? "[]")[1].type, "uncommitted", "with no merge base, the tab reads the uncommitted changes");
+  assert.equal(sections(view).filter((path) => path !== null && diffIn(sectionOf(view, path)) !== null).length, 3);
+});
+
+test("a file target opens the changes tab scrolled to that file, its patch read even before it scrolls near", async () => {
+  const patchCalls: string[][] = [];
+  const row = working();
+  const git: Git = { status: statusAnswer(() => available({ insertions: 6, deletions: 3, fileCount: 3 })), files: () => listed([file("src/a.ts"), file("src/b.ts"), file("src/c.ts")]), patches: patchesAnswer(patchCalls) };
+  const view = changesTabOf(row, git);
+  await view.findByRole("heading", { name: `${ISSUE_ID} changes` });
+  assert.deepEqual(scrolledTo, []);
+  function Opener() {
+    const open = useOpenChanges(COORDINATOR.id, row);
+    return createElement("button", { type: "button", onClick: () => open("src/b.ts") }, "Open src/b.ts");
+  }
+  const opener = renderSlot({ component: Opener }, {}, { experimental_rpcContract: CONTRACT, rpc: git });
+  await waitFor(() => assert.ok(opener.rpcCalls.some(({ method }) => method === "status")));
+  await act(async () => {});
+  fireEvent.click(opener.getByRole("button", { name: "Open src/b.ts" }));
+  await waitFor(() => assert.deepEqual(scrolledTo, [sectionOf(view, "src/b.ts")]));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/b.ts")), patchOf("src/b.ts")));
+  assert.deepEqual(patchCalls.flat().map(pathOfKey), ["src/b.ts"]);
+  assert.deepEqual(opener.experimental_panelCalls, [{ method: "openTab", options: { tab: { id: "changes", context: { kind: "thread" }, availability: "action" }, params: { issueId: ISSUE_ID }, title: `${ISSUE_ID} changes` } }]);
+});
+
+test("once its environment is gone, the changes tab points to the pull request's files page, and with none to what its last handoff recorded", async () => {
+  const noFiles = () => assert.fail("a gone environment has no files to list");
+  const withPr = changesTabOf(working({ pr: PR }), { status: statusAnswer(() => GONE), files: noFiles, patches: noFiles });
+  const failure = await withPr.findByRole("alert");
+  assert.match(failure.textContent ?? "", /Could not read BBP-9's environment: Environment no longer exists\./);
+  assert.equal(withPr.getByRole("link", { name: "Open PR #445's files" }).getAttribute("href"), `${PR_URL}/files`);
+  cleanup();
+  const withoutPr = changesTabOf(working({ changesAtHandoff: { additions: 252, deletions: 28, fileCount: 9 } }), { status: statusAnswer(() => GONE), files: noFiles, patches: noFiles });
+  await withoutPr.findByRole("alert");
+  assert.equal(withoutPr.getByRole("img", { name: "252 lines added, 28 removed, in 9 files" }).closest("p")?.textContent, "At its last handoff: +252−289 files");
+  assert.equal(withoutPr.queryByRole("link"), null);
+});
+
+test("the changes tab shows bb's git plugin's failure to list the files beside a Retry that reads them again", async () => {
+  let listing = false;
+  const view = changesTabOf(working(), {
+    status: statusAnswer(() => available({ insertions: 2, deletions: 1, fileCount: 1 })),
+    files: () => (listing ? listed([file("src/retry.ts")], ["src/retry.ts"]) : { outcome: "unavailable", failure: { code: "git_failed", workspacePath: "/w", message: "git exited 128" } }),
+    patches: () => assert.fail("no patch is read"),
+  });
+  const failure = await view.findByRole("alert");
+  assert.match(failure.textContent ?? "", /Could not read BBP-9's changes: git exited 128/);
+  listing = true;
+  fireEvent.click(within(failure).getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.equal(diffIn(sectionOf(view, "src/retry.ts")), patchOf("src/retry.ts")));
+});

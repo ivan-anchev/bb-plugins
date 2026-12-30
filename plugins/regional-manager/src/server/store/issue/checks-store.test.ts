@@ -20,7 +20,7 @@ const CLEAN: CheckoutRead = { kind: "read", branch: "bb/thr_1", checkout: { head
 const report = { summary: "Retries land", did: [], evidence: [], concerns: [], deviations: [], findings: [], attachments: [] };
 
 function handoff(issueId: IssueId, agentId: AgentId, status: "done" | "blocked", at = 3_000): Copied<NewHandoff> {
-  const made = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId, agentId, at, turnSeq: 1 };
+  const made = { id: handoffIdSchema.parse(randomUUID()), coordinatorId: MANAGER, issueId, agentId, at, turnSeq: 1, changes: null };
   return status === "done" ? { ...made, ...report, status, delivery: { kind: "commit", headSha: SHA, prUrl: null } } : { ...made, ...report, status };
 }
 
@@ -830,7 +830,7 @@ const knownClose = (db: ReturnType<typeof freshStore>["db"], followUp: string) =
 
 const viewsWith = (store: Store, merged: boolean) =>
   issueViews(store.issues(MANAGER).map((issue) => ({ issue, holder: null, ended: null, accepted: null, pr: merged && issue.id === "WEB-1" ? MERGED_41 : null, openDecisions: [], finalCheck: null, verifierAsks: false })));
-const MERGED_41: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "merged", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [] };
+const MERGED_41: PrSnapshot = { forge: "github", number: 41, url: "https://github.com/acme/webhooks/pull/41", state: "merged", draft: false, review: "none", ci: "pass", headSha: SHA, failedChecks: [], diff: null };
 const unblockedEvents = (store: Store) => events(store).filter(({ kind }) => kind === "unblocked");
 
 test("a pass settled on a merged pull request files its follow-up knowing the origin closed by that merge, so recordUnblocked announces nothing; one settled before the merge is announced once when it merges", () => {

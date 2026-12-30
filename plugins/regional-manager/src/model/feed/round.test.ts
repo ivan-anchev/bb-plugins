@@ -22,7 +22,7 @@ const HANDOFF: Handoff = {
   issueId: BBP_19,
   agentId: A1,
   at: 3_000,
-  turnSeq: 1,
+  turnSeq: 1, changes: null,
   standsThrough: 1,
   summary: "Retries land",
   did: [],

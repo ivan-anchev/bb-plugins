@@ -27,7 +27,7 @@ const DETAILS = `## Why\n\n${"word ".repeat(460)}\n\n| check | state |\n| - | - 
 const VISUAL = "```mermaid\ngraph TD; a-->b\n```";
 
 const board: { issues: IssueRow[] } = { issues: [] };
-const issueRow = (raw: string, fields: Partial<IssueRow>): IssueRow => ({ id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, jira: null, ...fields });
+const issueRow = (raw: string, fields: Partial<IssueRow>): IssueRow => ({ id: issueIdSchema.parse(raw), kind: "build", parentId: null, subIssues: null, blockedBy: [], blocks: [], title: `Issue ${raw}`, status: "todo", needsYou: null, headline: null, agent: null, pr: null, changesAtHandoff: null, jira: null, ...fields });
 
 const CHAT_ROW: Coordinator = { ...MANAGER_ROW, threadId: "thr_chat", workThreadId: "thr_work" };
 
